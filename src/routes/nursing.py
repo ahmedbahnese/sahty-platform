@@ -115,7 +115,8 @@ def nursing_requests(current_user):
         db.session.commit()
         return jsonify({"message": "تم إرسال طلب الزيارة المنزلية", "request": item.to_dict()}), 201
 
-    if current_user.user_type == "nurse":
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role == "nurse":
         rows = NursingServiceRequest.query.filter(
             (NursingServiceRequest.patient_id == current_user.id) |
             (NursingServiceRequest.nurse_id == current_user.id) |

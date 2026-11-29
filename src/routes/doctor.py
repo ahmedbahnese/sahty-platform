@@ -4,7 +4,7 @@
 """
 import os
 import uuid
-from flask import Blueprint, request, jsonify, send_from_directory
+from flask import Blueprint, request, jsonify, send_from_directory, g
 from datetime import datetime, date, timedelta, time
 from werkzeug.utils import secure_filename
 from sqlalchemy import or_, and_, cast, Date
@@ -219,7 +219,8 @@ def get_available_slots(doctor_id):
 @token_required
 def get_my_profile(current_user):
     """الملف الشخصي للطبيب المسجل دخوله"""
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'error': 'غير مصرح — فقط الأطباء'}), 403
 
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
@@ -245,7 +246,8 @@ def get_my_profile(current_user):
 @token_required
 def update_my_profile(current_user):
     """تحديث الملف الشخصي للطبيب"""
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'error': 'غير مصرح'}), 403
 
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
@@ -272,7 +274,8 @@ def update_my_profile(current_user):
 @doctor_bp.route('/me/profile-image', methods=['POST'])
 @token_required
 def upload_my_profile_image(current_user):
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'error': 'غير مصرح'}), 403
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
     image = request.files.get('image')
@@ -304,7 +307,8 @@ def set_availability(current_user):
     يستقبل قائمة: [{ day_of_week, start_time, end_time, is_available }]
     يستبدل جدول العمل الحالي بالكامل.
     """
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'error': 'غير مصرح'}), 403
 
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
@@ -366,7 +370,8 @@ def _patient_summary(patient):
 @doctor_bp.route('/me/patients', methods=['GET'])
 @token_required
 def list_my_patients(current_user):
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'error': 'غير مصرح — فقط الأطباء'}), 403
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
     if not doctor:
@@ -402,7 +407,8 @@ def list_my_patients(current_user):
 @doctor_bp.route('/me/patients/<int:patient_id>/medical-records', methods=['POST'])
 @token_required
 def create_patient_medical_record(current_user, patient_id):
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'error': 'غير مصرح — فقط الأطباء'}), 403
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
     patient = _doctor_patient_access(doctor, patient_id) if doctor else None
@@ -430,7 +436,8 @@ def create_patient_medical_record(current_user, patient_id):
 @doctor_bp.route('/me/patients/<int:patient_id>/medical-record', methods=['GET'])
 @token_required
 def get_my_patient_record(current_user, patient_id):
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'error': 'غير مصرح — فقط الأطباء'}), 403
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
     patient = _doctor_patient_access(doctor, patient_id) if doctor else None

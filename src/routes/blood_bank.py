@@ -2,7 +2,7 @@
 مسارات API لبنك الدم
 يشمل: تسجيل المتبرعين، طلبات الدم، الاستجابات، المخزون، الإحصائيات
 """
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, g
 from datetime import datetime, date, timedelta
 from sqlalchemy import or_
 from werkzeug.utils import secure_filename
@@ -282,7 +282,8 @@ def create_request(current_user):
         except (TypeError, ValueError):
             return jsonify({'success': False, 'error': 'رقم المريض غير صالح'}), 400
 
-        if current_user.user_type == 'doctor':
+        role = getattr(g, 'current_role', None) or current_user.user_type
+        if role == 'doctor':
             from src.models.doctor import Doctor
             from src.models.appointment import Appointment
             doctor = Doctor.query.filter_by(user_id=current_user.id).first()

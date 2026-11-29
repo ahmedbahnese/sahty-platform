@@ -2,7 +2,7 @@
 مسارات API لنظام المواعيد.
 يشمل: الحجز، التعديل، الإلغاء، موافقة الطبيب، الإشعارات.
 """
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, g
 from datetime import datetime, date, timedelta
 from src.models.user import db, User
 from src.models.patient import Patient
@@ -78,12 +78,13 @@ def list_appointments(current_user):
     status_filter = request.args.get('status')
     upcoming_only = request.args.get('upcoming') == '1'
 
-    if current_user.user_type == 'patient':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if not patient:
             return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
         query = Appointment.query.filter_by(patient_id=patient.id)
-    elif current_user.user_type == 'doctor':
+    elif role == 'doctor':
         doctor = Doctor.query.filter_by(user_id=current_user.id).first()
         if not doctor:
             return jsonify({'message': 'لم يتم العثور على ملف الطبيب'}), 404
@@ -115,12 +116,13 @@ def list_appointments(current_user):
 def get_stats(current_user):
     now = datetime.utcnow()
 
-    if current_user.user_type == 'patient':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if not patient:
             return jsonify({'upcoming': 0, 'completed': 0, 'cancelled': 0}), 200
         base = Appointment.query.filter_by(patient_id=patient.id)
-    elif current_user.user_type == 'doctor':
+    elif role == 'doctor':
         doctor = Doctor.query.filter_by(user_id=current_user.id).first()
         if not doctor:
             return jsonify({'upcoming': 0, 'completed': 0, 'pending': 0}), 200
@@ -392,7 +394,8 @@ def cancel_appointment(current_user, appt_id):
 @appointment_bp.route('/<int:appt_id>/confirm', methods=['POST'])
 @token_required
 def confirm_appointment(current_user, appt_id):
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'message': 'فقط الأطباء يمكنهم تأكيد المواعيد'}), 403
 
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
@@ -429,7 +432,8 @@ def confirm_appointment(current_user, appt_id):
 @appointment_bp.route('/<int:appt_id>/complete', methods=['POST'])
 @token_required
 def complete_appointment(current_user, appt_id):
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'message': 'فقط الأطباء يمكنهم إتمام المواعيد'}), 403
 
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()

@@ -284,7 +284,8 @@ def create_lab_request(current_user):
         data = request.form.to_dict()
 
     # تحديد المريض
-    if current_user.user_type == 'patient':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if not patient:
             return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
@@ -383,7 +384,8 @@ def create_lab_request(current_user):
 
 def _owned_request(current_user, model, req_id):
     item = model.query.get_or_404(req_id)
-    if current_user.user_type == 'patient':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if not patient or item.patient_id != patient.id:
             return None
@@ -443,7 +445,8 @@ def delete_lab_request(current_user, req_id):
 @token_required
 def list_lab_requests(current_user):
     """قائمة الطلبات — بحسب دور المستخدم."""
-    if current_user.user_type == 'patient':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if not patient:
             return jsonify([]), 200
@@ -474,7 +477,8 @@ def get_lab_request(current_user, req_id):
 @token_required
 def approve_lab_request(current_user, req_id):
     """اعتماد طلب التحليل — للمختبر أو المسؤول."""
-    if current_user.user_type not in ('admin', 'super_admin', 'laboratory', 'lab'):
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role not in ('admin', 'super_admin', 'laboratory', 'lab'):
         return jsonify({'message': 'غير مصرح لك بالاعتماد'}), 403
     lab_req = LabRequest.query.get_or_404(req_id)
     if lab_req.status != 'requested':
@@ -502,7 +506,8 @@ def approve_lab_request(current_user, req_id):
 @token_required
 def reject_lab_request(current_user, req_id):
     """رفض طلب التحليل."""
-    if current_user.user_type not in ('admin', 'super_admin', 'laboratory', 'lab'):
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role not in ('admin', 'super_admin', 'laboratory', 'lab'):
         return jsonify({'message': 'غير مصرح لك بالرفض'}), 403
     lab_req = LabRequest.query.get_or_404(req_id)
     if lab_req.status not in ('requested',):
@@ -632,7 +637,8 @@ def create_radiology_request(current_user):
     else:
         data = request.form.to_dict()
 
-    if current_user.user_type == 'patient':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if not patient:
             return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
@@ -759,7 +765,8 @@ def delete_radiology_request(current_user, req_id):
 @lab_radiology_bp.route('/radiology-requests', methods=['GET'])
 @token_required
 def list_radiology_requests(current_user):
-    if current_user.user_type == 'patient':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if not patient:
             return jsonify([]), 200
@@ -789,7 +796,8 @@ def get_radiology_request(current_user, req_id):
 @lab_radiology_bp.route('/radiology-requests/<int:req_id>/reject', methods=['PUT'])
 @token_required
 def reject_radiology_request(current_user, req_id):
-    if current_user.user_type not in ('admin', 'super_admin', 'radiology_center'):
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role not in ('admin', 'super_admin', 'radiology_center'):
         return jsonify({'message': 'غير مصرح لك بالرفض'}), 403
     rad_req = RadiologyRequest.query.get_or_404(req_id)
     if rad_req.status != 'requested':

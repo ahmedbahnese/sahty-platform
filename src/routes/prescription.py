@@ -87,7 +87,8 @@ def list_prescriptions(current_user):
 @prescription_bp.route('', methods=['POST'])
 @token_required
 def create_prescription(current_user):
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'message': 'فقط الأطباء يمكنهم إنشاء وصفات'}), 403
 
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
@@ -174,13 +175,14 @@ def create_prescription(current_user):
 @token_required
 def get_prescription(current_user, rx_id):
     rx = Prescription.query.get_or_404(rx_id)
+    role = getattr(g, 'current_role', None) or current_user.user_type
 
     patient  = Patient.query.filter_by(user_id=current_user.id).first()
     doctor   = Doctor.query.filter_by(user_id=current_user.id).first()
     is_owner = (
         (patient and rx.patient_id == patient.id) or
         (doctor  and rx.doctor_id  == doctor.id)  or
-        (current_user.user_type == 'pharmacy' and rx.pharmacy_user_id == current_user.id) or
+        (role == 'pharmacy' and rx.pharmacy_user_id == current_user.id) or
         current_user.user_type in ('admin', 'super_admin')
     )
     if not is_owner:
@@ -260,8 +262,9 @@ def send_to_pharmacy(current_user, rx_id):
 @token_required
 def dispense_prescription(current_user, rx_id):
     rx = Prescription.query.get_or_404(rx_id)
+    role = getattr(g, 'current_role', None) or current_user.user_type
 
-    is_pharmacy = current_user.user_type == 'pharmacy' and rx.pharmacy_user_id == current_user.id
+    is_pharmacy = role == 'pharmacy' and rx.pharmacy_user_id == current_user.id
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
     is_doctor = doctor and rx.doctor_id == doctor.id
 
@@ -300,7 +303,8 @@ def dispense_prescription(current_user, rx_id):
 @prescription_bp.route('/<int:rx_id>/cancel', methods=['POST'])
 @token_required
 def cancel_prescription(current_user, rx_id):
-    if current_user.user_type != 'doctor':
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
         return jsonify({'message': 'فقط الطبيب يمكنه إلغاء الوصفة'}), 403
 
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()

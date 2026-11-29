@@ -34,8 +34,13 @@ PROVIDERS = {
     'groq': {
         'base_url': 'https://api.groq.com/openai/v1',
         'key_env': 'GROQ_API_KEY',
-        'chat_model': 'llama-3.3-70b-versatile',
-        'vision_model': 'meta-llama/llama-4-scout-17b-16e-instruct',
+        # Groq shut down llama-3.3-70b-versatile on 2026-08-16 (every call 404s).
+        # Replacement is Groq's own recommendation: openai/gpt-oss-120b (production,
+        # free tier 30 RPM / 1,000 RPD). The old vision model llama-4-scout was
+        # shut down 2026-07-17 too; its replacement qwen/qwen3.6-27b is a preview
+        # model — Gemini stays the primary vision model, Groq vision is fallback only.
+        'chat_model': 'openai/gpt-oss-120b',
+        'vision_model': 'qwen/qwen3.6-27b',
         'voice_model': 'whisper-large-v3-turbo',
     },
     'openai': {
@@ -735,4 +740,5 @@ class AIService:
             }
         except Exception as e:
             return _failure_dict(e)
+
 
