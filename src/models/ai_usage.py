@@ -15,6 +15,7 @@ class AIDailyUsage(db.Model):
     chat_count = db.Column(db.Integer, nullable=False, default=0)
     image_count = db.Column(db.Integer, nullable=False, default=0)
     symptom_count = db.Column(db.Integer, nullable=False, default=0)
+    mental_count = db.Column(db.Integer, nullable=False, default=0)
 
     __table_args__ = (
         db.UniqueConstraint("user_id", "usage_date", name="uq_ai_usage_user_date"),

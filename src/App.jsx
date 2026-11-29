@@ -36,6 +36,8 @@ const HealthcareDirectoryPage = lazy(() => import('./pages/HealthcareDirectoryPa
 const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage'))
 const NursingDashboardPage = lazy(() => import('./pages/NursingDashboardPage'))
 const ConsultationsPage = lazy(() => import('./pages/ConsultationsPage'))
+const MentalHealthPage = lazy(() => import('./pages/MentalHealthPage'))
+const MentalHealthChatPage = lazy(() => import('./pages/MentalHealthChatPage'))
 const DoctorPatientsPage = lazy(() => import('./pages/DoctorPatientsPage'))
 import InstallPrompt from './components/InstallPrompt'
 import FloatingAIChat from './components/FloatingAIChat'
@@ -116,6 +118,8 @@ function AppContent() {
           <Route path="/hospitals" element={<HealthcareDirectoryPage />} />
           <Route path="/directory" element={<HealthcareDirectoryPage />} />
           <Route path="/ai-assistant" element={<AIAssistantPage />} />
+          <Route path="/mental-health" element={<MentalHealthPage />} />
+          <Route path="/mental-health/chat" element={<ProtectedRoute><MentalHealthChatPage /></ProtectedRoute>} />
           <Route path="/consultations" element={<ProtectedRoute><ConsultationsPage /></ProtectedRoute>} />
           <Route path="/consultations/:id" element={<ProtectedRoute><ConsultationsPage /></ProtectedRoute>} />
           <Route path="/doctor/patients" element={<RoleRoute roles={['doctor']}><DoctorPatientsPage /></RoleRoute>} />

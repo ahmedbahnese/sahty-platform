@@ -15,6 +15,7 @@ from src.models.medication import Medication, MedicationLog
 from src.models.medical_record import (
     Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory)
 from src.models.user import db
+from sqlalchemy import text
 from src.models.ai_usage import AIDailyUsage
 from src.services.ai_service import AIService
 
@@ -44,13 +45,13 @@ def _map_provider_limit_to_429(response):
 # الحصة اليومية المجانية للذكاء الاصطناعي
 # مجانية بالكامل للمستخدم، وتتجدد كل يوم في منتصف الليل
 # بتوقيت القاهرة. الحدود: 20 رسالة شات + 5 تحليل صور +
-# 10 فحص أعراض يومياً لكل مستخدم (والضيوف بنفس الحدود
+# 10 فحص أعراض + 100 رسالة دعم نفسي يومياً لكل مستخدم (والضيوف بنفس الحدود
 # حسب عنوان IP). لا تُحتسب المحاولات الفاشلة.
 # ────────────────────────────────────────────────────
 CAIRO_TZ = ZoneInfo('Africa/Cairo')
 
-AI_DAILY_LIMITS = {'chat': 20, 'image': 5, 'symptom': 10}
-AI_BUCKET_LABELS = {'chat': 'رسائل الشات', 'image': 'تحليل الصور', 'symptom': 'فحص الأعراض'}
+AI_DAILY_LIMITS = {'chat': 20, 'image': 5, 'symptom': 10, 'mental': 100}
+AI_BUCKET_LABELS = {'chat': 'رسائل الشات', 'image': 'تحليل الصور', 'symptom': 'فحص الأعراض', 'mental': 'رسائل الدعم النفسي'}
 
 
 def _cairo_today():
@@ -84,6 +85,17 @@ def _get_or_create_usage(current_user):
             AIDailyUsage.__table__.create(db.engine, checkfirst=True)
         except Exception:
             pass
+        try:
+            # Migration 0009's column may also be missing on a DB that never
+            # ran Alembic upgrades — add it idempotently before retrying, so
+            # the new mental bucket cannot break the older AI endpoints.
+            db.session.execute(text(
+                "ALTER TABLE ai_daily_usage "
+                "ADD COLUMN IF NOT EXISTS mental_count INTEGER NOT NULL DEFAULT 0"
+            ))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
         row = AIDailyUsage.query.filter_by(usage_date=today, **key).first()
     if row is None:
         row = AIDailyUsage(usage_date=today, **key)
@@ -117,7 +129,7 @@ def _require_quota(current_user, bucket):
             'error': (
                 f"وصلت إلى حدك اليومي المجاني من {AI_BUCKET_LABELS[bucket]} "
                 f"({AI_DAILY_LIMITS[bucket]} يومياً). ستتجدد حصتك في الساعة 12:00 منتصف الليل بتوقيت القاهرة، "
-                f"وباقي خدمات التطبيق (الدليل، الحجوزات، الأدوية) تعمل بدون حدود.",
+                f"وباقي خدمات التطبيق (الدليل، الحجوزات، الأدوية) تعمل بدون حدود."
             ),
             'bucket': bucket,
             'limit': AI_DAILY_LIMITS[bucket],
@@ -292,6 +304,76 @@ def voice_assistant(current_user):
     result = _grounded_chat_response(current_user, data['message'], history)
     if result.get('success'):
         _consume_quota(current_user, 'chat')
+    return jsonify(result)
+
+
+# ────────────────────────────────────────────────────
+# الطبيب النفسي الذكي (دعم نفسي أولي)
+# ────────────────────────────────────────────────────
+# كلمات الأزمة — فحص حتمي على الخادم قبل أي استدعاء للذكاء الاصطناعي
+# وقبل الحصة: رد الأزمة لا يُحجب أبداً بسبب نفاد الحصة ولا يستهلك منها.
+# كل العبارات هنا بصيغة موحّدة (أ/إ/آ → ا، ة → ه، ى → ي، بلا تشكيل).
+_CRISIS_PHRASES = (
+    'انتحار', 'اقتل نفسي', 'اريد ان اموت', 'انهي حياتي',
+    'لا اريد العيش', 'لا اريد ان اعيش', 'اؤذي نفسي', 'ايذاء النفس',
+    'ايذاء نفسي', 'الموت افضل', 'لا قيمه لحياتي', 'انتهي من حياتي',
+    'افكر في الانتحار', 'اريد الانتحار',
+)
+
+
+def _contains_crisis(text):
+    """كشف حتمي لكلمات الخطر في رسالة المستخدم (بعد توحيد الحروف العربية)."""
+    if not text:
+        return False
+    normalized = _normalize_arabic_name(text)
+    return any(phrase in normalized for phrase in _CRISIS_PHRASES)
+
+
+_CRISIS_RESPONSE = (
+    "أنا معك، وما تشعر به مهم ويستحق أن يُسمَع. لو كنت تفكر في إيذاء نفسك الآن، "
+    "اتصل فوراً بالإسعاف على 123 أو بالشرطة على 122، أو تواصل حالاً مع شخص تثق به "
+    "ولا تبقَ وحدك. يمكنك أيضاً حجز موعد مع طبيب نفسي حقيقي — حضورياً أو عن بُعد — "
+    "من صفحة الصحة النفسية. أنت لست وحدك، والمساعدة متاحة."
+)
+
+
+@ai_bp.route('/mental-chat', methods=['POST'])
+@token_required
+def mental_health_chat(current_user):
+    """شات الطبيب النفسي الذكي — دعم نفسي أولي، لا يغني عن طبيب حقيقي.
+
+    تسجيل الدخول مطلوب (الحصة والخصوصية لكل حساب). فحص الأزمة أولاً قبل
+    الحصة: رد الأزمة لا يستهلك من الحصة ولا يُحجب بنفادها.
+    """
+    data = request.get_json()
+    if not data or 'message' not in data:
+        return jsonify({'success': False, 'error': 'الرسالة مطلوبة'}), 400
+
+    message = data['message']
+    history = data.get('history', [])
+    if not isinstance(history, list):
+        history = []
+
+    if _contains_crisis(message):
+        return jsonify({
+            'success': True,
+            'response': _CRISIS_RESPONSE,
+            'crisis_detected': True,
+            'referral_suggested': True,
+            'urgency_level': 'عاجل',
+        })
+
+    quota_error = _require_quota(current_user, 'mental')
+    if quota_error:
+        return quota_error
+    result = get_ai_service().mental_health_chat(
+        message,
+        _build_chat_context(current_user),
+        history=history,
+    )
+    if result.get('success'):
+        _consume_quota(current_user, 'mental')
+    result.setdefault('crisis_detected', False)
     return jsonify(result)
 
 

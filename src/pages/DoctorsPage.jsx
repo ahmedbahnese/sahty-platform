@@ -19,7 +19,7 @@ const SYMPTOM_MAP = [
   { keywords: ['ولادة', 'حمل', 'دورة', 'رحم', 'مبيض', 'نساء', 'أمومة'], specialty: 'طب النساء والتوليد' },
   { keywords: ['كلى', 'بول', 'مثانة', 'تبول', 'حصوة'], specialty: 'طب المسالك البولية' },
   { keywords: ['سكر', 'سكري', 'غدة', 'هرمون', 'درقية', 'إنسولين', 'وزن'], specialty: 'الغدد الصماء والسكري' },
-  { keywords: ['نفس', 'اكتئاب', 'قلق', 'توتر', 'وسواس', 'نفسي'], specialty: 'الطب النفسي' },
+  { keywords: ['نفس', 'اكتئاب', 'قلق', 'توتر', 'وسواس', 'نفسي'], specialty: 'طب نفسي' },
   { keywords: ['أسنان', 'ضرس', 'لثة', 'تسوس', 'فم'], specialty: 'طب الأسنان' },
   { keywords: ['أنف', 'أذن', 'حلق', 'سمع', 'صوت', 'لوزتين', 'جيوب أنفية'], specialty: 'أنف وأذن وحنجرة' },
 ]
@@ -49,7 +49,7 @@ const SPECIALIZATIONS = [
   { name: 'الأمراض الجلدية', icon: Stethoscope },
   { name: 'طب المسالك البولية', icon: Stethoscope },
   { name: 'الغدد الصماء والسكري', icon: Stethoscope },
-  { name: 'الطب النفسي', icon: Brain },
+  { name: 'طب نفسي', icon: Brain },
   { name: 'طب الأسنان', icon: Stethoscope },
   { name: 'أنف وأذن وحنجرة', icon: Stethoscope },
   { name: 'طب عام', icon: Stethoscope },
@@ -64,7 +64,7 @@ export default function DoctorsPage() {
   const [total, setTotal]                     = useState(0)
   const [page, setPage]                       = useState(1)
   const [searchTerm, setSearchTerm]           = useState('')
-  const [selectedSpec, setSelectedSpec]       = useState('')
+  const [selectedSpec, setSelectedSpec]       = useState(() => new URLSearchParams(window.location.search).get('specialization') || '')
   const [selectedCity, setSelectedCity]       = useState('')
   const [telemedicine, setTelemedicine]       = useState(false)
   const [symptoms, setSymptoms]               = useState('')

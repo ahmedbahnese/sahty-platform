@@ -82,6 +82,68 @@ const LINK_COLORS = {
   amber:  'bg-amber-500',
 }
 
+
+const DAYS_AR = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد']
+
+function AvailabilityEditor({ token }) {
+  const [rows, setRows] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/doctors/me', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (cancelled || !data) return
+        // GET /api/doctors/me يرجع {doctor: {..., availability: [...]}}
+        const byDay = {}
+        ;((data.doctor || data).availability || []).forEach(a => { byDay[a.day_of_week] = a })
+        setRows(DAYS_AR.map((_, d) => ({
+          day_of_week: d,
+          start_time: (byDay[d]?.start_time || '09:00').slice(0, 5),
+          end_time: (byDay[d]?.end_time || '17:00').slice(0, 5),
+          is_available: byDay[d] ? !!byDay[d].is_available : false,
+        })))
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [token])
+  const save = async () => {
+    setSaving(true); setMessage('')
+    try {
+      const res = await fetch('/api/doctors/me/availability', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ availability: rows.filter(r => r.is_available).map(r => ({ day_of_week: r.day_of_week, start_time: r.start_time, end_time: r.end_time, is_available: true })) }),
+      })
+      const data = await res.json()
+      setMessage(res.ok ? 'تم حفظ أوقات العمل بنجاح — ستظهر مواعيدك للمرضى' : (data.error || 'تعذر الحفظ'))
+    } catch { setMessage('خطأ في الاتصال بالخادم') } finally { setSaving(false) }
+  }
+  if (!rows) return null
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+      <h3 className="text-lg font-bold text-gray-900">أوقات العمل والمواعيد المتاحة</h3>
+      <p className="mt-1 text-sm text-gray-500">حدد الأيام والأوقات التي تستقبل فيها الحجوزات — تظهر للمرضى في صفحة ملفك.</p>
+      <div className="mt-4 space-y-3">
+        {rows.map((row, i) => (
+          <div key={row.day_of_week} className="flex flex-wrap items-center gap-3 rounded-xl bg-gray-50 px-4 py-3">
+            <label className="flex w-28 items-center gap-2 text-sm font-semibold text-gray-900">
+              <input type="checkbox" checked={row.is_available} onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, is_available: e.target.checked } : r))} />
+              {DAYS_AR[row.day_of_week]}
+            </label>
+            <input type="time" value={row.start_time} disabled={!row.is_available} onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, start_time: e.target.value } : r))} className="rounded-lg border px-2 py-1.5 text-sm disabled:opacity-40" />
+            <span className="text-sm text-gray-400">إلى</span>
+            <input type="time" value={row.end_time} disabled={!row.is_available} onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, end_time: e.target.value } : r))} className="rounded-lg border px-2 py-1.5 text-sm disabled:opacity-40" />
+          </div>
+        ))}
+      </div>
+      <button onClick={save} disabled={saving} className="mt-4 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? 'جارٍ الحفظ...' : 'حفظ أوقات العمل'}</button>
+      {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
+    </div>
+  )
+}
+
 function ProviderDashboard({ user, token }) {
   const [stats, setStats] = useState(null)
   // النافذة العائمة المفتوحة: 'pending' | 'upcoming' | 'completed' | 'accreditation'
@@ -146,6 +208,8 @@ function ProviderDashboard({ user, token }) {
         </div>
         <p className="mt-3 text-xs font-medium text-blue-600/80">اضغط لعرض التفاصيل ←</p>
       </div>
+
+      {user.user_type === 'doctor' && <AvailabilityEditor token={token} />}
 
       {/* نوافذ عائمة — من البيانات المحملة بالفعل، بدون جلب جديد */}
       {openWindow === 'pending' && (

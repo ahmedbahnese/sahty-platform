@@ -185,6 +185,21 @@ def _lab_is_abnormal(test: Dict) -> bool:
     return False
 
 
+_REFERRAL_KEYWORDS = (
+    'طبيب نفسي', 'احجز', 'حجز موعد', 'اريد طبيب', 'اريد كشف',
+    'منذ اسابيع', 'منذ شهور', 'مش قادر انام', 'لا استطيع النوم',
+    'اثر علي عملي', 'اثر علي نومي', 'كل يوم',
+)
+
+
+def _mental_referral_suggested(user_input, response_text):
+    """اقتراح التحويل لطبيب حقيقي: المستخدم يطلبه، أو أعراض مستمرة/مؤثرة على الحياة."""
+    combined = f"{user_input or ''}\n{response_text or ''}"
+    normalized = re.sub(r'[\u064b-\u0652\u0670\u0640]', '', combined)
+    normalized = normalized.translate(str.maketrans({'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ة': 'ه', 'ى': 'ي'}))
+    return any(kw in normalized for kw in _REFERRAL_KEYWORDS)
+
+
 class AIService:
     def __init__(self):
         """تهيئة خدمة الذكاء الاصطناعي (lazy — client created on first use)"""
@@ -478,6 +493,66 @@ class AIService:
             return _failure_dict(
                 e, response='عذراً، حدث خطأ في النظام. يرجى المحاولة مرة أخرى.'
             )
+
+    # ──────────────────────────────────────────────
+    # الطبيب النفسي الذكي (دعم نفسي أولي)
+    # ──────────────────────────────────────────────
+    def mental_health_chat(self, user_input: str, context: Dict = None,
+                           history: List[Dict] = None) -> Dict:
+        """شات دعم نفسي أولي — داعم، غير حاكم، بالعربية واللهجة المصرية.
+
+        ليس تشخيصاً ولا علاجاً: لا تشخيص نهائي أبداً، وتشجيع دائم على
+        التقييم لدى طبيب نفسي حقيقي. لا تُحفظ المحادثات على الخادم —
+        السياق يمرَّر مع كل طلب ويبقى في المتصفح فقط.
+        """
+        try:
+            system_prompt = (
+                "أنت طبيب نفسي ذكي داعم، تتحدث بالعربية وبلهجة مصرية مبسطة عند الحاجة.\n\n"
+                "دورك:\n"
+                "1. الاستماع بتعاطف وبدون أحكام، والتحقق من مشاعر المستخدم.\n"
+                "2. مساعدته على فهم ما يشعر به وربطه بما يمر به في حياته.\n"
+                "3. تقديم أدوات عملية للتعامل مع الضيق: تمارين التنفس، التثبيت في اللحظة "
+                "(grounding)، سجل الأفكار، النوم المنتظم، والروتين اليومي.\n"
+                "4. تشجيعه على طلب الدعم من طبيب نفسي حقيقي، خاصة إذا استمرت الأعراض "
+                "أو أثّرت على النوم أو العمل أو العلاقات.\n\n"
+                "قواعد صارمة:\n"
+                "- لا تعطِ تشخيصاً نهائياً أبداً (لا تقل «أنت مصاب بالاكتئاب» أو أي تشخيص قاطع).\n"
+                "- إن ذكر المستخدم أفكار إيذاء النفس أو الانتحار، وجّهه فوراً للاتصال بالإسعاف (123) "
+                "أو الشرطة (122) أو بشخص يثق به، ولا تبقَ في الحوار العادي.\n"
+                "- كن دافئاً، وقدّم إجابات كافية دون إطالة زائدة.\n"
+                "- إن طلب المستخدم طبيباً حقيقياً أو بدا أنه يحتاج فحصاً، اقترح عليه حجز موعد "
+                "مع طبيب نفسي حقيقي (حضوري أو عن بُعد) ووضّح أن هذه الخطوة الأهم."
+            )
+            messages = [{"role": "system", "content": system_prompt}]
+            if context:
+                ctx = (
+                    f"معلومات المستخدم: عمر={context.get('age', 'غير محدد')}, "
+                    f"جنس={context.get('gender', 'غير محدد')}"
+                )
+                messages.append({"role": "system", "content": ctx})
+            if history:
+                for msg in history[-10:]:
+                    role = msg.get('role')
+                    content = msg.get('content', '')
+                    if role in ('user', 'assistant') and content:
+                        messages.append({"role": role, "content": content})
+            messages.append({"role": "user", "content": user_input})
+
+            assistant_response = self._chat_complete(
+                'chat', messages, max_tokens=1000, temperature=0.7
+            )
+            analysis = self._analyze_assistant_response(assistant_response)
+            referral_suggested = _mental_referral_suggested(user_input, assistant_response)
+            return {
+                'success': True,
+                'response': assistant_response,
+                'crisis_detected': False,
+                'referral_suggested': referral_suggested,
+                'urgency_level': analysis['urgency_level'],
+                'timestamp': datetime.now().isoformat(),
+            }
+        except Exception as e:
+            return _failure_dict(e)
 
     def _analyze_assistant_response(self, response_text: str) -> Dict:
         analysis = {'urgency_level': 'عادي', 'recommended_specialty': None, 'follow_up_needed': False}

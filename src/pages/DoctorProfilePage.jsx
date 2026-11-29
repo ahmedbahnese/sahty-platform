@@ -23,6 +23,7 @@ export default function DoctorProfilePage() {
   const [bookingLoading, setBookingLoading] = useState(false)
   const [bookingForm, setBookingForm] = useState({ reason: '', symptoms: '', appointment_type: 'in_person' })
   const [bookingSuccess, setBookingSuccess] = useState(false)
+  const [confirmedConsultation, setConfirmedConsultation] = useState(null)
   const [confirmedAppointment, setConfirmedAppointment] = useState(null)
   const [error, setError] = useState(null)
   const [slotDays, setSlotDays] = useState(7)
@@ -80,6 +81,27 @@ export default function DoctorProfilePage() {
     if (!isAuthenticated) { navigate('/login'); return }
     if (!selectedSlot) return
     setBookingLoading(true)
+    // الاستشارة عن بُعد لها غرفة فيديو — تُنشأ كاستشارة لا كموعد بلا غرفة
+    if (bookingForm.appointment_type === 'telemedicine') {
+      try {
+        if (!doctor.user_id) throw new Error('لا يمكن طلب استشارة عن بعد لهذا الطبيب')
+        const res = await fetch('/api/consultations', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ doctor_id: doctor.user_id, scheduled_at: selectedSlot.datetime }),
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.message || 'فشل طلب الاستشارة')
+        setConfirmedConsultation(data.consultation)
+        setBookingSuccess(false)
+        setBookingOpen(false)
+      } catch (e) {
+        setError(e.message || 'فشل طلب الاستشارة')
+      } finally {
+        setBookingLoading(false)
+      }
+      return
+    }
     try {
       const res = await fetch('/api/appointments', {
         method: 'POST',
@@ -95,6 +117,7 @@ export default function DoctorProfilePage() {
       const data = await res.json()
       if (res.ok) {
         setConfirmedAppointment(data.appointment)
+        setConfirmedConsultation(null)
         setBookingSuccess(true)
         setBookingOpen(false)
         fetchSlots()
@@ -405,8 +428,22 @@ export default function DoctorProfilePage() {
               ) : (
                 <>
                   <h3 className="text-sm font-bold text-gray-900 mb-3">حجز موعد</h3>
-                  {bookingSuccess ? (
+                  {confirmedConsultation ? (
                     <div className="text-center py-3">
+                      <CheckCircle className="h-10 w-10 text-blue-500 mx-auto mb-2" />
+                      <p className="text-sm font-semibold text-blue-700">تم إرسال طلب الاستشارة عن بُعد!</p>
+                      <div className="mt-3 rounded-xl bg-blue-50 p-3 text-right text-xs text-blue-800">
+                        <p className="font-bold">د. {doctor.first_name} {doctor.last_name}</p>
+                        <p className="mt-1">{formatDate(confirmedConsultation.scheduled_at)} — {new Date(confirmedConsultation.scheduled_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</p>
+                        <p className="mt-1">الحالة: بانتظار تأكيد الطبيب — ستصلك غرفة الفيديو بعد التأكيد</p>
+                      </div>
+                      <button onClick={() => navigate('/consultations')}
+                        className="mt-3 w-full py-2 text-sm text-blue-600 border border-blue-200 rounded-xl hover:bg-blue-50 transition-colors">
+                        عرض استشاراتي
+                      </button>
+                    </div>
+                  ) : bookingSuccess ? (
+                <div className="text-center py-3">
                       <CheckCircle className="h-10 w-10 text-green-500 mx-auto mb-2" />
                       <p className="text-sm font-semibold text-green-700">تم الحجز بنجاح!</p>
                       {confirmedAppointment && (
@@ -515,7 +552,7 @@ export default function DoctorProfilePage() {
                 style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}
               >
                 {bookingLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Calendar className="h-4 w-4" />}
-                {isAuthenticated ? 'تأكيد الحجز' : 'تسجيل الدخول للحجز'}
+                {bookingForm.appointment_type === 'telemedicine' ? 'تأكيد طلب الاستشارة' : (isAuthenticated ? 'تأكيد الحجز' : 'تسجيل الدخول للحجز')}
               </button>
             </div>
           </div>

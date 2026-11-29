@@ -95,9 +95,9 @@ export default function ServicesPage() {
       title: 'برامج الصحة النفسية',
       description: 'جلسات علاج نفسي وبرامج دعم للصحة النفسية والعقلية',
       icon: Heart,
-      features: ['جلسات فردية', 'برامج جماعية', 'متابعة مستمرة', 'سرية تامة'],
-      price: 'من 250 جنيه',
-      duration: '50 دقيقة',
+      features: ['حجز طبيب نفسي حقيقي', 'شات دعم نفسي ذكي', 'تحويل للطبيب عند الحاجة', 'سرية تامة'],
+      price: 'مجاني',
+      duration: 'فوري',
       popular: false
     },
     {
@@ -215,7 +215,7 @@ export default function ServicesPage() {
     } else if (service.title === 'تحليل الصور الطبية بالذكاء الاصطناعي') {
       navigate('/ai-assistant')
     } else if (service.title === 'برامج الصحة النفسية') {
-      navigate('/consultations')
+      navigate('/mental-health')
     } else if (service.title === 'رعاية الأمومة والطفولة') {
       navigate('/family-health')
     }

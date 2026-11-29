@@ -8,6 +8,7 @@ from werkzeug.utils import secure_filename
 from src.models.user import db, User
 from src.models.consultation import Consultation, ConsultationMessage, ConsultationAttachment
 from src.models.notification import Notification
+from src.models.doctor import Doctor
 from src.routes.auth import token_required, role_required
 
 consultation_bp = Blueprint("consultation", __name__, url_prefix="/api/consultations")
@@ -74,7 +75,12 @@ def consultations(current_user):
     if not doctor_id or not data.get("scheduled_at"):
         return jsonify({"message": "الطبيب وموعد الاستشارة مطلوبان"}), 400
     doctor = db.session.get(User, doctor_id)
-    if not doctor or doctor.user_type != "doctor" or not doctor.is_active:
+    if not doctor or not doctor.is_active:
+        return jsonify({"message": "الطبيب غير متاح"}), 400
+    # Registered doctors keep user_type='patient' in the DB (the role lives in
+    # UserRole / the JWT claim) — accept when a Doctor row exists and is active.
+    doctor_profile = Doctor.query.filter_by(user_id=doctor.id).first()
+    if doctor.user_type != "doctor" and not (doctor_profile and doctor_profile.is_active):
         return jsonify({"message": "الطبيب غير متاح"}), 400
     try:
         scheduled_at = datetime.fromisoformat(str(data["scheduled_at"]).replace("Z", "+00:00"))
@@ -149,6 +155,36 @@ def upload_attachment(current_user, consultation_id):
     db.session.add(attachment)
     db.session.commit()
     return jsonify({"attachment": attachment.to_dict()}), 201
+
+
+@consultation_bp.route("/<int:consultation_id>/accept", methods=["PATCH"])
+@token_required
+@role_required("doctor")
+def accept_consultation(current_user, consultation_id):
+    row = db.session.get(Consultation, consultation_id)
+    if not row or row.doctor_id != current_user.id:
+        return jsonify({"message": "الاستشارة غير موجودة أو غير مسندة إليك"}), 404
+    if row.status != "requested":
+        return jsonify({"message": "لا يمكن تأكيد هذه الاستشارة في حالتها الحالية"}), 400
+    row.status = "accepted"
+    _notify(row.patient_id, "تم تأكيد استشارتك", "أكّد الطبيب موعد الاستشارة المرئية.", row.id)
+    db.session.commit()
+    return jsonify({"consultation": row.to_dict()}), 200
+
+
+@consultation_bp.route("/<int:consultation_id>/decline", methods=["PATCH"])
+@token_required
+@role_required("doctor")
+def decline_consultation(current_user, consultation_id):
+    row = db.session.get(Consultation, consultation_id)
+    if not row or row.doctor_id != current_user.id:
+        return jsonify({"message": "الاستشارة غير موجودة أو غير مسندة إليك"}), 404
+    if row.status != "requested":
+        return jsonify({"message": "لا يمكن رفض هذه الاستشارة في حالتها الحالية"}), 400
+    row.status = "declined"
+    _notify(row.patient_id, "تم الاعتذار عن الاستشارة", "اعتذر الطبيب عن موعد الاستشارة المرئية.", row.id)
+    db.session.commit()
+    return jsonify({"consultation": row.to_dict()}), 200
 
 
 @consultation_bp.route("/<int:consultation_id>/complete", methods=["POST"])
