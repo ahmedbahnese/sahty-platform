@@ -21,7 +21,10 @@ import {
   CheckCircle,
   AlertCircle,
   Camera,
-  X
+  X,
+  Save,
+  ShieldAlert,
+  FileCheck
 } from 'lucide-react'
 
 export default function AIAssistantPage() {
@@ -30,26 +33,20 @@ export default function AIAssistantPage() {
   const [inputMessage, setInputMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [isListening, setIsListening] = useState(false)
-  const [aiUsage, setAiUsage] = useState(null)
-
-  const fetchAiUsage = async () => {
-    try {
-      const res = await fetch('/api/ai/usage', {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-      })
-      if (res.ok) {
-        const data = await res.json()
-        if (data.usage) setAiUsage(data.usage)
-      }
-    } catch (e) { /* the quota banner stays hidden if the endpoint is unavailable */ }
-  }
-
-  useEffect(() => { fetchAiUsage() }, [])
-
   const [selectedImage, setSelectedImage] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
   const [symptoms, setSymptoms] = useState([''])
   const [analysisResult, setAnalysisResult] = useState(null)
+  const [docType, setDocType] = useState('general')
+  const [extraction, setExtraction] = useState(null)
+  const [extractionError, setExtractionError] = useState(null)
+  const [nameMatch, setNameMatch] = useState(null)
+  const [docPatientName, setDocPatientName] = useState(null)
+  const [accountName, setAccountName] = useState(null)
+  const [nameAck, setNameAck] = useState(false)
+  const [isExtracting, setIsExtracting] = useState(false)
+  const [isSavingRecord, setIsSavingRecord] = useState(false)
+  const [saveResult, setSaveResult] = useState(null)
   const messagesEndRef = useRef(null)
   const fileInputRef = useRef(null)
 
@@ -64,7 +61,7 @@ export default function AIAssistantPage() {
     {
       id: 2,
       type: 'bot',
-      content: 'يمكنني مساعدتك في:\n• الإجابة على الأسئلة الطبية\n• تحليل الأعراض\n• فحص الصور الطبية\n• تقديم نصائح صحية\n• فحص تفاعل الأدوية',
+      content: 'يمكنني مساعدتك في:\n• الإجابة على الأسئلة الطبية\n• تحليل الأعراض\n• فحص الصور الطبية\n• تقديم نصائح صحية\n• فحص تفاعل الأدوية\n• قراءة تقاريرك الطبية وحفظها في ملفك بعد تأكيدك',
       timestamp: new Date().toISOString()
     }
   ]
@@ -127,11 +124,11 @@ export default function AIAssistantPage() {
         content: data.code === 'ai_daily_limit' ? data.error : (data.response || 'عذراً، لم أتمكن من فهم سؤالك. يرجى المحاولة مرة أخرى.'),
         urgency: data.urgency_level,
         specialty: data.recommended_specialty,
+        recordGrounded: data.record_grounded === true,
         timestamp: new Date().toISOString()
       }
 
       setMessages(prev => [...prev, botMessage])
-      fetchAiUsage()
     } catch (error) {
       console.error('خطأ في إرسال الرسالة:', error)
       const errorMessage = {
@@ -198,13 +195,191 @@ export default function AIAssistantPage() {
     }
   }
 
+  // أقسام المسودة المستخرجة: مسار الحفظ والحقول المطلوبة لكل قسم
+  const RECORD_SECTIONS = [
+    {
+      key: 'lab_tests', title: 'تحاليل مخبرية', endpoint: '/api/medical-record/lab-tests',
+      required: ['test_name'],
+      toBody: (e) => ({
+        test_name: e.test_name,
+        result_value: e.value ?? null,
+        unit: e.unit ?? null,
+        reference_range: e.reference_range ?? null,
+        test_date: e.test_date ?? null,
+        lab_name: e.lab_name ?? null,
+        status: e.abnormal ? 'abnormal' : 'normal',
+        notes: e.notes ?? null,
+      }),
+    },
+    {
+      key: 'medications', title: 'أدوية', endpoint: '/api/medical-record/medications',
+      required: ['name', 'dosage', 'frequency'],
+      toBody: (e) => ({
+        name: e.name,
+        dosage: e.dosage,
+        frequency: e.frequency,
+        start_date: e.start_date ?? null,
+        instructions: [e.prescribing_doctor ? `الطبيب المعالج: ${e.prescribing_doctor}` : null, e.notes ?? null].filter(Boolean).join(' — ') || null,
+      }),
+    },
+    {
+      key: 'diseases', title: 'أمراض وتشخيصات', endpoint: '/api/medical-record/diseases',
+      required: ['name'],
+      toBody: (e) => ({
+        name: e.name,
+        status: e.status ?? 'active',
+        diagnosis_date: e.diagnosis_date ?? null,
+        treating_doctor: e.treating_doctor ?? null,
+        hospital: e.hospital ?? null,
+        notes: e.notes ?? null,
+      }),
+    },
+    {
+      key: 'vaccinations', title: 'تطعيمات', endpoint: '/api/medical-record/vaccinations',
+      required: ['vaccine_name'],
+      toBody: (e) => ({
+        vaccine_name: e.vaccine_name,
+        disease_prevented: e.disease_prevented ?? null,
+        dose_number: e.dose_number ?? 1,
+        date_given: e.date_given ?? null,
+        provider: e.provider ?? null,
+        notes: e.notes ?? null,
+      }),
+    },
+    {
+      key: 'radiology', title: 'أشعة', endpoint: '/api/medical-record/radiology',
+      required: ['scan_type', 'body_part'],
+      toBody: (e) => ({
+        scan_type: e.scan_type,
+        body_part: e.body_part,
+        scan_date: e.scan_date ?? null,
+        facility: e.facility ?? null,
+        findings: e.findings ?? null,
+        impression: e.impression ?? null,
+        recommendation: e.recommendation ?? null,
+        notes: e.notes ?? null,
+      }),
+    },
+    {
+      key: 'allergies', title: 'حساسية', endpoint: '/api/medical-record/allergies',
+      required: ['allergen'],
+      toBody: (e) => ({
+        allergen: e.allergen,
+        severity: e.severity ?? null,
+        reaction: e.reaction ?? null,
+        notes: e.notes ?? null,
+      }),
+    },
+  ]
+
+  const extractionEntries = extraction
+    ? RECORD_SECTIONS.flatMap((section) => (extraction[section.key] || []).map((entry) => ({ section, entry })))
+    : []
+  const extractionSavable = extractionEntries.filter(({ section, entry }) =>
+    section.required.every((f) => entry[f]))
+  // اختلاف الاسم أو غيابه على التقرير يتطلب إقراراً صريحاً قبل الحفظ
+  const nameCheckNeedsAck = nameMatch === false || nameMatch === null
+  const canSaveRecord = extractionSavable.length > 0 && (!nameCheckNeedsAck || nameAck) && !isSavingRecord
+
+  const extractionEntryText = (key, entry) => {
+    switch (key) {
+      case 'lab_tests':
+        return `${entry.test_name}: ${entry.value ?? '—'}${entry.unit ? ` ${entry.unit}` : ''}${entry.reference_range ? ` (المعدل: ${entry.reference_range})` : ''}${entry.test_date ? ` — ${entry.test_date}` : ''}${entry.abnormal ? ' ⚠ خارج المعدل' : ''}`
+      case 'medications':
+        return `${entry.name} — ${entry.dosage ?? '—'} — ${entry.frequency ?? '—'}${entry.start_date ? ` — من ${entry.start_date}` : ''}`
+      case 'diseases':
+        return `${entry.name}${entry.status ? ` (${entry.status})` : ''}${entry.diagnosis_date ? ` — ${entry.diagnosis_date}` : ''}`
+      case 'vaccinations':
+        return `${entry.vaccine_name}${entry.date_given ? ` — ${entry.date_given}` : ''}`
+      case 'radiology':
+        return `${entry.scan_type} — ${entry.body_part}${entry.scan_date ? ` — ${entry.scan_date}` : ''}${entry.impression ? ` — ${entry.impression}` : ''}`
+      case 'allergies':
+        return `${entry.allergen}${entry.severity ? ` (${entry.severity})` : ''}${entry.reaction ? ` — ${entry.reaction}` : ''}`
+      default:
+        return JSON.stringify(entry)
+    }
+  }
+
+  // استخراج مسودة منظمة من المستند — لا يحفظ شيئاً، للمراجعة فقط
+  const handleExtractRecord = async (file) => {
+    if (!file) return
+    setIsExtracting(true)
+    setExtraction(null)
+    setExtractionError(null)
+    setNameMatch(null)
+    setDocPatientName(null)
+    setAccountName(null)
+    setNameAck(false)
+    setSaveResult(null)
+    const formData = new FormData()
+    formData.append('file', file)
+    formData.append('doc_type', docType)
+    try {
+      const response = await fetch('/api/ai/extract-record', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        },
+        body: formData
+      })
+      const data = await response.json()
+      if (data.success && data.extraction) {
+        setExtraction(data.extraction)
+        setNameMatch(data.name_match ?? null)
+        setDocPatientName(data.patient_name_on_document ?? null)
+        setAccountName(data.account_name ?? null)
+      } else {
+        setExtractionError(data.error || 'تعذر استخراج البيانات من المستند')
+      }
+    } catch (error) {
+      console.error('خطأ في استخراج البيانات:', error)
+      setExtractionError('حدث خطأ في استخراج البيانات')
+    } finally {
+      setIsExtracting(false)
+    }
+  }
+
+  // الحفظ يتم فقط بضغطة تأكيد صريحة من المريض — عنصراً عنصراً
+  const handleConfirmSaveRecord = async () => {
+    if (!canSaveRecord) return
+    setIsSavingRecord(true)
+    let saved = 0
+    let skipped = 0
+    let failed = 0
+    for (const { section, entry } of extractionEntries) {
+      if (!section.required.every((f) => entry[f])) {
+        skipped += 1
+        continue
+      }
+      try {
+        const res = await fetch(section.endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+          },
+          body: JSON.stringify(section.toBody(entry))
+        })
+        if (res.ok) saved += 1
+        else failed += 1
+      } catch (e) {
+        failed += 1
+      }
+    }
+    setIsSavingRecord(false)
+    setSaveResult({ saved, skipped, failed })
+    // مسح المسودة بعد الحفظ حتى لا تُرسل مرتين
+    setExtraction(null)
+    setNameAck(false)
+  }
+
   const handleImageAnalysis = async () => {
     if (!selectedImage) return
 
     setIsLoading(true)
     const formData = new FormData()
     formData.append('image', selectedImage)
-    formData.append('image_type', 'general')
+    formData.append('image_type', docType)
 
     try {
       const response = await fetch('/api/ai/analyze-image', {
@@ -217,7 +392,10 @@ export default function AIAssistantPage() {
 
       const data = await response.json()
       setAnalysisResult(data)
-      fetchAiUsage()
+      if (data.success) {
+        // استخراج مسودة منظمة من نفس الصورة لمراجعة المريض وحفظها في ملفه
+        handleExtractRecord(selectedImage)
+      }
     } catch (error) {
       console.error('خطأ في تحليل الصورة:', error)
       alert('حدث خطأ في تحليل الصورة')
@@ -263,7 +441,6 @@ export default function AIAssistantPage() {
 
       const data = await response.json()
       setAnalysisResult(data)
-      fetchAiUsage()
     } catch (error) {
       console.error('خطأ في فحص الأعراض:', error)
       alert('حدث خطأ في فحص الأعراض')
@@ -297,31 +474,6 @@ export default function AIAssistantPage() {
             مساعد ذكي متطور لتقديم الاستشارات الطبية الأولية وتحليل الصور الطبية
           </p>
         </div>
-
-        {/* الحصة اليومية المجانية */}
-        {aiUsage && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-8 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <p className="text-sm font-bold text-gray-800">حصتك اليومية المجانية من الذكاء الاصطناعي</p>
-              <span className="text-xs text-gray-500">تتجدد غداً في منتصف الليل بتوقيت القاهرة</span>
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                { label: 'رسائل الشات', value: aiUsage.chat },
-                { label: 'تحليل الصور', value: aiUsage.image },
-                { label: 'فحص الأعراض', value: aiUsage.symptom },
-              ].map(item => (
-                <div key={item.label} className="bg-gray-50 rounded-xl p-3 text-center">
-                  <p className="text-lg font-bold text-blue-600">{item.value.remaining} / {item.value.limit}</p>
-                  <p className="text-xs text-gray-600 mt-0.5">{item.label} متبقية اليوم</p>
-                  <div className="h-1.5 bg-gray-200 rounded-full mt-2 overflow-hidden">
-                    <div className="h-full bg-blue-500 rounded-full" style={{ width: `${(item.value.remaining / item.value.limit) * 100}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* التبويبات */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-8">
@@ -391,6 +543,11 @@ export default function AIAssistantPage() {
                           {message.specialty && (
                             <div className="mt-1 text-xs text-gray-500">
                               التخصص المقترح: {message.specialty}
+                            </div>
+                          )}
+                          {message.recordGrounded && (
+                            <div className="mt-1 text-xs text-emerald-600 font-medium">
+                              ✓ الإجابات مبنية على ملفك الطبي
                             </div>
                           )}
                           <div className="text-xs opacity-70 mt-1">
@@ -482,6 +639,19 @@ export default function AIAssistantPage() {
                         alt="معاينة الصورة"
                         className="max-w-full max-h-64 mx-auto rounded-lg"
                       />
+                      <div className="flex justify-center items-center gap-2">
+                        <label className="text-sm text-gray-600">نوع المستند:</label>
+                        <select
+                          value={docType}
+                          onChange={(e) => setDocType(e.target.value)}
+                          className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+                        >
+                          <option value="general">مستند عام</option>
+                          <option value="lab">نتيجة تحاليل</option>
+                          <option value="radiology">تقرير أشعة</option>
+                          <option value="prescription">وصفة / روشتة</option>
+                        </select>
+                      </div>
                       <div className="flex justify-center space-x-2 rtl:space-x-reverse">
                         <Button
                           onClick={handleImageAnalysis}
@@ -495,6 +665,11 @@ export default function AIAssistantPage() {
                             setSelectedImage(null)
                             setImagePreview(null)
                             setAnalysisResult(null)
+                            setExtraction(null)
+                            setExtractionError(null)
+                            setNameMatch(null)
+                            setSaveResult(null)
+                            setNameAck(false)
                           }}
                           variant="outline"
                         >
@@ -567,6 +742,139 @@ export default function AIAssistantPage() {
                         </div>
                       )}
                     </div>
+                  </div>
+                )}
+
+                {/* استخراج بيانات للملف الطبي */}
+                {isExtracting && (
+                  <div className="bg-white border border-gray-200 rounded-lg p-4 flex items-center">
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600 ml-2"></div>
+                    <span className="text-gray-700">جاري استخراج البيانات من المستند...</span>
+                  </div>
+                )}
+
+                {extractionError && (
+                  <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">
+                    تعذر استخراج البيانات: {extractionError}
+                  </div>
+                )}
+
+                {extraction && extractionEntries.length === 0 && (
+                  <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-gray-700">
+                    لم أجد بيانات قابلة للحفظ في هذا المستند.
+                  </div>
+                )}
+
+                {extraction && extractionEntries.length > 0 && (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-6">
+                    <h4 className="font-semibold text-emerald-800 mb-2 flex items-center">
+                      <FileCheck className="h-5 w-5 ml-2" />
+                      بيانات مستخرجة من المستند — للمراجعة قبل الحفظ
+                    </h4>
+                    <p className="font-bold text-gray-900 mb-1">تحب تضيف البيانات دي لملفك الطبي؟</p>
+                    <p className="text-sm text-gray-600 mb-4">
+                      لن يُحفظ أي شيء إلا بعد تأكيدك — راجع البيانات أولاً.
+                    </p>
+
+                    {nameMatch === true && (
+                      <div className="bg-green-100 border border-green-200 rounded-lg px-3 py-2 text-sm text-green-800 mb-4">
+                        ✓ الاسم على التقرير يطابق اسمك في الملف{accountName ? ` (${accountName})` : ''}
+                      </div>
+                    )}
+                    {nameMatch === false && (
+                      <div className="bg-red-50 border border-red-300 rounded-lg p-4 mb-4">
+                        <p className="font-bold text-red-800 flex items-center">
+                          <ShieldAlert className="h-5 w-5 ml-2" />
+                          تنبيه: الاسم على التقرير مختلف عن اسمك في الملف
+                        </p>
+                        <p className="text-sm text-red-700 mt-1">
+                          الاسم على التقرير: {docPatientName} — اسمك في الملف: {accountName}
+                        </p>
+                        <label className="flex items-center gap-2 mt-3 text-sm font-medium text-gray-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={nameAck}
+                            onChange={(e) => setNameAck(e.target.checked)}
+                          />
+                          التقرير ده بتاعي رغم اختلاف الاسم
+                        </label>
+                      </div>
+                    )}
+                    {nameMatch === null && (
+                      <div className="bg-yellow-50 border border-yellow-300 rounded-lg p-4 mb-4">
+                        <p className="font-bold text-yellow-800">
+                          مفيش اسم على التقرير — تأكد إنه بتاعك قبل الحفظ
+                        </p>
+                        <label className="flex items-center gap-2 mt-3 text-sm font-medium text-gray-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={nameAck}
+                            onChange={(e) => setNameAck(e.target.checked)}
+                          />
+                          أأكد إن التقرير ده بتاعي
+                        </label>
+                      </div>
+                    )}
+
+                    <div className="space-y-4 mb-4">
+                      {RECORD_SECTIONS.map((section) => {
+                        const items = extraction[section.key] || []
+                        if (items.length === 0) return null
+                        return (
+                          <div key={section.key} className="bg-white p-4 rounded-lg">
+                            <h5 className="font-medium mb-2">{section.title} ({items.length})</h5>
+                            <ul className="list-disc list-inside space-y-1">
+                              {items.map((entry, index) => {
+                                const complete = section.required.every((f) => entry[f])
+                                return (
+                                  <li key={index} className={complete ? 'text-gray-700' : 'text-gray-400'}>
+                                    {extractionEntryText(section.key, entry)}
+                                    {!complete && (
+                                      <span className="text-red-600 text-xs"> — بيانات ناقصة، لن تُحفظ</span>
+                                    )}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    <Button
+                      onClick={handleConfirmSaveRecord}
+                      disabled={!canSaveRecord}
+                      className="bg-emerald-600 hover:bg-emerald-700 w-full"
+                    >
+                      <Save className="h-4 w-4 ml-2" />
+                      {isSavingRecord ? 'جاري الحفظ...' : 'تأكيد وحفظ في ملفي الطبي'}
+                    </Button>
+                    {nameCheckNeedsAck && !nameAck && (
+                      <p className="text-xs text-red-600 mt-2">
+                        أكّد أولاً أن التقرير بتاعك عشان زر الحفظ يشتغل.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {saveResult && (
+                  <div className="bg-green-50 border border-green-200 rounded-lg p-6">
+                    <h4 className="font-semibold text-green-800 mb-2 flex items-center">
+                      <CheckCircle className="h-5 w-5 ml-2" />
+                      تم حفظ {saveResult.saved} عنصر في ملفك الطبي
+                    </h4>
+                    {saveResult.skipped > 0 && (
+                      <p className="text-sm text-gray-600">— {saveResult.skipped} عنصر ناقص البيانات لم يُحفظ.</p>
+                    )}
+                    {saveResult.failed > 0 && (
+                      <p className="text-sm text-red-600">— {saveResult.failed} عنصر فشل حفظه، حاول مرة أخرى.</p>
+                    )}
+                    <a
+                      href="/medical-record"
+                      className="inline-block mt-3 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"
+                    >
+                      عرض ملفي الطبي
+                    </a>
                   </div>
                 )}
 

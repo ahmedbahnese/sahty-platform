@@ -5,6 +5,7 @@
 import os
 import base64
 import json
+import re
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 import openai
@@ -96,6 +97,92 @@ def _failure_dict(exc: BaseException, **extra) -> Dict:
         }
     result.update(extra)
     return result
+
+
+def _parse_strict_json(raw_text):
+    """Parse a model reply that must be JSON only.
+
+    Tolerates ```json fences and stray text around the object; returns None
+    when no JSON object can be decoded. Never raises.
+    """
+    if not raw_text:
+        return None
+    text = raw_text.strip()
+    if text.startswith('```'):
+        lines = text.splitlines()
+        if lines and lines[0].strip().startswith('```'):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == '```':
+            lines = lines[:-1]
+        text = '\n'.join(lines).strip()
+    start = text.find('{')
+    end = text.rfind('}')
+    if start < 0 or end < 0 or end <= start:
+        return None
+    try:
+        parsed = json.loads(text[start:end + 1])
+    except Exception:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+# Sections the extraction may return, and the only keys kept per section.
+_EXTRACTION_SECTIONS = {
+    'lab_tests': {'test_name', 'value', 'unit', 'reference_range', 'test_date',
+                  'lab_name', 'notes', 'abnormal'},
+    'medications': {'name', 'dosage', 'frequency', 'start_date',
+                    'prescribing_doctor', 'notes'},
+    'diseases': {'name', 'status', 'diagnosis_date', 'treating_doctor',
+                 'hospital', 'notes'},
+    'vaccinations': {'vaccine_name', 'disease_prevented', 'dose_number',
+                     'date_given', 'provider', 'notes'},
+    'radiology': {'scan_type', 'body_part', 'scan_date', 'facility',
+                  'findings', 'impression', 'recommendation', 'notes'},
+    'allergies': {'allergen', 'severity', 'reaction', 'notes'},
+}
+
+
+def _sanitize_extraction(parsed: Dict) -> Dict:
+    """Keep only known sections/keys, drop empties, cap list sizes."""
+    extraction = {}
+    name = parsed.get('patient_name_on_document')
+    extraction['patient_name_on_document'] = (
+        name.strip() if isinstance(name, str) and name.strip() else None
+    )
+    for section, allowed in _EXTRACTION_SECTIONS.items():
+        items = parsed.get(section)
+        if not isinstance(items, list):
+            continue
+        clean = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            entry = {k: item.get(k) for k in allowed
+                     if item.get(k) not in (None, '')}
+            if 'abnormal' in allowed and isinstance(item.get('abnormal'), bool):
+                entry['abnormal'] = item['abnormal']
+            if entry:
+                clean.append(entry)
+        if clean:
+            extraction[section] = clean[:30]
+    return extraction
+
+
+def _lab_is_abnormal(test: Dict) -> bool:
+    """True when a lab test is flagged abnormal in the record or its numeric
+    value falls outside a parseable 'low-high' reference range."""
+    status = str(test.get('status') or '').strip().lower()
+    if status in ('abnormal', 'critical'):
+        return True
+    try:
+        value = float(str(test.get('result_value')).strip())
+        rng = str(test.get('reference_range') or '')
+        m = re.search(r'([\d.]+)\s*[-\u2013\u2014]\s*([\d.]+)', rng)
+        if m:
+            return value < float(m.group(1)) or value > float(m.group(2))
+    except Exception:
+        pass
+    return False
 
 
 class AIService:
@@ -313,10 +400,13 @@ class AIService:
     # المساعد الذكي
     # ──────────────────────────────────────────────
     def voice_assistant(self, user_input: str, context: Dict = None,
-                        history: List[Dict] = None) -> Dict:
+                        history: List[Dict] = None,
+                        record_context: str = None) -> Dict:
         """
         المساعد الذكي للاستشارات الطبية مع دعم سياق المحادثة متعددة الأدوار.
         history: قائمة رسائل سابقة بصيغة [{'role': 'user'|'assistant', 'content': '...'}]
+        record_context: نص ملخص من الملف الطبي للمريض نفسه (إن وُجد) — تُبنى
+        الإجابة عليه أولاً مع ذكر التاريخ والمصدر، ولا يُقدَّم تشخيص نهائي.
         """
         try:
             system_prompt = (
@@ -327,10 +417,29 @@ class AIService:
                 "3. توجيه المرضى للتخصص المناسب\n"
                 "4. تقييم مستوى الإلحاح للحالات\n"
                 "5. تقديم معلومات عن الأدوية والعلاجات\n\n"
-                "قواعد: لا تقدم تشخيصاً نهائياً، انصح دائماً بمراجعة طبيب مختص."
+                "قواعد:\n"
+                "- أجب فقط عن الأسئلة الطبية والصحية. إن كان السؤال خارج الطب والصحة، اعتذر في سطر واحد واطلب سؤالاً طبياً بدلاً منه.\n"
+                "- أجب باختصار: إجابة موجزة ومباشرة في سطور قليلة، بدون مقدمات طويلة أو تكرار.\n"
+                "- لا تقدم تشخيصاً نهائياً، انصح دائماً بمراجعة طبيب مختص."
             )
 
             messages = [{"role": "system", "content": system_prompt}]
+
+            if record_context:
+                # الملف الطبي للمريض نفسه فقط — الإجابة تستند إليه أولاً.
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "تعليمات إضافية — الإجابة من الملف الطبي للمريض:\n"
+                        "أجب اعتماداً أولاً على بيانات الملف الطبي المرفقة أدناه.\n"
+                        "اذكر التاريخ والمصدر عند الاستناد إلى قيمة أو تشخيص من الملف "
+                        "(مثال: «حسب تحليلك بتاريخ 2026-03-01»).\n"
+                        "ميّز بوضوح بين ما هو من الملف وما هو معلومات عامة.\n"
+                        "لا تعطِ تشخيصاً نهائياً أبداً، وذكّر دائماً بمراجعة طبيب مختص.\n"
+                        "إذا لم تكن الإجابة موجودة في الملف، قل ذلك صراحة ثم قدّم معلومات عامة.\n\n"
+                        f"{record_context}"
+                    ),
+                })
 
             if context:
                 ctx = (
@@ -352,7 +461,7 @@ class AIService:
             messages.append({"role": "user", "content": user_input})
 
             assistant_response = self._chat_complete(
-                'chat', messages, max_tokens=800, temperature=0.7
+                'chat', messages, max_tokens=500, temperature=0.7
             )
             analysis = self._analyze_assistant_response(assistant_response)
 
@@ -684,6 +793,179 @@ class AIService:
         except Exception as e:
             return _failure_dict(e)
 
+    # ──────────────────────────────────────────────
+    # استخراج بيانات منظمة من مستند طبي (للحفظ في الملف الطبي)
+    # ──────────────────────────────────────────────
+    def extract_record_entries(self, image_data: bytes, doc_type: str = 'general',
+                               patient_info: dict = None) -> dict:
+        """استخراج بيانات منظمة من صورة مستند طبي بصيغة JSON صارمة.
+
+        لا يحفظ شيئاً في قاعدة البيانات — يرجع مسودة للمراجعة فقط.
+        لا يخترع أي قيمة: المفقود يُحذف أو null. اسم المريض كما هو مكتوب
+        في المستند يُرجع في patient_name_on_document (أو null إن لم يوجد).
+        """
+        try:
+            image_base64 = base64.b64encode(image_data).decode('utf-8')
+            system_prompt = (
+                "أنت مساعد استخراج بيانات طبية. مهمتك قراءة المستند الطبي في الصورة "
+                "وإرجاع بيانات منظمة بصيغة JSON فقط — بدون أي نص آخر قبل JSON أو بعده، "
+                "وبدون شرح.\n\n"
+                "القواعد:\n"
+                "- استخرج فقط ما هو مكتوب فعلاً في المستند. لا تخترع أي قيمة أبداً.\n"
+                "- القيمة المفقودة تُحذف من العنصر أو تُترك null — لا تملأها بتخمين.\n"
+                "- التواريخ بصيغة YYYY-MM-DD إن وُجدت، وإلا null.\n"
+                "- أعد فقط الأقسام التي وجدت فيها بيانات؛ احذف الأقسام الفارغة.\n"
+                "- patient_name_on_document: اسم المريض كما هو مكتوب تماماً في المستند، "
+                "أو null إن لم يكن هناك اسم مريض في المستند.\n"
+                "- لقيم التحاليل: إن كان واضحاً أن القيمة خارج المعدل المرجعي أو مميزة "
+                "كغير طبيعية في التقرير ضع \"abnormal\": true وإلا false.\n"
+                "- لأنواع الأشعة استخدم أحد: xray, mri, ct, ultrasound, pet, mammo "
+                "إن أمكن التحديد، وإلا وصفاً قصيراً.\n\n"
+                "الشكل المطلوب:\n"
+                "{\n"
+                '  "patient_name_on_document": "string أو null",\n'
+                '  "lab_tests": [{"test_name": "...", "value": "...", "unit": "...", '
+                '"reference_range": "...", "test_date": "YYYY-MM-DD أو null", '
+                '"lab_name": "...", "notes": "...", "abnormal": true/false}],\n'
+                '  "medications": [{"name": "...", "dosage": "...", "frequency": "...", '
+                '"start_date": "YYYY-MM-DD أو null", "prescribing_doctor": "...", "notes": "..."}],\n'
+                '  "diseases": [{"name": "...", "status": "active/chronic/resolved", '
+                '"diagnosis_date": "YYYY-MM-DD أو null", "treating_doctor": "...", '
+                '"hospital": "...", "notes": "..."}],\n'
+                '  "vaccinations": [{"vaccine_name": "...", "disease_prevented": "...", '
+                '"dose_number": 1, "date_given": "YYYY-MM-DD أو null", "provider": "...", '
+                '"notes": "..."}],\n'
+                '  "radiology": [{"scan_type": "xray/mri/ct/ultrasound/pet/mammo", '
+                '"body_part": "...", "scan_date": "YYYY-MM-DD أو null", "facility": "...", '
+                '"findings": "...", "impression": "...", "recommendation": "...", "notes": "..."}],\n'
+                '  "allergies": [{"allergen": "...", "severity": "mild/moderate/severe", '
+                '"reaction": "...", "notes": "..."}]\n'
+                "}"
+            )
+            user_text = f"استخرج البيانات المنظمة من هذا المستند الطبي (نوعه: {doc_type}) بصيغة JSON فقط."
+            if patient_info:
+                user_text += (
+                    f"\n\nمعلومات المريض (للسياق فقط، لا تستخرجها كبيانات):\n"
+                    f"- العمر: {patient_info.get('age', 'غير محدد')}\n"
+                    f"- الجنس: {patient_info.get('gender', 'غير محدد')}"
+                )
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": [
+                    {"type": "text", "text": user_text},
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+                ]}
+            ]
+            raw_text = self._chat_complete(
+                'vision', messages, max_tokens=2000, temperature=0.2,
+            )
+            parsed = _parse_strict_json(raw_text)
+            if parsed is None:
+                return {
+                    'success': False,
+                    'error': 'تعذر استخراج بيانات منظمة من المستند. حاول بصورة أوضح.',
+                    'timestamp': datetime.now().isoformat(),
+                }
+            return {
+                'success': True,
+                'extraction': _sanitize_extraction(parsed),
+                'doc_type': doc_type,
+                'timestamp': datetime.now().isoformat(),
+            }
+        except Exception as e:
+            return _failure_dict(e)
+
+    # ──────────────────────────────────────────────
+    # تلخيص الملف الطبي لسياق الشات
+    # ──────────────────────────────────────────────
+    def build_record_context(self, summary: Dict) -> str:
+        """ضغط ملخص الملف الطبي (/summary) في نص عربي قصير للشات.
+
+        يستخدم فقط حقولاً مختارة — ولا يتضمن أبداً attachment_data
+        (صور الروشتات والتحاليل) ولا أي مرفقات base64.
+        """
+        if not isinstance(summary, dict):
+            return ''
+        lines = ['الملف الطبي للمريض (للاستناد إليه في الإجابة):']
+        patient = summary.get('patient') or {}
+        if patient.get('blood_type'):
+            lines.append(f"- فصيلة الدم: {patient.get('blood_type')}")
+        diseases = [d for d in (summary.get('diseases') or [])
+                    if str(d.get('status') or 'active') in ('active', 'chronic')]
+        if diseases:
+            lines.append('الأمراض النشطة:')
+            for d in diseases[:10]:
+                bits = [d.get('name')]
+                if d.get('diagnosis_date'):
+                    bits.append(f"من {d.get('diagnosis_date')}")
+                if d.get('treating_doctor'):
+                    bits.append(f"الطبيب: {d.get('treating_doctor')}")
+                lines.append('  • ' + ' — '.join(b for b in bits if b))
+        meds = [m for m in (summary.get('medications') or [])
+                if m.get('is_active') is not False]
+        if meds:
+            lines.append('الأدوية النشطة:')
+            for m in meds[:10]:
+                bits = [m.get('name')]
+                if m.get('dosage'):
+                    bits.append(str(m.get('dosage')))
+                if m.get('frequency'):
+                    bits.append(str(m.get('frequency')))
+                lines.append('  • ' + ' — '.join(b for b in bits if b))
+        allergies = summary.get('allergies') or []
+        if allergies:
+            lines.append('الحساسية:')
+            for a in allergies[:10]:
+                bits = [a.get('allergen')]
+                if a.get('severity'):
+                    bits.append(f"الشدة: {a.get('severity')}")
+                if a.get('reaction'):
+                    bits.append(f"التفاعل: {a.get('reaction')}")
+                lines.append('  • ' + ' — '.join(b for b in bits if b))
+        labs = summary.get('lab_tests') or []
+        if labs:
+            lines.append('أحدث التحاليل:')
+            for t in labs[:5]:
+                bits = [t.get('test_name')]
+                if t.get('result_value') is not None:
+                    val = f"{t.get('result_value')}"
+                    if t.get('unit'):
+                        val += f" {t.get('unit')}"
+                    bits.append(val)
+                if t.get('reference_range'):
+                    bits.append(f"(المعدل: {t.get('reference_range')})")
+                if t.get('test_date'):
+                    bits.append(f"بتاريخ {t.get('test_date')}")
+                if _lab_is_abnormal(t):
+                    bits.append('⚠ خارج المعدل الطبيعي')
+                lines.append('  • ' + ' — '.join(b for b in bits if b))
+        scans = summary.get('radiology') or []
+        if scans:
+            lines.append('أحدث الأشعة:')
+            for r in scans[:3]:
+                bits = [f"{r.get('scan_type') or ''} {r.get('body_part') or ''}".strip()]
+                if r.get('scan_date'):
+                    bits.append(f"بتاريخ {r.get('scan_date')}")
+                if r.get('impression'):
+                    bits.append(f"الانطباع: {str(r.get('impression'))[:120]}")
+                lines.append('  • ' + ' — '.join(b for b in bits if b))
+        vaccines = summary.get('vaccinations') or []
+        if vaccines:
+            lines.append('التطعيمات:')
+            for v in vaccines[:5]:
+                bits = [v.get('vaccine_name')]
+                if v.get('date_given'):
+                    bits.append(f"بتاريخ {v.get('date_given')}")
+                lines.append('  • ' + ' — '.join(b for b in bits if b))
+        history = summary.get('medical_history') or {}
+        if history.get('chronic_conditions'):
+            lines.append(
+                'أمراض مزمنة مسجلة: ' + str(history.get('chronic_conditions'))[:200])
+        if len(lines) == 1:
+            lines.append('الملف فارغ حالياً — لا توجد أمراض أو أدوية أو تحاليل أو تطعيمات مسجلة.')
+        text = '\n'.join(lines)
+        return text if len(text) <= 2500 else text[:2500] + '…'
+
     def symptom_checker_with_followup(self, symptoms: list, patient_info: dict = None,
                                        conversation_history: list = None,
                                        image_data: bytes = None) -> dict:
@@ -699,7 +981,7 @@ class AIService:
                 "قواعد:\n"
                 "- لا تقدم تشخيصاً نهائياً قاطعاً\n"
                 "- اعرض دائماً: 'هذا تقييم أولي — يجب مراجعة طبيب مختص'\n"
-                "- في حالات الطوارئ: وجّه فوراً لاستدعاء الإسعاف (920)\n"
+                "- في حالات الطوارئ: وجّه فوراً لاستدعاء الإسعاف (123)\n"
                 "- اطرح سؤالاً أو سؤالين في نهاية كل رد لتوضيح الصورة"
             )
             messages = [{"role": "system", "content": system_prompt}]

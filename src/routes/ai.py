@@ -7,10 +7,13 @@ from werkzeug.utils import secure_filename
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 import json
+import re
 
 from src.routes.auth import token_required, optional_token
-from src.models.patient import Patient
+from src.models.patient import Patient, Allergy
 from src.models.medication import Medication, MedicationLog
+from src.models.medical_record import (
+    Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory)
 from src.models.user import db
 from src.models.ai_usage import AIDailyUsage
 from src.services.ai_service import AIService
@@ -113,7 +116,7 @@ def _require_quota(current_user, bucket):
             'code': 'ai_daily_limit',
             'error': (
                 f"وصلت إلى حدك اليومي المجاني من {AI_BUCKET_LABELS[bucket]} "
-                f"({AI_DAILY_LIMITS[bucket]} يومياً). تتجدد الحصة غداً في منتصف الليل بتوقيت القاهرة، "
+                f"({AI_DAILY_LIMITS[bucket]} يومياً). ستتجدد حصتك في الساعة 12:00 منتصف الليل بتوقيت القاهرة، "
                 f"وباقي خدمات التطبيق (الدليل، الحجوزات، الأدوية) تعمل بدون حدود.",
             ),
             'bucket': bucket,
@@ -178,6 +181,79 @@ def _build_chat_context(current_user):
     return context
 
 
+_ARABIC_NAME_DIACRITICS = re.compile(r'[\u064b-\u0652\u0670\u0640]')
+_NAME_PREFIXES = ('دكتور', 'د.', 'د', 'أستاذ', 'أ.', 'استاذ')
+
+
+def _normalize_arabic_name(name):
+    """Normalize an Arabic personal name for comparison: unify alef forms
+    (أ/إ/آ → ا) and teh marbuta (ة → ه), strip diacritics/tatweel, drop
+    honorific prefixes, collapse whitespace. Returns '' for empty input."""
+    if not name:
+        return ''
+    s = _ARABIC_NAME_DIACRITICS.sub('', str(name))
+    s = s.translate(str.maketrans({'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ة': 'ه', 'ى': 'ي'}))
+    s = re.sub(r'[^\w\s]', ' ', s, flags=re.UNICODE)
+    parts = s.split()
+    while parts and parts[0] in _NAME_PREFIXES:
+        parts.pop(0)
+    return ' '.join(parts)
+
+
+def _check_name_match(doc_name, account_name):
+    """Compare the name printed on a document with the account holder's name.
+
+    Returns True (match), False (mismatch), or None (unknown — no name on
+    the document). Comparison tolerates minor Arabic spelling variation.
+    """
+    if not doc_name or not str(doc_name).strip():
+        return None
+    return _normalize_arabic_name(doc_name) == _normalize_arabic_name(account_name)
+
+
+def _load_record_summary(patient):
+    """Load the logged-in patient's OWN record — the same queries as
+    medical_record.get_full_summary, with the models imported directly."""
+    history = MedicalHistory.query.filter_by(patient_id=patient.id).first()
+    return {
+        'patient': patient.to_dict(),
+        'diseases': [d.to_dict() for d in Disease.query.filter_by(patient_id=patient.id).order_by(Disease.diagnosis_date.desc()).all()],
+        'surgeries': [s.to_dict() for s in Surgery.query.filter_by(patient_id=patient.id).order_by(Surgery.surgery_date.desc()).all()],
+        'allergies': [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()],
+        'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).order_by(Medication.start_date.desc()).all()],
+        'vaccinations': [v.to_dict() for v in Vaccination.query.filter_by(patient_id=patient.id).order_by(Vaccination.date_given.desc()).all()],
+        'lab_tests': [t.to_dict() for t in LabTest.query.filter_by(patient_id=patient.id).order_by(LabTest.test_date.desc()).all()],
+        'radiology': [r.to_dict() for r in Radiology.query.filter_by(patient_id=patient.id).order_by(Radiology.scan_date.desc()).all()],
+        'medical_history': history.to_dict() if history else None,
+    }
+
+
+def _grounded_chat_response(current_user, message, history):
+    """Chat grounded in the caller's OWN medical record when one exists.
+
+    Returns the service result dict with an added 'record_grounded' flag
+    (True only when a patient row was found and its summary loaded).
+    Guests and users without a patient row get the plain assistant.
+    """
+    record_context = None
+    record_grounded = False
+    if current_user is not None and current_user.user_type == 'patient':
+        patient = Patient.query.filter_by(user_id=current_user.id).first()
+        if patient:
+            record_context = get_ai_service().build_record_context(
+                _load_record_summary(patient))
+            record_grounded = True
+    result = get_ai_service().voice_assistant(
+        message,
+        _build_chat_context(current_user),
+        history=history,
+        record_context=record_context,
+    )
+    if isinstance(result, dict):
+        result['record_grounded'] = record_grounded
+    return result
+
+
 @ai_bp.route('/chat', methods=['POST'])
 @token_required
 def ai_chat(current_user):
@@ -194,11 +270,7 @@ def ai_chat(current_user):
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
-    result = get_ai_service().voice_assistant(
-        data['message'],
-        _build_chat_context(current_user),
-        history=history,
-    )
+    result = _grounded_chat_response(current_user, data['message'], history)
     if result.get('success'):
         _consume_quota(current_user, 'chat')
     return jsonify(result)
@@ -217,11 +289,7 @@ def voice_assistant(current_user):
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
-    result = get_ai_service().voice_assistant(
-        data['message'],
-        _build_chat_context(current_user),
-        history=history,
-    )
+    result = _grounded_chat_response(current_user, data['message'], history)
     if result.get('success'):
         _consume_quota(current_user, 'chat')
     return jsonify(result)
@@ -455,6 +523,57 @@ def analyze_medical_document(current_user):
     result = get_ai_service().analyze_medical_document(file_data, doc_type, patient_info)
     if result.get('success'):
         _consume_quota(current_user, 'image')
+    return jsonify(result)
+
+
+# ────────────────────────────────────────────────────
+# استخراج بيانات منظمة من مستند طبي (مسودة للحفظ في الملف)
+# ────────────────────────────────────────────────────
+@ai_bp.route('/extract-record', methods=['POST'])
+@token_required
+def extract_record(current_user):
+    """
+    استخراج بيانات منظمة من مستند طبي مرفوع كصورة، لمراجعة المريض
+    وحفظها في ملفه بعد تأكيده. لا يحفظ شيئاً في قاعدة البيانات.
+    doc_type: lab | radiology | prescription | general
+    يرجع أيضاً name_match (true/false/null = مطابق/مختلف/لا اسم على المستند)
+    و patient_name_on_document و account_name لفحص اسم المريض قبل الحفظ.
+    """
+    if 'file' not in request.files:
+        return jsonify({'success': False, 'error': 'لم يتم رفع أي ملف'}), 400
+
+    file = request.files['file']
+    if not file.filename or not _allowed(file.filename, ALLOWED_IMAGE_EXTENSIONS):
+        return jsonify({'success': False, 'error': 'نوع الملف غير مدعوم (PNG, JPG, JPEG, WEBP)'}), 400
+
+    file_data = file.read()
+    if len(file_data) > MAX_FILE_SIZE:
+        return jsonify({'success': False, 'error': 'حجم الملف كبير جداً (الحد 20 MB)'}), 400
+
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
+
+    doc_type = request.form.get('doc_type', 'general')
+    if doc_type not in ('lab', 'radiology', 'prescription', 'general'):
+        doc_type = 'general'
+
+    from datetime import date
+    age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+    patient_info = {'age': age, 'gender': patient.gender}
+
+    quota_error = _require_quota(current_user, 'image')
+    if quota_error:
+        return quota_error
+    result = get_ai_service().extract_record_entries(file_data, doc_type, patient_info)
+    if result.get('success'):
+        _consume_quota(current_user, 'image')
+        extraction = result.get('extraction') or {}
+        doc_name = extraction.get('patient_name_on_document')
+        account_name = f"{patient.first_name} {patient.last_name}".strip()
+        result['patient_name_on_document'] = doc_name
+        result['account_name'] = account_name
+        result['name_match'] = _check_name_match(doc_name, account_name)
     return jsonify(result)
 
 
