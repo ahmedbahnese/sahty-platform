@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { lazy, Suspense, useState } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import Navbar from './components/Navbar'
@@ -91,11 +91,15 @@ function getDashboardPath(user) {
 function AppContent() {
   const [splash, setSplash] = useState(true)
   const { isAuthenticated } = useAuth()
+  const location = useLocation()
+
+  // صفحة الإدارة بلا شريط عام — لا حاجة لحشوة الشريط الجانبي (w-72) هناك
+  const isAdminPage = location.pathname === '/admin' || location.pathname.startsWith('/admin/')
 
   if (splash) return <SplashScreen onDone={() => setSplash(false)} />
 
   return (
-    <div className={`min-h-screen min-w-0 bg-slate-50 ${isAuthenticated ? 'lg:pl-72' : ''}`}>
+    <div className={`min-h-screen min-w-0 bg-slate-50 ${isAuthenticated && !isAdminPage ? 'lg:pl-72' : ''}`}>
       <ConnectivityBanner />
       <Navbar />
       <InstallPrompt />

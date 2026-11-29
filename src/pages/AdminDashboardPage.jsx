@@ -13,6 +13,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell, Legend,
 } from 'recharts'
+import FloatingWindow from '../components/FloatingWindow'
 
 // ─── constants ────────────────────────────────────────────────────────────────
 const PROVIDER_META = {
@@ -52,7 +53,7 @@ function Badge({ status }) {
   )
 }
 
-function StatCard({ label, value, icon: Icon, tone = 'blue', sub }) {
+function StatCard({ label, value, icon: Icon, tone = 'blue', sub, onClick }) {
   const tones = {
     blue:   'bg-blue-50 text-blue-600',
     green:  'bg-emerald-50 text-emerald-600',
@@ -62,15 +63,23 @@ function StatCard({ label, value, icon: Icon, tone = 'blue', sub }) {
     indigo: 'bg-indigo-50 text-indigo-600',
   }
   return (
-    <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+    <div
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } } : undefined}
+      className={`sehaty-interactive rounded-2xl border border-gray-100 bg-white p-5 shadow-sm ${onClick ? 'cursor-pointer hover:shadow-lg hover:border-blue-200' : ''}`}
+    >
       <div className="flex items-start gap-4">
         <div className={`rounded-xl p-3 ${tones[tone]}`}><Icon className="h-6 w-6" /></div>
         <div className="flex-1 min-w-0">
           <p className="text-sm text-gray-500 truncate">{label}</p>
-          <p className="mt-1 text-2xl font-bold text-gray-900">{value ?? '—'}</p>
+          <p className="mt-1 text-3xl font-bold text-gray-900">{value ?? '—'}</p>
           {sub && <p className="mt-0.5 text-xs text-gray-400">{sub}</p>}
         </div>
+        {onClick && <Eye className="h-4 w-4 shrink-0 text-gray-300" />}
       </div>
+      {onClick && <p className="mt-3 text-xs font-medium text-blue-600/80">اضغط لعرض التفاصيل ←</p>}
     </div>
   )
 }
@@ -117,6 +126,9 @@ function loadErrorMessage(base, res, err) {
 
 // ─── Overview Section ─────────────────────────────────────────────────────────
 function OverviewSection({ stats, loading }) {
+  // النافذة العائمة المفتوحة: 'users' | 'active' | 'pending' | 'approved' | `provider:<key>`
+  const [openWindow, setOpenWindow] = useState(null)
+
   if (loading) return <Skeleton />
 
   const roleData = Object.entries(stats?.users_by_role || {}).map(([k, v]) => ({
@@ -132,16 +144,137 @@ function OverviewSection({ stats, loading }) {
     rejected: v.rejected,
   }))
 
+  const totalApproved = Object.values(stats?.providers || {}).reduce((s,p)=>s+p.approved,0)
+  const activePct = stats?.total_users ? Math.round((stats.active_users || 0) / stats.total_users * 100) : 0
+
+  // محتوى النوافذ العائمة — كلها من بيانات /api/admin/stats المحملة بالفعل
+  const renderWindow = () => {
+    if (!openWindow) return null
+    if (openWindow === 'users') {
+      return (
+        <FloatingWindow title="توزيع المستخدمين حسب الدور" icon={Users} onClose={() => setOpenWindow(null)}>
+          <div className="space-y-2">
+            <p className="text-sm text-gray-500">إجمالي المستخدمين: <span className="font-bold text-gray-900">{stats?.total_users ?? '—'}</span></p>
+            {roleData.length === 0 && <p className="text-sm text-gray-400">لا توجد بيانات بعد.</p>}
+            {roleData.map(d => (
+              <div key={d.name} className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-2.5">
+                <span className="text-sm font-medium text-gray-700">{d.name}</span>
+                <span className="text-sm font-bold text-gray-900">{d.value}</span>
+              </div>
+            ))}
+          </div>
+        </FloatingWindow>
+      )
+    }
+    if (openWindow === 'active') {
+      return (
+        <FloatingWindow title="الحسابات النشطة" icon={UserCheck} onClose={() => setOpenWindow(null)}>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3">
+              <span className="text-sm font-medium text-emerald-800">حسابات نشطة</span>
+              <span className="text-xl font-bold text-emerald-700">{stats?.active_users ?? '—'}</span>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3">
+              <span className="text-sm font-medium text-gray-700">من إجمالي</span>
+              <span className="text-sm font-bold text-gray-900">{stats?.total_users ?? '—'} ({activePct}٪)</span>
+            </div>
+            <p className="text-xs text-gray-400">الحسابات غير النشطة هي الفرق بين الإجمالي والنشط، وتشمل الحسابات المعطلة من تبويب المستخدمين.</p>
+          </div>
+        </FloatingWindow>
+      )
+    }
+    if (openWindow === 'pending') {
+      return (
+        <FloatingWindow title="طلبات بانتظار الاعتماد" icon={Clock3} onClose={() => setOpenWindow(null)}>
+          <div className="space-y-2">
+            <p className="text-sm text-gray-500">الإجمالي بانتظار الاعتماد: <span className="font-bold text-amber-600">{stats?.pending_approvals ?? '—'}</span></p>
+            {providerData.map(d => (
+              <div key={d.name} className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-2.5">
+                <span className="text-sm font-medium text-gray-700">{d.name}</span>
+                <span className="text-sm font-bold text-amber-600">{d.pending ?? 0}</span>
+              </div>
+            ))}
+            <p className="text-xs text-gray-400">لمراجعة الطلبات انتقل إلى تبويب «اعتماد الجهات».</p>
+          </div>
+        </FloatingWindow>
+      )
+    }
+    if (openWindow === 'approved') {
+      return (
+        <FloatingWindow title="الجهات المعتمدة" icon={ShieldCheck} onClose={() => setOpenWindow(null)}>
+          <div className="space-y-2">
+            <p className="text-sm text-gray-500">إجمالي الجهات المعتمدة: <span className="font-bold text-emerald-600">{totalApproved}</span></p>
+            {providerData.map(d => (
+              <div key={d.name} className="rounded-xl bg-gray-50 px-4 py-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-gray-700">{d.name}</span>
+                  <span className="text-sm font-bold text-emerald-600">{d.approved ?? 0} معتمد</span>
+                </div>
+                <div className="mt-1 flex gap-4 text-xs text-gray-400">
+                  <span>بانتظار: {d.pending ?? 0}</span>
+                  <span>مرفوض: {d.rejected ?? 0}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </FloatingWindow>
+      )
+    }
+    if (openWindow?.startsWith('provider:')) {
+      const key = openWindow.split(':')[1]
+      const meta = PROVIDER_META[key] || {}
+      const p = stats?.providers?.[key] || {}
+      return (
+        <FloatingWindow title={meta.label || key} icon={meta.icon || Building2} onClose={() => setOpenWindow(null)}>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3">
+              <span className="text-sm font-medium text-emerald-800">معتمد</span>
+              <span className="text-xl font-bold text-emerald-700">{p.approved ?? 0}</span>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-amber-50 px-4 py-3">
+              <span className="text-sm font-medium text-amber-800">بانتظار الاعتماد</span>
+              <span className="text-xl font-bold text-amber-700">{p.pending ?? 0}</span>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-red-50 px-4 py-3">
+              <span className="text-sm font-medium text-red-800">مرفوض</span>
+              <span className="text-xl font-bold text-red-700">{p.rejected ?? 0}</span>
+            </div>
+          </div>
+        </FloatingWindow>
+      )
+    }
+    return null
+  }
+
   return (
     <div className="space-y-6">
+      {/* ترويسة متدرجة */}
+      <div className="rounded-2xl bg-gradient-to-l from-blue-700 to-indigo-600 p-6 text-white shadow-md sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-blue-100">لوحة تحكم الإدارة</p>
+            <h2 className="mt-1 text-2xl font-bold">نظرة عامة على حالة المنصة</h2>
+            <p className="mt-1 text-sm text-blue-100">تابع المستخدمين والجهات وطلبات الاعتماد لحظة بلحظة — اضغط أي بطاقة لعرض تفاصيلها.</p>
+          </div>
+          <div className="flex gap-2">
+            <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold backdrop-blur">
+              {stats?.total_users ?? '—'} مستخدم
+            </span>
+            <span className="rounded-full bg-amber-400/90 px-3 py-1.5 text-xs font-bold text-amber-950">
+              {stats?.pending_approvals ?? 0} بانتظار الاعتماد
+            </span>
+          </div>
+        </div>
+      </div>
+
       {/* KPI cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="إجمالي المستخدمين"        value={stats?.total_users}        icon={Users}         tone="blue"   />
-        <StatCard label="الحسابات النشطة"          value={stats?.active_users}       icon={UserCheck}     tone="green"  />
-        <StatCard label="طلبات بانتظار الاعتماد"   value={stats?.pending_approvals}  icon={Clock3}        tone="amber"  />
+        <StatCard label="إجمالي المستخدمين"        value={stats?.total_users}        icon={Users}         tone="blue"   onClick={() => setOpenWindow('users')} />
+        <StatCard label="الحسابات النشطة"          value={stats?.active_users}       icon={UserCheck}     tone="green"  onClick={() => setOpenWindow('active')} />
+        <StatCard label="طلبات بانتظار الاعتماد"   value={stats?.pending_approvals}  icon={Clock3}        tone="amber"  onClick={() => setOpenWindow('pending')} />
         <StatCard label="إجمالي الجهات المعتمدة"
-          value={Object.values(stats?.providers || {}).reduce((s,p)=>s+p.approved,0)}
-          icon={ShieldCheck} tone="purple" />
+          value={totalApproved}
+          icon={ShieldCheck} tone="purple" onClick={() => setOpenWindow('approved')} />
       </div>
 
       {/* Provider breakdown cards */}
@@ -150,12 +283,20 @@ function OverviewSection({ stats, loading }) {
           const p = stats?.providers?.[key] || {}
           const Icon = meta.icon
           return (
-            <div key={key} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+            <div
+              key={key}
+              onClick={() => setOpenWindow(`provider:${key}`)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenWindow(`provider:${key}`) } }}
+              className="sehaty-interactive cursor-pointer rounded-2xl border border-gray-100 bg-white p-4 shadow-sm hover:shadow-lg hover:border-blue-200"
+            >
               <div className="flex items-center gap-2 mb-3">
                 <div className={`rounded-lg p-2 bg-${meta.color}-50`}>
                   <Icon className={`h-4 w-4 text-${meta.color}-600`} />
                 </div>
                 <span className="text-sm font-semibold text-gray-700">{meta.label}</span>
+                <Eye className="mr-auto h-4 w-4 text-gray-300" />
               </div>
               <div className="space-y-1 text-sm">
                 <div className="flex justify-between"><span className="text-gray-500">معتمد</span><span className="font-bold text-emerald-600">{p.approved ?? 0}</span></div>
@@ -169,7 +310,7 @@ function OverviewSection({ stats, loading }) {
 
       {/* Charts */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+        <div className="sehaty-interactive rounded-2xl border border-gray-100 bg-white p-6 shadow-sm hover:shadow-md">
           <h3 className="mb-4 text-base font-bold text-gray-900">توزيع المستخدمين حسب الدور</h3>
           <ResponsiveContainer width="100%" height={220}>
             <PieChart>
@@ -181,7 +322,7 @@ function OverviewSection({ stats, loading }) {
           </ResponsiveContainer>
         </div>
 
-        <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+        <div className="sehaty-interactive rounded-2xl border border-gray-100 bg-white p-6 shadow-sm hover:shadow-md">
           <h3 className="mb-4 text-base font-bold text-gray-900">حالة طلبات الجهات الطبية</h3>
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={providerData} margin={{top:0,right:0,left:-20,bottom:0}}>
@@ -197,6 +338,8 @@ function OverviewSection({ stats, loading }) {
           </ResponsiveContainer>
         </div>
       </div>
+
+      {renderWindow()}
     </div>
   )
 }
@@ -209,6 +352,7 @@ function ApprovalsSection({ headers, onMessage }) {
   const [loading, setLoading]           = useState(true)
   const [search, setSearch]             = useState('')
   const [reviewNote, setReviewNote]     = useState({})
+  const [detailProvider, setDetailProvider] = useState(null)
 
   const [loadError, setLoadError] = useState(null)
 
@@ -315,7 +459,14 @@ function ApprovalsSection({ headers, onMessage }) {
           const meta = PROVIDER_META[provider.provider_type] || {}
           const Icon = meta.icon || Building2
           return (
-            <div key={provider.id} className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <div
+              key={provider.id}
+              onClick={(e) => { if (e.target.closest('button, textarea, input, select, a')) return; setDetailProvider(provider) }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button, textarea, input, select, a')) { e.preventDefault(); setDetailProvider(provider) } }}
+              className="sehaty-interactive cursor-pointer rounded-2xl border border-gray-100 bg-white p-5 shadow-sm hover:shadow-lg hover:border-blue-200"
+            >
               <div className="flex flex-col gap-4 md:flex-row md:items-start">
                 {/* Info */}
                 <div className="flex flex-1 items-start gap-4">
@@ -375,6 +526,61 @@ function ApprovalsSection({ headers, onMessage }) {
           )
         })}
       </div>
+
+      {/* نافذة عائمة بتفاصيل الجهة — نفس إجراءات الاعتماد */}
+      {detailProvider && (() => {
+        const meta = PROVIDER_META[detailProvider.provider_type] || {}
+        const Icon = meta.icon || Building2
+        const isPending = detailProvider.status === 'pending'
+        return (
+          <FloatingWindow
+            title={detailProvider.legal_name}
+            icon={Icon}
+            onClose={() => setDetailProvider(null)}
+            footer={isPending ? (
+              <div className="space-y-2">
+                <textarea
+                  rows={2}
+                  placeholder="ملاحظة للجهة (اختياري)..."
+                  value={reviewNote[detailProvider.id] || ''}
+                  onChange={e => setReviewNote(prev => ({ ...prev, [detailProvider.id]: e.target.value }))}
+                  className="w-full rounded-lg border border-gray-200 p-2 text-sm resize-none outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                />
+                <div className="flex gap-2">
+                  <Button className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" size="sm" onClick={() => { review(detailProvider.id, 'approved'); setDetailProvider(null) }}>
+                    <CheckCircle2 className="ml-1 h-4 w-4" /> اعتماد
+                  </Button>
+                  <Button className="flex-1" variant="outline" size="sm" onClick={() => { review(detailProvider.id, 'rejected'); setDetailProvider(null) }}>
+                    <XCircle className="ml-1 h-4 w-4 text-red-500" /> رفض
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => { review(detailProvider.id, 'more_information'); setDetailProvider(null) }}>
+                    استكمال المعلومات
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          >
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge status={detailProvider.status} />
+                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{meta.label}</span>
+              </div>
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">رقم الترخيص</dt><dd className="font-semibold text-gray-900">{detailProvider.license_number || '—'}</dd></div>
+                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المدينة</dt><dd className="font-semibold text-gray-900">{detailProvider.city || '—'}</dd></div>
+                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">البريد الإلكتروني</dt><dd className="font-semibold text-gray-900 break-all">{detailProvider.user?.email || '—'}</dd></div>
+                {detailProvider.phone && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الهاتف</dt><dd className="font-semibold text-gray-900" dir="ltr">{detailProvider.phone}</dd></div>}
+                {detailProvider.reviewed_at && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">تمت المراجعة</dt><dd className="font-semibold text-gray-900">{new Date(detailProvider.reviewed_at).toLocaleDateString('ar-EG')}</dd></div>}
+              </dl>
+              {detailProvider.review_note && (
+                <p className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
+                  <span className="font-medium">ملاحظة الاعتماد:</span> {detailProvider.review_note}
+                </p>
+              )}
+            </div>
+          </FloatingWindow>
+        )
+      })()}
     </div>
   )
 }
@@ -533,6 +739,7 @@ function UsersSection({ headers, onMessage }) {
 function AuditSection({ headers }) {
   const [logs, setLogs]       = useState([])
   const [loading, setLoading] = useState(true)
+  const [detailLog, setDetailLog] = useState(null)
 
   useEffect(() => {
     const load = async () => {
@@ -570,7 +777,14 @@ function AuditSection({ headers }) {
       ) : (
         <div className="divide-y divide-gray-50">
           {logs.map(log => (
-            <div key={log.id} className="flex items-start gap-4 px-6 py-4 hover:bg-gray-50/50">
+            <div
+              key={log.id}
+              onClick={() => setDetailLog(log)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailLog(log) } }}
+              className="sehaty-interactive flex cursor-pointer items-start gap-4 px-6 py-4 hover:bg-gray-50/50"
+            >
               <span className="text-xl shrink-0 mt-0.5">{ACTION_ICON[log.action] || '📌'}</span>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-gray-900">{log.description}</p>
@@ -582,6 +796,28 @@ function AuditSection({ headers }) {
             </div>
           ))}
         </div>
+      )}
+      {detailLog && (
+        <FloatingWindow title="تفاصيل الإجراء" icon={FileText} onClose={() => setDetailLog(null)}>
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-gray-900">{detailLog.description}</p>
+            <dl className="space-y-2 text-sm">
+              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الإجراء</dt><dd className="font-semibold text-gray-900">{detailLog.action}</dd></div>
+              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المستخدم</dt><dd className="font-semibold text-gray-900 break-all">{detailLog.user_email || '—'}</dd></div>
+              {detailLog.resource && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المورد</dt><dd className="font-semibold text-gray-900">{detailLog.resource}{detailLog.resource_id ? ` #${detailLog.resource_id}` : ''}</dd></div>}
+              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الوقت</dt><dd className="font-semibold text-gray-900">{detailLog.created_at ? new Date(detailLog.created_at).toLocaleString('ar-EG') : '—'}</dd></div>
+              {detailLog.ip_address && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">عنوان IP</dt><dd className="font-semibold text-gray-900" dir="ltr">{detailLog.ip_address}</dd></div>}
+              {typeof detailLog.success === 'boolean' && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">النتيجة</dt><dd className={`font-semibold ${detailLog.success ? 'text-emerald-600' : 'text-red-600'}`}>{detailLog.success ? 'ناجح' : 'فاشل'}</dd></div>}
+              {detailLog.error_message && <div className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{detailLog.error_message}</div>}
+            </dl>
+            {(detailLog.old_values || detailLog.new_values) && (
+              <div className="space-y-2">
+                {detailLog.old_values && <div><p className="mb-1 text-xs font-semibold text-gray-500">القيم السابقة</p><pre className="max-h-32 overflow-auto rounded-xl bg-gray-50 p-3 text-xs text-gray-700" dir="ltr">{JSON.stringify(detailLog.old_values, null, 2)}</pre></div>}
+                {detailLog.new_values && <div><p className="mb-1 text-xs font-semibold text-gray-500">القيم الجديدة</p><pre className="max-h-32 overflow-auto rounded-xl bg-gray-50 p-3 text-xs text-gray-700" dir="ltr">{JSON.stringify(detailLog.new_values, null, 2)}</pre></div>}
+              </div>
+            )}
+          </div>
+        </FloatingWindow>
       )}
     </div>
   )
@@ -639,7 +875,7 @@ export default function AdminDashboardPage() {
   return (
     <div className="min-h-screen bg-gray-50 flex" dir="rtl">
       {/* ── Sidebar ── */}
-      <aside className="hidden md:flex w-64 flex-col shrink-0 border-l border-gray-200 bg-white">
+      <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-64 shrink-0 flex-col self-start border-l border-gray-200 bg-white md:flex">
         {/* Logo */}
         <div className="flex items-center gap-3 border-b border-gray-100 px-5 py-5">
           <div className="rounded-xl bg-blue-600 p-2">
@@ -708,7 +944,7 @@ export default function AdminDashboardPage() {
       {/* ── Main content ── */}
       <main className="flex-1 min-w-0 overflow-auto pb-20 md:pb-0">
         {/* Header */}
-        <div className="sticky top-0 z-10 border-b border-gray-200 bg-white/90 backdrop-blur px-6 py-4">
+        <div className="sticky top-0 z-10 border-b border-gray-200 bg-white/85 px-6 py-4 shadow-sm backdrop-blur-md">
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-xl font-bold text-gray-900">

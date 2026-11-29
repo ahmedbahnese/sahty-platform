@@ -50,6 +50,10 @@ export default function Navbar() {
   const [roleMessage, setRoleMessage] = useState(null)
   const location = useLocation()
 
+  // صفحة الإدارة لها شريطها الجانبي وشريطها السفلي الخاصان بها —
+  // إخفاء الشريط العام هنا يمنع ازدواج الشريطين على /admin.
+  const isAdminPage = location.pathname === '/admin' || location.pathname.startsWith('/admin/')
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode)
     localStorage.setItem('sahty-theme', darkMode ? 'dark' : 'light')
@@ -360,20 +364,22 @@ export default function Navbar() {
               className={`rounded-xl p-2 transition-colors ${pwaInstalled ? 'text-emerald-600 hover:bg-emerald-50' : 'text-gray-600 hover:bg-gray-100'}`}>
               {pwaInstalled ? <Check className="h-5 w-5" /> : <Download className="h-5 w-5" />}
             </button>
-            <button
-              type="button"
-              className="p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition-colors"
-              onClick={() => setIsOpen(!isOpen)}
-              aria-label={isOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
-              aria-expanded={isOpen}
-            >
-              {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
+            {!isAdminPage && (
+              <button
+                type="button"
+                className="p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition-colors"
+                onClick={() => setIsOpen(!isOpen)}
+                aria-label={isOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
+                aria-expanded={isOpen}
+              >
+                {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-       {isAuthenticated && <RoleSidebar open={isOpen} onClose={() => setIsOpen(false)} />}
+       {isAuthenticated && !isAdminPage && <RoleSidebar open={isOpen} onClose={() => setIsOpen(false)} />}
 
        {/* Public mobile navigation remains available when no account is active. */}
        {!isAuthenticated && isOpen && (
@@ -407,7 +413,8 @@ export default function Navbar() {
          </div>
        )}
 
-       {/* App-style bottom navigation on small screens */}
+       {/* App-style bottom navigation on small screens — مخفي في /admin لأن صفحة الإدارة لها شريطها السفلي الخاص */}
+       {!isAdminPage && (
        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/95 px-4 pb-[max(.55rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_30px_rgba(15,36,68,.08)] backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-950/95">
          <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
            {(isAuthenticated ? [
@@ -423,6 +430,7 @@ export default function Navbar() {
            ]).map(({ path, label, icon: Icon }) => <Link key={path} to={path} className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition ${isActive(path) || (path === '/dashboard' && location.pathname === '/') ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300' : 'text-slate-400 hover:bg-slate-50 dark:text-slate-500 dark:hover:bg-slate-900'}`}><Icon className="h-5 w-5" /><span>{label}</span></Link>)}
          </div>
        </div>
+       )}
 
       {roleFormOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4" dir="rtl">
