@@ -50,6 +50,11 @@ const PREP_BY_CATEGORY = {
   other:        ['اتبع تعليمات طبيبك'],
 }
 
+const parsePrep = (raw) => {
+  if (!raw) return []
+  try { const v = JSON.parse(raw); return Array.isArray(v) ? v : [String(v)] } catch { return [String(raw)] }
+}
+
 export default function LabRequestsPage() {
   const { token, user } = useAuth()
   const initialPatientId = new URLSearchParams(window.location.search).get('patient_id') || ''
@@ -190,11 +195,26 @@ export default function LabRequestsPage() {
 
   // ── اعتماد ─────────────────────────────────────────────
   const [approveNotes, setApproveNotes] = useState('')
+  const [approvePrepText, setApprovePrepText] = useState('')
+  const [approvePrepNotes, setApprovePrepNotes] = useState('')
+  const [approveAppt, setApproveAppt] = useState('')
+  const openApprove = (req) => {
+    setActionModal({ type: 'approve', request: req })
+    setApproveNotes('')
+    setApprovePrepText(parsePrep(req.preparation_instructions).join('\n'))
+    setApprovePrepNotes(req.preparation_notes || '')
+    setApproveAppt(req.scheduled_datetime?.slice(0, 16) || '')
+  }
   const handleApprove = async () => {
     setBusy(true)
     try {
       const res = await fetch(`${API}/lab-requests/${actionModal.request.id}/approve`, {
-        method: 'PUT', headers, body: JSON.stringify({ approval_notes: approveNotes }),
+        method: 'PUT', headers, body: JSON.stringify({
+          approval_notes: approveNotes,
+          preparation_instructions: approvePrepText.split('\n').map(s => s.trim()).filter(Boolean),
+          preparation_notes: approvePrepNotes,
+          scheduled_datetime: approveAppt || null,
+        }),
       })
       const data = await res.json()
       if (res.ok) { showToast('تم الاعتماد بنجاح'); setActionModal(null); load() }
@@ -508,6 +528,7 @@ export default function LabRequestsPage() {
                   <div className="bg-blue-50 text-blue-600 p-2 rounded-lg"><FlaskConical size={18} /></div>
                   <div>
                     <p className="font-semibold text-gray-800">{req.test_name}</p>
+                    {req.patient_name && <p className="text-xs text-gray-500">المريض: {req.patient_name}</p>}
                     <p className="text-xs text-gray-500">
                       {CATEGORY_LABELS[req.test_category] || req.test_category}
                       {req.lab_center_name && <> · {req.lab_center_name}</>}
@@ -568,6 +589,15 @@ export default function LabRequestsPage() {
                     } catch { return null }
                   })()}
 
+                  {/* ردّ المعمل عند الاعتماد */}
+                  {req.approval_notes && (
+                    <div className="bg-green-50 border border-green-100 rounded-xl p-3 mb-3">
+                      <h4 className="text-xs font-semibold text-green-800 mb-1.5">ردّ المعمل</h4>
+                      <p className="text-xs text-green-700">{req.approval_notes}</p>
+                      {req.approved_at && <p className="text-xs text-green-600 mt-1">اعتُمد في {new Date(req.approved_at).toLocaleString('ar-SA')}</p>}
+                    </div>
+                  )}
+
                   {/* وثيقة الطلب */}
                   {req.request_doc_path && (
                     <div className="bg-blue-50 border border-blue-100 rounded-xl p-3 mb-3 flex items-center gap-2">
@@ -621,7 +651,7 @@ export default function LabRequestsPage() {
                   <div className="flex flex-wrap gap-2 mt-2">
                     {isAdmin && req.status === 'requested' && (
                       <>
-                        <button onClick={() => { setActionModal({ type:'approve', request:req }); setApproveNotes('') }}
+                        <button onClick={() => openApprove(req)}
                           className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium">
                           <CheckCircle size={13}/> اعتماد
                         </button>
@@ -658,9 +688,27 @@ export default function LabRequestsPage() {
           <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md" dir="rtl">
             {actionModal.type === 'approve' && (
               <>
-                <h3 className="font-bold text-gray-900 mb-4">اعتماد طلب التحليل</h3>
-                <textarea rows={3} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-400 mb-4"
-                  value={approveNotes} onChange={e => setApproveNotes(e.target.value)} placeholder="ملاحظات الاعتماد (اختياري)..." />
+                <h3 className="font-bold text-gray-900 mb-4">اعتماد طلب التحليل — ردّ المعمل</h3>
+                <div className="mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">ميعاد التحليل</label>
+                  <input type="datetime-local" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-400"
+                    value={approveAppt} onChange={e => setApproveAppt(e.target.value)} />
+                </div>
+                <div className="mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">تعليمات التجهيز (سطر لكل تعليمة)</label>
+                  <textarea rows={3} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-400"
+                    value={approvePrepText} onChange={e => setApprovePrepText(e.target.value)} placeholder={'مثال:\nصيام 8 ساعات قبل التحليل\nأحضر بطاقة الهوية'} />
+                </div>
+                <div className="mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">ملاحظات تحضير إضافية</label>
+                  <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-400"
+                    value={approvePrepNotes} onChange={e => setApprovePrepNotes(e.target.value)} placeholder="ملاحظات تحضير إضافية..." />
+                </div>
+                <div className="mb-4">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">ملاحظات الاعتماد (اختياري)</label>
+                  <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-400"
+                    value={approveNotes} onChange={e => setApproveNotes(e.target.value)} placeholder="ملاحظات الاعتماد (اختياري)..." />
+                </div>
               </>
             )}
             {actionModal.type === 'reject' && (

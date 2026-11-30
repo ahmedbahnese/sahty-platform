@@ -14,6 +14,7 @@
   POST   /api/radiology-requests              — إنشاء طلب (يدعم رفع وثيقة + مركز + موعد)
   GET    /api/radiology-requests              — قائمة الطلبات
   GET    /api/radiology-requests/<id>         — تفاصيل طلب
+  PUT    /api/radiology-requests/<id>/approve — اعتماد الطلب (يحدد التجهيز والميعاد والتعليمات)
   PUT    /api/radiology-requests/<id>/reject  — رفض
   POST   /api/radiology-requests/<id>/images  — رفع الصور (multipart)
   POST   /api/radiology-requests/<id>/report  — رفع التقرير
@@ -174,7 +175,12 @@ def _can_access_request(current_user, item):
     return getattr(g, 'current_role', current_user.user_type) in SERVICE_REQUEST_ROLES
 
 
-def _authorize_request_file_access(current_user, item, uploader_ids=()):
+def _authorize_request_file_access(current_user, item, uploader_ids=(), allowed_roles=()):
+    # دور المركز المختص (معمل/أشعة) مسموح له بالرفع لأي طلب معتمد،
+    # حتى لو لم يكن هو من أنشأ الطلب — هذا هو إصلاح قيد الصلاحيات.
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if allowed_roles and role in allowed_roles:
+        return None
     if _can_access_patient_record(
         current_user,
         item.patient_id,
@@ -197,6 +203,19 @@ def _notify(user_id, title, message, ref_type, ref_id):
     db.session.add(n)
 
 
+def _attach_patient_names(dicts):
+    """إلحاق اسم المريض (patient_name) بكل قاموس طلب — استعلام واحد لكل الدفعة."""
+    ids = [d.get('patient_id') for d in dicts if d.get('patient_id')]
+    names = {}
+    if ids:
+        for p in Patient.query.filter(Patient.id.in_(ids)).all():
+            full = ' '.join(x for x in (p.first_name, p.last_name) if x and str(x).strip())
+            names[p.id] = full or None
+    for d in dicts:
+        d['patient_name'] = names.get(d.get('patient_id'))
+    return dicts
+
+
 def _get_patient_for_user(user):
     """إذا كان المستخدم مريضاً، أعِد سجل المريض. وإلا None."""
     if user.user_type == 'patient':
@@ -215,6 +234,26 @@ def _parse_datetime(value):
         return datetime.fromisoformat(str(value).replace('Z', '+00:00'))
     except (TypeError, ValueError):
         return None
+
+
+def _parse_instruction_list(value):
+    """تحويل قيمة تعليمات (قائمة / نص JSON / نص بأسطر) إلى قائمة نصوص، أو None."""
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, list):
+                return [str(v).strip() for v in parsed if str(v).strip()]
+        except Exception:
+            pass
+        return [line.strip() for line in text.splitlines() if line.strip()]
+    return None
 
 
 def _validate_directory_center(name, facility_type):
@@ -407,18 +446,24 @@ def update_lab_request(current_user, req_id):
     item.tests_json = json.dumps(tests, ensure_ascii=False)
     item.test_name = tests[0]['name']
     item.test_category = tests[0].get('category', item.test_category)
-    item.preparation_instructions = json.dumps(
-        _get_preparation_instructions(tests), ensure_ascii=False
-    )
+    # بعد الاعتماد يكون ردّ المركز (التجهيز والميعاد والتعليمات) نهائياً —
+    # لا نعيد توليد تعليمات التحضير ولا نسمح بتغييرها من هنا.
+    if item.status != 'approved':
+        item.preparation_instructions = json.dumps(
+            _get_preparation_instructions(tests), ensure_ascii=False
+        )
     for field in ('urgency', 'clinical_notes', 'ordering_doctor', 'lab_center_name',
-                  'preparation_notes', 'collection_address', 'collection_time',
+                  'collection_address', 'collection_time',
                   'collection_staff_name'):
         if field in data:
             setattr(item, field, data[field])
     if 'home_collection' in data:
         item.home_collection = bool(data['home_collection'])
-    if 'scheduled_datetime' in data:
-        item.scheduled_datetime = _parse_datetime(data['scheduled_datetime'])
+    if item.status != 'approved':
+        if 'preparation_notes' in data:
+            item.preparation_notes = data['preparation_notes']
+        if 'scheduled_datetime' in data:
+            item.scheduled_datetime = _parse_datetime(data['scheduled_datetime'])
     if 'collection_date' in data:
         try:
             item.collection_date = date.fromisoformat(data['collection_date']) if data['collection_date'] else None
@@ -461,7 +506,7 @@ def list_lab_requests(current_user):
         requests_q = requests_q.filter_by(status=status_filter)
 
     items = requests_q.order_by(LabRequest.created_at.desc()).all()
-    return jsonify([r.to_dict() for r in items]), 200
+    return jsonify(_attach_patient_names([r.to_dict() for r in items])), 200
 
 
 @lab_radiology_bp.route('/lab-requests/<int:req_id>', methods=['GET'])
@@ -470,7 +515,7 @@ def get_lab_request(current_user, req_id):
     lab_req = LabRequest.query.get_or_404(req_id)
     if not _can_access_request(current_user, lab_req):
         return jsonify({'message': 'غير مصرح'}), 403
-    return jsonify(lab_req.to_dict()), 200
+    return jsonify(_attach_patient_names([lab_req.to_dict()])[0]), 200
 
 
 @lab_radiology_bp.route('/lab-requests/<int:req_id>/approve', methods=['PUT'])
@@ -488,16 +533,37 @@ def approve_lab_request(current_user, req_id):
     lab_req.approved_by_user_id = current_user.id
     lab_req.approved_at         = datetime.utcnow()
     lab_req.approval_notes      = data.get('approval_notes', '')
+    # ردّ المركز: التجهيز والميعاد والتعليمات لكل فحص
+    prep = _parse_instruction_list(data.get('preparation_instructions'))
+    if prep is not None:
+        lab_req.preparation_instructions = json.dumps(prep, ensure_ascii=False)
+    if data.get('preparation_notes') is not None:
+        lab_req.preparation_notes = data['preparation_notes']
+    if data.get('scheduled_datetime'):
+        lab_req.scheduled_datetime = _parse_datetime(data['scheduled_datetime'])
     if data.get('collection_staff_name'):
         lab_req.collection_staff_name = data['collection_staff_name']
     db.session.commit()
 
+    appt = lab_req.scheduled_datetime.strftime('%Y-%m-%d %H:%M') if lab_req.scheduled_datetime else ''
+    msg = f'تم اعتماد طلبك للتحليل "{lab_req.test_name}".'
+    if appt:
+        msg += f' موعدك: {appt}.'
+    msg += ' راجع تعليمات التجهيز في صفحة الطلبات.'
     _notify(
         lab_req.requesting_user_id,
         'تم اعتماد طلب التحليل',
-        f'تم اعتماد طلبك للتحليل "{lab_req.test_name}".',
+        msg,
         'lab_request', lab_req.id,
     )
+    patient = Patient.query.get(lab_req.patient_id)
+    if patient and patient.user_id != lab_req.requesting_user_id:
+        _notify(
+            patient.user_id,
+            'تم اعتماد طلب التحليل',
+            msg,
+            'lab_request', lab_req.id,
+        )
     db.session.commit()
     return jsonify(lab_req.to_dict()), 200
 
@@ -536,6 +602,7 @@ def upload_lab_results(current_user, req_id):
         current_user,
         lab_req,
         (lab_req.result_uploaded_by,),
+        allowed_roles=('admin', 'super_admin', 'laboratory', 'lab'),
     )
     if denial:
         return denial
@@ -781,7 +848,7 @@ def list_radiology_requests(current_user):
         q = q.filter_by(status=status_filter)
 
     items = q.order_by(RadiologyRequest.created_at.desc()).all()
-    return jsonify([r.to_dict() for r in items]), 200
+    return jsonify(_attach_patient_names([r.to_dict() for r in items])), 200
 
 
 @lab_radiology_bp.route('/radiology-requests/<int:req_id>', methods=['GET'])
@@ -790,6 +857,55 @@ def get_radiology_request(current_user, req_id):
     rad_req = RadiologyRequest.query.get_or_404(req_id)
     if not _can_access_request(current_user, rad_req):
         return jsonify({'message': 'غير مصرح'}), 403
+    return jsonify(_attach_patient_names([rad_req.to_dict()])[0]), 200
+
+
+@lab_radiology_bp.route('/radiology-requests/<int:req_id>/approve', methods=['PUT'])
+@token_required
+def approve_radiology_request(current_user, req_id):
+    """اعتماد طلب الأشعة — لمركز الأشعة أو المسؤول؛ المركز يحدد عند الاعتماد التجهيز والميعاد والتعليمات."""
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role not in ('admin', 'super_admin', 'radiology_center'):
+        return jsonify({'message': 'غير مصرح لك بالاعتماد'}), 403
+    rad_req = RadiologyRequest.query.get_or_404(req_id)
+    if rad_req.status != 'requested':
+        return jsonify({'message': f'الطلب بحالة "{rad_req.status}" ولا يمكن اعتماده'}), 400
+    data = request.get_json(silent=True) or {}
+    rad_req.status              = 'approved'
+    rad_req.approved_by_user_id = current_user.id
+    rad_req.approved_at         = datetime.utcnow()
+    rad_req.approval_notes      = data.get('approval_notes', '')
+    # ردّ المركز: التجهيز والميعاد والتعليمات لكل فحص
+    prep = _parse_instruction_list(data.get('preparation_instructions'))
+    if prep is not None:
+        rad_req.preparation_instructions = json.dumps(prep, ensure_ascii=False)
+    checklist = _parse_instruction_list(data.get('preparation_checklist'))
+    if checklist is not None:
+        rad_req.preparation_checklist_json = json.dumps(checklist, ensure_ascii=False)
+    if data.get('scheduled_datetime'):
+        rad_req.scheduled_datetime = _parse_datetime(data['scheduled_datetime'])
+    db.session.commit()
+
+    appt = rad_req.scheduled_datetime.strftime('%Y-%m-%d %H:%M') if rad_req.scheduled_datetime else ''
+    msg = f'تم اعتماد طلب الأشعة "{rad_req.scan_type} - {rad_req.body_part}".'
+    if appt:
+        msg += f' موعدك: {appt}.'
+    msg += ' راجع تعليمات التجهيز في صفحة الطلبات.'
+    _notify(
+        rad_req.requesting_user_id,
+        'تم اعتماد طلب الأشعة',
+        msg,
+        'radiology_request', rad_req.id,
+    )
+    patient = Patient.query.get(rad_req.patient_id)
+    if patient and patient.user_id != rad_req.requesting_user_id:
+        _notify(
+            patient.user_id,
+            'تم اعتماد طلب الأشعة',
+            msg,
+            'radiology_request', rad_req.id,
+        )
+    db.session.commit()
     return jsonify(rad_req.to_dict()), 200
 
 
@@ -826,6 +942,7 @@ def upload_radiology_images(current_user, req_id):
         current_user,
         rad_req,
         (rad_req.images_uploaded_by, rad_req.report_uploaded_by),
+        allowed_roles=('admin', 'super_admin', 'radiology_center'),
     )
     if denial:
         return denial
@@ -844,7 +961,7 @@ def upload_radiology_images(current_user, req_id):
     rad_req.image_paths_json   = json.dumps(existing)
     rad_req.images_uploaded_at = datetime.utcnow()
     rad_req.images_uploaded_by = current_user.id
-    if rad_req.status == 'requested':
+    if rad_req.status in ('requested', 'approved'):
         rad_req.status = 'images_uploaded'
 
     if request.form.get('facility'):
@@ -863,6 +980,7 @@ def upload_radiology_report(current_user, req_id):
         current_user,
         rad_req,
         (rad_req.images_uploaded_by, rad_req.report_uploaded_by),
+        allowed_roles=('admin', 'super_admin', 'radiology_center'),
     )
     if denial:
         return denial
@@ -902,6 +1020,7 @@ def share_radiology_results(current_user, req_id):
         current_user,
         rad_req,
         (rad_req.images_uploaded_by, rad_req.report_uploaded_by),
+        allowed_roles=('admin', 'super_admin', 'radiology_center'),
     )
     if denial:
         return denial

@@ -3,7 +3,7 @@
 
 المراحل:
   LabRequest:      requested → approved → results_uploaded → completed
-  RadiologyRequest: requested → images_uploaded → report_uploaded → shared
+  RadiologyRequest: requested → approved → images_uploaded → report_uploaded → shared
 """
 from datetime import datetime
 import json
@@ -168,8 +168,14 @@ class RadiologyRequest(db.Model):
     # موعد الفحص
     scheduled_datetime  = db.Column(db.DateTime)
 
-    # سير العمل: requested → images_uploaded → report_uploaded → shared | rejected
+    # سير العمل: requested → approved → images_uploaded → report_uploaded → shared | rejected
     status              = db.Column(db.String(30), default='requested')
+
+    # ردّ المركز عند الاعتماد: تعليمات تحضير حرة + من اعتمد ومتى
+    preparation_instructions = db.Column(db.Text)   # JSON list of strings
+    approved_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    approved_at         = db.Column(db.DateTime)
+    approval_notes      = db.Column(db.Text)
 
     rejection_reason    = db.Column(db.Text)
 
@@ -225,11 +231,15 @@ class RadiologyRequest(db.Model):
             'uses_contrast':         self.uses_contrast,
             'preparation_required':  self.preparation_required,
             'preparation_checklist': self.preparation_checklist,
+            'preparation_instructions': self.preparation_instructions,
             'radiology_center_name':  self.radiology_center_name,
             'request_doc_path':       self.request_doc_path,
             'request_doc_name':       self.request_doc_name,
             'scheduled_datetime':     self.scheduled_datetime.isoformat() if self.scheduled_datetime else None,
             'status':                 self.status,
+            'approved_by_user_id':  self.approved_by_user_id,
+            'approved_at':          self.approved_at.isoformat() if self.approved_at else None,
+            'approval_notes':       self.approval_notes,
             'rejection_reason':       self.rejection_reason,
             'image_paths':            self.image_paths,
             'images_uploaded_at':     self.images_uploaded_at.isoformat() if self.images_uploaded_at else None,

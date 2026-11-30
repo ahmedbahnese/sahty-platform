@@ -943,9 +943,9 @@ function PharmacyHub({ user, token }) {
 
 // ── المعمل ──────────────────────────────────────────────────
 // النظرة العامة: GET /api/lab-requests (مصفوفة مباشرة).
-// الاعتماد والرفض والإشعار تعمل؛ رفع النتائج متاح فقط للطلبات
-// التي أنشأها المعمل نفسه (قيد صلاحيات في الخادم) —
-// لذلك لا توجد أي بطاقة تعد برفع النتائج.
+// الاعتماد يحدد التجهيز والميعاد والتعليمات، ورفع النتائج يعمل
+// لأي طلب بعد اعتماده (أُصلح قيد الصلاحيات في push21)؛
+// الرفض والإشعار تعمل.
 // بلا بطاقة مواعيد (403)، بلا بطاقة أشعة (المسار لا يقبل المعمل).
 function LabHub({ user, token }) {
   const [overview, setOverview] = useState(null)
@@ -969,14 +969,14 @@ function LabHub({ user, token }) {
 
   const name = user.profile?.legal_name || user.profile?.first_name || user.email
   const services = [
-    { label: 'طلبات التحاليل', desc: 'راجع الطلبات واعتمدها أو ارفضها وأشعر المريض', icon: TestTube2, color: 'green', to: '/lab-requests' },
+    { label: 'طلبات التحاليل', desc: 'راجع الطلبات وحدد التجهيز والميعاد والتعليمات ثم اعتمدها أو ارفضها، وارفع النتائج بعد الاعتماد', icon: TestTube2, color: 'green', to: '/lab-requests' },
     { label: 'دليل المعامل', desc: 'اعرض موقع معملك في الدليل العام', icon: MapPin, color: 'cyan', to: '/labs-directory' },
     { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
   ]
 
   return (
     <div className="space-y-8">
-      <HubHero role="lab" name={name} subtitle="مراجعة طلبات التحاليل والاعتماد والرفض والإشعار" />
+      <HubHero role="lab" name={name} subtitle="تحديد التجهيز والميعاد والتعليمات والاعتماد ورفع النتائج" />
       <section>
         <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على الطلبات</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1007,9 +1007,9 @@ function LabHub({ user, token }) {
         </div>
       </section>
 
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-        <span className="font-bold">ملاحظة: </span>
-        رفع نتائج التحاليل يعمل حالياً فقط للطلبات التي أنشأها المعمل نفسه؛ أما طلبات المرضى والأطباء فلا يمكن رفع نتائجها من هنا بسبب قيد في صلاحيات الخادم.
+      <div className="rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
+        <span className="font-bold">كيف تعمل الطلبات الآن: </span>
+        عند الاعتماد حدد التجهيز والميعاد والتعليمات لكل فحص من صفحة الطلبات، وبعدها ارفع النتائج لأي طلب معتمد — بما فيها طلبات المرضى والأطباء.
       </div>
 
       <PatientHubSection title="خدمات المعمل" subtitle="كل ما يخص المعمل في مكان واحد">
@@ -1022,7 +1022,7 @@ function LabHub({ user, token }) {
         <FloatingWindow title="طلبات التحاليل" icon={TestTube2} onClose={() => setOpenWindow(null)}
           footer={<Link to="/lab-requests" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات التحاليل ←</Link>}>
           <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> طلب بانتظار الاعتماد، و<span className="font-bold text-gray-900">{overview?.approved ?? '—'}</span> معتمداً، و<span className="font-bold text-gray-900">{overview?.uploaded ?? '—'}</span> نتيجة مرفوعة، و<span className="font-bold text-gray-900">{overview?.completed ?? '—'}</span> مكتملاً.</p>
-          <p className="mt-2 text-xs text-gray-400">الاعتماد والرفض والإشعار متاحة من صفحة طلبات التحاليل. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمعملك فقط.</p>
+          <p className="mt-2 text-xs text-gray-400">الاعتماد (مع التجهيز والميعاد والتعليمات) والرفض ورفع النتائج والإشعار متاحة من صفحة طلبات التحاليل. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمعملك فقط.</p>
         </FloatingWindow>
       )}
     </div>
@@ -1031,9 +1031,9 @@ function LabHub({ user, token }) {
 
 // ── مركز الأشعة ─────────────────────────────────────────────
 // النظرة العامة: GET /api/radiology-requests (مصفوفة مباشرة).
-// لا توجد خطوة اعتماد لطلبات الأشعة أصلاً (لا نقطة نهاية لها) —
-// دور المركز الاطلاع والرفض فقط؛ ورفع الصور والتقارير متاح
-// فقط للطلبات التي أنشأها المركز نفسه (قيد صلاحيات في الخادم).
+// الاعتماد موجود الآن (push21): المركز يحدد التجهيز والميعاد
+// والتعليمات ثم يعتمد، وبعدها يرفع الصور والتقارير لأي طلب
+// معتمد (أُصلح قيد الصلاحيات)؛ والرفض والمشاركة تعمل.
 // بلا بطاقة مواعيد (403)، بلا بطاقة تحاليل (المسار لا يقبل المركز).
 function RadiologyHub({ user, token }) {
   const [overview, setOverview] = useState(null)
@@ -1046,6 +1046,7 @@ function RadiologyHub({ user, token }) {
       const rad = toList(radData, 'requests', 'radiology_requests')
       setOverview({
         pending: rad.filter((r) => r.status === 'requested').length,
+        approved: rad.filter((r) => r.status === 'approved').length,
         images: rad.filter((r) => r.status === 'images_uploaded').length,
         reports: rad.filter((r) => r.status === 'report_uploaded').length,
         rejected: rad.filter((r) => r.status === 'rejected').length,
@@ -1056,14 +1057,14 @@ function RadiologyHub({ user, token }) {
 
   const name = user.profile?.legal_name || user.profile?.first_name || user.email
   const services = [
-    { label: 'طلبات الأشعة', desc: 'اطّلع على الطلبات وارفض غير المناسب منها', icon: Languages, color: 'amber', to: '/radiology' },
+    { label: 'طلبات الأشعة', desc: 'راجع الطلبات وحدد التجهيز والميعاد والتعليمات ثم اعتمدها أو ارفضها، وارفع الصور والتقارير', icon: Languages, color: 'amber', to: '/radiology' },
     { label: 'دليل مراكز الأشعة', desc: 'اعرض موقع مركزك في الدليل العام', icon: MapPin, color: 'amber', to: '/radiology-centers' },
     { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
   ]
 
   return (
     <div className="space-y-8">
-      <HubHero role="radiology_center" name={name} subtitle="متابعة طلبات الأشعة والرفض عند الحاجة" />
+      <HubHero role="radiology_center" name={name} subtitle="تحديد التجهيز والميعاد والتعليمات والاعتماد ورفع الصور والتقارير" />
       <section>
         <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على الطلبات</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1074,9 +1075,9 @@ function RadiologyHub({ user, token }) {
             onClick={() => setOpenWindow('requests')}
           />
           <OverviewCard
-            label="صور مرفوعة" icon={FileText} tone="blue"
-            main={overview ? `${overview.images} طلب` : '…'}
-            sub="صور أشعة مرفوعة"
+            label="طلبات معتمدة" icon={CheckCircle} tone="blue"
+            main={overview ? `${overview.approved} طلب` : '…'}
+            sub="بانتظار رفع الصور"
             to="/radiology"
           />
           <OverviewCard
@@ -1094,9 +1095,9 @@ function RadiologyHub({ user, token }) {
         </div>
       </section>
 
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-        <span className="font-bold">ملاحظة: </span>
-        لا توجد خطوة اعتماد لطلبات الأشعة — دورك الاطلاع والرفض فقط — ورفع الصور والتقارير متاح فقط للطلبات التي أنشأها المركز نفسه بسبب قيد في صلاحيات الخادم.
+      <div className="rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
+        <span className="font-bold">كيف تعمل الطلبات الآن: </span>
+        عند الاعتماد حدد التجهيز والميعاد والتعليمات لكل فحص من صفحة الطلبات، وبعدها ارفع الصور والتقرير لأي طلب معتمد — بما فيها طلبات المرضى والأطباء.
       </div>
 
       <PatientHubSection title="خدمات مركز الأشعة" subtitle="كل ما يخص المركز في مكان واحد">
@@ -1108,8 +1109,8 @@ function RadiologyHub({ user, token }) {
       {openWindow === 'requests' && (
         <FloatingWindow title="طلبات الأشعة" icon={Languages} onClose={() => setOpenWindow(null)}
           footer={<Link to="/radiology" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات الأشعة ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> طلب بانتظار المعالجة، و<span className="font-bold text-gray-900">{overview?.images ?? '—'}</span> طلب صوره مرفوعة، و<span className="font-bold text-gray-900">{overview?.reports ?? '—'}</span> تقرير جاهز، و<span className="font-bold text-gray-900">{overview?.rejected ?? '—'}</span> مرفوضاً.</p>
-          <p className="mt-2 text-xs text-gray-400">الاطلاع والرفض متاحان من صفحة طلبات الأشعة. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمركزك فقط.</p>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> طلب بانتظار المعالجة، و<span className="font-bold text-gray-900">{overview?.approved ?? '—'}</span> معتمداً، و<span className="font-bold text-gray-900">{overview?.images ?? '—'}</span> طلب صوره مرفوعة، و<span className="font-bold text-gray-900">{overview?.reports ?? '—'}</span> تقرير جاهز، و<span className="font-bold text-gray-900">{overview?.rejected ?? '—'}</span> مرفوضاً.</p>
+          <p className="mt-2 text-xs text-gray-400">الاعتماد (مع التجهيز والميعاد والتعليمات) والرفض ورفع الصور والتقارير والمشاركة متاحة من صفحة طلبات الأشعة. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمركزك فقط.</p>
         </FloatingWindow>
       )}
     </div>
