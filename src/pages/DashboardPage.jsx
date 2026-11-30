@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import {
-  Activity, Clock3, FileText, Heart,
-  Hospital, Languages, LogOut, ShieldCheck, Stethoscope,
-  TestTube2, Users, ClipboardList, Pill, Syringe
+  Activity, AlertTriangle, Brain, Calendar, Clock3, FileText, Heart,
+  Hospital, Languages, LogOut, MapPin, Phone, Plus, ShieldCheck, Stethoscope,
+  TestTube2, User, Users, ClipboardList, Pill, Syringe
 } from 'lucide-react'
 import FloatingWindow from '../components/FloatingWindow'
+import PatientHubCard from '../components/PatientHubCard'
+import PatientHubSection from '../components/PatientHubSection'
 
 const roleDescriptions = {
   patient: 'إدارة مواعيدك وملفك الصحي',
@@ -250,75 +252,265 @@ function ProviderDashboard({ user, token }) {
   )
 }
 
-function PatientDashboard() {
+// تنسيق التاريخ والوقت بالعربية (من بيانات محملة بالفعل — لا جلب جديد)
+function fmtDateTime(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })} • ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+function fmtDate(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })
+}
+
+// بطاقة نظرة عامة: سطر رئيسي + سطر توضيحي، تفتح نافذة عائمة أو صفحة
+function OverviewCard({ label, main, sub, icon: Icon, tone = 'blue', onClick, to }) {
+  const tones = {
+    blue: 'bg-blue-50 text-blue-600',
+    green: 'bg-emerald-50 text-emerald-600',
+    amber: 'bg-amber-50 text-amber-600',
+    purple: 'bg-purple-50 text-purple-600',
+  }
+  const inner = (
+    <>
+      <div className="flex items-start gap-3">
+        <div className={`shrink-0 rounded-xl p-3 ${tones[tone]}`}><Icon className="h-6 w-6" /></div>
+        <div className="min-w-0">
+          <p className="text-sm text-gray-500">{label}</p>
+          <p className="mt-1 truncate text-lg font-bold text-gray-900">{main}</p>
+          {sub && <p className="mt-0.5 truncate text-xs text-gray-500">{sub}</p>}
+        </div>
+      </div>
+      <p className="mt-3 text-xs font-medium text-blue-600/80">{to ? 'فتح الصفحة ←' : 'اضغط لعرض التفاصيل ←'}</p>
+    </>
+  )
+  const cls = 'sehaty-interactive rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5 cursor-pointer hover:shadow-lg hover:border-blue-200'
+  if (to) return <Link to={to} className={cls}>{inner}</Link>
+  return (
+    <div
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } } : undefined}
+      className={cls}
+    >{inner}</div>
+  )
+}
+
+function PatientDashboard({ user }) {
   const { token } = useAuth()
-  const [stats, setStats] = useState(null)
+  const [overview, setOverview] = useState(null)
   // النافذة العائمة المفتوحة: 'upcoming' | 'medications' | 'vaccinations'
   const [openWindow, setOpenWindow] = useState(null)
   useEffect(() => {
     let cancelled = false
     const headers = { Authorization: `Bearer ${token}` }
+    const okJson = (promise) => promise.then((response) => (response.ok ? response.json() : null)).catch(() => null)
     Promise.all([
-      fetch('/api/appointments/stats', { headers }).then(response => response.ok ? response.json() : null),
-      fetch('/api/medications', { headers }).then(response => response.ok ? response.json() : []),
-      fetch('/api/vaccinations', { headers }).then(response => response.ok ? response.json() : []),
-    ]).then(([appointments, medications, vaccinations]) => {
+      okJson(fetch('/api/appointments', { headers })),
+      okJson(fetch('/api/appointments/stats', { headers })),
+      okJson(fetch('/api/medications', { headers })),
+      okJson(fetch('/api/medications/today-summary', { headers })),
+      okJson(fetch('/api/vaccinations', { headers })),
+      okJson(fetch('/api/vaccinations/upcoming', { headers })),
+      okJson(fetch('/api/family/groups', { headers })),
+    ]).then(([appointmentsData, appointmentsStats, medicationsData, todayData, vaccinationsData, vaccinationsUpcoming, familyData]) => {
       if (cancelled) return
-      const medicationList = Array.isArray(medications) ? medications : (medications?.medications || [])
-      const vaccinationList = Array.isArray(vaccinations) ? vaccinations : (vaccinations?.vaccinations || [])
-      setStats({
-        upcoming: appointments?.upcoming ?? 0,
-        activeMedications: medicationList.filter(item => item.is_active !== false).length,
-        vaccinations: vaccinationList.length,
+      const appointmentList = Array.isArray(appointmentsData?.appointments) ? appointmentsData.appointments : []
+      const now = new Date()
+      const upcomingList = appointmentList
+        .filter((a) => ['scheduled', 'confirmed'].includes(a.status) && new Date(a.appointment_date) > now)
+        .sort((a, b) => new Date(a.appointment_date) - new Date(b.appointment_date))
+      const medicationList = Array.isArray(medicationsData) ? medicationsData : (medicationsData?.medications || [])
+      const todaySummary = Array.isArray(todayData?.summary) ? todayData.summary : []
+      const remainingDoses = todaySummary.filter((s) => !s.is_complete)
+      const vaccinationList = Array.isArray(vaccinationsData) ? vaccinationsData : (vaccinationsData?.vaccinations || [])
+      const overdueList = Array.isArray(vaccinationsUpcoming?.overdue) ? vaccinationsUpcoming.overdue : []
+      const upcomingVaccinations = Array.isArray(vaccinationsUpcoming?.upcoming) ? vaccinationsUpcoming.upcoming : []
+      const groupList = Array.isArray(familyData?.groups) ? familyData.groups : []
+      setOverview({
+        upcomingCount: appointmentsStats?.upcoming ?? upcomingList.length,
+        nextAppointment: upcomingList[0] ? {
+          doctor: upcomingList[0].doctor?.name || 'طبيب',
+          date: upcomingList[0].appointment_date,
+          forMember: upcomingList[0].for_member_name || null,
+        } : null,
+        activeMedications: medicationList.filter((item) => item.is_active !== false).length,
+        dosesRemaining: remainingDoses.length,
+        nextMedicationName: remainingDoses[0]?.medication?.name || null,
+        vaccinationsTotal: vaccinationList.length,
+        overdueCount: overdueList.length,
+        nextVaccine: upcomingVaccinations[0] ? {
+          name: upcomingVaccinations[0].vaccine_name,
+          date: upcomingVaccinations[0].next_due_date,
+        } : null,
+        familyMembers: groupList.reduce((n, g) => n + (g.members_count || 0), 0),
       })
     }).catch(() => {})
     return () => { cancelled = true }
   }, [token])
-  const quickLinks = [
-    { label: 'الملف الطبي الإلكتروني', desc: 'الأمراض، العمليات، التحاليل، الأشعة والمزيد', icon: ClipboardList, color: 'blue', to: '/medical-record' },
-    { label: 'التقرير الطبي الشامل', desc: 'تقرير طبي شامل قابل للطباعة', icon: FileText, color: 'teal', to: '/clinical-summary' },
-    { label: 'الأطباء', desc: 'ابحث عن طبيب وحجز موعد', icon: Stethoscope, color: 'purple', to: '/doctors' },
-    { label: 'بنك الدم', desc: 'التبرع بالدم وطلبات الدم', icon: Heart, color: 'red', to: '/blood-bank' },
+
+  const firstName = user?.profile?.first_name || ''
+
+  // إجراءات سريعة — نقرة واحدة إلى الصفحة الحقيقية
+  const quickActions = [
+    { label: 'أقرب منشأة طبية', desc: 'مستشفى أو صيدلية أو معمل قريب منك', icon: MapPin, color: 'blue', to: '/hospitals' },
+    { label: 'احجز موعداً', desc: 'ابحث عن طبيب واحجز موعدك', icon: Calendar, color: 'green', to: '/doctors' },
+    { label: 'اسأل المساعد الذكي', desc: 'اسأل عن صحتك بالكتابة أو الصوت أو صورة', icon: Brain, color: 'purple', to: '/ai-assistant' },
+    { label: 'فاحص الأعراض', desc: 'حلّل أعراضك واحصل على إرشاد أولي', icon: Activity, color: 'amber', to: '/symptom-checker' },
   ]
-  const tones = { blue: 'bg-blue-600', teal: 'bg-teal-600', purple: 'bg-purple-600', red: 'bg-rose-600' }
+
+  // (أ) الرعاية — الحجز والملف الطبي والأدوية والتحاليل والأشعة والأسرة
+  const careServices = [
+    { label: 'الأطباء', desc: 'ابحث عن طبيب واحجز موعداً', icon: Stethoscope, color: 'purple', to: '/doctors' },
+    { label: 'مواعيدي', desc: 'مواعيدك المحجوزة وإدارتها', icon: Clock3, color: 'blue', to: '/appointments' },
+    { label: 'الاستشارات المرئية', desc: 'استشارة بالفيديو مع طبيبك', icon: Phone, color: 'indigo', to: '/consultations' },
+    { label: 'الملف الطبي', desc: 'الأمراض والعمليات والتحاليل والأشعة', icon: ClipboardList, color: 'blue', to: '/medical-record' },
+    { label: 'التقرير الطبي الشامل', desc: 'تقرير شامل قابل للطباعة', icon: FileText, color: 'teal', to: '/clinical-summary' },
+    { label: 'الوصفات الدوائية', desc: 'وصفاتك وأرسلها للصيدلية', icon: Pill, color: 'purple', to: '/prescriptions' },
+    { label: 'طلب الأدوية', desc: 'اطلب أدويتك من أقرب صيدلية', icon: Plus, color: 'green', to: '/medication-orders' },
+    { label: 'متابعة الأدوية', desc: 'جرعاتك وتذكيراتك اليومية', icon: Activity, color: 'teal', to: '/medications' },
+    { label: 'طلبات التحاليل', desc: 'اطلب تحليلاً وتابع نتيجته', icon: TestTube2, color: 'cyan', to: '/lab-requests' },
+    { label: 'طلبات الأشعة', desc: 'اطلب أشعة وتابع تقريرها', icon: TestTube2, color: 'amber', to: '/radiology' },
+    { label: 'التطعيمات', desc: 'سجل تطعيماتك والجرعات القادمة', icon: Syringe, color: 'purple', to: '/vaccinations' },
+    { label: 'صحة الأسرة', desc: 'ملفات أفراد أسرتك وسجلاتهم', icon: Users, color: 'amber', to: '/family-health' },
+    { label: 'التمريض المنزلي', desc: 'اطلب زيارة تمريضية في المنزل وتابع طلباتك', icon: Heart, color: 'green', to: '/nursing' },
+    { label: 'الدليل الطبي', desc: 'مستشفيات ومنشآت صحية قريبة منك', icon: Hospital, color: 'blue', to: '/hospitals' },
+    { label: 'دليل الصيدليات', desc: 'صيدليات قريبة منك', icon: MapPin, color: 'teal', to: '/pharmacies' },
+    { label: 'دليل المعامل', desc: 'معامل تحاليل قريبة منك', icon: MapPin, color: 'cyan', to: '/labs-directory' },
+    { label: 'دليل مراكز الأشعة', desc: 'مراكز أشعة قريبة منك', icon: MapPin, color: 'amber', to: '/radiology-centers' },
+  ]
+
+  // (ب) أدوات صحية ذكية
+  const healthTools = [
+    { label: 'المساعد الذكي', desc: 'اسأل عن صحتك بالكتابة أو الصوت أو صورة', icon: Brain, color: 'blue', to: '/ai-assistant' },
+    { label: 'فاحص الأعراض', desc: 'حلّل أعراضك واحصل على إرشاد أولي', icon: Activity, color: 'purple', to: '/symptom-checker' },
+    { label: 'الصحة النفسية', desc: 'احجز طبيباً نفسياً أو تحدث مع المساعد', icon: Heart, color: 'red', to: '/mental-health' },
+    { label: 'الطبيب النفسي الذكي', desc: 'محادثة دعم نفسي مع الذكاء الاصطناعي', icon: Brain, color: 'teal', to: '/mental-health/chat' },
+  ]
+
+  // (ج) الدعم — الطوارئ بارزة في الأعلى، ثم بنك الدم والخدمات والإعدادات
+  const supportServices = [
+    { label: 'بنك الدم', desc: 'تبرع بالدم أو اطلب وحدات دم', icon: Heart, color: 'red', to: '/blood-bank' },
+    { label: 'الخدمات', desc: 'كل خدمات المنصة في مكان واحد', icon: ClipboardList, color: 'teal', to: '/services' },
+    { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
+  ]
+
   return (
-    <div className="space-y-6">
-      <div className="grid gap-5 md:grid-cols-3">
-        <StatCard label="المواعيد القادمة" value={stats?.upcoming ?? '—'} icon={Clock3} onClick={() => setOpenWindow('upcoming')} />
-        <StatCard label="الأدوية النشطة" value={stats?.activeMedications ?? '—'} icon={Pill} tone="green" onClick={() => setOpenWindow('medications')} />
-        <StatCard label="التطعيمات" value={stats?.vaccinations ?? '—'} icon={Syringe} tone="purple" onClick={() => setOpenWindow('vaccinations')} />
-      </div>
-      <div className="grid gap-4 md:grid-cols-3">
-        {quickLinks.map(l => (
-          <Link key={l.to} to={l.to} className="group rounded-2xl border border-gray-100 bg-white p-6 shadow-sm hover:shadow-md hover:border-blue-200 transition-all">
-            <div className={`w-12 h-12 rounded-xl ${tones[l.color]} flex items-center justify-center mb-4 group-hover:scale-110 transition-transform`}>
-              <l.icon className="w-6 h-6 text-white" />
+    <div className="space-y-8">
+      {/* نظرة عامة على صحتك */}
+      <section>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على صحتك{firstName ? `، ${firstName}` : ''}</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <OverviewCard
+            label="الموعد القادم" icon={Clock3} tone="blue"
+            main={overview?.nextAppointment ? overview.nextAppointment.doctor : (overview ? 'لا مواعيد قادمة' : '…')}
+            sub={overview?.nextAppointment
+              ? `${fmtDateTime(overview.nextAppointment.date)}${overview.nextAppointment.forMember ? ` • لصالح: ${overview.nextAppointment.forMember}` : ''}`
+              : 'احجز موعدك الأول من صفحة الأطباء'}
+            onClick={() => setOpenWindow('upcoming')}
+          />
+          <OverviewCard
+            label="جرعات اليوم" icon={Pill} tone="green"
+            main={overview ? (overview.dosesRemaining > 0 ? `${overview.dosesRemaining} جرعة متبقية` : 'لا جرعات متبقية') : '…'}
+            sub={overview?.nextMedicationName ? `التالية: ${overview.nextMedicationName}` : (overview ? 'كل جرعات اليوم مكتملة' : '')}
+            onClick={() => setOpenWindow('medications')}
+          />
+          <OverviewCard
+            label="التطعيمات" icon={Syringe} tone="purple"
+            main={overview ? (overview.overdueCount > 0 ? `${overview.overdueCount} تطعيم متأخر` : (overview.nextVaccine ? overview.nextVaccine.name : 'لا تطعيمات قادمة')) : '…'}
+            sub={overview?.nextVaccine ? `موعدها: ${fmtDate(overview.nextVaccine.date)}` : (overview ? `${overview.vaccinationsTotal} تطعيماً مسجلاً` : '')}
+            onClick={() => setOpenWindow('vaccinations')}
+          />
+          <OverviewCard
+            label="أفراد الأسرة" icon={Users} tone="amber"
+            main={overview ? (overview.familyMembers > 0 ? `${overview.familyMembers} فرد مسجل` : 'أضف أفراد أسرتك') : '…'}
+            sub="ملفات أفراد أسرتك وجهات اتصال الطوارئ"
+            to="/family-health"
+          />
+        </div>
+      </section>
+
+      {/* إجراءات سريعة */}
+      <PatientHubSection title="إجراءات سريعة" subtitle="أكثر ما تحتاجه في نقرة واحدة">
+        {quickActions.map((a) => <PatientHubCard key={a.to} {...a} />)}
+      </PatientHubSection>
+
+      {/* الرعاية الصحية */}
+      <PatientHubSection title="الرعاية الصحية" subtitle="الحجز والملف الطبي والأدوية والتحاليل والأشعة">
+        {careServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
+      </PatientHubSection>
+
+      {/* أدوات صحية ذكية */}
+      <PatientHubSection title="أدوات صحية ذكية" subtitle="ذكاء اصطناعي يساعدك على فهم صحتك">
+        {healthTools.map((t) => <PatientHubCard key={t.to} {...t} />)}
+      </PatientHubSection>
+
+      {/* الدعم والخدمات */}
+      <section>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">الدعم والخدمات</h2>
+        <div className="rounded-2xl bg-gradient-to-l from-rose-700 to-red-600 p-6 text-white shadow-sm sm:flex sm:items-center sm:justify-between sm:gap-6">
+          <div className="flex items-start gap-4">
+            <div className="shrink-0 rounded-xl bg-white/15 p-3"><AlertTriangle className="h-7 w-7" /></div>
+            <div>
+              <h3 className="text-xl font-bold">الطوارئ</h3>
+              <p className="mt-1 text-sm text-red-100">تحتاج مساعدة فورية؟ اطلب سيارة إسعاف أو راجع إرشادات الإسعافات الأولية وأرقام الطوارئ.</p>
+              <p className="mt-2 text-sm font-bold">
+                الإسعاف: <a href="tel:123" className="underline underline-offset-2">123</a>
+                {' '}•{' '}الشرطة: <a href="tel:122" className="underline underline-offset-2">122</a>
+              </p>
             </div>
-            <h3 className="font-bold text-gray-900">{l.label}</h3>
-            <p className="text-sm text-gray-500 mt-1">{l.desc}</p>
-          </Link>
-        ))}
-      </div>
+          </div>
+          <Link to="/emergency" className="mt-4 inline-block shrink-0 rounded-xl bg-white px-5 py-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-50 sm:mt-0">فتح صفحة الطوارئ ←</Link>
+        </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {supportServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
+        </div>
+      </section>
 
       {/* نوافذ عائمة — من البيانات المحملة بالفعل، بدون جلب جديد */}
       {openWindow === 'upcoming' && (
         <FloatingWindow title="المواعيد القادمة" icon={Clock3} onClose={() => setOpenWindow(null)}
           footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة المواعيد ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{stats?.upcoming ?? '—'}</span> موعداً قادماً.</p>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.upcomingCount ?? '—'}</span> موعداً قادماً.</p>
+          {overview?.nextAppointment && (
+            <p className="mt-2 text-sm text-gray-600">
+              أقرب موعد: <span className="font-bold text-gray-900">{overview.nextAppointment.doctor}</span>
+              {' — '}{fmtDateTime(overview.nextAppointment.date)}
+              {overview.nextAppointment.forMember && <> (لصالح: {overview.nextAppointment.forMember})</>}
+            </p>
+          )}
           <p className="mt-2 text-xs text-gray-400">التفاصيل الكاملة لكل موعد — الطبيب والتاريخ والمكان — متاحة في صفحة المواعيد.</p>
         </FloatingWindow>
       )}
       {openWindow === 'medications' && (
         <FloatingWindow title="الأدوية النشطة" icon={Pill} onClose={() => setOpenWindow(null)}
           footer={<Link to="/medications" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة الأدوية ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{stats?.activeMedications ?? '—'}</span> دواءً نشطاً حالياً.</p>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.activeMedications ?? '—'}</span> دواءً نشطاً حالياً.</p>
+          {overview && (
+            <p className="mt-2 text-sm text-gray-600">
+              {overview.dosesRemaining > 0
+                ? <>متبقٍ <span className="font-bold text-gray-900">{overview.dosesRemaining}</span> جرعة اليوم{overview.nextMedicationName ? <> — التالية: {overview.nextMedicationName}</> : ''}.</>
+                : 'كل جرعات اليوم مكتملة.'}
+            </p>
+          )}
           <p className="mt-2 text-xs text-gray-400">الجرعات ومواعيد التناول والتذكيرات متاحة في صفحة الأدوية.</p>
         </FloatingWindow>
       )}
       {openWindow === 'vaccinations' && (
         <FloatingWindow title="التطعيمات" icon={Syringe} onClose={() => setOpenWindow(null)}
           footer={<Link to="/vaccinations" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة التطعيمات ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{stats?.vaccinations ?? '—'}</span> تطعيماً مسجلاً في ملفك.</p>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.vaccinationsTotal ?? '—'}</span> تطعيماً مسجلاً في ملفك.</p>
+          {overview && overview.overdueCount > 0 && (
+            <p className="mt-2 text-sm font-semibold text-red-600">لديك {overview.overdueCount} تطعيم متأخر — راجع صفحة التطعيمات.</p>
+          )}
+          {overview?.nextVaccine && (
+            <p className="mt-2 text-sm text-gray-600">التطعيم القادم: <span className="font-bold text-gray-900">{overview.nextVaccine.name}</span> — {fmtDate(overview.nextVaccine.date)}</p>
+          )}
           <p className="mt-2 text-xs text-gray-400">سجل التطعيمات الكامل والجرعات القادمة متاح في صفحة التطعيمات.</p>
         </FloatingWindow>
       )}
@@ -337,7 +529,7 @@ export default function DashboardPage() {
           <div><p className="text-sm font-semibold text-blue-600">{roleLabel}</p><h1 className="mt-1 text-2xl font-bold text-gray-900 sm:text-3xl">مرحباً، {name}</h1><p className="mt-1 text-gray-500">{roleDescriptions[role] || 'إدارة المنصة والصلاحيات'}</p></div>
           {isAdmin && <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800"><ShieldCheck className="h-5 w-5" /> صلاحيات الإدارة مفعلة</div>}
         </div>
-        {role === 'patient' ? <PatientDashboard /> : <ProviderDashboard user={user} token={token} />}
+        {role === 'patient' ? <PatientDashboard user={user} /> : <ProviderDashboard user={user} token={token} />}
       </div>
     </div>
   )
