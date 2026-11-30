@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import {
-  Activity, AlertTriangle, Brain, Calendar, Clock3, FileText, Heart,
+  Activity, AlertTriangle, Brain, Calendar, CheckCircle, Clock3, FileText, Heart,
   Hospital, Languages, LogOut, MapPin, Phone, Plus, ShieldCheck, Stethoscope,
-  TestTube2, User, Users, ClipboardList, Pill, Syringe
+  TestTube2, User, Users, Video, XCircle, ClipboardList, Pill, Syringe
 } from 'lucide-react'
 import FloatingWindow from '../components/FloatingWindow'
 import PatientHubCard from '../components/PatientHubCard'
@@ -518,6 +518,604 @@ function PatientDashboard({ user }) {
   )
 }
 
+
+// ────────────────────────────────────────────────────────────
+// push20: لوحات مركزية لكل دور من أدوار مزودي الخدمة
+// (طبيب / مستشفى / صيدلية / معمل / مركز أشعة).
+// كل رقم في النظرة العامة يأتي من نقطة نهاية حقيقية تقبل الدور،
+// وكل بطاقة تفتح صفحة موجودة يقبلها الدور — بلا روابط ميتة،
+// بلا أسعار، بلا عدّادات حصة. الفشل في أي جلب يترك البطاقة
+// على '…' بدل رقم مختلق (fail-open مثل لوحة المريض).
+// ────────────────────────────────────────────────────────────
+
+// جلب آمن: يرجع null عند أي فشل بدل رمي استثناء
+function okJson(promise) {
+  return promise.then((r) => (r.ok ? r.json() : null)).catch(() => null)
+}
+
+// القوائم تأتي مصفوفة مباشرة (طلبات التحاليل/الأشعة/الأدوية)
+// أو داخل مفتاح (المواعيد/الاستشارات/الوصفات/المرضى) —
+// نفس أنماط الصفحات التي تستدعي هذه النقاط أصلاً
+function toList(data, ...keys) {
+  if (Array.isArray(data)) return data
+  for (const k of keys) {
+    if (data && Array.isArray(data[k])) return data[k]
+  }
+  return []
+}
+
+const HUB_GRADIENTS = {
+  doctor: 'from-blue-700 to-indigo-600',
+  hospital: 'from-teal-700 to-cyan-600',
+  pharmacy: 'from-emerald-700 to-green-600',
+  lab: 'from-violet-700 to-purple-600',
+  radiology_center: 'from-amber-600 to-orange-600',
+}
+
+function HubHero({ role, name, subtitle }) {
+  return (
+    <div className={`rounded-2xl bg-gradient-to-l ${HUB_GRADIENTS[role] || HUB_GRADIENTS.doctor} p-7 text-white`}>
+      <p className="text-sm text-white/80">{roleDescriptions[role] || 'لوحة مزود الخدمة'}</p>
+      <h2 className="mt-2 text-2xl font-bold">{name}</h2>
+      {subtitle && <p className="mt-2 text-sm text-white/85">{subtitle}</p>}
+    </div>
+  )
+}
+
+// حالات الاعتماد كما يرجعها الخادم فعلاً:
+// ProviderRegistration.status ‏(pending/approved/rejected/more_information)‏
+// أو Doctor.is_verified (true → approved ، false → pending)
+const ACCREDITATION_STATUS = {
+  approved: { label: 'معتمد', text: 'text-emerald-600', chip: 'bg-emerald-50 text-emerald-700' },
+  pending: { label: 'قيد المراجعة', text: 'text-amber-600', chip: 'bg-amber-50 text-amber-700' },
+  more_information: { label: 'مطلوب معلومات إضافية', text: 'text-amber-600', chip: 'bg-amber-50 text-amber-700' },
+  rejected: { label: 'مرفوض', text: 'text-red-600', chip: 'bg-red-50 text-red-700' },
+}
+
+// بطاقة بيانات الاعتماد — الحالة من الخادم فقط.
+// إن لم تصل حالة معروفة لا يظهر أي ادعاء بالاعتماد.
+function ProviderAccreditation({ user, status, canEdit, licenseNumber, address, city, phone }) {
+  const [open, setOpen] = useState(false)
+  const meta = status ? ACCREDITATION_STATUS[status] : null
+  const name = user.profile?.legal_name || user.profile?.first_name || user.email
+  return (
+    <>
+      <div
+        onClick={() => setOpen(true)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }}
+        className="sehaty-interactive cursor-pointer rounded-2xl border border-gray-100 bg-white p-6 shadow-sm hover:shadow-lg hover:border-blue-200"
+      >
+        <h3 className="text-lg font-bold text-gray-900">بيانات الاعتماد</h3>
+        <div className="mt-4 grid gap-4 text-sm text-gray-600 md:grid-cols-2">
+          <p><span className="font-semibold text-gray-900">الترخيص:</span> {licenseNumber || user.profile?.license_number || 'غير متاح'}</p>
+          {meta && <p><span className="font-semibold text-gray-900">الحالة:</span> <span className={meta.text}>{meta.label}</span></p>}
+          <p><span className="font-semibold text-gray-900">العنوان:</span> {address || user.profile?.address || 'غير متاح'}</p>
+          <p><span className="font-semibold text-gray-900">المدينة:</span> {city || user.profile?.city || 'غير متاح'}</p>
+          {phone && <p><span className="font-semibold text-gray-900">الهاتف:</span> {phone}</p>}
+        </div>
+        <p className="mt-3 text-xs font-medium text-blue-600/80">اضغط لعرض التفاصيل ←</p>
+      </div>
+      {open && (
+        <FloatingWindow title="بيانات الاعتماد" icon={ShieldCheck} onClose={() => setOpen(false)}
+          footer={<Link to="/account-settings" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح إعدادات الحساب ←</Link>}>
+          <dl className="space-y-2 text-sm">
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الاسم</dt><dd className="font-semibold text-gray-900">{name}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الترخيص</dt><dd className="font-semibold text-gray-900">{licenseNumber || user.profile?.license_number || 'غير متاح'}</dd></div>
+            {meta && <div className={`flex justify-between gap-4 rounded-xl px-4 py-2.5 ${meta.chip}`}><dt>الحالة</dt><dd className="font-semibold">{meta.label}</dd></div>}
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">العنوان</dt><dd className="font-semibold text-gray-900">{address || user.profile?.address || 'غير متاح'}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المدينة</dt><dd className="font-semibold text-gray-900">{city || user.profile?.city || 'غير متاح'}</dd></div>
+            {phone && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الهاتف</dt><dd className="font-semibold text-gray-900">{phone}</dd></div>}
+          </dl>
+          <p className="mt-3 text-xs text-gray-400">{canEdit ? 'يمكنك تحديث بياناتك المهنية من صفحة إعدادات الحساب.' : 'لتحديث بيانات الاعتماد تواصل مع إدارة المنصة من صفحة إعدادات الحساب.'}</p>
+        </FloatingWindow>
+      )}
+    </>
+  )
+}
+
+// ── الطبيب ──────────────────────────────────────────────────
+// النظرة العامة: GET /api/appointments/stats (يقبل الطبيب) +
+// GET /api/doctors/me (الملف + الإحصائيات) +
+// GET /api/consultations (بانتظار التأكيد) +
+// GET /api/doctors/me/patients (عدد المرضى) +
+// GET /api/prescriptions (الوصفات النشطة).
+// بلا بطاقة متابعة أدوية (الرابط ميت: يتطلب صف Patient).
+function DoctorHub({ user, token }) {
+  const [overview, setOverview] = useState(null)
+  const [doctor, setDoctor] = useState(null)
+  const [openWindow, setOpenWindow] = useState(null) // 'appointments' | 'consultations'
+  useEffect(() => {
+    let cancelled = false
+    const headers = { Authorization: `Bearer ${token}` }
+    Promise.all([
+      okJson(fetch('/api/appointments/stats', { headers })),
+      okJson(fetch('/api/doctors/me', { headers })),
+      okJson(fetch('/api/consultations', { headers })),
+      okJson(fetch('/api/doctors/me/patients', { headers })),
+      okJson(fetch('/api/prescriptions', { headers })),
+    ]).then(([statsData, meData, consData, patientsData, rxData]) => {
+      if (cancelled) return
+      const consultations = toList(consData, 'consultations')
+      const prescriptions = toList(rxData, 'prescriptions')
+      setDoctor(meData?.doctor || null)
+      setOverview({
+        pendingAppointments: statsData?.pending ?? null,
+        upcomingAppointments: statsData?.upcoming ?? null,
+        completedAppointments: statsData?.completed ?? null,
+        patientsCount: toList(patientsData, 'patients').length,
+        pendingConsultations: consultations.filter((c) => c.status === 'requested').length,
+        acceptedConsultations: consultations.filter((c) => c.status === 'accepted').length,
+        completedConsultations: consultations.filter((c) => c.status === 'completed').length,
+        activePrescriptions: prescriptions.filter((rx) => rx.status === 'active').length,
+        sentPrescriptions: prescriptions.filter((rx) => rx.status === 'sent_to_pharmacy').length,
+      })
+    })
+    return () => { cancelled = true }
+  }, [token])
+
+  const name = doctor
+    ? ([doctor.first_name, doctor.last_name].filter(Boolean).join(' ') || user.email)
+    : (user.profile?.first_name || user.profile?.legal_name || user.email)
+  const doctorStatus = doctor?.is_verified === true ? 'approved' : doctor?.is_verified === false ? 'pending' : null
+  const subtitle = doctor?.specialization
+    ? `تخصص: ${doctor.specialization}${doctor.clinic_name ? ` • ${doctor.clinic_name}` : ''}`
+    : 'إدارة المرضى والمواعيد والاستشارات'
+
+  const quickActions = [
+    { label: 'إدارة المرضى', desc: 'ابحث وافتح الملفات الطبية المصرح بها', icon: Users, color: 'blue', to: '/doctor/patients' },
+    { label: 'المواعيد', desc: 'استعرض وأكّد مواعيد مرضاك', icon: Clock3, color: 'blue', to: '/appointments' },
+    { label: 'الاستشارات المرئية', desc: 'استشارات الفيديو — قبول أو اعتذار أو توثيق', icon: Video, color: 'indigo', to: '/consultations' },
+    { label: 'الوصفات الطبية', desc: 'اكتب الوصفات وأرسلها للصيدلية', icon: ClipboardList, color: 'purple', to: '/prescriptions' },
+  ]
+  const requestServices = [
+    { label: 'طلبات التحاليل', desc: 'اطلب تحليلاً لأحد مرضاك وتابع حالة الطلب', icon: TestTube2, color: 'green', to: '/lab-requests' },
+    { label: 'طلبات الأشعة', desc: 'اطلب أشعة لأحد مرضاك وتابع حالة الطلب', icon: Languages, color: 'amber', to: '/radiology' },
+  ]
+
+  return (
+    <div className="space-y-8">
+      <HubHero role="doctor" name={name} subtitle={subtitle} />
+      <section>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على عملك</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <OverviewCard
+            label="المواعيد القادمة" icon={Clock3} tone="blue"
+            main={overview?.upcomingAppointments ?? '…'}
+            sub={overview ? `${overview.pendingAppointments ?? 0} موعد بانتظار التأكيد` : ''}
+            onClick={() => setOpenWindow('appointments')}
+          />
+          <OverviewCard
+            label="مرضاي" icon={Users} tone="green"
+            main={overview ? `${overview.patientsCount} مريض` : '…'}
+            sub="مرضى لديهم موعد معك"
+            to="/doctor/patients"
+          />
+          <OverviewCard
+            label="استشارات بانتظار التأكيد" icon={Video} tone="amber"
+            main={overview ? `${overview.pendingConsultations} استشارة` : '…'}
+            sub={overview ? `${overview.acceptedConsultations} مؤكدة • ${overview.completedConsultations} مكتملة` : ''}
+            onClick={() => setOpenWindow('consultations')}
+          />
+          <OverviewCard
+            label="وصفات نشطة" icon={ClipboardList} tone="purple"
+            main={overview ? `${overview.activePrescriptions} وصفة` : '…'}
+            sub={overview ? `${overview.sentPrescriptions} وصفة أُرسلت للصيدلية` : ''}
+            to="/prescriptions"
+          />
+        </div>
+      </section>
+
+      <PatientHubSection title="إجراءات سريعة" subtitle="أكثر ما تحتاجه في نقرة واحدة">
+        {quickActions.map((a) => <PatientHubCard key={a.to} {...a} />)}
+      </PatientHubSection>
+
+      <PatientHubSection title="الطلبات والملفات" subtitle="تحاليل وأشعة تطلبها لمرضاك وتتابع حالتها">
+        {requestServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
+      </PatientHubSection>
+
+      <AvailabilityEditor token={token} />
+
+      <ProviderAccreditation
+        user={user} status={doctorStatus} canEdit
+        licenseNumber={doctor?.license_number}
+        address={doctor?.clinic_address}
+        city={user.profile?.city}
+        phone={doctor?.phone}
+      />
+
+      {openWindow === 'appointments' && (
+        <FloatingWindow title="المواعيد" icon={Clock3} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة المواعيد ←</Link>}>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.upcomingAppointments ?? '—'}</span> موعداً قادماً، منها <span className="font-bold text-gray-900">{overview?.pendingAppointments ?? '—'}</span> بانتظار التأكيد، وأكملت <span className="font-bold text-gray-900">{overview?.completedAppointments ?? '—'}</span> موعداً.</p>
+          <p className="mt-2 text-xs text-gray-400">التأكيد والإتمام والإلغاء متاحة من صفحة المواعيد.</p>
+        </FloatingWindow>
+      )}
+      {openWindow === 'consultations' && (
+        <FloatingWindow title="الاستشارات" icon={Video} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/consultations" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة الاستشارات ←</Link>}>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pendingConsultations ?? '—'}</span> استشارة بانتظار التأكيد، و<span className="font-bold text-gray-900">{overview?.acceptedConsultations ?? '—'}</span> مؤكدة، و<span className="font-bold text-gray-900">{overview?.completedConsultations ?? '—'}</span> مكتملة.</p>
+          <p className="mt-2 text-xs text-gray-400">القبول والاعتذار وتوثيق التشخيص وغرفة الفيديو متاحة من صفحة الاستشارات.</p>
+        </FloatingWindow>
+      )}
+    </div>
+  )
+}
+
+
+// ── المستشفى ───────────────────────────────────────────────
+// النظرة العامة: GET /api/lab-requests + GET /api/radiology-requests
+// (مصفوفتان مباشرتان، غير مخصصة لمستشفى معين — الأعداد موسومة
+// بصراحة "على مستوى المنصة"). بلا بطاقة مواعيد (403 للخادم)،
+// بلا بطاقة مرضى أو استشارات أو وصفات، وبلا بطاقة تحويل بنك دم
+// (لا توجد صفحة لها). حالة الاعتماد من user.profile.status.
+function HospitalHub({ user, token }) {
+  const [overview, setOverview] = useState(null)
+  const [openWindow, setOpenWindow] = useState(null) // 'lab' | 'radiology'
+  useEffect(() => {
+    let cancelled = false
+    const headers = { Authorization: `Bearer ${token}` }
+    Promise.all([
+      okJson(fetch('/api/lab-requests', { headers })),
+      okJson(fetch('/api/radiology-requests', { headers })),
+    ]).then(([labData, radData]) => {
+      if (cancelled) return
+      const lab = toList(labData, 'requests', 'lab_requests')
+      const rad = toList(radData, 'requests', 'radiology_requests')
+      setOverview({
+        labPending: lab.filter((r) => r.status === 'requested').length,
+        labApproved: lab.filter((r) => r.status === 'approved').length,
+        labDone: lab.filter((r) => ['results_uploaded', 'completed'].includes(r.status)).length,
+        radPending: rad.filter((r) => r.status === 'requested').length,
+        radReports: rad.filter((r) => r.status === 'report_uploaded').length,
+        radRejected: rad.filter((r) => r.status === 'rejected').length,
+      })
+    })
+    return () => { cancelled = true }
+  }, [token])
+
+  const name = user.profile?.legal_name || user.profile?.first_name || user.email
+  const services = [
+    { label: 'طلبات التحاليل', desc: 'اطّلع على طلبات التحاليل على المنصة', icon: TestTube2, color: 'green', to: '/lab-requests' },
+    { label: 'طلبات الأشعة', desc: 'اطّلع على طلبات الأشعة على المنصة', icon: Languages, color: 'amber', to: '/radiology' },
+  ]
+  const directoryServices = [
+    { label: 'دليل المستشفيات', desc: 'اعرض موقع مستشفاك في الدليل العام', icon: Hospital, color: 'blue', to: '/hospitals' },
+    { label: 'بنك الدم', desc: 'اطلب وحدات دم أو سجّل تبرعاً من الصفحة العامة', icon: Heart, color: 'red', to: '/blood-bank' },
+  ]
+
+  return (
+    <div className="space-y-8">
+      <HubHero role="hospital" name={name} subtitle="متابعة طلبات التحاليل والأشعة الواردة على المنصة" />
+      <section>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على الطلبات</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <OverviewCard
+            label="طلبات تحاليل بانتظار المراجعة" icon={TestTube2} tone="amber"
+            main={overview ? `${overview.labPending} طلب` : '…'}
+            sub="على مستوى المنصة"
+            onClick={() => setOpenWindow('lab')}
+          />
+          <OverviewCard
+            label="طلبات أشعة بانتظار المعالجة" icon={Languages} tone="amber"
+            main={overview ? `${overview.radPending} طلب` : '…'}
+            sub="على مستوى المنصة"
+            onClick={() => setOpenWindow('radiology')}
+          />
+          <OverviewCard
+            label="نتائج تحاليل مكتملة" icon={CheckCircle} tone="green"
+            main={overview ? `${overview.labDone} نتيجة` : '…'}
+            sub={overview ? `${overview.labApproved} طلب معتمد` : ''}
+            to="/lab-requests"
+          />
+          <OverviewCard
+            label="تقارير أشعة جاهزة" icon={FileText} tone="blue"
+            main={overview ? `${overview.radReports} تقرير` : '…'}
+            sub={overview ? `${overview.radRejected} طلب مرفوض` : ''}
+            to="/radiology"
+          />
+        </div>
+      </section>
+
+      <PatientHubSection title="الطلبات" subtitle="اطّلع على الطلبات الواردة — القوائم تشمل كل الطلبات على المنصة">
+        {services.map((s) => <PatientHubCard key={s.to} {...s} />)}
+      </PatientHubSection>
+
+      <PatientHubSection title="الدليل والخدمات" subtitle="ظهور مستشفاك وخدمات عامة">
+        {directoryServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
+      </PatientHubSection>
+
+      <ProviderAccreditation user={user} status={user.profile?.status || null} />
+
+      {openWindow === 'lab' && (
+        <FloatingWindow title="طلبات التحاليل" icon={TestTube2} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/lab-requests" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات التحاليل ←</Link>}>
+          <p className="text-sm text-gray-600">يوجد <span className="font-bold text-gray-900">{overview?.labPending ?? '—'}</span> طلب تحليل بانتظار المراجعة، و<span className="font-bold text-gray-900">{overview?.labDone ?? '—'}</span> نتيجة مكتملة.</p>
+          <p className="mt-2 text-xs text-gray-400">هذه القائمة تشمل جميع الطلبات على المنصة؛ لا يوجد بعد عرض مخصص لطلبات مستشفاك فقط، ولا تملك المستشفى اعتماد الطلبات أو رفضها.</p>
+        </FloatingWindow>
+      )}
+      {openWindow === 'radiology' && (
+        <FloatingWindow title="طلبات الأشعة" icon={Languages} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/radiology" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات الأشعة ←</Link>}>
+          <p className="text-sm text-gray-600">يوجد <span className="font-bold text-gray-900">{overview?.radPending ?? '—'}</span> طلب أشعة بانتظار المعالجة، و<span className="font-bold text-gray-900">{overview?.radReports ?? '—'}</span> تقرير جاهز.</p>
+          <p className="mt-2 text-xs text-gray-400">هذه القائمة تشمل جميع الطلبات على المنصة؛ لا يوجد بعد عرض مخصص لطلبات مستشفاك فقط.</p>
+        </FloatingWindow>
+      )}
+    </div>
+  )
+}
+
+// ── الصيدلية ────────────────────────────────────────────────
+// النظرة العامة: GET /api/prescriptions (المرسلة إليّ فقط) +
+// GET /api/pharmacy-orders (طلبات الصيدلية فقط).
+// بلا بطاقة /medications (رابط ميت: يتطلب صف Patient)،
+// بلا بطاقة مواعيد (المسار لا يقبل الصيدلية أصلاً).
+function PharmacyHub({ user, token }) {
+  const [overview, setOverview] = useState(null)
+  const [openWindow, setOpenWindow] = useState(null) // 'prescriptions' | 'orders'
+  useEffect(() => {
+    let cancelled = false
+    const headers = { Authorization: `Bearer ${token}` }
+    Promise.all([
+      okJson(fetch('/api/prescriptions', { headers })),
+      okJson(fetch('/api/pharmacy-orders', { headers })),
+    ]).then(([rxData, ordersData]) => {
+      if (cancelled) return
+      const prescriptions = toList(rxData, 'prescriptions')
+      const orders = toList(ordersData, 'orders', 'pharmacy_orders')
+      setOverview({
+        rxToDispense: prescriptions.filter((rx) => rx.status === 'sent_to_pharmacy').length,
+        rxDispensed: prescriptions.filter((rx) => rx.status === 'dispensed').length,
+        rxActive: prescriptions.filter((rx) => rx.status === 'active').length,
+        ordersPending: orders.filter((o) => o.status === 'pending').length,
+        ordersConfirmed: orders.filter((o) => o.status === 'confirmed').length,
+        ordersDispensed: orders.filter((o) => o.status === 'dispensed').length,
+      })
+    })
+    return () => { cancelled = true }
+  }, [token])
+
+  const name = user.profile?.legal_name || user.profile?.first_name || user.email
+  const services = [
+    { label: 'الوصفات الطبية', desc: 'الوصفات المرسلة إليك — اعرضها واصرفها', icon: ClipboardList, color: 'purple', to: '/prescriptions' },
+    { label: 'طلبات الأدوية', desc: 'طلبات الأدوية — تأكيد وصرف وإلغاء', icon: Pill, color: 'green', to: '/medication-orders' },
+    { label: 'دليل الصيدليات', desc: 'اعرض موقع صيدليتك في الدليل العام', icon: MapPin, color: 'teal', to: '/pharmacies' },
+    { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
+  ]
+
+  return (
+    <div className="space-y-8">
+      <HubHero role="pharmacy" name={name} subtitle="صرف الوصفات وإدارة طلبات الأدوية" />
+      <section>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على عملك</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <OverviewCard
+            label="وصفات بانتظار الصرف" icon={ClipboardList} tone="amber"
+            main={overview ? `${overview.rxToDispense} وصفة` : '…'}
+            sub={overview ? `${overview.rxActive} وصفة نشطة` : ''}
+            onClick={() => setOpenWindow('prescriptions')}
+          />
+          <OverviewCard
+            label="وصفات تم صرفها" icon={CheckCircle} tone="green"
+            main={overview ? `${overview.rxDispensed} وصفة` : '…'}
+            sub="وصفات صرفتها من قبل"
+            to="/prescriptions"
+          />
+          <OverviewCard
+            label="طلبات أدوية قيد الانتظار" icon={Pill} tone="amber"
+            main={overview ? `${overview.ordersPending} طلب` : '…'}
+            sub={overview ? `${overview.ordersConfirmed} طلب مؤكد` : ''}
+            onClick={() => setOpenWindow('orders')}
+          />
+          <OverviewCard
+            label="طلبات أدوية تم صرفها" icon={CheckCircle} tone="green"
+            main={overview ? `${overview.ordersDispensed} طلب` : '…'}
+            sub="طلبات أكملت الصرف"
+            to="/medication-orders"
+          />
+        </div>
+      </section>
+
+      <PatientHubSection title="خدمات الصيدلية" subtitle="كل ما يخص الصيدلية في مكان واحد">
+        {services.map((s) => <PatientHubCard key={s.to} {...s} />)}
+      </PatientHubSection>
+
+      <ProviderAccreditation user={user} status={user.profile?.status || null} />
+
+      {openWindow === 'prescriptions' && (
+        <FloatingWindow title="الوصفات الطبية" icon={ClipboardList} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/prescriptions" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة الوصفات ←</Link>}>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.rxToDispense ?? '—'}</span> وصفة بانتظار الصرف، وصرفت <span className="font-bold text-gray-900">{overview?.rxDispensed ?? '—'}</span> وصفة.</p>
+          <p className="mt-2 text-xs text-gray-400">تظهر هنا فقط الوصفات المرسلة إلى صيدليتك. الصرف متاح من صفحة الوصفات.</p>
+        </FloatingWindow>
+      )}
+      {openWindow === 'orders' && (
+        <FloatingWindow title="طلبات الأدوية" icon={Pill} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/medication-orders" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات الأدوية ←</Link>}>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.ordersPending ?? '—'}</span> طلب قيد الانتظار، و<span className="font-bold text-gray-900">{overview?.ordersConfirmed ?? '—'}</span> مؤكد، و<span className="font-bold text-gray-900">{overview?.ordersDispensed ?? '—'}</span> تم صرفه.</p>
+          <p className="mt-2 text-xs text-gray-400">التأكيد والصرف والإلغاء متاحة من صفحة طلبات الأدوية.</p>
+        </FloatingWindow>
+      )}
+    </div>
+  )
+}
+
+// ── المعمل ──────────────────────────────────────────────────
+// النظرة العامة: GET /api/lab-requests (مصفوفة مباشرة).
+// الاعتماد والرفض والإشعار تعمل؛ رفع النتائج متاح فقط للطلبات
+// التي أنشأها المعمل نفسه (قيد صلاحيات في الخادم) —
+// لذلك لا توجد أي بطاقة تعد برفع النتائج.
+// بلا بطاقة مواعيد (403)، بلا بطاقة أشعة (المسار لا يقبل المعمل).
+function LabHub({ user, token }) {
+  const [overview, setOverview] = useState(null)
+  const [openWindow, setOpenWindow] = useState(null) // 'requests'
+  useEffect(() => {
+    let cancelled = false
+    const headers = { Authorization: `Bearer ${token}` }
+    okJson(fetch('/api/lab-requests', { headers })).then((labData) => {
+      if (cancelled) return
+      const lab = toList(labData, 'requests', 'lab_requests')
+      setOverview({
+        pending: lab.filter((r) => r.status === 'requested').length,
+        approved: lab.filter((r) => r.status === 'approved').length,
+        uploaded: lab.filter((r) => r.status === 'results_uploaded').length,
+        completed: lab.filter((r) => r.status === 'completed').length,
+        rejected: lab.filter((r) => r.status === 'rejected').length,
+      })
+    })
+    return () => { cancelled = true }
+  }, [token])
+
+  const name = user.profile?.legal_name || user.profile?.first_name || user.email
+  const services = [
+    { label: 'طلبات التحاليل', desc: 'راجع الطلبات واعتمدها أو ارفضها وأشعر المريض', icon: TestTube2, color: 'green', to: '/lab-requests' },
+    { label: 'دليل المعامل', desc: 'اعرض موقع معملك في الدليل العام', icon: MapPin, color: 'cyan', to: '/labs-directory' },
+    { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
+  ]
+
+  return (
+    <div className="space-y-8">
+      <HubHero role="lab" name={name} subtitle="مراجعة طلبات التحاليل والاعتماد والرفض والإشعار" />
+      <section>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على الطلبات</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <OverviewCard
+            label="طلبات بانتظار الاعتماد" icon={Clock3} tone="amber"
+            main={overview ? `${overview.pending} طلب` : '…'}
+            sub={overview ? `${overview.rejected} طلب مرفوض` : ''}
+            onClick={() => setOpenWindow('requests')}
+          />
+          <OverviewCard
+            label="طلبات معتمدة" icon={CheckCircle} tone="blue"
+            main={overview ? `${overview.approved} طلب` : '…'}
+            sub="بانتظار رفع النتائج"
+            to="/lab-requests"
+          />
+          <OverviewCard
+            label="نتائج مرفوعة" icon={FileText} tone="purple"
+            main={overview ? `${overview.uploaded} نتيجة` : '…'}
+            sub="بانتظار إشعار المريض"
+            to="/lab-requests"
+          />
+          <OverviewCard
+            label="طلبات مكتملة" icon={CheckCircle} tone="green"
+            main={overview ? `${overview.completed} طلب` : '…'}
+            sub="اكتملت وأُشعر المريض"
+            to="/lab-requests"
+          />
+        </div>
+      </section>
+
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <span className="font-bold">ملاحظة: </span>
+        رفع نتائج التحاليل يعمل حالياً فقط للطلبات التي أنشأها المعمل نفسه؛ أما طلبات المرضى والأطباء فلا يمكن رفع نتائجها من هنا بسبب قيد في صلاحيات الخادم.
+      </div>
+
+      <PatientHubSection title="خدمات المعمل" subtitle="كل ما يخص المعمل في مكان واحد">
+        {services.map((s) => <PatientHubCard key={s.to} {...s} />)}
+      </PatientHubSection>
+
+      <ProviderAccreditation user={user} status={user.profile?.status || null} />
+
+      {openWindow === 'requests' && (
+        <FloatingWindow title="طلبات التحاليل" icon={TestTube2} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/lab-requests" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات التحاليل ←</Link>}>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> طلب بانتظار الاعتماد، و<span className="font-bold text-gray-900">{overview?.approved ?? '—'}</span> معتمداً، و<span className="font-bold text-gray-900">{overview?.uploaded ?? '—'}</span> نتيجة مرفوعة، و<span className="font-bold text-gray-900">{overview?.completed ?? '—'}</span> مكتملاً.</p>
+          <p className="mt-2 text-xs text-gray-400">الاعتماد والرفض والإشعار متاحة من صفحة طلبات التحاليل. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمعملك فقط.</p>
+        </FloatingWindow>
+      )}
+    </div>
+  )
+}
+
+// ── مركز الأشعة ─────────────────────────────────────────────
+// النظرة العامة: GET /api/radiology-requests (مصفوفة مباشرة).
+// لا توجد خطوة اعتماد لطلبات الأشعة أصلاً (لا نقطة نهاية لها) —
+// دور المركز الاطلاع والرفض فقط؛ ورفع الصور والتقارير متاح
+// فقط للطلبات التي أنشأها المركز نفسه (قيد صلاحيات في الخادم).
+// بلا بطاقة مواعيد (403)، بلا بطاقة تحاليل (المسار لا يقبل المركز).
+function RadiologyHub({ user, token }) {
+  const [overview, setOverview] = useState(null)
+  const [openWindow, setOpenWindow] = useState(null) // 'requests'
+  useEffect(() => {
+    let cancelled = false
+    const headers = { Authorization: `Bearer ${token}` }
+    okJson(fetch('/api/radiology-requests', { headers })).then((radData) => {
+      if (cancelled) return
+      const rad = toList(radData, 'requests', 'radiology_requests')
+      setOverview({
+        pending: rad.filter((r) => r.status === 'requested').length,
+        images: rad.filter((r) => r.status === 'images_uploaded').length,
+        reports: rad.filter((r) => r.status === 'report_uploaded').length,
+        rejected: rad.filter((r) => r.status === 'rejected').length,
+      })
+    })
+    return () => { cancelled = true }
+  }, [token])
+
+  const name = user.profile?.legal_name || user.profile?.first_name || user.email
+  const services = [
+    { label: 'طلبات الأشعة', desc: 'اطّلع على الطلبات وارفض غير المناسب منها', icon: Languages, color: 'amber', to: '/radiology' },
+    { label: 'دليل مراكز الأشعة', desc: 'اعرض موقع مركزك في الدليل العام', icon: MapPin, color: 'amber', to: '/radiology-centers' },
+    { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
+  ]
+
+  return (
+    <div className="space-y-8">
+      <HubHero role="radiology_center" name={name} subtitle="متابعة طلبات الأشعة والرفض عند الحاجة" />
+      <section>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على الطلبات</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <OverviewCard
+            label="طلبات بانتظار المعالجة" icon={Clock3} tone="amber"
+            main={overview ? `${overview.pending} طلب` : '…'}
+            sub={overview ? `${overview.rejected} طلب مرفوض` : ''}
+            onClick={() => setOpenWindow('requests')}
+          />
+          <OverviewCard
+            label="صور مرفوعة" icon={FileText} tone="blue"
+            main={overview ? `${overview.images} طلب` : '…'}
+            sub="صور أشعة مرفوعة"
+            to="/radiology"
+          />
+          <OverviewCard
+            label="تقارير جاهزة" icon={CheckCircle} tone="purple"
+            main={overview ? `${overview.reports} تقرير` : '…'}
+            sub="تقارير أشعة جاهزة"
+            to="/radiology"
+          />
+          <OverviewCard
+            label="طلبات مرفوضة" icon={XCircle} tone="red"
+            main={overview ? `${overview.rejected} طلب` : '…'}
+            sub="طلبات رفضها المركز"
+            to="/radiology"
+          />
+        </div>
+      </section>
+
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <span className="font-bold">ملاحظة: </span>
+        لا توجد خطوة اعتماد لطلبات الأشعة — دورك الاطلاع والرفض فقط — ورفع الصور والتقارير متاح فقط للطلبات التي أنشأها المركز نفسه بسبب قيد في صلاحيات الخادم.
+      </div>
+
+      <PatientHubSection title="خدمات مركز الأشعة" subtitle="كل ما يخص المركز في مكان واحد">
+        {services.map((s) => <PatientHubCard key={s.to} {...s} />)}
+      </PatientHubSection>
+
+      <ProviderAccreditation user={user} status={user.profile?.status || null} />
+
+      {openWindow === 'requests' && (
+        <FloatingWindow title="طلبات الأشعة" icon={Languages} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/radiology" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات الأشعة ←</Link>}>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> طلب بانتظار المعالجة، و<span className="font-bold text-gray-900">{overview?.images ?? '—'}</span> طلب صوره مرفوعة، و<span className="font-bold text-gray-900">{overview?.reports ?? '—'}</span> تقرير جاهز، و<span className="font-bold text-gray-900">{overview?.rejected ?? '—'}</span> مرفوضاً.</p>
+          <p className="mt-2 text-xs text-gray-400">الاطلاع والرفض متاحان من صفحة طلبات الأشعة. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمركزك فقط.</p>
+        </FloatingWindow>
+      )}
+    </div>
+  )
+}
+
 export default function DashboardPage() {
   const { user, token, isAdmin, roleLabel } = useAuth()
   const role = user?.user_type
@@ -529,7 +1127,13 @@ export default function DashboardPage() {
           <div><p className="text-sm font-semibold text-blue-600">{roleLabel}</p><h1 className="mt-1 text-2xl font-bold text-gray-900 sm:text-3xl">مرحباً، {name}</h1><p className="mt-1 text-gray-500">{roleDescriptions[role] || 'إدارة المنصة والصلاحيات'}</p></div>
           {isAdmin && <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800"><ShieldCheck className="h-5 w-5" /> صلاحيات الإدارة مفعلة</div>}
         </div>
-        {role === 'patient' ? <PatientDashboard user={user} /> : <ProviderDashboard user={user} token={token} />}
+        {role === 'patient' ? <PatientDashboard user={user} />
+          : role === 'doctor' ? <DoctorHub user={user} token={token} />
+          : role === 'hospital' ? <HospitalHub user={user} token={token} />
+          : role === 'pharmacy' ? <PharmacyHub user={user} token={token} />
+          : role === 'lab' ? <LabHub user={user} token={token} />
+          : role === 'radiology_center' ? <RadiologyHub user={user} token={token} />
+          : <ProviderDashboard user={user} token={token} />}
       </div>
     </div>
   )
