@@ -44,6 +44,8 @@ import FloatingAIChat from './components/FloatingAIChat'
 import ConnectivityBanner from './components/ConnectivityBanner'
 import SplashScreen from './components/SplashScreen'
 import { NotificationProvider } from './contexts/NotificationContext'
+import { SettingsProvider, useSettings } from './contexts/SettingsContext'
+import MaintenancePage from './pages/MaintenancePage'
 import './App.css'
 
 const ADMIN_ROLES = ['admin', 'super_admin']
@@ -92,7 +94,8 @@ function getDashboardPath(user) {
 
 function AppContent() {
   const [splash, setSplash] = useState(true)
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, user, loading: authLoading } = useAuth()
+  const { settings, loading: settingsLoading } = useSettings()
   const location = useLocation()
 
   // صفحة الإدارة بلا شريط عام — لا حاجة لحشوة الشريط الجانبي (w-72) هناك
@@ -100,8 +103,22 @@ function AppContent() {
 
   if (splash) return <SplashScreen onDone={() => setSplash(false)} />
 
+  // بوابة الصيانة (push18): الزوار وغير المديرين يرون صفحة الصيانة فقط.
+  // fail-open: لا تُفعَّل أثناء تحميل الإعدادات أو المصادقة أو فشلهما،
+  // والمديرون يتجاوزونها. انتظار المصادقة يمنع وميض صفحة الصيانة للمدير
+  // أثناء تحميل ملفه الشخصي.
+  const isAdminUser = user && ADMIN_ROLES.includes(user.user_type)
+  if (!settingsLoading && !authLoading && settings.maintenance_mode && !isAdminUser) {
+    return <MaintenancePage />
+  }
+
   return (
     <div className={`min-h-screen min-w-0 bg-slate-50 ${isAuthenticated && !isAdminPage ? 'lg:pl-72' : ''}`}>
+      {settings.announcement_enabled && settings.announcement_text && (
+        <div className="bg-amber-500 px-4 py-2 text-center text-sm font-medium text-white" role="status">
+          {settings.announcement_text}
+        </div>
+      )}
       <ConnectivityBanner />
       <Navbar />
       <InstallPrompt />
@@ -266,7 +283,9 @@ export default function App() {
     <Router>
       <NotificationProvider>
         <AuthProvider>
-          <AppContent />
+          <SettingsProvider>
+            <AppContent />
+          </SettingsProvider>
         </AuthProvider>
       </NotificationProvider>
     </Router>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
 import { 
   Heart, 
   Stethoscope, 
@@ -30,6 +31,7 @@ import {
 
 export default function HomePage() {
   const { isAuthenticated } = useAuth()
+  const { settings } = useSettings()
   const [featuredDoctors, setFeaturedDoctors] = useState([])
 
   useEffect(() => {
@@ -177,14 +179,14 @@ export default function HomePage() {
             <div className="space-y-8">
               <div className="inline-flex items-center gap-2 bg-white/10 text-blue-200 rounded-full px-4 py-2 text-sm font-medium backdrop-blur-sm border border-white/20">
                 <Activity className="h-4 w-4" />
-                <span>منصة الرعاية الصحية الشاملة رقم #1</span>
+                <span>{settings.hero_badge || DEFAULT_SETTINGS.hero_badge}</span>
               </div>
               <h1 className="text-4xl font-extrabold leading-[1.2] text-white sm:text-5xl md:text-6xl lg:text-7xl">
-                صحتك<br />
-                <span style={{ color: '#60a5fa' }}>في أمان</span>
+                {settings.hero_title_line1 || DEFAULT_SETTINGS.hero_title_line1}<br />
+                <span style={{ color: '#60a5fa' }}>{settings.hero_title_line2 || DEFAULT_SETTINGS.hero_title_line2}</span>
               </h1>
               <p className="text-lg md:text-xl text-blue-100 leading-relaxed max-w-lg">
-                منصة طبية شاملة تجمع بين أفضل الأطباء والخدمات الصحية المتطورة — احجز مواعيدك واحصل على استشاراتك فورياً
+                {settings.hero_subtitle || DEFAULT_SETTINGS.hero_subtitle}
               </p>
               <div className="flex flex-col sm:flex-row gap-4">
                 {isAuthenticated ? (

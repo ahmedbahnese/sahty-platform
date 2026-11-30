@@ -24,10 +24,21 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return
 
+  // Public settings: network-only — never cached, never served from cache.
+  // An admin save must reach every client on the next load, and a cached
+  // maintenance_mode=false could otherwise hide an active maintenance page.
+  if (url.pathname.startsWith('/api/public/')) {
+    event.respondWith(fetch(event.request))
+    return
+  }
+
   // API data: network first, cache fallback when offline.
   // - Only successful responses are cached: a 429/500/503 must never be
   //   stored, or the app would keep serving the error while offline.
   // - /api/admin/* is never cached: admin data changes on every approval.
+  // - /api/public/* is never cached either (see above): public settings must
+  //   always be fresh — a stale cached copy would keep showing the old theme,
+  //   announcement or maintenance state after an admin save.
   // - The fetch has a 15 s timeout: without one a hung request left the
   //   admin dashboard spinning forever.
   if (url.pathname.startsWith('/api/')) {

@@ -149,7 +149,33 @@ class SystemSettings(db.Model):
     # إعدادات الصيانة
     maintenance_mode = db.Column(db.Boolean, default=False)
     maintenance_message = db.Column(db.Text)
-    
+
+    # إعدادات المظهر (push 18 — migration 0010_site_settings)
+    theme_primary = db.Column(db.String(50), default='oklch(0.55 0.18 245)')
+    theme_primary_dark = db.Column(db.String(50), default='oklch(0.922 0 0)')
+    default_theme = db.Column(db.String(10), default='light')
+
+    # محتوى الواجهة الرئيسية (push 18 — migration 0010_site_settings)
+    hero_badge = db.Column(db.String(200), default='منصة الرعاية الصحية الشاملة رقم #1')
+    hero_title_line1 = db.Column(db.String(100), default='صحتك')
+    hero_title_line2 = db.Column(db.String(100), default='في أمان')
+    hero_subtitle = db.Column(db.Text, default='منصة طبية شاملة تجمع بين أفضل الأطباء والخدمات الصحية المتطورة — احجز مواعيدك واحصل على استشاراتك فورياً')
+
+    # شريط الإعلانات (push 18 — migration 0010_site_settings)
+    announcement_enabled = db.Column(db.Boolean, default=False)
+    announcement_text = db.Column(db.Text, default='')
+
+    # تحسين محركات البحث (push 18 — migration 0010_site_settings)
+    seo_title = db.Column(db.String(100), default='صحتي')
+    seo_description = db.Column(db.Text, default='صحتي - منصة طبية شاملة للرعاية الصحية')
+
+    # التذييل والتواصل الاجتماعي (push 18 — migration 0010_site_settings)
+    footer_about = db.Column(db.Text, default='منصة طبية شاملة تهدف إلى تقديم أفضل الخدمات الصحية والطبية للمرضى والأطباء في جميع أنحاء مصر والوطن العربي.')
+    footer_address = db.Column(db.String(200), default='الإسكندرية، مصر')
+    footer_copyright = db.Column(db.String(200), default='© 2026 صحتي. جميع الحقوق محفوظة.')
+    footer_developer = db.Column(db.String(200), default='تم التطوير بواسطة: أحمد حامد أحمد بهنسي | تواصل مع المطور')
+    social_facebook = db.Column(db.String(500), default='https://www.facebook.com/share/1Ei7ZKXFi6/?mibextid=wwXIfr')
+
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     updated_by = db.Column(db.Integer, db.ForeignKey('admins.id'))
     
@@ -177,6 +203,22 @@ class SystemSettings(db.Model):
             'supported_languages': self.supported_languages,
             'maintenance_mode': self.maintenance_mode,
             'maintenance_message': self.maintenance_message,
+            'theme_primary': self.theme_primary,
+            'theme_primary_dark': self.theme_primary_dark,
+            'default_theme': self.default_theme,
+            'hero_badge': self.hero_badge,
+            'hero_title_line1': self.hero_title_line1,
+            'hero_title_line2': self.hero_title_line2,
+            'hero_subtitle': self.hero_subtitle,
+            'announcement_enabled': self.announcement_enabled,
+            'announcement_text': self.announcement_text,
+            'seo_title': self.seo_title,
+            'seo_description': self.seo_description,
+            'footer_about': self.footer_about,
+            'footer_address': self.footer_address,
+            'footer_copyright': self.footer_copyright,
+            'footer_developer': self.footer_developer,
+            'social_facebook': self.social_facebook,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
             'updated_by': self.updated_by
         }

@@ -1,7 +1,15 @@
 import { Link } from 'react-router-dom'
 import { Heart, Phone, Mail, MapPin, Facebook, Twitter, Instagram } from 'lucide-react'
+import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
 
 export default function Footer() {
+  const { settings } = useSettings()
+  const siteName = settings.site_name || DEFAULT_SETTINGS.site_name
+  const facebookUrl = settings.social_facebook || DEFAULT_SETTINGS.social_facebook
+  // سطر المطوّر بصيغة «النص | نص الرابط» — نفصل نص الرابط عن بقية السطر.
+  const developerParts = (settings.footer_developer || DEFAULT_SETTINGS.footer_developer).split('|').map((s) => s.trim())
+  const developerName = developerParts[0] || DEFAULT_SETTINGS.footer_developer
+  const developerLinkText = developerParts[1] || 'تواصل مع المطور'
   return (
     <footer className="bg-gray-900 text-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -10,14 +18,14 @@ export default function Footer() {
           <div className="space-y-4">
             <div className="flex items-center space-x-2 rtl:space-x-reverse">
               <Heart className="h-8 w-8 text-blue-400" />
-              <span className="text-xl font-bold">صحتي</span>
+              <span className="text-xl font-bold">{siteName}</span>
             </div>
             <p className="text-gray-300 text-sm leading-relaxed">
-              منصة طبية شاملة تهدف إلى تقديم أفضل الخدمات الصحية والطبية للمرضى والأطباء في جميع أنحاء مصر والوطن العربي.
+              {settings.footer_about || DEFAULT_SETTINGS.footer_about}
             </p>
             <div className="flex space-x-4 rtl:space-x-reverse">
               <a 
-                href="https://www.facebook.com/share/1Ei7ZKXFi6/?mibextid=wwXIfr" 
+                href={facebookUrl} 
                 target="_blank" 
                 rel="noopener noreferrer"
                 className="text-gray-400 hover:text-blue-400 transition-colors"
@@ -84,15 +92,15 @@ export default function Footer() {
             <div className="space-y-3">
               <div className="flex items-center space-x-3 rtl:space-x-reverse">
                 <Phone className="h-5 w-5 text-blue-400" />
-                <span className="text-gray-300">01063299450</span>
+                <span className="text-gray-300">{settings.contact_phone || DEFAULT_SETTINGS.contact_phone}</span>
               </div>
               <div className="flex items-center space-x-3 rtl:space-x-reverse">
                 <Mail className="h-5 w-5 text-blue-400" />
-                <span className="text-gray-300">Ahmedbahnese@yahoo.com</span>
+                <span className="text-gray-300">{settings.contact_email || DEFAULT_SETTINGS.contact_email}</span>
               </div>
               <div className="flex items-center space-x-3 rtl:space-x-reverse">
                 <MapPin className="h-5 w-5 text-blue-400" />
-                <span className="text-gray-300">الإسكندرية، مصر</span>
+                <span className="text-gray-300">{settings.footer_address || DEFAULT_SETTINGS.footer_address}</span>
               </div>
             </div>
           </div>
@@ -102,7 +110,7 @@ export default function Footer() {
         <div className="border-t border-gray-800 mt-8 pt-8">
           <div className="flex flex-col md:flex-row justify-between items-center">
             <div className="text-gray-400 text-sm">
-              © 2024 صحتي. جميع الحقوق محفوظة.
+              {settings.footer_copyright || DEFAULT_SETTINGS.footer_copyright}
             </div>
             <div className="flex space-x-6 rtl:space-x-reverse mt-4 md:mt-0">
               <a href="#" className="text-gray-400 hover:text-white text-sm transition-colors">
@@ -120,14 +128,14 @@ export default function Footer() {
           {/* معلومات المطور */}
           <div className="text-center mt-4 pt-4 border-t border-gray-800">
             <p className="text-gray-500 text-xs">
-              تم التطوير بواسطة: أحمد حامد أحمد بهنسي | 
+              {developerName} | 
               <a 
-                href="https://www.facebook.com/share/1Ei7ZKXFi6/?mibextid=wwXIfr" 
+                href={facebookUrl} 
                 target="_blank" 
                 rel="noopener noreferrer"
                 className="text-blue-400 hover:text-blue-300 mr-1"
               >
-                تواصل مع المطور
+                {developerLinkText}
               </a>
             </p>
           </div>

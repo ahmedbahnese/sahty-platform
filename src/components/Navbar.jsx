@@ -59,6 +59,20 @@ export default function Navbar() {
     localStorage.setItem('sahty-theme', darkMode ? 'dark' : 'light')
   }, [darkMode])
 
+  // مزامنة أيقونة المظهر مع المظهر الافتراضي للإدارة (push18):
+  // SettingsContext يطبّق default_theme بعد جلب الإعدادات (بعد تحميل Navbar)،
+  // فيرسل حدث 'sahty-theme-change' ليحدّث حالة darkMode هنا فوراً بدل
+  // انتظار إعادة التحميل. تبديل المستخدم من الزر نفسه لا يرسل الحدث.
+  useEffect(() => {
+    const onThemeChange = (event) => {
+      if (event?.detail === 'dark' || event?.detail === 'light') {
+        setDarkMode(event.detail === 'dark')
+      }
+    }
+    window.addEventListener('sahty-theme-change', onThemeChange)
+    return () => window.removeEventListener('sahty-theme-change', onThemeChange)
+  }, [])
+
   const handleLogout = async () => {
     await logout()
     notifications.success('تم إنهاء الجلسة وحذف بيانات الدخول من هذا الجهاز.', 'تم تسجيل الخروج')

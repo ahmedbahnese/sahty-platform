@@ -6,7 +6,7 @@ import {
   Activity, AlertCircle, BarChart3, Building2, CheckCircle2,
   ChevronRight, Clock3, FileText, FlaskConical, Heart,
   Hospital, Loader2, LogOut, Radio, RefreshCw, Search,
-  ShieldCheck, Stethoscope, Pill, Users, XCircle, Eye,
+  ShieldCheck, Settings, Stethoscope, Pill, Users, XCircle, Eye,
   TrendingUp, UserCheck, UserX, AlertTriangle, Filter,
 } from 'lucide-react'
 import {
@@ -14,6 +14,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, Legend,
 } from 'recharts'
 import FloatingWindow from '../components/FloatingWindow'
+import AdminSettingsPanel from '../components/AdminSettingsPanel'
 
 // ─── constants ────────────────────────────────────────────────────────────────
 const PROVIDER_META = {
@@ -34,6 +35,7 @@ const NAV = [
   { id: 'approvals',  label: 'اعتماد الجهات',   icon: CheckCircle2 },
   { id: 'users',      label: 'المستخدمون',      icon: Users        },
   { id: 'audit',      label: 'سجل النشاط',      icon: FileText     },
+  { id: 'settings',   label: 'إعدادات الموقع',  icon: Settings    },
 ]
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -955,6 +957,7 @@ export default function AdminDashboardPage() {
                 {section === 'approvals' && 'مراجعة واعتماد الجهات الطبية'}
                 {section === 'users'     && 'إدارة حسابات المستخدمين'}
                 {section === 'audit'     && 'سجل الإجراءات الإدارية'}
+                {section === 'settings'  && 'إعدادات الموقع والتحكم في المنصة'}
               </p>
             </div>
             {section === 'overview' && (
@@ -974,6 +977,7 @@ export default function AdminDashboardPage() {
           {section === 'approvals' && <ApprovalsSection headers={headers} onMessage={showAlert} />}
           {section === 'users'     && <UsersSection     headers={headers} onMessage={showAlert} />}
           {section === 'audit'     && <AuditSection     headers={headers} />}
+          {section === 'settings'  && <AdminSettingsPanel />}
         </div>
       </main>
     </div>
