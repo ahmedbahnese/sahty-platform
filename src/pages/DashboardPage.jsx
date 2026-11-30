@@ -871,6 +871,8 @@ function PharmacyHub({ user, token }) {
         ordersPending: orders.filter((o) => o.status === 'pending').length,
         ordersConfirmed: orders.filter((o) => o.status === 'confirmed').length,
         ordersDispensed: orders.filter((o) => o.status === 'dispensed').length,
+        ordersOutForDelivery: orders.filter((o) => o.status === 'out_for_delivery').length,
+        ordersDelivered: orders.filter((o) => o.status === 'delivered').length,
       })
     })
     return () => { cancelled = true }
@@ -879,7 +881,7 @@ function PharmacyHub({ user, token }) {
   const name = user.profile?.legal_name || user.profile?.first_name || user.email
   const services = [
     { label: 'الوصفات الطبية', desc: 'الوصفات المرسلة إليك — اعرضها واصرفها', icon: ClipboardList, color: 'purple', to: '/prescriptions' },
-    { label: 'طلبات الأدوية', desc: 'طلبات الأدوية — تأكيد وصرف وإلغاء', icon: Pill, color: 'green', to: '/medication-orders' },
+    { label: 'طلبات الأدوية', desc: 'طلبات الأدوية — تأكيد وإرسال مندوب وصرف', icon: Pill, color: 'green', to: '/medication-orders' },
     { label: 'دليل الصيدليات', desc: 'اعرض موقع صيدليتك في الدليل العام', icon: MapPin, color: 'teal', to: '/pharmacies' },
     { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
   ]
@@ -905,13 +907,13 @@ function PharmacyHub({ user, token }) {
           <OverviewCard
             label="طلبات أدوية قيد الانتظار" icon={Pill} tone="amber"
             main={overview ? `${overview.ordersPending} طلب` : '…'}
-            sub={overview ? `${overview.ordersConfirmed} طلب مؤكد` : ''}
+            sub={overview ? `${overview.ordersConfirmed} مؤكد · ${overview.ordersOutForDelivery} خرج للتوصيل` : ''}
             onClick={() => setOpenWindow('orders')}
           />
           <OverviewCard
             label="طلبات أدوية تم صرفها" icon={CheckCircle} tone="green"
             main={overview ? `${overview.ordersDispensed} طلب` : '…'}
-            sub="طلبات أكملت الصرف"
+            sub={overview ? `${overview.ordersDelivered} طلب تم توصيله` : ""}
             to="/medication-orders"
           />
         </div>
@@ -933,8 +935,8 @@ function PharmacyHub({ user, token }) {
       {openWindow === 'orders' && (
         <FloatingWindow title="طلبات الأدوية" icon={Pill} onClose={() => setOpenWindow(null)}
           footer={<Link to="/medication-orders" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات الأدوية ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.ordersPending ?? '—'}</span> طلب قيد الانتظار، و<span className="font-bold text-gray-900">{overview?.ordersConfirmed ?? '—'}</span> مؤكد، و<span className="font-bold text-gray-900">{overview?.ordersDispensed ?? '—'}</span> تم صرفه.</p>
-          <p className="mt-2 text-xs text-gray-400">التأكيد والصرف والإلغاء متاحة من صفحة طلبات الأدوية.</p>
+          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.ordersPending ?? '—'}</span> طلب قيد الانتظار، و<span className="font-bold text-gray-900">{overview?.ordersConfirmed ?? '—'}</span> مؤكد، و<span className="font-bold text-gray-900">{overview?.ordersDispensed ?? '—'}</span> تم صرفه، و<span className="font-bold text-gray-900">{overview?.ordersDelivered ?? '—'}</span> تم توصيله.</p>
+          <p className="mt-2 text-xs text-gray-400">التأكيد وإرسال المندوب والصرف والإلغاء متاحة من صفحة طلبات الأدوية.</p>
         </FloatingWindow>
       )}
     </div>

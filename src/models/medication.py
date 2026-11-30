@@ -172,9 +172,17 @@ class PharmacyOrder(db.Model):
     notes = db.Column(db.Text)
 
     # سير العمل: pending → confirmed → dispensed | cancelled
+    # توصيل: pending → confirmed → out_for_delivery → delivered | cancelled
     status = db.Column(db.String(30), default='pending')
     dispensed_at = db.Column(db.DateTime)
     cancelled_reason = db.Column(db.Text)
+
+    # مندوب التوصيل (لطلبات التوصيل إلى المنزل فقط)
+    courier_name = db.Column(db.String(200))
+    courier_phone = db.Column(db.String(50))
+    courier_notes = db.Column(db.Text)
+    out_for_delivery_at = db.Column(db.DateTime)
+    delivered_at = db.Column(db.DateTime)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -204,6 +212,11 @@ class PharmacyOrder(db.Model):
             'status': self.status,
             'dispensed_at': self.dispensed_at.isoformat() if self.dispensed_at else None,
             'cancelled_reason': self.cancelled_reason,
+            'courier_name': self.courier_name,
+            'courier_phone': self.courier_phone,
+            'courier_notes': self.courier_notes,
+            'out_for_delivery_at': self.out_for_delivery_at.isoformat() if self.out_for_delivery_at else None,
+            'delivered_at': self.delivered_at.isoformat() if self.delivered_at else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }

@@ -2,10 +2,13 @@
 مسارات طلبات الأدوية من الصيدلية — Sprint X Feature 3
 
 POST   /api/pharmacy-orders                      — إنشاء طلب (multipart يدعم رفع صورة وصفة)
+GET    /api/pharmacies/providers                 — قائمة الصيدليات المعتمدة على المنصة
 GET    /api/pharmacy-orders                      — قائمة طلبات المريض
 GET    /api/pharmacy-orders/<id>                 — تفاصيل طلب
 PUT    /api/pharmacy-orders/<id>/confirm         — الصيدلية تؤكد الطلب
-PUT    /api/pharmacy-orders/<id>/dispense        — الصيدلية تؤكد الصرف
+PUT    /api/pharmacy-orders/<id>/dispense        — الصيدلية تؤكد الصرف (استلام من الصيدلية فقط)
+PUT    /api/pharmacy-orders/<id>/assign-courier  — الصيدلية ترسل مندوب توصيل (طلبات التوصيل)
+PUT    /api/pharmacy-orders/<id>/delivered       — تأكيد التوصيل (المريض أو الصيدلية)
 PUT    /api/pharmacy-orders/<id>/cancel          — إلغاء الطلب
 """
 import os
@@ -76,6 +79,25 @@ def _notify(user_id, title, message, ref_id=None):
     ))
 
 
+
+# ─────────────────────────────────────────
+# صيدليات المنصة المعتمدة (لاختيار الصيدلية عند إنشاء الطلب)
+# ─────────────────────────────────────────
+
+@pharmacy_order_bp.route('/pharmacies/providers', methods=['GET'])
+@token_required
+def list_pharmacy_providers(current_user):
+    """صيدليات المنصة المعتمدة فقط: id التسجيل + الاسم القانوني + المدينة."""
+    rows = ProviderRegistration.query.filter_by(
+        provider_type='pharmacy',
+        status='approved',
+    ).order_by(ProviderRegistration.legal_name.asc()).all()
+    return jsonify([
+        {'id': r.id, 'name': r.legal_name, 'city': r.city or ''}
+        for r in rows
+    ]), 200
+
+
 # ─────────────────────────────────────────
 # إنشاء طلب
 # ─────────────────────────────────────────
@@ -126,13 +148,28 @@ def create_pharmacy_order(current_user):
     if not meds and order_type != 'paper_prescription':
         return jsonify({'message': 'يجب تحديد دواء واحد على الأقل'}), 400
 
+    # الصيدلية المختارة: يجب أن تكون id تسجيل مزوّد معتمَد على المنصة.
+    # id منشأة الدليل العام لا يصلح هنا — مساحة id مختلفة تماماً،
+    # وكان إرساله هو ما يجعل الصيدلية لا ترى الطلبات الموجّهة إليها.
+    preferred_pharmacy_id = None
+    if data.get('preferred_pharmacy_id'):
+        try:
+            preferred_pharmacy_id = int(data['preferred_pharmacy_id'])
+        except (TypeError, ValueError):
+            return jsonify({'message': 'الصيدلية المختارة غير صالحة'}), 400
+        reg = ProviderRegistration.query.filter_by(
+            id=preferred_pharmacy_id, provider_type='pharmacy', status='approved',
+        ).first()
+        if not reg:
+            return jsonify({'message': 'الصيدلية المختارة غير مسجلة على المنصة أو غير معتمدة'}), 400
+
     order = PharmacyOrder(
         patient_id=patient.id,
         order_type=order_type,
         source_prescription_id=source_rx_id,
         medications_json=json.dumps(meds, ensure_ascii=False),
         preferred_pharmacy_name=data.get('preferred_pharmacy_name'),
-        preferred_pharmacy_id=int(data['preferred_pharmacy_id']) if data.get('preferred_pharmacy_id') else None,
+        preferred_pharmacy_id=preferred_pharmacy_id,
         fulfillment_method=data.get('fulfillment_method', 'pickup'),
         delivery_address=data.get('delivery_address'),
         notes=data.get('notes'),
@@ -237,6 +274,8 @@ def dispense_pharmacy_order(current_user, order_id):
         return jsonify({'message': 'غير مصرح'}), 403
     if order.status not in ('pending', 'confirmed'):
         return jsonify({'message': 'لا يمكن صرف هذا الطلب في حالته الحالية'}), 400
+    if order.fulfillment_method == 'delivery':
+        return jsonify({'message': 'طلبات التوصيل تُصرف بإرسال مندوب توصيل، وليس من هنا'}), 400
     order.status = 'dispensed'
     order.dispensed_at = datetime.utcnow()
     order.updated_at = datetime.utcnow()
@@ -249,12 +288,81 @@ def dispense_pharmacy_order(current_user, order_id):
     return jsonify(order.to_dict()), 200
 
 
+
+# ─────────────────────────────────────────
+# إرسال مندوب توصيل (الصيدلية — طلبات التوصيل فقط)
+# ─────────────────────────────────────────
+
+@pharmacy_order_bp.route('/pharmacy-orders/<int:order_id>/assign-courier', methods=['PUT'])
+@token_required
+def assign_courier(current_user, order_id):
+    """الصيدلية ترسل مندوب توصيل: يُصرف الدواء للمندوب ويخرج الطلب للتوصيل."""
+    role = getattr(g, 'current_role', current_user.user_type)
+    if role not in ('admin', 'super_admin', 'pharmacy'):
+        return jsonify({'message': 'غير مصرح'}), 403
+    order = PharmacyOrder.query.get_or_404(order_id)
+    if role == 'pharmacy' and not _can_access_order(current_user, order):
+        return jsonify({'message': 'غير مصرح'}), 403
+    if order.status != 'confirmed':
+        return jsonify({'message': 'يُرسَل المندوب للطلبات المؤكدة فقط'}), 400
+    if order.fulfillment_method != 'delivery':
+        return jsonify({'message': 'إرسال المندوب لطلبات التوصيل إلى المنزل فقط'}), 400
+    data = request.get_json(silent=True) or {}
+    courier_name = (data.get('courier_name') or '').strip()
+    courier_phone = (data.get('courier_phone') or '').strip()
+    if not courier_name or not courier_phone:
+        return jsonify({'message': 'اسم المندوب ورقم هاتفه مطلوبان'}), 400
+    order.courier_name = courier_name
+    order.courier_phone = courier_phone
+    order.courier_notes = data.get('courier_notes') or None
+    order.status = 'out_for_delivery'
+    order.dispensed_at = datetime.utcnow()
+    order.out_for_delivery_at = datetime.utcnow()
+    order.updated_at = datetime.utcnow()
+    db.session.commit()
+
+    patient = Patient.query.get(order.patient_id)
+    if patient:
+        _notify(patient.user_id, 'طلبك في الطريق',
+                f'خرج طلب الدواء للتوصيل مع المندوب {courier_name} ({courier_phone}).', order.id)
+        db.session.commit()
+    return jsonify(order.to_dict()), 200
+
+
+# ─────────────────────────────────────────
+# تأكيد التوصيل (المريض يؤكد الاستلام، أو الصيدلية تؤكد التوصيل)
+# ─────────────────────────────────────────
+
+@pharmacy_order_bp.route('/pharmacy-orders/<int:order_id>/delivered', methods=['PUT'])
+@token_required
+def mark_delivered(current_user, order_id):
+    order = PharmacyOrder.query.get_or_404(order_id)
+    if not _can_access_order(current_user, order):
+        return jsonify({'message': 'غير مصرح'}), 403
+    if order.status != 'out_for_delivery':
+        return jsonify({'message': 'الطلب ليس في حالة توصيل'}), 400
+    order.status = 'delivered'
+    order.delivered_at = datetime.utcnow()
+    order.updated_at = datetime.utcnow()
+    db.session.commit()
+
+    role = getattr(g, 'current_role', current_user.user_type)
+    if role in ('admin', 'super_admin', 'pharmacy'):
+        patient = Patient.query.get(order.patient_id)
+        if patient:
+            _notify(patient.user_id, 'تم توصيل طلبك', 'تم توصيل طلب الدواء إليك بنجاح.', order.id)
+            db.session.commit()
+    return jsonify(order.to_dict()), 200
+
+
 @pharmacy_order_bp.route('/pharmacy-orders/<int:order_id>/cancel', methods=['PUT'])
 @token_required
 def cancel_pharmacy_order(current_user, order_id):
     order = PharmacyOrder.query.get_or_404(order_id)
     if not _can_access_order(current_user, order):
         return jsonify({'message': 'غير مصرح'}), 403
+    if order.status in ('dispensed', 'delivered'):
+        return jsonify({'message': 'لا يمكن إلغاء طلب تم صرفه أو توصيله'}), 400
     data = request.get_json(silent=True) or {}
     order.status = 'cancelled'
     order.cancelled_reason = data.get('reason', '')

@@ -9,7 +9,7 @@ import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import {
   ShoppingBag, Plus, Upload, FileText, Pill, Building2,
-  ChevronDown, ChevronUp, CheckCircle, Clock, XCircle, Trash2,
+  ChevronDown, ChevronUp, CheckCircle, Clock, XCircle, Trash2, Truck,
 } from 'lucide-react'
 
 const API = '/api'
@@ -17,7 +17,9 @@ const API = '/api'
 const STATUS_CONFIG = {
   pending:   { label: 'قيد الانتظار', color: 'bg-yellow-100 text-yellow-800', icon: Clock },
   confirmed: { label: 'مؤكَّد',       color: 'bg-blue-100 text-blue-800',    icon: CheckCircle },
+  out_for_delivery: { label: 'خرج للتوصيل', color: 'bg-orange-100 text-orange-800', icon: Truck },
   dispensed: { label: 'تم الصرف',     color: 'bg-green-100 text-green-800',  icon: CheckCircle },
+  delivered: { label: 'تم التوصيل',   color: 'bg-green-100 text-green-800',  icon: CheckCircle },
   cancelled: { label: 'ملغى',         color: 'bg-red-100 text-red-800',      icon: XCircle },
 }
 
@@ -48,10 +50,12 @@ export default function MedicationOrderPage() {
   const [selectedPrescriptionId, setSelectedPrescriptionId] = useState('')
   const [medications, setMedications] = useState([{ name: '', dosage: '', quantity: '', notes: '' }])
   const [preferredPharmacy, setPreferredPharmacy] = useState('')
-  const [pharmacies, setPharmacies] = useState([])
+  const [selectedPharmacyId, setSelectedPharmacyId] = useState('')
+  const [platformPharmacies, setPlatformPharmacies] = useState([])
   const [fulfillmentMethod, setFulfillmentMethod] = useState('pickup')
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [orderNotes, setOrderNotes] = useState('')
+  const [courierInputs, setCourierInputs] = useState({})
   const [location, setLocation] = useState(null)
   const [locationLoading, setLocationLoading] = useState(false)
 
@@ -81,11 +85,13 @@ export default function MedicationOrderPage() {
   }
 
   useEffect(() => { load(); loadPrescriptions() }, [])
+  // صيدليات المنصة المعتمدة فقط — اختيارها يربط الطلب بتسجيل المزوّد
+  // (id منشأة الدليل العام لا يصلح: مساحة id مختلفة).
   useEffect(() => {
-    fetch('/api/facilities?type=pharmacy&per_page=100')
+    fetch(`${API}/pharmacies/providers`, { headers: authHeader() })
       .then(response => response.ok ? response.json() : null)
-      .then(data => setPharmacies(data?.facilities || []))
-      .catch(() => setPharmacies([]))
+      .then(data => setPlatformPharmacies(Array.isArray(data) ? data : data?.pharmacies || []))
+      .catch(() => setPlatformPharmacies([]))
   }, [])
 
   const findNearestPharmacy = () => {
@@ -102,9 +108,11 @@ export default function MedicationOrderPage() {
         const data = await res.json()
         const nearest = data?.facilities?.[0]
         if (nearest) {
-          setPharmacies(data.facilities)
+          // الأقرب يملأ الاسم فقط (بلا id تسجيل): الطلب لن يصل إلى
+          // صيدلية محددة على المنصة ما لم تُختر من قائمة المنصة.
+          setSelectedPharmacyId('')
           setPreferredPharmacy(nearest.name_ar)
-          showToast(`تم اختيار أقرب صيدلية: ${nearest.name_ar}`)
+          showToast(`تم اختيار أقرب صيدلية: ${nearest.name_ar} — اختر صيدلية من قائمة المنصة ليصلها الطلب مباشرة`)
         } else {
           showToast('لم نعثر على صيدلية قريبة', 'error')
         }
@@ -132,8 +140,8 @@ export default function MedicationOrderPage() {
       const fd = new FormData()
       fd.append('order_type', orderType)
       fd.append('preferred_pharmacy_name', preferredPharmacy)
-      const selectedPharmacy = pharmacies.find(item => item.name_ar === preferredPharmacy)
-      if (selectedPharmacy?.id) fd.append('preferred_pharmacy_id', selectedPharmacy.id)
+      // id تسجيل المزوّد فقط — لا نرسل id منشأة الدليل أبداً.
+      if (selectedPharmacyId) fd.append('preferred_pharmacy_id', selectedPharmacyId)
       fd.append('fulfillment_method', fulfillmentMethod)
       fd.append('delivery_address', deliveryAddress)
       fd.append('notes', orderNotes)
@@ -160,6 +168,7 @@ export default function MedicationOrderPage() {
         setPrescriptionImage(null)
         setSelectedPrescriptionId('')
         setPreferredPharmacy('')
+        setSelectedPharmacyId('')
         setFulfillmentMethod('pickup')
         setDeliveryAddress('')
         setOrderNotes('')
@@ -183,6 +192,48 @@ export default function MedicationOrderPage() {
     } finally { setBusy(false) }
   }
 
+  const handleAssignCourier = async (orderId) => {
+    const inputs = courierInputs[orderId] || {}
+    if (!inputs.name?.trim() || !inputs.phone?.trim()) {
+      showToast('اسم المندوب ورقم هاتفه مطلوبان', 'error')
+      return
+    }
+    setBusy(true)
+    try {
+      const res = await fetch(`${API}/pharmacy-orders/${orderId}/assign-courier`, {
+        method: 'PUT', headers: { ...authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ courier_name: inputs.name.trim(), courier_phone: inputs.phone.trim(), courier_notes: inputs.notes?.trim() || '' }),
+      })
+      const data = await res.json()
+      if (res.ok) { showToast('تم إرسال المندوب'); setCourierInputs(c => ({ ...c, [orderId]: {} })); load() }
+      else showToast(data.message || 'حدث خطأ', 'error')
+    } finally { setBusy(false) }
+  }
+
+  const handleDelivered = async (orderId) => {
+    setBusy(true)
+    try {
+      const res = await fetch(`${API}/pharmacy-orders/${orderId}/delivered`, {
+        method: 'PUT', headers: { ...authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+      const data = await res.json()
+      if (res.ok) { showToast('تم تأكيد التوصيل'); load() }
+      else showToast(data.message || 'حدث خطأ', 'error')
+    } finally { setBusy(false) }
+  }
+
+  const openUpload = async (path) => {
+    // رابط الملف وحده لا يحمل التوكن (المصادقة بترويسة Bearer فقط)،
+    // فنفتحه عبر fetch ثم blob — وإلا يرد الخادم 401 حتى للمريض.
+    try {
+      const res = await fetch(`/api/uploads/prescription_images/${path}`, { headers: authHeader() })
+      if (!res.ok) { showToast('تعذر فتح صورة الوصفة', 'error'); return }
+      const blob = await res.blob()
+      window.open(URL.createObjectURL(blob), '_blank')
+    } catch { showToast('تعذر فتح صورة الوصفة', 'error') }
+  }
+
   const handleCancel = async (orderId) => {
     if (!confirm('هل تريد إلغاء هذا الطلب؟')) return
     setBusy(true)
@@ -199,7 +250,9 @@ export default function MedicationOrderPage() {
     { key: 'all', label: 'الكل' },
     { key: 'pending', label: 'قيد الانتظار' },
     { key: 'confirmed', label: 'مؤكَّد' },
+    { key: 'out_for_delivery', label: 'خرج للتوصيل' },
     { key: 'dispensed', label: 'تم الصرف' },
+    { key: 'delivered', label: 'تم التوصيل' },
   ]
 
   return (
@@ -335,12 +388,16 @@ export default function MedicationOrderPage() {
                 </button>
               </div>
               <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                value={preferredPharmacy} onChange={e => setPreferredPharmacy(e.target.value)}>
+                value={selectedPharmacyId} onChange={e => { setSelectedPharmacyId(e.target.value); setPreferredPharmacy(platformPharmacies.find(p => String(p.id) === e.target.value)?.name || '') }}>
                 <option value="">-- اختر صيدلية --</option>
-                {pharmacies.map(p => <option key={p.id} value={p.name_ar}>{p.name_ar}{p.distance_km != null ? ` — ${p.distance_km} كم` : ''}</option>)}
+                {platformPharmacies.map(p => <option key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ''}</option>)}
               </select>
+              <p className="text-xs text-gray-400 mt-1">القائمة تعرض صيدليات المنصة المسجلة والمعتمدة فقط — اختيارها يوجّه الطلب إلى الصيدلية مباشرة.</p>
               {location && <p className="mt-1 text-xs text-emerald-600">تم استخدام موقعك للعثور على أقرب صيدلية.</p>}
-              {!pharmacies.length && <p className="text-xs text-amber-700 mt-1">لا توجد صيدليات متاحة في الدليل حالياً.</p>}
+              {!platformPharmacies.length && <p className="text-xs text-amber-700 mt-1">لا توجد صيدليات مسجلة على المنصة حالياً.</p>}
+              {preferredPharmacy && !selectedPharmacyId && (
+                <p className="text-xs text-amber-700 mt-1">اخترت «{preferredPharmacy}» من الدليل العام — لن يصل الطلب إلى صيدلية محددة على المنصة. اختر صيدلية من قائمة المنصة ليصلها طلبك مباشرة.</p>
+              )}
             </div>
 
             <div>
@@ -454,15 +511,53 @@ export default function MedicationOrderPage() {
                     {/* صورة الوصفة */}
                     {order.prescription_image_path && (
                       <div className="mb-3">
-                        <a href={`/api/uploads/prescription_images/${order.prescription_image_path}`}
-                          target="_blank" rel="noopener noreferrer"
+                        <button type="button" onClick={() => openUpload(order.prescription_image_path)}
                           className="inline-flex items-center gap-1 text-sm text-emerald-600 hover:underline bg-emerald-50 px-3 py-1.5 rounded-lg">
                           <Upload size={13}/> {order.prescription_image_name || 'صورة الوصفة'}
-                        </a>
+                        </button>
                       </div>
                     )}
 
                     {order.notes && <p className="text-sm text-gray-500 mb-3">ملاحظات: {order.notes}</p>}
+
+                    {/* التوصيل والمندوب */}
+                    {order.fulfillment_method === 'delivery' && (
+                      <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
+                        <h4 className="text-xs font-semibold text-gray-600 mb-2">التوصيل إلى المنزل</h4>
+                        <p className="text-sm text-gray-600">العنوان: {order.delivery_address || '—'}</p>
+                        {order.courier_name && (
+                          <p className="text-sm text-gray-600 mt-1">المندوب: {order.courier_name}{order.courier_phone && <> — {order.courier_phone}</>}</p>
+                        )}
+                        {order.courier_notes && <p className="text-sm text-gray-500 mt-1">ملاحظات المندوب: {order.courier_notes}</p>}
+                        {order.out_for_delivery_at && <p className="text-xs text-gray-400 mt-1">خرج للتوصيل في {new Date(order.out_for_delivery_at).toLocaleDateString('ar-SA')}</p>}
+                        {order.delivered_at && <p className="text-xs text-gray-400 mt-1">تم التوصيل في {new Date(order.delivered_at).toLocaleDateString('ar-SA')}</p>}
+                      </div>
+                    )}
+
+                    {/* إرسال مندوب توصيل */}
+                    {isPharmacy && order.status === 'confirmed' && order.fulfillment_method === 'delivery' && (
+                      <div className="bg-white rounded-xl border border-orange-100 p-3 mb-3 space-y-2">
+                        <h4 className="text-xs font-semibold text-gray-600">إرسال مندوب توصيل</h4>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                            value={courierInputs[order.id]?.name || ''}
+                            onChange={e => setCourierInputs(c => ({ ...c, [order.id]: { ...c[order.id], name: e.target.value } }))}
+                            placeholder="اسم المندوب *" />
+                          <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                            value={courierInputs[order.id]?.phone || ''}
+                            onChange={e => setCourierInputs(c => ({ ...c, [order.id]: { ...c[order.id], phone: e.target.value } }))}
+                            placeholder="رقم هاتف المندوب *" />
+                        </div>
+                        <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                          value={courierInputs[order.id]?.notes || ''}
+                          onChange={e => setCourierInputs(c => ({ ...c, [order.id]: { ...c[order.id], notes: e.target.value } }))}
+                          placeholder="ملاحظات للمندوب (اختياري)" />
+                        <button onClick={() => handleAssignCourier(order.id)} disabled={busy}
+                          className="flex items-center gap-1 bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
+                          <Truck size={13}/> إرسال المندوب
+                        </button>
+                      </div>
+                    )}
 
                     {/* إجراءات الصيدلية */}
                     <div className="flex flex-wrap gap-2 mt-2">
@@ -472,10 +567,22 @@ export default function MedicationOrderPage() {
                           <CheckCircle size={13}/> تأكيد الطلب
                         </button>
                       )}
-                      {isPharmacy && ['pending', 'confirmed'].includes(order.status) && (
+                      {isPharmacy && ['pending', 'confirmed'].includes(order.status) && order.fulfillment_method !== 'delivery' && (
                         <button onClick={() => handleAction(order.id, 'dispense')} disabled={busy}
                           className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
                           <CheckCircle size={13}/> صرف الدواء
+                        </button>
+                      )}
+                      {isPharmacy && order.status === 'out_for_delivery' && (
+                        <button onClick={() => handleDelivered(order.id)} disabled={busy}
+                          className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
+                          <CheckCircle size={13}/> تأكيد التوصيل
+                        </button>
+                      )}
+                      {!isPharmacy && order.status === 'out_for_delivery' && (
+                        <button onClick={() => handleDelivered(order.id)} disabled={busy}
+                          className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
+                          <CheckCircle size={13}/> تأكيد الاستلام
                         </button>
                       )}
                       {!isPharmacy && order.status === 'pending' && (

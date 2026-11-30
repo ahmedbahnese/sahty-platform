@@ -35,6 +35,7 @@ from src.models.notification import Notification
 from src.models.lab_radiology import LabRequest, RadiologyRequest
 from src.models.medical_record import LabTest, Radiology
 from src.models.medication import PharmacyOrder
+from src.models.provider import ProviderRegistration
 from src.models.egypt_healthcare import HealthcareDirectoryRecord
 from src.routes.auth import token_required
 
@@ -104,7 +105,13 @@ def _can_access_patient_record(current_user, patient_id, requesting_user_id=None
 
 
 def _find_upload_record(filepath):
-    """Return the record metadata that owns a stored upload path."""
+    """Return the record metadata that owns a stored upload path.
+
+    4-tuple: (patient_id, requesting_user_id, uploader_ids,
+    pharmacy_registration_id) — the last element is the assigned
+    pharmacy's ProviderRegistration.id for prescription images,
+    and None for lab/radiology files.
+    """
     requested = _normalize_upload_reference(filepath)
 
     lab_rows = LabRequest.query.filter(or_(
@@ -113,9 +120,9 @@ def _find_upload_record(filepath):
     )).all()
     for item in lab_rows:
         if _upload_path_matches(item.request_doc_path, 'lab_request_docs', requested):
-            return item.patient_id, item.requesting_user_id, (item.result_uploaded_by,)
+            return item.patient_id, item.requesting_user_id, (item.result_uploaded_by,), None
         if _upload_path_matches(item.result_file_path, 'lab_results', requested):
-            return item.patient_id, item.requesting_user_id, (item.result_uploaded_by,)
+            return item.patient_id, item.requesting_user_id, (item.result_uploaded_by,), None
 
     radiology_rows = RadiologyRequest.query.filter(or_(
         RadiologyRequest.request_doc_path.isnot(None),
@@ -127,7 +134,7 @@ def _find_upload_record(filepath):
             return item.patient_id, item.requesting_user_id, (
                 item.images_uploaded_by,
                 item.report_uploaded_by,
-            )
+            ), None
         if any(
             _upload_path_matches(entry.get('path'), 'radiology_images', requested)
             for entry in item.image_paths
@@ -136,19 +143,19 @@ def _find_upload_record(filepath):
             return item.patient_id, item.requesting_user_id, (
                 item.images_uploaded_by,
                 item.report_uploaded_by,
-            )
+            ), None
         if _upload_path_matches(item.report_file_path, 'radiology_reports', requested):
             return item.patient_id, item.requesting_user_id, (
                 item.images_uploaded_by,
                 item.report_uploaded_by,
-            )
+            ), None
 
     pharmacy_rows = PharmacyOrder.query.filter(
         PharmacyOrder.prescription_image_path.isnot(None),
     ).all()
     for item in pharmacy_rows:
         if _upload_path_matches(item.prescription_image_path, 'prescription_images', requested):
-            return item.patient_id, None, ()
+            return item.patient_id, None, (), item.preferred_pharmacy_id
 
     return None
 
@@ -1077,6 +1084,17 @@ def share_radiology_results(current_user, req_id):
 # ─────────────────────────────────────────────────────────
 # تقديم ملفات مرفوعة
 # ─────────────────────────────────────────────────────────
+
+def _current_pharmacy_registration_id(current_user):
+    """id تسجيل المزوّد للصيدلية الحالية (المعتمَدة فقط)، أو None."""
+    registration = ProviderRegistration.query.filter_by(
+        user_id=current_user.id,
+        provider_type='pharmacy',
+        status='approved',
+    ).first()
+    return registration.id if registration else None
+
+
 @lab_radiology_bp.route('/uploads/<path:filepath>', methods=['GET'])
 @token_required
 def serve_upload(current_user, filepath):
@@ -1090,11 +1108,21 @@ def serve_upload(current_user, filepath):
         return jsonify({'message': 'غير مصرح'}), 403
 
     owner = _find_upload_record(normalized_path)
-    if not owner or not _can_access_patient_record(
+    if not owner:
+        return jsonify({'message': 'غير مصرح'}), 403
+    if _can_access_patient_record(
         current_user,
         owner[0],
         owner[1],
         owner[2],
     ):
-        return jsonify({'message': 'غير مصرح'}), 403
-    return send_from_directory(UPLOAD_ROOT, filepath)
+        return send_from_directory(UPLOAD_ROOT, filepath)
+    # الصيدلية المعنية بالطلب فقط: يطابق id تسجيل المزوّد الحالي
+    # الصيدليةَ المختارة في الطلب. ملفات المعمل/الأشعة تحمل None
+    # في owner[3] فتبقى مغلقة أمام أي صيدلية.
+    assigned_pharmacy_id = owner[3]
+    if assigned_pharmacy_id is not None:
+        current_pharmacy_id = _current_pharmacy_registration_id(current_user)
+        if current_pharmacy_id and current_pharmacy_id == assigned_pharmacy_id:
+            return send_from_directory(UPLOAD_ROOT, filepath)
+    return jsonify({'message': 'غير مصرح'}), 403
