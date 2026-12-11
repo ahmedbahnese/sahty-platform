@@ -203,6 +203,28 @@ export default function BloodBankPage() {
           <p className="text-lg text-gray-600 max-w-2xl mx-auto">طلبات الدم · بنوك الدم بمواقعها وأرقامها · تسجيل المتبرعين</p>
         </div>
 
+        <div className="mx-auto mb-8 grid max-w-3xl gap-4 sm:grid-cols-2">
+          <button type="button" onClick={() => { setActiveTab('requests'); setShowAddRequest(true) }}
+            className="rounded-2xl bg-red-600 p-5 text-right text-white shadow-lg transition hover:bg-red-700">
+            <span className="block text-lg font-black">محتاج دم؟ أنشئ طلب تبرع</span>
+            <span className="mt-1 block text-sm text-red-100">
+              املأ فصيلة الدم والمستشفى ودرجة الإلحاح، وسيظهر طلبك للمتبرعين المسجلين.
+            </span>
+          </button>
+          <button type="button" onClick={() => setActiveTab('donate')}
+            className="rounded-2xl border-2 border-red-200 bg-white p-5 text-right shadow-sm transition hover:border-red-400">
+            <span className="block text-lg font-black text-red-700">عاوز تتبرع؟ سجّل كمتبرع</span>
+            <span className="mt-1 block text-sm text-gray-600">
+              سجّل فصيلة دمك ومدينتك مرة واحدة، وهنوصّلك بطلبات الدم القريبة منك.
+            </span>
+          </button>
+        </div>
+        <p className="mx-auto mb-8 max-w-3xl text-center text-sm text-gray-500">
+          إزاي بيشتغل؟ صاحب الحالة ينشئ طلبًا بفصيلة الدم والمستشفى، والمتبرع المسجل
+          بنفس الفصيلة يقدر يتواصل ويتبرع في بنك الدم. للطوارئ الفورية اتصل بالإسعاف{' '}
+          <a href="tel:123" className="font-black text-red-700">123</a>.
+        </p>
+
         {/* Tabs */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-8">
           <div className="border-b border-gray-200">

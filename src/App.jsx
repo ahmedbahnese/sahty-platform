@@ -59,8 +59,14 @@ const PROFESSIONAL_ROLES = ['doctor', 'pharmacy', 'lab', 'radiology_center', 'ho
 // ── Loading spinner ────────────────────────────────────────────────────────────
 function Spinner() {
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-600" />
+    <div className="mx-auto max-w-7xl px-4 py-8" aria-hidden="true">
+      <div className="sehaty-skeleton mb-4 h-14" />
+      <div className="sehaty-skeleton mb-4 h-40" />
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="sehaty-skeleton h-28" />
+        <div className="sehaty-skeleton h-28" />
+        <div className="sehaty-skeleton h-28" />
+      </div>
     </div>
   )
 }

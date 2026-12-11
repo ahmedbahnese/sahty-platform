@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import {
   Star, MapPin, Clock, Calendar, Phone, Award, CheckCircle,
-  Video, Stethoscope, ChevronLeft, ChevronRight, User, X,
+  Video, Stethoscope, ChevronLeft, ChevronRight, User, X, MessageCircle, Navigation,
   AlertCircle, Loader2
 } from 'lucide-react'
 
@@ -270,6 +270,31 @@ export default function DoctorProfilePage() {
                   <span className="text-sm text-gray-400">• {doctor.appointments_count} حالة منجزة</span>
                 )}
               </div>
+
+              {(doctor.phone || doctor.clinic_address || doctor.clinic_name) && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {doctor.phone && (
+                    <>
+                      <a href={`tel:${doctor.phone}`}
+                        className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700">
+                        <Phone className="h-4 w-4" /> اتصال بالعيادة
+                      </a>
+                      <a href={`https://wa.me/${String(doctor.phone).replace(/\D/g, '').replace(/^0/, '20')}`}
+                        target="_blank" rel="noopener noreferrer"
+                        className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700">
+                        <MessageCircle className="h-4 w-4" /> واتساب
+                      </a>
+                    </>
+                  )}
+                  {(doctor.clinic_address || doctor.clinic_name) && (
+                    <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(doctor.clinic_address || doctor.clinic_name)}`}
+                      target="_blank" rel="noopener noreferrer"
+                      className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50">
+                      <Navigation className="h-4 w-4" /> الاتجاهات
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -282,7 +307,7 @@ export default function DoctorProfilePage() {
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                   <Calendar className="h-5 w-5 text-blue-500" />
-                  الأوقات المتاحة
+                  احجز في 3 خطوات
                 </h2>
                 <select
                   value={slotDays}
@@ -294,6 +319,22 @@ export default function DoctorProfilePage() {
                   <option value={30}>شهر</option>
                 </select>
               </div>
+
+              <ol className="mb-5 flex items-center gap-2 text-xs font-bold sm:text-sm" aria-label="خطوات الحجز">
+                {['اختر اليوم', 'اختر الوقت', 'أكّد الحجز'].map((label, i) => {
+                  const step = (bookingOpen || selectedSlot) ? 3 : selectedDate ? 2 : 1
+                  const active = step === i + 1
+                  const done = step > i + 1
+                  return (
+                    <li key={label} className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 ${active ? 'bg-blue-600 text-white' : done ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-500'}`}>
+                      <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${active ? 'bg-white text-blue-700' : done ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}`}>
+                        {done ? '✓' : i + 1}
+                      </span>
+                      {label}
+                    </li>
+                  )
+                })}
+              </ol>
 
               {slotsLoading ? (
                 <div className="flex justify-center py-10">

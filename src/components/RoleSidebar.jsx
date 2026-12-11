@@ -121,12 +121,16 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
   const { t } = useLanguage()
   const location = useLocation()
   const [query, setQuery] = useState('')
+  const [showMore, setShowMore] = useState(false)
   const role = user?.user_type || 'patient'
   const links = NAVIGATION[role] || NAVIGATION.patient
   const filteredLinks = useMemo(
     () => links.filter(([, , label]) => label.includes(query.trim())),
     [links, query],
   )
+  // أهم 6 عناصر ظاهرة (الدليل الطبي ثاني عنصر دائمًا) والباقي تحت «المزيد».
+  // البحث يظهر كل النتائج، ولا تُحذف أي صفحة أو رابط.
+  const visibleLinks = (query.trim() || showMore || collapsed) ? filteredLinks : filteredLinks.slice(0, 6)
 
   const isActive = path => location.pathname === path || (path === '/admin' && location.pathname.startsWith('/admin/'))
   const name = [user?.profile?.first_name, user?.profile?.last_name].filter(Boolean).join(' ') || user?.email?.split('@')[0] || 'المستخدم'
@@ -176,7 +180,7 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
       <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="التنقل الرئيسي">
         {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{t(ROLE_LABELS[role] || roleLabel)}</p>}
         <div className="space-y-1">
-          {filteredLinks.map(([key, path, label, Icon]) => (
+          {visibleLinks.map(([key, path, label, Icon]) => (
             <Link
               key={key}
               to={path}
@@ -194,6 +198,16 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
             </Link>
           ))}
           {filteredLinks.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-400">{t('لا توجد نتائج')}</p>}
+          {!collapsed && !query.trim() && filteredLinks.length > 6 && (
+            <button
+              type="button"
+              onClick={() => setShowMore(v => !v)}
+              aria-expanded={showMore}
+              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 px-3 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50"
+            >
+              {showMore ? 'عرض أقل' : `المزيد (${filteredLinks.length - 6})`}
+            </button>
+          )}
         </div>
       </nav>
 
