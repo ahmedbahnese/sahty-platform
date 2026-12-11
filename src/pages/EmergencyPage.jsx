@@ -13,6 +13,7 @@ const API = '/api'
 
 // ── QR التقرير الطبي الشامل ──
 function PublicMedicalQR() {
+  const { t } = useLanguage()
   const { token } = useAuth()
   const [publicUrl, setPublicUrl] = useState(null)
   const [loading, setLoading]     = useState(true)
@@ -31,22 +32,18 @@ function PublicMedicalQR() {
 
   return (
     <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-xl">
-      <p className="text-sm font-semibold text-blue-800 mb-3 flex items-center gap-2">
-        📋 QR التقرير الطبي الشامل
-      </p>
+      <p className="text-sm font-semibold text-blue-800 mb-3 flex items-center gap-2">{t('📋 QR التقرير الطبي الشامل')} </p>
       <div className="flex items-center gap-4">
         <img
           src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(publicUrl)}`}
-          alt="QR التقرير الطبي"
+          alt={t('QR التقرير الطبي')}
           className="w-28 h-28 rounded-lg border border-blue-100 bg-white"
         />
         <div className="flex-1 text-xs text-blue-700 space-y-1">
-          <p>امسح هذا الرمز لفتح <strong>تقريرك الطبي الكامل</strong> (للقراءة فقط)</p>
-          <p className="text-blue-500">يشمل: الأمراض، الأدوية، التحاليل، الأشعة، التطعيمات</p>
+          <p>{t('امسح هذا الرمز لفتح')} <strong>{t('تقريرك الطبي الكامل')}</strong> {t('(للقراءة فقط)')}</p>
+          <p className="text-blue-500">{t('يشمل: الأمراض، الأدوية، التحاليل، الأشعة، التطعيمات')}</p>
           <a href={publicUrl} target="_blank" rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 mt-2 underline text-blue-600 hover:text-blue-800">
-            فتح الرابط مباشرة ↗
-          </a>
+            className="inline-flex items-center gap-1 mt-2 underline text-blue-600 hover:text-blue-800">{t('فتح الرابط مباشرة ↗')} </a>
         </div>
       </div>
     </div>
@@ -68,7 +65,7 @@ const RELATIONSHIPS = ['أب','أم','زوج/زوجة','ابن/ابنة','أخ/�
 
 /* ──────────────── component ──────────────── */
 export default function EmergencyPage() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const { token, isAuthenticated } = useAuth()
   const [tab, setTab]     = useState('sos')
   const [toast, setToast] = useState(null)
@@ -118,19 +115,19 @@ export default function EmergencyPage() {
 
   /* ── Geolocation ── */
   const getLocation = useCallback(() => {
-    if (!navigator.geolocation) { setLocStatus('المتصفح لا يدعم تحديد الموقع'); return }
+    if (!navigator.geolocation) { setLocStatus(t('المتصفح لا يدعم تحديد الموقع')); return }
     setLocLoading(true)
-    setLocStatus('جاري تحديد موقعك...')
+    setLocStatus(t('جاري تحديد موقعك...'))
     navigator.geolocation.getCurrentPosition(
       ({ coords: c }) => {
         setCoords({ lat: c.latitude, lng: c.longitude })
         setAmbForm(f => ({ ...f, location_text: `${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}` }))
-        setLocStatus(`تم تحديد الموقع: ${c.latitude.toFixed(4)}, ${c.longitude.toFixed(4)}`)
+        setLocStatus(t('تم تحديد الموقع: {lat}, {lng}', { lat: c.latitude.toFixed(4), lng: c.longitude.toFixed(4) }))
         setLocLoading(false)
       },
-      () => { setLocStatus('تعذّر تحديد الموقع. تأكد من الإذن.'); setLocLoading(false) }
+      () => { setLocStatus(t('تعذّر تحديد الموقع. تأكد من الإذن.')); setLocLoading(false) }
     )
-  }, [])
+  }, [t])
 
   /* ── SOS countdown ── */
   const startSosCountdown = () => {
@@ -161,7 +158,7 @@ export default function EmergencyPage() {
       const res  = await fetch(`${API}/emergency/sos`, { method:'POST', headers: hdr, body: JSON.stringify(body) })
       const data = await res.json()
       if (res.ok) { setSosActive(true); setSosResult(data); loadAlerts() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -173,8 +170,8 @@ export default function EmergencyPage() {
       const body = { ...ambForm, latitude: coords?.lat, longitude: coords?.lng }
       const res  = await fetch(`${API}/emergency/ambulance`, { method:'POST', headers: hdr, body: JSON.stringify(body) })
       const data = await res.json()
-      if (res.ok) { setAmbResult(data); showToast('تم إرسال طلب الإسعاف'); loadAlerts() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { setAmbResult(data); showToast(t('تم إرسال طلب الإسعاف')); loadAlerts() }
+      else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -199,15 +196,15 @@ export default function EmergencyPage() {
     try {
       const res  = await fetch(`${API}/emergency/family-contacts`, { method:'POST', headers: hdr, body: JSON.stringify(contactForm) })
       const data = await res.json()
-      if (res.ok) { showToast('تم الإضافة'); setShowContactForm(false); setContactForm({ name:'', phone:'', relationship:'أب', is_primary:false }); loadContacts() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم الإضافة')); setShowContactForm(false); setContactForm({ name:'', phone:'', relationship:'أب', is_primary:false }); loadContacts() }
+      else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
   const deleteContact = async id => {
-    if (!confirm('حذف جهة الاتصال؟')) return
+    if (!confirm(t('حذف جهة الاتصال؟'))) return
     const res = await fetch(`${API}/emergency/family-contacts/${id}`, { method:'DELETE', headers: hdr })
-    if (res.ok) { showToast('تم الحذف'); loadContacts() }
+    if (res.ok) { showToast(t('تم الحذف')); loadContacts() }
   }
 
   const notifyFamily = async alertId => {
@@ -216,7 +213,7 @@ export default function EmergencyPage() {
       const res  = await fetch(`${API}/emergency/notify-family/${alertId}`, { method:'POST', headers: hdr })
       const data = await res.json()
       if (res.ok) { showToast(data.message); loadAlerts() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -246,17 +243,17 @@ export default function EmergencyPage() {
       })
       const data = await res.json()
       if (res.ok) {
-        showToast('تم حفظ بيانات الطوارئ')
+        showToast(t('تم حفظ بيانات الطوارئ'))
         setEditingAlertId(null)
         setEditingAlert(null)
         loadAlerts()
-      } else showToast(data.message || 'تعذر حفظ البيانات', 'error')
+      } else showToast(data.message || t('تعذر حفظ البيانات'), 'error')
     } finally { setBusy(false) }
   }
 
   const setAlertLocation = () => {
     if (!navigator.geolocation) {
-      showToast('المتصفح لا يدعم تحديد الموقع', 'error')
+      showToast(t('المتصفح لا يدعم تحديد الموقع'), 'error')
       return
     }
     navigator.geolocation.getCurrentPosition(({ coords: next }) => {
@@ -266,8 +263,8 @@ export default function EmergencyPage() {
         longitude: next.longitude,
         location_text: `${next.latitude.toFixed(5)}, ${next.longitude.toFixed(5)}`,
       }))
-      showToast('تم تحديث موقع التنبيه')
-    }, () => showToast('تعذر تحديد الموقع. تحقق من إذن الموقع.', 'error'))
+      showToast(t('تم تحديث موقع التنبيه'))
+    }, () => showToast(t('تعذر تحديد الموقع. تحقق من إذن الموقع.'), 'error'))
   }
 
   /* ── Alerts ── */
@@ -278,7 +275,7 @@ export default function EmergencyPage() {
     }, [isAuthenticated, hdr])
   const resolveAlert = async id => {
     const res = await fetch(`${API}/emergency/alerts/${id}/resolve`, { method:'PUT', headers: hdr })
-    if (res.ok) { showToast('تم إغلاق التنبيه'); loadAlerts() }
+    if (res.ok) { showToast(t('تم إغلاق التنبيه')); loadAlerts() }
   }
 
   useEffect(() => { loadContacts(); loadAlerts() }, [loadContacts, loadAlerts])
@@ -297,31 +294,31 @@ export default function EmergencyPage() {
     if (promptEvent) {
       promptEvent.prompt()
       const choice = await promptEvent.userChoice.catch(() => null)
-      if (choice && choice.outcome === 'accepted') showToast('جارٍ تثبيت تطبيق الطوارئ على شاشتك')
-      else showToast('يمكنك التثبيت من قائمة المتصفح (إضافة إلى الشاشة الرئيسية)', 'error')
+      if (choice && choice.outcome === 'accepted') showToast(t('جارٍ تثبيت تطبيق الطوارئ على شاشتك'))
+      else showToast(t('يمكنك التثبيت من قائمة المتصفح (إضافة إلى الشاشة الرئيسية)'), 'error')
       window.__sahtyInstallPrompt = null
     } else if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
-      showToast('من زر المشاركة اختر «إضافة إلى الشاشة الرئيسية» لتثبيت تطبيق الطوارئ')
+      showToast(t('من زر المشاركة اختر «إضافة إلى الشاشة الرئيسية» لتثبيت تطبيق الطوارئ'))
     } else {
-      showToast('من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»')
+      showToast(t('من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»'))
     }
   }
 
   const enableEmergencyNotifications = async () => {
-    if (!('Notification' in window)) { showToast('المتصفح لا يدعم الإشعارات', 'error'); return }
+    if (!('Notification' in window)) { showToast(t('المتصفح لا يدعم الإشعارات'), 'error'); return }
     const permission = await Notification.requestPermission()
-    if (permission !== 'granted') { showToast('لم يتم منح إذن الإشعارات — يمكنك تفعيلها لاحقاً من إعدادات المتصفح', 'error'); return }
+    if (permission !== 'granted') { showToast(t('لم يتم منح إذن الإشعارات — يمكنك تفعيلها لاحقاً من إعدادات المتصفح'), 'error'); return }
     setNotifState('loading')
     const result = await subscribeEmergencyPush()
     setNotifState(result.ok ? 'on' : '')
     if (result.ok) {
-      showToast('تم تفعيل إشعارات الطوارئ على هذا الجهاز — ستصلك تنبيهات الطوارئ')
+      showToast(t('تم تفعيل إشعارات الطوارئ على هذا الجهاز — ستصلك تنبيهات الطوارئ'))
       try {
         const registration = await navigator.serviceWorker.ready
-        registration.showNotification('إشعارات الطوارئ مفعّلة', { body: 'سيصلك تنبيه هنا عند وجود طارئ.', icon: '/icons/emergency.svg' })
+        registration.showNotification(t('إشعارات الطوارئ مفعّلة'), { body: t('سيصلك تنبيه هنا عند وجود طارئ.'), icon: '/icons/emergency.svg' })
       } catch (_) {}
     } else {
-      showToast(result.reason || 'تعذر تفعيل الإشعارات', 'error')
+      showToast(result.reason || t('تعذر تفعيل الإشعارات'), 'error')
     }
   }
   useEffect(() => { if (tab === 'qr') loadQR() }, [tab, loadQR])
@@ -340,11 +337,11 @@ export default function EmergencyPage() {
 
   /* ──────────────── main render ──────────────── */
   return (
-    <div dir="rtl" className="min-h-screen bg-red-50/30">
+    <div dir={lang === 'en' ? 'ltr' : 'rtl'} className="min-h-screen bg-red-50/30">
       {/* Toast */}
       {toast && (
         <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl shadow-lg text-white text-sm font-medium
-          ${toast.type==='error' ? 'bg-red-500' : 'bg-green-500'}`}>{toast.msg}</div>
+          ${toast.type==='error' ? 'bg-red-500' : 'bg-green-500'}`}>{t(toast.msg)}</div>
       )}
 
       {/* ── Hero رأس الصفحة ── */}
@@ -354,7 +351,7 @@ export default function EmergencyPage() {
             <AlertTriangle size={30} />
           </div>
           <h1 className="text-2xl font-bold mb-1">{t('خدمات الطوارئ الطبية')}</h1>
-          <p className="text-red-100 text-sm">متاح 24/7 للحالات الطارئة</p>
+          <p className="text-red-100 text-sm">{t('متاح 24/7 للحالات الطارئة')}</p>
 
           {/* أرقام سريعة */}
           <div className="flex justify-center gap-3 mt-5">
@@ -367,7 +364,7 @@ export default function EmergencyPage() {
                 className="flex flex-col items-center bg-white/15 hover:bg-white/25 border border-white/25 rounded-xl px-4 py-2.5 transition-colors">
                 <Icon size={18} className="mb-0.5" />
                 <span className="text-lg font-bold leading-none">{num}</span>
-                <span className="text-[10px] opacity-80">{label}</span>
+                <span className="text-[10px] opacity-80">{t(label)}</span>
               </a>
             ))}
           </div>
@@ -378,14 +375,14 @@ export default function EmergencyPage() {
       <div className="max-w-2xl mx-auto px-4">
         <div className="grid gap-3 sm:grid-cols-2 -mt-4 mb-5 relative">
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
-            <div className="flex items-center gap-2 mb-1"><Download size={18} className="text-red-600" /><h2 className="font-bold text-sm">تطبيق الطوارئ على شاشتك</h2></div>
-            <p className="text-xs text-gray-500 mb-3">ثبّت صفحة الطوارئ كتطبيق منفصل يفتح مباشرة من شاشتك الرئيسية.</p>
-            <button onClick={installEmergencyApp} className="w-full rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700">تثبيت تطبيق الطوارئ</button>
+            <div className="flex items-center gap-2 mb-1"><Download size={18} className="text-red-600" /><h2 className="font-bold text-sm">{t('تطبيق الطوارئ على شاشتك')}</h2></div>
+            <p className="text-xs text-gray-500 mb-3">{t('ثبّت صفحة الطوارئ كتطبيق منفصل يفتح مباشرة من شاشتك الرئيسية.')}</p>
+            <button onClick={installEmergencyApp} className="w-full rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700">{t('تثبيت تطبيق الطوارئ')}</button>
           </div>
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
-            <div className="flex items-center gap-2 mb-1"><Bell size={18} className="text-red-600" /><h2 className="font-bold text-sm">إشعارات الطوارئ</h2></div>
-            <p className="text-xs text-gray-500 mb-3">فعّل الإشعارات ليصلك تنبيه على جهازك عند وجود طارئ.</p>
-            <button onClick={enableEmergencyNotifications} disabled={notifState === 'loading'} className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50">{notifState === 'on' ? 'إشعارات الطوارئ مفعّلة ✓' : notifState === 'loading' ? 'جارٍ التفعيل...' : 'تفعيل إشعارات الطوارئ'}</button>
+            <div className="flex items-center gap-2 mb-1"><Bell size={18} className="text-red-600" /><h2 className="font-bold text-sm">{t('إشعارات الطوارئ')}</h2></div>
+            <p className="text-xs text-gray-500 mb-3">{t('فعّل الإشعارات ليصلك تنبيه على جهازك عند وجود طارئ.')}</p>
+            <button onClick={enableEmergencyNotifications} disabled={notifState === 'loading'} className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50">{notifState === 'on' ? t('إشعارات الطوارئ مفعّلة ✓') : notifState === 'loading' ? t('جارٍ التفعيل...') : t('تفعيل إشعارات الطوارئ')}</button>
           </div>
         </div>
       </div>
@@ -394,10 +391,10 @@ export default function EmergencyPage() {
       <div className="max-w-2xl mx-auto px-4">
         <div className="flex gap-2 bg-white rounded-2xl p-1.5 shadow-sm border border-gray-100 mb-5 relative">
           <TabBtn id="sos"      label="SOS"      icon={AlertTriangle} />
-          <TabBtn id="ambulance"label="إسعاف"    icon={Ambulance}    />
-          <TabBtn id="qr"       label="QR طوارئ" icon={QrCode}       />
-          <TabBtn id="family"   label="العائلة"  icon={Users}        />
-          <TabBtn id="history"  label="السجل"    icon={Clock}  badge={alerts.filter(a=>a.status==='active').length} />
+          <TabBtn id="ambulance"label={t('إسعاف')}    icon={Ambulance}    />
+          <TabBtn id="qr"       label={t('QR طوارئ')} icon={QrCode}       />
+          <TabBtn id="family"   label={t('العائلة')}  icon={Users}        />
+          <TabBtn id="history"  label={t('السجل')}    icon={Clock}  badge={alerts.filter(a=>a.status==='active').length} />
         </div>
 
         {/* ════════════ SOS ════════════ */}
@@ -405,16 +402,14 @@ export default function EmergencyPage() {
           <div className="space-y-4 pb-10">
             <EmergencyCard />
             {!isAuthenticated && (
-              <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 text-sm text-yellow-800 text-center">
-                سجّل دخولك لتفعيل SOS وإشعار العائلة
-              </div>
+              <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 text-sm text-yellow-800 text-center">{t('سجّل دخولك لتفعيل SOS وإشعار العائلة')} </div>
             )}
 
             {/* SOS Button */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 text-center">
               {!sosActive ? (
                 <>
-                  <p className="text-gray-500 text-sm mb-5">اضغط مطوّلاً لتفعيل نداء الاستغاثة</p>
+                  <p className="text-gray-500 text-sm mb-5">{t('اضغط مطوّلاً لتفعيل نداء الاستغاثة')}</p>
                   <button
                     onClick={startSosCountdown}
                     disabled={busy || !isAuthenticated}
@@ -426,7 +421,7 @@ export default function EmergencyPage() {
                     {sosCountdown > 0 ? (
                       <>
                         <span className="text-5xl font-black">{sosCountdown}</span>
-                        <span className="text-xs font-normal mt-1 opacity-80">اضغط للإلغاء</span>
+                        <span className="text-xs font-normal mt-1 opacity-80">{t('اضغط للإلغاء')}</span>
                       </>
                     ) : (
                       <>
@@ -437,7 +432,7 @@ export default function EmergencyPage() {
                   </button>
                   {sosCountdown > 0 && (
                     <p className="text-orange-600 text-sm mt-4 font-medium animate-pulse">
-                      سيُرسل النداء خلال {sosCountdown} ثوانٍ...
+                      {t('سيُرسل النداء خلال {count} ثوانٍ...', { count: sosCountdown })}
                     </p>
                   )}
                 </>
@@ -446,42 +441,41 @@ export default function EmergencyPage() {
                   <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
                     <CheckCircle size={32} className="text-green-600" />
                   </div>
-                  <p className="text-green-700 font-bold text-lg">تم إرسال SOS!</p>
+                  <p className="text-green-700 font-bold text-lg">{t('تم إرسال SOS!')}</p>
                   {sosResult && (
                     <div className="bg-gray-50 rounded-xl p-3 text-sm text-right space-y-1">
-                      <p className="text-gray-600">رقم التنبيه: <span className="font-bold">#{sosResult.alert?.id}</span></p>
-                      <p className="text-gray-600">جهات أسرية مُشعَرة: <span className="font-bold">{sosResult.notified} / {sosResult.contacts_count}</span></p>
+                      <p className="text-gray-600">{t('رقم التنبيه:')} <span className="font-bold">#{sosResult.alert?.id}</span></p>
+                      <p className="text-gray-600">{t('جهات أسرية مُشعَرة:')} <span className="font-bold">{sosResult.notified} / {sosResult.contacts_count}</span></p>
                     </div>
                   )}
                   <button onClick={() => { setSosActive(false); setSosResult(null) }}
-                    className="text-sm text-red-600 hover:underline">إلغاء التنبيه</button>
+                    className="text-sm text-red-600 hover:underline">{t('إلغاء التنبيه')}</button>
                 </div>
               )}
             </div>
 
             {/* تحديد الموقع */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
-              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2"><MapPin size={16} className="text-red-500" /> تحديد الموقع</h3>
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2"><MapPin size={16} className="text-red-500" /> {t('تحديد الموقع')}</h3>
               <button onClick={getLocation} disabled={locLoading}
                 className="w-full flex items-center justify-center gap-2 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl py-2.5 text-sm font-medium transition-colors disabled:opacity-60">
                 <Navigation size={15} />
-                {locLoading ? 'جاري التحديد...' : coords ? 'تحديث الموقع' : 'تحديد موقعي الآن'}
+                {locLoading ? t('جاري التحديد...') : coords ? t('تحديث الموقع') : t('تحديد موقعي الآن')}
               </button>
-              {locStatus && <p className="text-xs text-gray-500 mt-2 text-center">{locStatus}</p>}
+              {locStatus && <p className="text-xs text-gray-500 mt-2 text-center">{t(locStatus)}</p>}
               {coords && (
                 <div className="mt-3 flex items-center justify-between bg-green-50 rounded-lg px-3 py-2">
                   <span className="text-xs text-green-700 font-mono">{coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}</span>
                   <a href={`https://maps.google.com/?q=${coords.lat},${coords.lng}`} target="_blank" rel="noopener noreferrer"
                     className="text-xs text-blue-600 hover:underline flex items-center gap-1">
-                    <Navigation size={11} /> خرائط
-                  </a>
+                    <Navigation size={11} /> {t('خرائط')} </a>
                 </div>
               )}
             </div>
 
             {/* إسعافات أولية */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
-              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2"><Heart size={16} className="text-red-500" /> إسعافات أولية سريعة</h3>
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2"><Heart size={16} className="text-red-500" /> {t('إسعافات أولية سريعة')}</h3>
               <div className="grid grid-cols-1 gap-2.5">
                 {[
                   { title:'نزيف شديد', color:'bg-red-50 border-red-100', tc:'text-red-800',
@@ -492,11 +486,11 @@ export default function EmergencyPage() {
                     steps:['تحقق من التنفس','ضع في وضع الإفاقة الجانبي','لا تترك المريض وحده','اتصل بالإسعاف فوراً'] },
                 ].map(item => (
                   <div key={item.title} className={`${item.color} border rounded-xl p-3`}>
-                    <p className={`font-semibold text-sm ${item.tc} mb-1.5`}>{item.title}</p>
+                    <p className={`font-semibold text-sm ${item.tc} mb-1.5`}>{t(item.title)}</p>
                     <ul className="space-y-0.5">
                       {item.steps.map((s,i) => (
                         <li key={i} className={`text-xs ${item.tc} opacity-80 flex items-start gap-1.5`}>
-                          <span className="font-bold mt-px">{i+1}.</span>{s}
+                          <span className="font-bold mt-px">{i+1}.</span>{t(s)}
                         </li>
                       ))}
                     </ul>
@@ -512,77 +506,76 @@ export default function EmergencyPage() {
           <div className="pb-10">
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               <h2 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-                <Ambulance size={18} className="text-red-500" /> طلب إسعاف
-              </h2>
+                <Ambulance size={18} className="text-red-500" /> {t('طلب إسعاف')} </h2>
 
               {ambResult ? (
                 <div className="text-center space-y-4 py-4">
                   <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
                     <CheckCircle size={30} className="text-green-600" />
                   </div>
-                  <p className="text-green-700 font-bold">تم إرسال طلب الإسعاف!</p>
+                  <p className="text-green-700 font-bold">{t('تم إرسال طلب الإسعاف!')}</p>
                   <div className="bg-gray-50 rounded-xl p-3 text-sm text-right space-y-1">
-                    <p>رقم المرجع: <span className="font-mono font-bold text-red-600">{ambResult.ref_number}</span></p>
-                    <p className="text-gray-500 text-xs">احتفظ بهذا الرقم للمتابعة</p>
+                    <p>{t('رقم المرجع:')} <span className="font-mono font-bold text-red-600">{ambResult.ref_number}</span></p>
+                    <p className="text-gray-500 text-xs">{t('احتفظ بهذا الرقم للمتابعة')}</p>
                   </div>
-                  <button onClick={() => setAmbResult(null)} className="text-sm text-blue-600 hover:underline">طلب جديد</button>
+                  <button onClick={() => setAmbResult(null)} className="text-sm text-blue-600 hover:underline">{t('طلب جديد')}</button>
                 </div>
               ) : (
                 <form onSubmit={submitAmbulance} className="space-y-4">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">الاسم *</label>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t('الاسم *')}</label>
                       <input required className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
-                        value={ambForm.caller_name} onChange={e => setAmbForm(f=>({...f,caller_name:e.target.value}))} placeholder="اسمك الكامل" />
+                        value={ambForm.caller_name} onChange={e => setAmbForm(f=>({...f,caller_name:e.target.value}))} placeholder={t('اسمك الكامل')} />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">الهاتف *</label>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t('الهاتف *')}</label>
                       <input required type="tel" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
                         value={ambForm.caller_phone} onChange={e => setAmbForm(f=>({...f,caller_phone:e.target.value}))} placeholder="01xxxxxxxxx" />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">الموقع *</label>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">{t('الموقع *')}</label>
                     <div className="flex gap-2">
                       <input required className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
-                        value={ambForm.location_text} onChange={e => setAmbForm(f=>({...f,location_text:e.target.value}))} placeholder="العنوان التفصيلي" />
+                        value={ambForm.location_text} onChange={e => setAmbForm(f=>({...f,location_text:e.target.value}))} placeholder={t('العنوان التفصيلي')} />
                       <button type="button" onClick={getLocation} disabled={locLoading}
                         className="border border-red-200 bg-red-50 text-red-600 rounded-lg px-3 py-2 text-xs hover:bg-red-100 disabled:opacity-60">
                         {locLoading ? '...' : <><Navigation size={14}/></>}
                       </button>
                     </div>
-                    {coords && <p className="text-xs text-green-600 mt-1">✓ تم تحديد الإحداثيات</p>}
+                    {coords && <p className="text-xs text-green-600 mt-1">{t('✓ تم تحديد الإحداثيات')}</p>}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">نوع الطارئ *</label>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t('نوع الطارئ *')}</label>
                       <select required className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
                         value={ambForm.emergency_type} onChange={e => setAmbForm(f=>({...f,emergency_type:e.target.value}))}>
-                        <option value="">اختر...</option>
-                        {EMERGENCY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                        <option value="">{t('اختر...')}</option>
+                        {EMERGENCY_TYPES.map(type => <option key={type} value={type}>{t(type)}</option>)}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">الخطورة *</label>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t('الخطورة *')}</label>
                       <select required className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
                         value={ambForm.severity} onChange={e => setAmbForm(f=>({...f,severity:e.target.value}))}>
-                        {Object.entries(SEVERITY_CFG).map(([v,c]) => <option key={v} value={v}>{c.label}</option>)}
+                        {Object.entries(SEVERITY_CFG).map(([v,c]) => <option key={v} value={v}>{t(c.label)}</option>)}
                       </select>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">وصف الحالة</label>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">{t('وصف الحالة')}</label>
                     <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
-                      value={ambForm.description} onChange={e => setAmbForm(f=>({...f,description:e.target.value}))} placeholder="وصف مختصر للحالة..." />
+                      value={ambForm.description} onChange={e => setAmbForm(f=>({...f,description:e.target.value}))} placeholder={t('وصف مختصر للحالة...')} />
                   </div>
 
                   <button type="submit" disabled={busy}
                     className="w-full bg-red-600 hover:bg-red-700 text-white rounded-xl py-3 font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60">
                     <Ambulance size={16} />
-                    {busy ? 'جاري الإرسال...' : 'إرسال طلب الإسعاف'}
+                    {busy ? t('جاري الإرسال...') : t('إرسال طلب الإسعاف')}
                   </button>
                 </form>
               )}
@@ -590,13 +583,13 @@ export default function EmergencyPage() {
 
             {/* مستشفيات قريبة */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mt-4">
-              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2"><MapPin size={16} className="text-blue-500" /> مستشفيات قريبة</h3>
+              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2"><MapPin size={16} className="text-blue-500" /> {t('مستشفيات قريبة')}</h3>
               {!coords ? (
                 <div className="text-center py-4">
-                  <p className="text-gray-500 text-sm mb-3">حدّد موقعك لعرض المستشفيات القريبة</p>
+                  <p className="text-gray-500 text-sm mb-3">{t('حدّد موقعك لعرض المستشفيات القريبة')}</p>
                   <button onClick={getLocation} disabled={locLoading}
                     className="flex items-center gap-2 mx-auto bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm">
-                    <Navigation size={14}/> {locLoading ? 'جاري...' : 'تحديد موقعي'}
+                    <Navigation size={14}/> {locLoading ? t('جاري...') : t('تحديد موقعي')}
                   </button>
                 </div>
               ) : (
@@ -613,21 +606,19 @@ export default function EmergencyPage() {
                           <p className="text-xs text-gray-500 mt-0.5">{h.addr}</p>
                         </div>
                         <div className="text-left">
-                          <p className="text-blue-600 text-sm font-medium">{h.dist}</p>
-                          <p className="text-gray-400 text-xs">{h.time}</p>
+                          <p className="text-blue-600 text-sm font-medium">{t(h.dist)}</p>
+                          <p className="text-gray-400 text-xs">{t(h.time)}</p>
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-1 my-2">
-                        {h.specs.map(s => <span key={s} className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">{s}</span>)}
+                        {h.specs.map(spec => <span key={spec} className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">{t(spec)}</span>)}
                       </div>
                       <div className="flex gap-2">
                         <a href={`tel:${h.phone}`} className="flex-1 flex items-center justify-center gap-1 bg-red-600 hover:bg-red-700 text-white rounded-lg py-1.5 text-xs">
-                          <Phone size={12}/> اتصال
-                        </a>
+                          <Phone size={12}/> {t('اتصال')} </a>
                         <a href={`https://www.google.com/maps/search/${encodeURIComponent(h.name)}`} target="_blank" rel="noopener noreferrer"
                           className="flex-1 flex items-center justify-center gap-1 border border-gray-200 hover:bg-gray-50 text-gray-600 rounded-lg py-1.5 text-xs">
-                          <Navigation size={12}/> الاتجاهات
-                        </a>
+                          <Navigation size={12}/> {t('الاتجاهات')} </a>
                       </div>
                     </div>
                   ))}
@@ -651,24 +642,20 @@ export default function EmergencyPage() {
 
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               <div className="flex items-center justify-between mb-1">
-                <h2 className="font-bold text-gray-800 flex items-center gap-2"><QrCode size={18} className="text-red-500" /> بطاقة الطوارئ الذكية</h2>
+                <h2 className="font-bold text-gray-800 flex items-center gap-2"><QrCode size={18} className="text-red-500" /> {t('بطاقة الطوارئ الذكية')}</h2>
                 {qrData && !qrEditing && (
                   <div className="flex gap-2">
                     <button onClick={() => { setQrEditForm({ blood_type: qrData.card.blood_type||'', phone: qrData.card.phone||'', ec_name: qrData.card.ec_name||'', ec_phone: qrData.card.ec_phone||'' }); setQrEditing(true) }}
-                      className="text-xs bg-blue-50 text-blue-600 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100 font-medium">
-                      تعديل
-                    </button>
+                      className="text-xs bg-blue-50 text-blue-600 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100 font-medium">{t('تعديل')} </button>
                     <button onClick={() => window.print()}
-                      className="text-xs bg-gray-50 text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-100 font-medium flex items-center gap-1">
-                      🖨 طباعة PDF
-                    </button>
+                      className="text-xs bg-gray-50 text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-100 font-medium flex items-center gap-1">{t('🖨 طباعة PDF')} </button>
                   </div>
                 )}
               </div>
-              <p className="text-xs text-gray-500 mb-4">يحتوي QR على بياناتك الطارئة — يمكن لأي هاتف قراءته فوراً</p>
+              <p className="text-xs text-gray-500 mb-4">{t('يحتوي QR على بياناتك الطارئة — يمكن لأي هاتف قراءته فوراً')}</p>
 
               {!isAuthenticated ? (
-                <p className="text-center text-gray-500 text-sm py-8">سجّل دخولك لعرض بطاقتك</p>
+                <p className="text-center text-gray-500 text-sm py-8">{t('سجّل دخولك لعرض بطاقتك')}</p>
               ) : qrLoading ? (
                 <div className="flex justify-center py-10"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-red-600"/></div>
               ) : qrData ? (
@@ -690,49 +677,47 @@ export default function EmergencyPage() {
                               emergency_contact_phone: qrEditForm.ec_phone,
                             })
                           })
-                          if (res.ok) { showToast('تم تحديث البطاقة'); setQrEditing(false); loadQR() }
-                          else { const d = await res.json(); showToast(d.message || 'حدث خطأ', 'error') }
+                          if (res.ok) { showToast(t('تم تحديث البطاقة')); setQrEditing(false); loadQR() }
+                          else { const d = await res.json(); showToast(d.message || t('حدث خطأ'), 'error') }
                         } finally { setBusy(false) }
                       }}>
-                      <h3 className="text-sm font-semibold text-blue-800 mb-2">تعديل بيانات الطوارئ</h3>
+                      <h3 className="text-sm font-semibold text-blue-800 mb-2">{t('تعديل بيانات الطوارئ')}</h3>
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs text-gray-600 mb-1">فصيلة الدم</label>
+                          <label className="block text-xs text-gray-600 mb-1">{t('فصيلة الدم')}</label>
                           <select value={qrEditForm.blood_type} onChange={e => setQrEditForm(f => ({...f, blood_type: e.target.value}))}
                             className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:ring-red-400 focus:outline-none">
                             <option value="">—</option>
-                            {['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(t => <option key={t} value={t}>{t}</option>)}
+                            {['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(bt => <option key={bt} value={bt}>{bt}</option>)}
                           </select>
                         </div>
                         <div>
-                          <label className="block text-xs text-gray-600 mb-1">رقم الهاتف</label>
+                          <label className="block text-xs text-gray-600 mb-1">{t('رقم الهاتف')}</label>
                           <input value={qrEditForm.phone} onChange={e => setQrEditForm(f => ({...f, phone: e.target.value}))}
                             className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:ring-red-400 focus:outline-none"
                             placeholder="01xxxxxxxxx" dir="ltr" />
                         </div>
                         <div>
-                          <label className="block text-xs text-gray-600 mb-1">اسم جهة الاتصال الطارئة</label>
+                          <label className="block text-xs text-gray-600 mb-1">{t('اسم جهة الاتصال الطارئة')}</label>
                           <input value={qrEditForm.ec_name} onChange={e => setQrEditForm(f => ({...f, ec_name: e.target.value}))}
                             className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:ring-red-400 focus:outline-none"
-                            placeholder="الاسم" />
+                            placeholder={t('الاسم')} />
                         </div>
                         <div>
-                          <label className="block text-xs text-gray-600 mb-1">هاتف الاتصال الطارئ</label>
+                          <label className="block text-xs text-gray-600 mb-1">{t('هاتف الاتصال الطارئ')}</label>
                           <input value={qrEditForm.ec_phone} onChange={e => setQrEditForm(f => ({...f, ec_phone: e.target.value}))}
                             className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:ring-red-400 focus:outline-none"
                             placeholder="01xxxxxxxxx" dir="ltr" />
                         </div>
                       </div>
-                      <p className="text-xs text-blue-600">لتعديل الحساسية والأدوية، اذهب إلى الملف الطبي.</p>
+                      <p className="text-xs text-blue-600">{t('لتعديل الحساسية والأدوية، اذهب إلى الملف الطبي.')}</p>
                       <div className="flex gap-2 pt-1">
                         <button type="submit" disabled={busy}
                           className="flex-1 bg-red-600 text-white text-sm py-2 rounded-lg hover:bg-red-700 font-medium">
-                          {busy ? 'جاري الحفظ...' : 'حفظ التغييرات'}
+                          {busy ? t('جاري الحفظ...') : t('حفظ التغييرات')}
                         </button>
                         <button type="button" onClick={() => setQrEditing(false)}
-                          className="flex-1 border border-gray-200 text-gray-700 text-sm py-2 rounded-lg hover:bg-gray-50">
-                          إلغاء
-                        </button>
+                          className="flex-1 border border-gray-200 text-gray-700 text-sm py-2 rounded-lg hover:bg-gray-50">{t('إلغاء')} </button>
                       </div>
                     </form>
                   )}
@@ -741,16 +726,16 @@ export default function EmergencyPage() {
                   <div id="emergency-print-card">
                     {/* QR Image */}
                     <div className="flex flex-col items-center bg-gray-50 rounded-2xl p-5">
-                      <img src={`data:image/png;base64,${qrData.qr_base64}`} alt="QR طوارئ"
+                      <img src={`data:image/png;base64,${qrData.qr_base64}`} alt={t('QR طوارئ')}
                         className="w-48 h-48 rounded-xl shadow-sm" />
-                      <p className="text-xs text-gray-400 mt-2">امسح بأي هاتف في حالة الطوارئ</p>
+                      <p className="text-xs text-gray-400 mt-2">{t('امسح بأي هاتف في حالة الطوارئ')}</p>
                     </div>
 
                     {/* بيانات البطاقة */}
                     <div className="border border-red-100 rounded-xl overflow-hidden mt-4">
                       <div className="bg-red-600 text-white px-4 py-2.5 flex items-center gap-2">
                         <Heart size={14}/>
-                        <span className="font-semibold text-sm">بيانات الطوارئ — صحتك في أمان</span>
+                        <span className="font-semibold text-sm">{t('بيانات الطوارئ — صحتك في أمان')}</span>
                       </div>
                       <div className="p-3 space-y-2 text-sm">
                         {[
@@ -758,12 +743,12 @@ export default function EmergencyPage() {
                           ['فصيلة الدم',      qrData.card.blood_type],
                           ['تاريخ الميلاد',   qrData.card.dob],
                           ['الهاتف',          qrData.card.phone],
-                          ['الحساسية',        qrData.card.allergies?.join(', ') || 'لا يوجد'],
-                          ['الأدوية الحالية', qrData.card.medications?.join(', ') || 'لا يوجد'],
+                          ['الحساسية',        qrData.card.allergies?.join(', ') || t('لا يوجد')],
+                          ['الأدوية الحالية', qrData.card.medications?.join(', ') || t('لا يوجد')],
                           ['اتصال الطوارئ',   `${qrData.card.ec_name || '—'} — ${qrData.card.ec_phone || '—'}`],
                         ].map(([label, val]) => (
                           <div key={label} className="flex justify-between items-start border-b border-gray-50 pb-1.5 last:border-0 last:pb-0">
-                            <span className="text-gray-500 text-xs">{label}</span>
+                            <span className="text-gray-500 text-xs">{t(label)}</span>
                             <span className="font-medium text-gray-800 text-xs text-left max-w-[55%]">{val}</span>
                           </div>
                         ))}
@@ -775,14 +760,14 @@ export default function EmergencyPage() {
                   <PublicMedicalQR />
 
                   <div className="flex gap-2">
-                    <button onClick={loadQR} className="flex-1 text-sm text-blue-600 border border-blue-200 rounded-lg py-2 hover:bg-blue-50">تحديث البيانات</button>
-                    <button onClick={() => window.print()} className="flex-1 text-sm text-gray-700 border border-gray-200 rounded-lg py-2 hover:bg-gray-50">🖨 طباعة / PDF</button>
+                    <button onClick={loadQR} className="flex-1 text-sm text-blue-600 border border-blue-200 rounded-lg py-2 hover:bg-blue-50">{t('تحديث البيانات')}</button>
+                    <button onClick={() => window.print()} className="flex-1 text-sm text-gray-700 border border-gray-200 rounded-lg py-2 hover:bg-gray-50">{t('🖨 طباعة / PDF')}</button>
                   </div>
                 </div>
               ) : (
                 <div className="text-center py-8">
-                  <p className="text-gray-500 text-sm mb-3">لا يوجد ملف مريض مرتبط</p>
-                  <p className="text-xs text-gray-400">أكمل ملفك الطبي أولاً لتوليد بطاقة الطوارئ</p>
+                  <p className="text-gray-500 text-sm mb-3">{t('لا يوجد ملف مريض مرتبط')}</p>
+                  <p className="text-xs text-gray-400">{t('أكمل ملفك الطبي أولاً لتوليد بطاقة الطوارئ')}</p>
                 </div>
               )}
             </div>
@@ -794,12 +779,11 @@ export default function EmergencyPage() {
           <div className="pb-10 space-y-4">
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="font-bold text-gray-800 flex items-center gap-2"><Users size={18} className="text-red-500"/> جهات الاتصال الأسرية</h2>
+                <h2 className="font-bold text-gray-800 flex items-center gap-2"><Users size={18} className="text-red-500"/> {t('جهات الاتصال الأسرية')}</h2>
                 {!showContactForm && contacts.length < 5 && (
                   <button onClick={() => setShowContactForm(true)}
                     className="flex items-center gap-1 bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium">
-                    <Plus size={13}/> إضافة
-                  </button>
+                    <Plus size={13}/> {t('إضافة')} </button>
                 )}
               </div>
 
@@ -808,36 +792,34 @@ export default function EmergencyPage() {
                 <form onSubmit={addContact} className="bg-red-50 rounded-xl p-4 mb-4 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">الاسم *</label>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t('الاسم *')}</label>
                       <input required className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
-                        value={contactForm.name} onChange={e => setContactForm(f=>({...f,name:e.target.value}))} placeholder="الاسم الكامل" />
+                        value={contactForm.name} onChange={e => setContactForm(f=>({...f,name:e.target.value}))} placeholder={t('الاسم الكامل')} />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">الهاتف *</label>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t('الهاتف *')}</label>
                       <input required type="tel" className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
                         value={contactForm.phone} onChange={e => setContactForm(f=>({...f,phone:e.target.value}))} placeholder="01xxxxxxxxx" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">صلة القرابة</label>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t('صلة القرابة')}</label>
                       <select className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
                         value={contactForm.relationship} onChange={e => setContactForm(f=>({...f,relationship:e.target.value}))}>
-                        {RELATIONSHIPS.map(r => <option key={r} value={r}>{r}</option>)}
+                        {RELATIONSHIPS.map(r => <option key={r} value={r}>{t(r)}</option>)}
                       </select>
                     </div>
                     <div className="flex items-end pb-1">
                       <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
                         <input type="checkbox" className="accent-red-600" checked={contactForm.is_primary}
-                          onChange={e => setContactForm(f=>({...f,is_primary:e.target.checked}))} />
-                        جهة أساسية
-                      </label>
+                          onChange={e => setContactForm(f=>({...f,is_primary:e.target.checked}))} />{t('جهة أساسية')} </label>
                     </div>
                   </div>
                   <div className="flex gap-2 justify-end">
-                    <button type="button" onClick={() => setShowContactForm(false)} className="text-sm text-gray-500 px-3 py-1.5">إلغاء</button>
+                    <button type="button" onClick={() => setShowContactForm(false)} className="text-sm text-gray-500 px-3 py-1.5">{t('إلغاء')}</button>
                     <button type="submit" disabled={busy} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded-lg text-sm disabled:opacity-60">
-                      {busy ? '...' : 'حفظ'}
+                      {busy ? '...' : t('حفظ')}
                     </button>
                   </div>
                 </form>
@@ -847,8 +829,8 @@ export default function EmergencyPage() {
               {contacts.length === 0 ? (
                 <div className="text-center py-8 text-gray-400">
                   <Users size={32} className="mx-auto mb-2 opacity-40"/>
-                  <p className="text-sm">لا توجد جهات مضافة</p>
-                  <p className="text-xs mt-1">أضف أفراد عائلتك لإشعارهم عند حالات الطوارئ</p>
+                  <p className="text-sm">{t('لا توجد جهات مضافة')}</p>
+                  <p className="text-xs mt-1">{t('أضف أفراد عائلتك لإشعارهم عند حالات الطوارئ')}</p>
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -861,9 +843,9 @@ export default function EmergencyPage() {
                         <div>
                           <p className="text-sm font-semibold text-gray-800 flex items-center gap-1.5">
                             {c.name}
-                            {c.is_primary && <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded-full">أساسي</span>}
+                            {c.is_primary && <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded-full">{t('أساسي')}</span>}
                           </p>
-                          <p className="text-xs text-gray-500">{c.phone} · {c.relationship}</p>
+                          <p className="text-xs text-gray-500">{c.phone} · {t(c.relationship)}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-1">
@@ -882,8 +864,8 @@ export default function EmergencyPage() {
 
             {contacts.length > 0 && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-800">
-                <p className="font-semibold mb-1 flex items-center gap-1.5"><Bell size={14}/> ملاحظة</p>
-                <p className="text-xs">يُرسل الإشعار التلقائي عند SOS للجهات المسجلة في التطبيق بنفس رقم الهاتف المدخل.</p>
+                <p className="font-semibold mb-1 flex items-center gap-1.5"><Bell size={14}/> {t('ملاحظة')}</p>
+                <p className="text-xs">{t('يُرسل الإشعار التلقائي عند SOS للجهات المسجلة في التطبيق بنفس رقم الهاتف المدخل.')}</p>
               </div>
             )}
           </div>
@@ -893,12 +875,12 @@ export default function EmergencyPage() {
         {tab === 'history' && (
           <div className="pb-10">
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-              <h2 className="font-bold text-gray-800 mb-4 flex items-center gap-2"><Clock size={18} className="text-red-500"/> سجل تنبيهات الطوارئ</h2>
+              <h2 className="font-bold text-gray-800 mb-4 flex items-center gap-2"><Clock size={18} className="text-red-500"/> {t('سجل تنبيهات الطوارئ')}</h2>
 
               {alerts.length === 0 ? (
                 <div className="text-center py-8 text-gray-400">
                   <Activity size={32} className="mx-auto mb-2 opacity-40"/>
-                  <p className="text-sm">لا توجد تنبيهات مسجلة</p>
+                  <p className="text-sm">{t('لا توجد تنبيهات مسجلة')}</p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -910,30 +892,27 @@ export default function EmergencyPage() {
                         <div className="flex items-start justify-between">
                           <div>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${sev.bg} ${sev.color}`}>{sev.label}</span>
-                              <span className="text-xs bg-gray-200 text-gray-700 px-2 py-0.5 rounded-full">{typeLabel}</span>
-                              {a.status === 'active' && <span className="text-xs bg-red-200 text-red-700 px-2 py-0.5 rounded-full animate-pulse">نشط</span>}
-                              {a.status === 'resolved' && <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">مُغلق</span>}
+                              <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${sev.bg} ${sev.color}`}>{t(sev.label)}</span>
+                              <span className="text-xs bg-gray-200 text-gray-700 px-2 py-0.5 rounded-full">{t(typeLabel)}</span>
+                              {a.status === 'active' && <span className="text-xs bg-red-200 text-red-700 px-2 py-0.5 rounded-full animate-pulse">{t('نشط')}</span>}
+                              {a.status === 'resolved' && <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">{t('مُغلق')}</span>}
                             </div>
-                            <p className="text-sm font-semibold text-gray-800 mt-1">{a.emergency_type}</p>
+                            <p className="text-sm font-semibold text-gray-800 mt-1">{t(a.emergency_type)}</p>
                             {a.location_text && <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5"><MapPin size={10}/>{a.location_text}</p>}
-                            <p className="text-xs text-gray-400 mt-1">{new Date(a.created_at).toLocaleString('ar-SA')}</p>
+                            <p className="text-xs text-gray-400 mt-1">{new Date(a.created_at).toLocaleString(lang === 'en' ? 'en-GB' : 'ar-SA')}</p>
                           </div>
                           <div className="flex flex-col gap-1.5">
                             {a.status === 'active' && (
                               <>
                                 <button onClick={() => notifyFamily(a.id)} disabled={busy}
                                   className="flex items-center gap-1 text-xs bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 rounded-lg disabled:opacity-60">
-                                  <Bell size={11}/> إشعار
-                                </button>
+                                  <Bell size={11}/> {t('إشعار')} </button>
                                 <button onClick={() => resolveAlert(a.id)}
                                   className="flex items-center gap-1 text-xs border border-gray-200 hover:bg-gray-100 text-gray-600 px-2.5 py-1.5 rounded-lg">
-                                  <CheckCircle size={11}/> إغلاق
-                                </button>
+                                  <CheckCircle size={11}/> {t('إغلاق')} </button>
                                 <button onClick={() => beginAlertEdit(a)}
                                   className="flex items-center gap-1 rounded-lg border border-blue-200 px-2.5 py-1.5 text-xs text-blue-700 hover:bg-blue-50">
-                                  <Activity size={11}/> تعديل البيانات
-                                </button>
+                                  <Activity size={11}/> {t('تعديل البيانات')} </button>
                               </>
                             )}
                           </div>
@@ -941,44 +920,36 @@ export default function EmergencyPage() {
                         {editingAlertId === a.id && editingAlert && (
                           <form onSubmit={saveAlertEdit} className="mt-3 space-y-3 rounded-xl border border-blue-100 bg-blue-50/60 p-3">
                             <div className="grid gap-3 sm:grid-cols-2">
-                              <label className="text-xs font-medium text-gray-700">نوع الطوارئ
-                                <select value={editingAlert.emergency_type} onChange={e => setEditingAlert(f => ({ ...f, emergency_type: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm">
-                                  {EMERGENCY_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+                              <label className="text-xs font-medium text-gray-700">{t('نوع الطوارئ')} <select value={editingAlert.emergency_type} onChange={e => setEditingAlert(f => ({ ...f, emergency_type: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm">
+                                  {EMERGENCY_TYPES.map(type => <option key={type} value={type}>{t(type)}</option>)}
                                 </select>
                               </label>
-                              <label className="text-xs font-medium text-gray-700">درجة الخطورة
-                                <select value={editingAlert.severity} onChange={e => setEditingAlert(f => ({ ...f, severity: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm">
-                                  {Object.entries(SEVERITY_CFG).map(([value, config]) => <option key={value} value={value}>{config.label}</option>)}
+                              <label className="text-xs font-medium text-gray-700">{t('درجة الخطورة')} <select value={editingAlert.severity} onChange={e => setEditingAlert(f => ({ ...f, severity: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm">
+                                  {Object.entries(SEVERITY_CFG).map(([value, config]) => <option key={value} value={value}>{t(config.label)}</option>)}
                                 </select>
                               </label>
-                              <label className="text-xs font-medium text-gray-700 sm:col-span-2">العنوان أو موقع الحالة
-                                <input value={editingAlert.location_text} onChange={e => setEditingAlert(f => ({ ...f, location_text: e.target.value }))} placeholder="العنوان التفصيلي أو وصف الموقع" className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm" />
+                              <label className="text-xs font-medium text-gray-700 sm:col-span-2">{t('العنوان أو موقع الحالة')} <input value={editingAlert.location_text} onChange={e => setEditingAlert(f => ({ ...f, location_text: e.target.value }))} placeholder={t('العنوان التفصيلي أو وصف الموقع')} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm" />
                               </label>
-                              <label className="text-xs font-medium text-gray-700 sm:col-span-2">الملاحظات ووصف الحالة
-                                <textarea value={editingAlert.description} onChange={e => setEditingAlert(f => ({ ...f, description: e.target.value }))} rows={2} placeholder="أضف أي ملاحظات مهمة للمستجيب" className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm" />
+                              <label className="text-xs font-medium text-gray-700 sm:col-span-2">{t('الملاحظات ووصف الحالة')} <textarea value={editingAlert.description} onChange={e => setEditingAlert(f => ({ ...f, description: e.target.value }))} rows={2} placeholder={t('أضف أي ملاحظات مهمة للمستجيب')} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm" />
                               </label>
-                              <label className="text-xs font-medium text-gray-700">اسم المتصل
-                                <input value={editingAlert.caller_name} onChange={e => setEditingAlert(f => ({ ...f, caller_name: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm" />
+                              <label className="text-xs font-medium text-gray-700">{t('اسم المتصل')} <input value={editingAlert.caller_name} onChange={e => setEditingAlert(f => ({ ...f, caller_name: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm" />
                               </label>
-                              <label className="text-xs font-medium text-gray-700">هاتف المتصل
-                                <input value={editingAlert.caller_phone} onChange={e => setEditingAlert(f => ({ ...f, caller_phone: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm" />
+                              <label className="text-xs font-medium text-gray-700">{t('هاتف المتصل')} <input value={editingAlert.caller_phone} onChange={e => setEditingAlert(f => ({ ...f, caller_phone: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm" />
                               </label>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <button type="button" onClick={setAlertLocation} className="flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100">
-                                <Navigation size={12}/> استخدام موقعي الحالي
-                              </button>
+                                <Navigation size={12}/> {t('استخدام موقعي الحالي')} </button>
                               <div className="flex gap-2">
-                                <button type="button" onClick={() => { setEditingAlertId(null); setEditingAlert(null) }} className="rounded-lg px-3 py-2 text-xs text-gray-600 hover:bg-white">إلغاء</button>
-                                <button type="submit" disabled={busy} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60">حفظ التعديل</button>
+                                <button type="button" onClick={() => { setEditingAlertId(null); setEditingAlert(null) }} className="rounded-lg px-3 py-2 text-xs text-gray-600 hover:bg-white">{t('إلغاء')}</button>
+                                <button type="submit" disabled={busy} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60">{t('حفظ التعديل')}</button>
                               </div>
                             </div>
                           </form>
                         )}
                         {a.family_notified && (
                           <p className="text-xs text-green-600 mt-2 flex items-center gap-1">
-                            <CheckCircle size={11}/> تم إشعار العائلة
-                          </p>
+                            <CheckCircle size={11}/> {t('تم إشعار العائلة')} </p>
                         )}
                       </div>
                     )

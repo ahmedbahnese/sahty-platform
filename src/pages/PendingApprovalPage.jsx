@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom'
 import { Clock, ShieldCheck, Mail, LogIn, CheckCircle, XCircle, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useLanguage } from '../contexts/LanguageContext'
 
 const STATUS_INFO = {
   pending: {
@@ -29,6 +30,7 @@ const STATUS_INFO = {
 }
 
 export default function PendingApprovalPage({ reviewNote }) {
+  const { t } = useLanguage()
   const location = useLocation()
   const status = location.state?.status || 'pending'
   const info = STATUS_INFO[status] || STATUS_INFO.pending
@@ -41,7 +43,7 @@ export default function PendingApprovalPage({ reviewNote }) {
   ]
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4 py-16" dir="rtl">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4 py-16">
       <div className="mx-auto max-w-2xl w-full">
 
         <div className="rounded-2xl bg-white shadow-xl overflow-hidden">
@@ -50,18 +52,18 @@ export default function PendingApprovalPage({ reviewNote }) {
             <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-white/20">
               <Icon className={`h-10 w-10 ${info.iconClass} drop-shadow`} />
             </div>
-            <h1 className="text-2xl font-bold">{info.title}</h1>
-            <p className="mt-2 text-blue-100 text-sm">منصة صحتك في أمان</p>
+            <h1 className="text-2xl font-bold">{t(info.title)}</h1>
+            <p className="mt-2 text-blue-100 text-sm">{t('منصة صحتك في أمان')}</p>
           </div>
 
           <div className="px-8 py-8 space-y-8">
             {/* رسالة الحالة */}
             <div className={`rounded-xl border p-5 ${info.bgClass}`}>
-              <p className="text-gray-800 leading-relaxed">{info.message}</p>
+              <p className="text-gray-800 leading-relaxed">{t(info.message)}</p>
               {reviewNote && (
                 <div className="mt-3 pt-3 border-t border-current/20">
-                  <p className="text-sm font-semibold text-gray-700">ملاحظة الإدارة:</p>
-                  <p className="mt-1 text-sm text-gray-600">{reviewNote}</p>
+                  <p className="text-sm font-semibold text-gray-700">{t('ملاحظة الإدارة:')}</p>
+                  <p className="mt-1 text-sm text-gray-600">{t(reviewNote)}</p>
                 </div>
               )}
             </div>
@@ -69,7 +71,7 @@ export default function PendingApprovalPage({ reviewNote }) {
             {/* مراحل الطلب */}
             {status === 'pending' && (
               <div>
-                <h2 className="text-sm font-semibold text-gray-500 mb-4">مراحل معالجة الطلب</h2>
+                <h2 className="text-sm font-semibold text-gray-500 mb-4">{t('مراحل معالجة الطلب')}</h2>
                 <div className="flex items-center gap-0">
                   {STEPS.map((step, i) => (
                     <div key={step.label} className="flex flex-1 items-center">
@@ -79,7 +81,7 @@ export default function PendingApprovalPage({ reviewNote }) {
                           {step.done ? <CheckCircle className="h-5 w-5" /> : i + 1}
                         </div>
                         <p className={`mt-2 text-xs text-center ${step.active ? 'text-amber-600 font-semibold' : step.done ? 'text-emerald-600' : 'text-gray-400'}`}>
-                          {step.label}
+                          {t(step.label)}
                         </p>
                       </div>
                       {i < STEPS.length - 1 && (
@@ -96,9 +98,9 @@ export default function PendingApprovalPage({ reviewNote }) {
               <div className="flex items-start gap-3">
                 <Mail className="h-5 w-5 text-blue-600 mt-0.5 shrink-0" />
                 <div>
-                  <p className="font-semibold text-gray-900">للاستفسار أو المتابعة</p>
+                  <p className="font-semibold text-gray-900">{t('للاستفسار أو المتابعة')}</p>
                   <p className="mt-1 text-sm text-gray-600">
-                    يُرجى التواصل مع إدارة المنصة عبر البريد الإلكتروني الرسمي مع ذكر اسمك وبريدك الإلكتروني المسجل.
+                    {t('يُرجى التواصل مع إدارة المنصة عبر البريد الإلكتروني الرسمي مع ذكر اسمك وبريدك الإلكتروني المسجل.')}
                   </p>
                 </div>
               </div>
@@ -109,13 +111,13 @@ export default function PendingApprovalPage({ reviewNote }) {
               <Link to="/login" className="flex-1">
                 <Button variant="outline" className="w-full gap-2">
                   <LogIn className="h-4 w-4" />
-                  تسجيل الدخول
+                  {t('تسجيل الدخول')}
                 </Button>
               </Link>
               <Link to="/" className="flex-1">
                 <Button className="w-full gap-2">
                   <ShieldCheck className="h-4 w-4" />
-                  الصفحة الرئيسية
+                  {t('الصفحة الرئيسية')}
                 </Button>
               </Link>
             </div>

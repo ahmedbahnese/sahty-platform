@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import {
   Scan, Plus, Upload, Share2, XCircle, ChevronDown, ChevronUp,
   Clock, CheckCircle, AlertTriangle, FileText, Image, Calendar,
@@ -54,6 +55,7 @@ const parsePrep = (raw) => {
 
 export default function RadiologyRequestsPage() {
   const { token, user } = useAuth()
+  const { t } = useLanguage()
   const initialPatientId = new URLSearchParams(window.location.search).get('patient_id') || ''
   const [requests, setRequests]   = useState([])
   const [loading, setLoading]     = useState(true)
@@ -120,7 +122,7 @@ export default function RadiologyRequestsPage() {
 
   const submitRequest = async e => {
     e.preventDefault()
-    if (!isPatient && !form.patient_id) { showToast('يجب تحديد المريض من قائمة مرضاك', 'error'); return }
+    if (!isPatient && !form.patient_id) { showToast(t('يجب تحديد المريض من قائمة مرضاك'), 'error'); return }
     if (isDoctor) form.ordering_doctor = doctorLabel
     setBusy(true)
     try {
@@ -146,7 +148,7 @@ export default function RadiologyRequestsPage() {
           })
       const data = await res.json()
       if (res.ok) {
-        showToast(editingRequest ? 'تم تعديل طلب الأشعة' : 'تم إرسال طلب الأشعة بنجاح')
+        showToast(editingRequest ? t('تم تعديل طلب الأشعة') : t('تم إرسال طلب الأشعة بنجاح'))
         setShowForm(false)
         setForm({ scan_type:'xray', body_part:'', body_part_code:'', urgency:'routine', clinical_reason:'', ordering_doctor: doctorLabel, patient_id:'', radiology_center_name:'', scheduled_datetime:'', patient_weight:'', requires_sedation:false, uses_contrast:false, preparation_required:false })
         setRequestDoc(null)
@@ -154,7 +156,7 @@ export default function RadiologyRequestsPage() {
         setPreparationNotes('')
         setEditingRequest(null)
         load()
-      } else showToast(data.message || 'حدث خطأ', 'error')
+      } else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -180,13 +182,13 @@ export default function RadiologyRequestsPage() {
   }
 
   const deleteRequest = async req => {
-    if (!window.confirm('هل تريد حذف طلب الأشعة؟')) return
+    if (!window.confirm(t('هل تريد حذف طلب الأشعة؟'))) return
     const res = await fetch(`${API}/radiology-requests/${req.id}`, {
       method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
     })
     const data = await res.json()
-    if (res.ok) { showToast('تم حذف الطلب'); load() }
-    else showToast(data.message || 'لا يمكن حذف الطلب', 'error')
+    if (res.ok) { showToast(t('تم حذف الطلب')); load() }
+    else showToast(data.message ? t(data.message) : t('لا يمكن حذف الطلب'), 'error')
   }
 
   // ── رفع الصور ────────────────────────────────────────────
@@ -194,7 +196,7 @@ export default function RadiologyRequestsPage() {
   const [facilityInput, setFacilityInput] = useState('')
 
   const handleUploadImages = async () => {
-    if (!imageFiles.length) { showToast('اختر صورة على الأقل', 'error'); return }
+    if (!imageFiles.length) { showToast(t('اختر صورة على الأقل'), 'error'); return }
     setBusy(true)
     try {
       const fd = new FormData()
@@ -206,8 +208,8 @@ export default function RadiologyRequestsPage() {
         body: fd,
       })
       const data = await res.json()
-      if (res.ok) { showToast('تم رفع الصور بنجاح'); setActionModal(null); load() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم رفع الصور بنجاح')); setActionModal(null); load() }
+      else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -230,8 +232,8 @@ export default function RadiologyRequestsPage() {
         body: fd,
       })
       const data = await res.json()
-      if (res.ok) { showToast('تم رفع التقرير بنجاح'); setActionModal(null); load() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم رفع التقرير بنجاح')); setActionModal(null); load() }
+      else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -243,8 +245,8 @@ export default function RadiologyRequestsPage() {
         method: 'POST', headers,
       })
       const data = await res.json()
-      if (res.ok) { showToast('تم مشاركة النتائج وحفظها في السجل الطبي'); load() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم مشاركة النتائج وحفظها في السجل الطبي')); load() }
+      else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -257,8 +259,8 @@ export default function RadiologyRequestsPage() {
         method: 'PUT', headers, body: JSON.stringify({ rejection_reason: rejectReason }),
       })
       const data = await res.json()
-      if (res.ok) { showToast('تم الرفض'); setActionModal(null); load() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم الرفض')); setActionModal(null); load() }
+      else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -286,8 +288,8 @@ export default function RadiologyRequestsPage() {
         }),
       })
       const data = await res.json()
-      if (res.ok) { showToast('تم الاعتماد بنجاح'); setActionModal(null); load() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم الاعتماد بنجاح')); setActionModal(null); load() }
+      else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -297,7 +299,7 @@ export default function RadiologyRequestsPage() {
     const Icon = cfg.icon
     return (
       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${cfg.color}`}>
-        <Icon size={12} /> {cfg.label}
+        <Icon size={12} /> {t(cfg.label)}
       </span>
     )
   }
@@ -309,7 +311,7 @@ export default function RadiologyRequestsPage() {
       routine:   'bg-gray-100 text-gray-600',
     }
     const lbl = { emergency: 'طارئ', urgent: 'عاجل', routine: 'روتيني' }
-    return <span className={`text-xs px-2 py-0.5 rounded-full ${cfg[urgency] || cfg.routine}`}>{lbl[urgency] || urgency}</span>
+    return <span className={`text-xs px-2 py-0.5 rounded-full ${cfg[urgency] || cfg.routine}`}>{t(lbl[urgency] || urgency)}</span>
   }
 
   const tabs = [
@@ -322,12 +324,12 @@ export default function RadiologyRequestsPage() {
   ]
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-50 p-4 md:p-8">
+    <div className="min-h-screen bg-gray-50 p-4 md:p-8">
       {/* Toast */}
       {toast && (
         <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl shadow-lg text-white text-sm font-medium
           ${toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'}`}>
-          {toast.msg}
+          {t(toast.msg)}
         </div>
       )}
 
@@ -336,34 +338,33 @@ export default function RadiologyRequestsPage() {
         <div className="flex items-center gap-3">
           <div className="bg-indigo-600 text-white p-2.5 rounded-xl"><Scan size={22} /></div>
           <div>
-            <h1 className="text-xl font-bold text-gray-900">طلبات الأشعة والتصوير الطبي</h1>
-            <p className="text-sm text-gray-500">إدارة طلبات الأشعة والتقارير الطبية</p>
+            <h1 className="text-xl font-bold text-gray-900">{t('طلبات الأشعة والتصوير الطبي')}</h1>
+            <p className="text-sm text-gray-500">{t('إدارة طلبات الأشعة والتقارير الطبية')}</p>
           </div>
         </div>
         <button onClick={() => setShowForm(v => !v)}
           className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
-          <Plus size={16} /> طلب أشعة جديد
-        </button>
+          <Plus size={16} />{t('طلب أشعة جديد')}</button>
       </div>
 
       {/* نموذج الطلب */}
       {showForm && (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mb-6">
-          <h2 className="font-semibold text-gray-800 mb-4">{editingRequest ? 'تعديل طلب الأشعة' : 'طلب أشعة جديد'}</h2>
+          <h2 className="font-semibold text-gray-800 mb-4">{editingRequest ? t('تعديل طلب الأشعة') : t('طلب أشعة جديد')}</h2>
           <form onSubmit={submitRequest} className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
             {/* نوع الأشعة */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">نوع الأشعة *</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('نوع الأشعة *')}</label>
               <select required className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={form.scan_type} onChange={e => setForm(f=>({...f,scan_type:e.target.value}))}>
-                {Object.entries(SCAN_TYPES).map(([v,l]) => <option key={v} value={v}>{l}</option>)}
+                {Object.entries(SCAN_TYPES).map(([v,l]) => <option key={v} value={v}>{t(l)}</option>)}
               </select>
             </div>
 
             {/* الجزء المصوَّر */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">الجزء المصوَّر *</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('الجزء المصوَّر *')}</label>
               <div className="flex gap-2">
                 <select required value={form.body_part_code}
                   onChange={e => setForm(f => ({
@@ -372,45 +373,45 @@ export default function RadiologyRequestsPage() {
                     body_part: BODY_PARTS.find(p => p.code === e.target.value)?.label || '',
                   }))}
                   className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                  <option value="">اختر الجزء</option>
-                  {BODY_PARTS.map(part => <option key={part.code} value={part.code}>{part.label}</option>)}
+                  <option value="">{t('اختر الجزء')}</option>
+                  {BODY_PARTS.map(part => <option key={part.code} value={part.code}>{t(part.label)}</option>)}
                 </select>
                 <input required className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  value={form.body_part} onChange={e=>setForm(f=>({...f,body_part:e.target.value}))} placeholder="أو اكتب يدوياً" />
+                  value={form.body_part} onChange={e=>setForm(f=>({...f,body_part:e.target.value}))} placeholder={t('أو اكتب يدوياً')} />
               </div>
             </div>
 
             {/* الأولوية */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">الأولوية</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('الأولوية')}</label>
               <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={form.urgency} onChange={e => setForm(f=>({...f,urgency:e.target.value}))}>
-                <option value="routine">روتيني</option>
-                <option value="urgent">عاجل</option>
-                <option value="emergency">طارئ</option>
+                <option value="routine">{t('روتيني')}</option>
+                <option value="urgent">{t('عاجل')}</option>
+                <option value="emergency">{t('طارئ')}</option>
               </select>
             </div>
 
             {/* مركز الأشعة */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1"><Building2 size={13}/> مركز الأشعة</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1"><Building2 size={13}/>{' '}{t('مركز الأشعة')}</label>
               <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={form.radiology_center_name} onChange={e => setForm(f=>({...f,radiology_center_name:e.target.value}))}>
-                <option value="">-- اختر مركز --</option>
+                <option value="">{t('-- اختر مركز --')}</option>
                 {radiologyCenters.map(c => <option key={c.id} value={c.name_ar}>{c.name_ar}</option>)}
               </select>
-              {!radiologyCenters.length && <p className="text-xs text-amber-700 mt-1">لا توجد مراكز أشعة متاحة في الدليل حالياً.</p>}
+              {!radiologyCenters.length && <p className="text-xs text-amber-700 mt-1">{t('لا توجد مراكز أشعة متاحة في الدليل حالياً.')}</p>}
             </div>
 
             {/* موعد الفحص */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1"><Calendar size={13}/> موعد الفحص</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1"><Calendar size={13}/>{' '}{t('موعد الفحص')}</label>
               <input type="datetime-local" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={form.scheduled_datetime} onChange={e => setForm(f=>({...f,scheduled_datetime:e.target.value}))} />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">وزن المريض (كجم)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('وزن المريض (كجم)')}</label>
               <input type="number" min="0" step="0.1" value={form.patient_weight}
                 onChange={e => setForm(f => ({ ...f, patient_weight: e.target.value }))}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
@@ -418,15 +419,15 @@ export default function RadiologyRequestsPage() {
 
             {/* الطبيب الآمر */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">الطبيب الآمر</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('الطبيب الآمر')}</label>
               <input readOnly={isDoctor} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                value={form.ordering_doctor} onChange={e => setForm(f=>({...f,ordering_doctor:e.target.value}))} placeholder="اسم الطبيب" />
+                value={form.ordering_doctor} onChange={e => setForm(f=>({...f,ordering_doctor:e.target.value}))} placeholder={t('اسم الطبيب')} />
             </div>
 
             {!isPatient && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">المريض *</label>
-                {isDoctor ? <select required value={form.patient_id} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" onChange={e => setForm(f => ({...f, patient_id: e.target.value}))}><option value="">-- اختر مريضًا من مرضاك --</option>{doctorPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.full_name} · {patient.medical_number} · {patient.phone}</option>)}</select> : <input required type="number" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" value={form.patient_id} onChange={e=>setForm(f=>({...f,patient_id:e.target.value}))} />}
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('المريض *')}</label>
+                {isDoctor ? <select required value={form.patient_id} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" onChange={e => setForm(f => ({...f, patient_id: e.target.value}))}><option value="">{t('-- اختر مريضًا من مرضاك --')}</option>{doctorPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.full_name} · {patient.medical_number} · {patient.phone}</option>)}</select> : <input required type="number" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" value={form.patient_id} onChange={e=>setForm(f=>({...f,patient_id:e.target.value}))} />}
               </div>
             )}
 
@@ -440,14 +441,14 @@ export default function RadiologyRequestsPage() {
                   <input type="checkbox" checked={form[key]}
                     onChange={e => setForm(f => ({ ...f, [key]: e.target.checked }))}
                     className="accent-purple-600" />
-                  {label}
+                  {t(label)}
                 </label>
               ))}
             </div>
 
             {form.preparation_required && (
               <div className="md:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                <label className="block text-sm font-medium text-amber-900 mb-2">قائمة تحضير المريض</label>
+                <label className="block text-sm font-medium text-amber-900 mb-2">{t('قائمة تحضير المريض')}</label>
                 <div className="grid md:grid-cols-2 gap-2">
                   {[
                     'الصيام حسب تعليمات المركز',
@@ -460,29 +461,28 @@ export default function RadiologyRequestsPage() {
                         onChange={e => setPreparationChecklist(items => e.target.checked
                           ? [...items, item] : items.filter(x => x !== item))}
                         className="accent-amber-600" />
-                      {item}
+                      {t(item)}
                     </label>
                   ))}
                 </div>
                 <textarea rows={2} value={preparationNotes}
                   onChange={e => setPreparationNotes(e.target.value)}
-                  placeholder="تعليمات تحضير إضافية..."
+                  placeholder={t('تعليمات تحضير إضافية...')}
                   className="mt-3 w-full border border-amber-200 rounded-lg px-3 py-2 text-sm" />
               </div>
             )}
 
             {/* السبب السريري */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">السبب السريري</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('السبب السريري')}</label>
               <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                value={form.clinical_reason} onChange={e => setForm(f=>({...f,clinical_reason:e.target.value}))} placeholder="سبب طلب الأشعة..." />
+                value={form.clinical_reason} onChange={e => setForm(f=>({...f,clinical_reason:e.target.value}))} placeholder={t('سبب طلب الأشعة...')} />
             </div>
 
             {/* رفع وثيقة الطلب */}
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
-                <Paperclip size={13}/> وثيقة الطلب الأصلي (PDF أو صورة — اختياري)
-              </label>
+                <Paperclip size={13}/>{t('وثيقة الطلب الأصلي (PDF أو صورة — اختياري)')}</label>
               <input type="file" accept=".pdf,.jpg,.jpeg,.png"
                 onChange={e => setRequestDoc(e.target.files[0])}
                 className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100" />
@@ -490,9 +490,9 @@ export default function RadiologyRequestsPage() {
             </div>
 
             <div className="md:col-span-2 flex gap-3 justify-end">
-              <button type="button" onClick={() => { setShowForm(false); setEditingRequest(null) }} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">إلغاء</button>
+              <button type="button" onClick={() => { setShowForm(false); setEditingRequest(null) }} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">{t('إلغاء')}</button>
               <button type="submit" disabled={busy} className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg text-sm font-medium disabled:opacity-60">
-                {busy ? 'جاري الحفظ...' : editingRequest ? 'حفظ التعديل' : 'إرسال الطلب'}
+                {busy ? t('جاري الحفظ...') : editingRequest ? t('حفظ التعديل') : t('إرسال الطلب')}
               </button>
             </div>
           </form>
@@ -501,14 +501,14 @@ export default function RadiologyRequestsPage() {
 
       {/* Tabs */}
       <div className="flex gap-1 bg-white rounded-xl p-1 border border-gray-100 mb-6 overflow-x-auto">
-        {tabs.map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)}
+        {tabs.map(tabItem => (
+          <button key={tabItem.key} onClick={() => setTab(tabItem.key)}
             className={`flex-shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors
-              ${tab === t.key ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
-            {t.label}
+              ${tab === tabItem.key ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+            {t(tabItem.label)}
             <span className={`mr-1.5 text-xs px-1.5 py-0.5 rounded-full
-              ${tab === t.key ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
-              {requests.filter(r => t.key==='all'||r.status===t.key).length}
+              ${tab === tabItem.key ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
+              {requests.filter(r => tabItem.key==='all'||r.status===tabItem.key).length}
             </span>
           </button>
         ))}
@@ -520,7 +520,7 @@ export default function RadiologyRequestsPage() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <Scan size={40} className="mx-auto mb-3 opacity-40" />
-          <p>لا توجد طلبات</p>
+          <p>{t('لا توجد طلبات')}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -531,12 +531,12 @@ export default function RadiologyRequestsPage() {
                 <div className="flex items-center gap-3">
                   <div className="bg-indigo-50 text-indigo-600 p-2 rounded-lg"><Scan size={18} /></div>
                   <div>
-                    <p className="font-semibold text-gray-800">{SCAN_TYPES[req.scan_type] || req.scan_type}</p>
-                    {req.patient_name && <p className="text-xs text-gray-500">المريض: {req.patient_name}</p>}
+                    <p className="font-semibold text-gray-800">{t(SCAN_TYPES[req.scan_type] || req.scan_type)}</p>
+                    {req.patient_name && <p className="text-xs text-gray-500">{t('المريض: {name}', { name: req.patient_name })}</p>}
                     <p className="text-xs text-gray-500">
                       {req.body_part}
                       {req.radiology_center_name && <> · {req.radiology_center_name}</>}
-                      {' · '}{new Date(req.created_at).toLocaleDateString('ar-SA')}
+                      {' · '}{new Date(req.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
                     </p>
                   </div>
                 </div>
@@ -551,45 +551,45 @@ export default function RadiologyRequestsPage() {
                 <div className="border-t border-gray-50 p-4 bg-gray-50/50">
                   {isPatient && ['requested', 'rejected'].includes(req.status) && (
                     <div className="flex gap-2 mb-3">
-                      <button onClick={() => startEdit(req)} className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100">تعديل الطلب</button>
-                      <button onClick={() => deleteRequest(req)} className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100">حذف الطلب</button>
+                      <button onClick={() => startEdit(req)} className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100">{t('تعديل الطلب')}</button>
+                      <button onClick={() => deleteRequest(req)} className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100">{t('حذف الطلب')}</button>
                     </div>
                   )}
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4 text-sm">
-                    {req.ordering_doctor && <div><span className="text-gray-500">الطبيب الآمر: </span><span className="font-medium">{req.ordering_doctor}</span></div>}
-                    {req.radiology_center_name && <div><span className="text-gray-500">المركز: </span><span className="font-medium">{req.radiology_center_name}</span></div>}
-                    {req.facility && req.facility !== req.radiology_center_name && <div><span className="text-gray-500">المرفق: </span><span className="font-medium">{req.facility}</span></div>}
-                    {req.radiologist_name && <div><span className="text-gray-500">الطبيب الشعاعي: </span><span className="font-medium">{req.radiologist_name}</span></div>}
+                    {req.ordering_doctor && <div><span className="text-gray-500">{t('الطبيب الآمر:')}{' '}</span><span className="font-medium">{req.ordering_doctor}</span></div>}
+                    {req.radiology_center_name && <div><span className="text-gray-500">{t('المركز:')}{' '}</span><span className="font-medium">{req.radiology_center_name}</span></div>}
+                    {req.facility && req.facility !== req.radiology_center_name && <div><span className="text-gray-500">{t('المرفق:')}{' '}</span><span className="font-medium">{req.facility}</span></div>}
+                    {req.radiologist_name && <div><span className="text-gray-500">{t('الطبيب الشعاعي:')}{' '}</span><span className="font-medium">{req.radiologist_name}</span></div>}
                     {req.scheduled_datetime && (
-                      <div><span className="text-gray-500">موعد الفحص: </span>
-                        <span className="font-medium">{new Date(req.scheduled_datetime).toLocaleString('ar-SA')}</span>
+                      <div><span className="text-gray-500">{t('موعد الفحص:')}{' '}</span>
+                        <span className="font-medium">{new Date(req.scheduled_datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}</span>
                       </div>
                     )}
-                    {req.clinical_reason && <div className="col-span-2"><span className="text-gray-500">السبب: </span><span>{req.clinical_reason}</span></div>}
-                    {req.patient_weight && <div><span className="text-gray-500">الوزن: </span><span className="font-medium">{req.patient_weight} كجم</span></div>}
-                    {req.requires_sedation && <div className="text-purple-700">يتطلب تخديراً</div>}
-                    {req.uses_contrast && <div className="text-purple-700">بصبغة</div>}
-                    {req.preparation_checklist?.length > 0 && <div className="col-span-2 text-amber-700">التحضير: {req.preparation_checklist.join('، ')}</div>}
+                    {req.clinical_reason && <div className="col-span-2"><span className="text-gray-500">{t('السبب:')}{' '}</span><span>{req.clinical_reason}</span></div>}
+                    {req.patient_weight && <div><span className="text-gray-500">{t('الوزن:')}{' '}</span><span className="font-medium">{req.patient_weight} {t('كجم')}</span></div>}
+                    {req.requires_sedation && <div className="text-purple-700">{t('يتطلب تخديراً')}</div>}
+                    {req.uses_contrast && <div className="text-purple-700">{t('بصبغة')}</div>}
+                    {req.preparation_checklist?.length > 0 && <div className="col-span-2 text-amber-700">{t('التحضير: {items}', { items: req.preparation_checklist.map(x => t(x)).join(t('، ')) })}</div>}
                     {req.preparation_instructions && (() => {
                       try {
                         const instr = JSON.parse(req.preparation_instructions)
                         const list = Array.isArray(instr) ? instr : [String(instr)]
                         return list.length > 0 ? (
-                          <div className="col-span-2 text-amber-700">تعليمات المركز: {list.join('، ')}</div>
+                          <div className="col-span-2 text-amber-700">{t('تعليمات المركز: {items}', { items: list.map(x => t(x)).join(t('، ')) })}</div>
                         ) : null
                       } catch {
-                        return <div className="col-span-2 text-amber-700">تعليمات المركز: {req.preparation_instructions}</div>
+                        return <div className="col-span-2 text-amber-700">{t('تعليمات المركز: {items}', { items: t(req.preparation_instructions) })}</div>
                       }
                     })()}
-                    {req.rejection_reason && <div className="col-span-2 text-red-600"><span className="font-medium">سبب الرفض: </span>{req.rejection_reason}</div>}
+                    {req.rejection_reason && <div className="col-span-2 text-red-600"><span className="font-medium">{t('سبب الرفض:')}{' '}</span>{req.rejection_reason}</div>}
                   </div>
 
                   {/* ردّ المركز عند الاعتماد */}
                   {req.approval_notes && (
                     <div className="bg-green-50 border border-green-100 rounded-xl p-3 mb-3">
-                      <h4 className="text-xs font-semibold text-green-800 mb-1.5">ردّ المركز</h4>
+                      <h4 className="text-xs font-semibold text-green-800 mb-1.5">{t('ردّ المركز')}</h4>
                       <p className="text-xs text-green-700">{req.approval_notes}</p>
-                      {req.approved_at && <p className="text-xs text-green-600 mt-1">اعتُمد في {new Date(req.approved_at).toLocaleString('ar-SA')}</p>}
+                      {req.approved_at && <p className="text-xs text-green-600 mt-1">{t('اعتُمد في {date}', { date: new Date(req.approved_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
                     </div>
                   )}
 
@@ -599,7 +599,7 @@ export default function RadiologyRequestsPage() {
                       <Paperclip size={14} className="text-indigo-600" />
                       <a href={`/api/uploads/radiology_request_docs/${req.request_doc_path}`} target="_blank" rel="noopener noreferrer"
                         className="text-sm text-indigo-600 hover:underline font-medium">
-                        {req.request_doc_name || 'وثيقة الطلب الأصلي'}
+                        {req.request_doc_name || t('وثيقة الطلب الأصلي')}
                       </a>
                     </div>
                   )}
@@ -607,12 +607,12 @@ export default function RadiologyRequestsPage() {
                   {/* الصور المرفوعة */}
                   {req.image_paths?.length > 0 && (
                     <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
-                      <h4 className="text-xs font-semibold text-gray-600 mb-2 flex items-center gap-1"><Image size={13}/> الصور المرفوعة ({req.image_paths.length})</h4>
+                      <h4 className="text-xs font-semibold text-gray-600 mb-2 flex items-center gap-1"><Image size={13}/> {t('الصور المرفوعة ({count})', { count: req.image_paths.length })}</h4>
                       <div className="flex flex-wrap gap-2">
                         {req.image_paths.map((img, i) => (
                           <a key={i} href={`/api/uploads/radiology_images/${img.path}`} target="_blank" rel="noopener noreferrer"
                             className="text-xs text-indigo-600 hover:underline bg-indigo-50 px-2 py-1 rounded">
-                            {img.name || `صورة ${i+1}`}
+                            {img.name || t('صورة {number}', { number: i + 1 })}
                           </a>
                         ))}
                       </div>
@@ -622,10 +622,10 @@ export default function RadiologyRequestsPage() {
                   {/* التقرير */}
                   {(req.findings || req.impression) && (
                     <div className="bg-white rounded-xl border border-gray-100 p-4 mb-4">
-                      <h4 className="font-semibold text-gray-700 mb-2 flex items-center gap-2 text-sm"><FileText size={14}/> تقرير الأشعة</h4>
-                      {req.findings && <div className="mb-1 text-sm"><span className="text-gray-500 font-medium">النتائج: </span>{req.findings}</div>}
-                      {req.impression && <div className="mb-1 text-sm"><span className="text-gray-500 font-medium">التفسير: </span>{req.impression}</div>}
-                      {req.recommendation && <div className="text-sm"><span className="text-gray-500 font-medium">التوصيات: </span>{req.recommendation}</div>}
+                      <h4 className="font-semibold text-gray-700 mb-2 flex items-center gap-2 text-sm"><FileText size={14}/>{' '}{t('تقرير الأشعة')}</h4>
+                      {req.findings && <div className="mb-1 text-sm"><span className="text-gray-500 font-medium">{t('النتائج:')}{' '}</span>{req.findings}</div>}
+                      {req.impression && <div className="mb-1 text-sm"><span className="text-gray-500 font-medium">{t('التفسير:')}{' '}</span>{req.impression}</div>}
+                      {req.recommendation && <div className="text-sm"><span className="text-gray-500 font-medium">{t('التوصيات:')}{' '}</span>{req.recommendation}</div>}
                       {req.report_file_name && (
                         <a href={`/api/uploads/radiology_reports/${req.report_file_path}`} target="_blank" rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 mt-2 text-xs text-indigo-600 hover:underline">
@@ -641,35 +641,30 @@ export default function RadiologyRequestsPage() {
                       <>
                         <button onClick={() => openApprove(req)}
                           className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                          <CheckCircle size={13}/> اعتماد
-                        </button>
+                          <CheckCircle size={13}/>{t('اعتماد')}</button>
                         <button onClick={() => { setActionModal({ type:'reject', request:req }); setRejectReason('') }}
                           className="flex items-center gap-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                          <XCircle size={13}/> رفض
-                        </button>
+                          <XCircle size={13}/>{t('رفض')}</button>
                       </>
                     )}
                     {isAdmin && ['requested', 'approved'].includes(req.status) && (
                       <button onClick={() => { setActionModal({ type:'images', request:req }); setImageFiles([]); setFacilityInput('') }}
                         className="flex items-center gap-1 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <Upload size={13}/> رفع صور
-                      </button>
+                        <Upload size={13}/>{t('رفع صور')}</button>
                     )}
                     {isAdmin && req.status === 'images_uploaded' && (
                       <button onClick={() => { setActionModal({ type:'report', request:req }); setReportForm({facility:'',radiologist_name:'',findings:'',impression:'',recommendation:''}); setReportFile(null) }}
                         className="flex items-center gap-1 bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <FileText size={13}/> رفع تقرير
-                      </button>
+                        <FileText size={13}/>{t('رفع تقرير')}</button>
                     )}
                     {isAdmin && req.status === 'report_uploaded' && (
                       <button onClick={() => handleShare(req)} disabled={busy}
                         className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                        <Share2 size={13}/> مشاركة وحفظ في السجل الطبي
-                      </button>
+                        <Share2 size={13}/>{t('مشاركة وحفظ في السجل الطبي')}</button>
                     )}
                     {req.shared_at && (
                       <span className="text-xs text-gray-400">
-                        شورك في {new Date(req.shared_at).toLocaleDateString('ar-SA')}
+                        {t('شورك في {date}', { date: new Date(req.shared_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}
                       </span>
                     )}
                   </div>
@@ -683,33 +678,33 @@ export default function RadiologyRequestsPage() {
       {/* Modals */}
       {actionModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md" dir="rtl">
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md">
             {actionModal.type === 'images' && (
               <>
-                <h3 className="font-bold text-gray-900 mb-4">رفع صور الأشعة</h3>
+                <h3 className="font-bold text-gray-900 mb-4">{t('رفع صور الأشعة')}</h3>
                 <div className="mb-3">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">المرفق / المركز</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('المرفق / المركز')}</label>
                   <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                    value={facilityInput} onChange={e => setFacilityInput(e.target.value)} placeholder="اسم المركز" />
+                    value={facilityInput} onChange={e => setFacilityInput(e.target.value)} placeholder={t('اسم المركز')} />
                 </div>
                 <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">الصور *</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('الصور *')}</label>
                   <input type="file" multiple accept=".jpg,.jpeg,.png,.dcm,.tiff,.tif"
                     onChange={e => setImageFiles(Array.from(e.target.files))}
                     className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-indigo-50 file:text-indigo-700" />
-                  {imageFiles.length > 0 && <p className="text-xs text-indigo-600 mt-1">{imageFiles.length} ملف مختار</p>}
+                  {imageFiles.length > 0 && <p className="text-xs text-indigo-600 mt-1">{t('{count} ملف مختار', { count: imageFiles.length })}</p>}
                 </div>
               </>
             )}
             {actionModal.type === 'report' && (
               <>
-                <h3 className="font-bold text-gray-900 mb-4">رفع تقرير الأشعة</h3>
+                <h3 className="font-bold text-gray-900 mb-4">{t('رفع تقرير الأشعة')}</h3>
                 {['facility','radiologist_name','findings','impression','recommendation'].map(k => {
                   const labels = { facility:'المرفق', radiologist_name:'اسم الطبيب الشعاعي', findings:'النتائج', impression:'التفسير', recommendation:'التوصيات' }
                   const multiline = ['findings','impression','recommendation'].includes(k)
                   return (
                     <div key={k} className="mb-3">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">{labels[k]}</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">{t(labels[k])}</label>
                       {multiline
                         ? <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
                             value={reportForm[k]} onChange={e => setReportForm(f=>({...f,[k]:e.target.value}))} />
@@ -720,7 +715,7 @@ export default function RadiologyRequestsPage() {
                   )
                 })}
                 <div className="mb-3">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">ملف التقرير (اختياري)</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملف التقرير (اختياري)')}</label>
                   <input type="file" accept=".pdf,.jpg,.jpeg,.png"
                     onChange={e => setReportFile(e.target.files[0])}
                     className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-purple-50 file:text-purple-700" />
@@ -729,14 +724,14 @@ export default function RadiologyRequestsPage() {
             )}
             {actionModal.type === 'approve' && (
               <>
-                <h3 className="font-bold text-gray-900 mb-4">اعتماد طلب الأشعة — ردّ المركز</h3>
+                <h3 className="font-bold text-gray-900 mb-4">{t('اعتماد طلب الأشعة — ردّ المركز')}</h3>
                 <div className="mb-3">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">ميعاد الفحص</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('ميعاد الفحص')}</label>
                   <input type="datetime-local" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
                     value={approveAppt} onChange={e => setApproveAppt(e.target.value)} />
                 </div>
                 <div className="mb-3">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">قائمة تحضير المريض</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">{t('قائمة تحضير المريض')}</label>
                   <div className="grid grid-cols-1 gap-2">
                     {[
                       'الصيام حسب تعليمات المركز',
@@ -749,32 +744,32 @@ export default function RadiologyRequestsPage() {
                           onChange={e => setApproveChecklist(items => e.target.checked
                             ? [...items, item] : items.filter(x => x !== item))}
                           className="accent-indigo-600" />
-                        {item}
+                        {t(item)}
                       </label>
                     ))}
                   </div>
                 </div>
                 <div className="mb-3">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">تعليمات التجهيز (سطر لكل تعليمة)</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('تعليمات التجهيز (سطر لكل تعليمة)')}</label>
                   <textarea rows={3} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-                    value={approvePrepText} onChange={e => setApprovePrepText(e.target.value)} placeholder="مثال: صيام 8 ساعات قبل الفحص" />
+                    value={approvePrepText} onChange={e => setApprovePrepText(e.target.value)} placeholder={t('مثال: صيام 8 ساعات قبل الفحص')} />
                 </div>
                 <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">ملاحظات الاعتماد (اختياري)</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملاحظات الاعتماد (اختياري)')}</label>
                   <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
-                    value={approveNotes} onChange={e => setApproveNotes(e.target.value)} placeholder="ملاحظات الاعتماد (اختياري)..." />
+                    value={approveNotes} onChange={e => setApproveNotes(e.target.value)} placeholder={t('ملاحظات الاعتماد (اختياري)...')} />
                 </div>
               </>
             )}
             {actionModal.type === 'reject' && (
               <>
-                <h3 className="font-bold text-gray-900 mb-4">رفض طلب الأشعة</h3>
+                <h3 className="font-bold text-gray-900 mb-4">{t('رفض طلب الأشعة')}</h3>
                 <textarea rows={3} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-red-400 mb-4"
-                  value={rejectReason} onChange={e => setRejectReason(e.target.value)} placeholder="سبب الرفض..." />
+                  value={rejectReason} onChange={e => setRejectReason(e.target.value)} placeholder={t('سبب الرفض...')} />
               </>
             )}
             <div className="flex gap-3 justify-end">
-              <button onClick={() => setActionModal(null)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">إلغاء</button>
+              <button onClick={() => setActionModal(null)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">{t('إلغاء')}</button>
               <button disabled={busy} onClick={
                 actionModal.type === 'images' ? handleUploadImages :
                 actionModal.type === 'report' ? handleUploadReport :
@@ -782,7 +777,7 @@ export default function RadiologyRequestsPage() {
                 handleReject
               }
                 className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-medium disabled:opacity-60">
-                {busy ? 'جاري...' : 'تأكيد'}
+                {busy ? t('جاري...') : t('تأكيد')}
               </button>
             </div>
           </div>

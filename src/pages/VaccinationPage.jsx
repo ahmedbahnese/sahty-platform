@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -22,12 +23,13 @@ const STATUS_COLOR = {
 }
 
 function Badge({ status }) {
+  const { t } = useLanguage()
   return (
     <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border ${STATUS_COLOR[status] || 'bg-gray-100 text-gray-600'}`}>
       {status === 'taken' && <CheckCircle className="w-3 h-3" />}
       {status === 'overdue' && <AlertTriangle className="w-3 h-3" />}
       {status === 'upcoming' && <Clock className="w-3 h-3" />}
-      {STATUS_LABEL[status] || status}
+      {t(STATUS_LABEL[status] || status)}
     </span>
   )
 }
@@ -56,6 +58,7 @@ function isMandatory(item) {
 
 // ── ScheduleTab component ─────────────────────────────────────────────────────
 function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefill, setShowAdd }) {
+  const { t } = useLanguage()
   const [scheduleFor, setScheduleFor] = useState('adult') // 'adult' | 'child'
 
   const filtered = schedule.filter(item =>
@@ -78,7 +81,7 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
             onClick={() => { setAddPrefill({ vaccine_name: item.vaccine_name, disease_prevented: item.disease_prevented }); setShowAdd(true) }}
             className="text-xs text-blue-600 hover:underline border border-blue-200 px-2 py-1 rounded-lg"
           >
-            سجّل
+            {t('سجّل')}
           </button>
         )}
       </div>
@@ -89,20 +92,19 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
     <div className="space-y-4">
       {/* Toggle: adult/child */}
       <div className="flex rounded-xl overflow-hidden border border-gray-200 w-fit">
-        {[{ id: 'adult', label: '🧑 البالغون' }, { id: 'child', label: '👶 الأطفال' }].map(t => (
+        {[{ id: 'adult', label: '🧑 البالغون' }, { id: 'child', label: '👶 الأطفال' }].map(opt => (
           <button
-            key={t.id}
-            onClick={() => setScheduleFor(t.id)}
-            className={`px-5 py-2 text-sm font-medium transition-colors ${scheduleFor === t.id ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+            key={opt.id}
+            onClick={() => setScheduleFor(opt.id)}
+            className={`px-5 py-2 text-sm font-medium transition-colors ${scheduleFor === opt.id ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
           >
-            {t.label}
+            {t(opt.label)}
           </button>
         ))}
       </div>
 
       <p className="text-xs text-gray-400">
-        {scheduleFor === 'adult' ? 'الجدول الموصى به للبالغين (18 سنة فأكثر)' : 'الجدول الموصى به للأطفال (0-18 سنة)'}
-        {' '}— انقر «سجّل» لإضافة أي لقاح مُؤخذ.
+        {t('{schedule} — انقر «سجّل» لإضافة أي لقاح مُؤخذ.', { schedule: t(scheduleFor === 'adult' ? 'الجدول الموصى به للبالغين (18 سنة فأكثر)' : 'الجدول الموصى به للأطفال (0-18 سنة)') })}
       </p>
 
       {/* Mandatory section */}
@@ -110,7 +112,7 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
-            <p className="text-xs font-semibold text-red-700 uppercase tracking-wide">تطعيمات إجبارية ({mandatory.length})</p>
+            <p className="text-xs font-semibold text-red-700 uppercase tracking-wide">{t('تطعيمات إجبارية ({count})', { count: mandatory.length })}</p>
           </div>
           {mandatory.map((item, i) => <VaccineRow key={i} item={item} />)}
         </div>
@@ -121,7 +123,7 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-blue-400 inline-block" />
-            <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">تطعيمات إضافية ({additional.length})</p>
+            <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">{t('تطعيمات إضافية ({count})', { count: additional.length })}</p>
           </div>
           <div className={`space-y-2 ${!expandSchedule && additional.length > 4 ? 'max-h-64 overflow-hidden relative' : ''}`}>
             {additional.map((item, i) => <VaccineRow key={i} item={item} />)}
@@ -131,7 +133,7 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
           </div>
           {additional.length > 4 && (
             <button onClick={() => setExpandSchedule(e => !e)} className="flex items-center gap-1 text-sm text-blue-600 hover:underline mx-auto">
-              {expandSchedule ? <><ChevronUp className="w-4 h-4" />عرض أقل</> : <><ChevronDown className="w-4 h-4" />عرض الكل ({additional.length} لقاح)</>}
+              {expandSchedule ? <><ChevronUp className="w-4 h-4" />{t('عرض أقل')}</> : <><ChevronDown className="w-4 h-4" />{t('عرض الكل ({count} لقاح)', { count: additional.length })}</>}
             </button>
           )}
         </div>
@@ -140,7 +142,7 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
       {filtered.length === 0 && (
         <div className="text-center py-10 text-gray-400 text-sm">
           <Syringe className="w-10 h-10 mx-auto mb-2 opacity-30" />
-          لا توجد لقاحات مطابقة لهذه الفئة
+          {t('لا توجد لقاحات مطابقة لهذه الفئة')}
         </div>
       )}
     </div>
@@ -149,6 +151,7 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
 
 // ── AddVaccinationModal ────────────────────────────────────────────────────────
 function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] }) {
+  const { t } = useLanguage()
   const [form, setForm] = useState({
     vaccine_name: prefill.vaccine_name || '',
     disease_prevented: prefill.disease_prevented || '',
@@ -195,7 +198,7 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
       })
       const data = await res.json()
       if (data.success) { onSave(data.vaccination); onClose() }
-      else alert(data.error || 'حدث خطأ')
+      else alert(t(data.error || 'حدث خطأ'))
     } finally { setSaving(false) }
   }
 
@@ -204,17 +207,17 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-5 border-b">
           <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-            <Syringe className="w-5 h-5 text-blue-600" /> تسجيل تطعيم
+            <Syringe className="w-5 h-5 text-blue-600" /> {t('تسجيل تطعيم')}
           </h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-5 space-y-4">
           <div className="relative">
-            <Label>اسم اللقاح *</Label>
+            <Label>{t('اسم اللقاح *')}</Label>
             <Input
               value={form.vaccine_name}
               onChange={e => handleVaccineNameChange(e.target.value)}
-              placeholder="ابدأ بالكتابة للاقتراحات من الجدول..."
+              placeholder={t('ابدأ بالكتابة للاقتراحات من الجدول...')}
               className="mt-1"
               autoComplete="off"
             />
@@ -231,65 +234,65 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
             )}
           </div>
           <div>
-            <Label>المرض الذي يقي منه</Label>
+            <Label>{t('المرض الذي يقي منه')}</Label>
             <Input value={form.disease_prevented} onChange={e => setForm(f => ({ ...f, disease_prevented: e.target.value }))} className="mt-1" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>رقم الجرعة</Label>
+              <Label>{t('رقم الجرعة')}</Label>
               <Input type="number" min="1" value={form.dose_number} onChange={e => setForm(f => ({ ...f, dose_number: parseInt(e.target.value) || 1 }))} className="mt-1" />
             </div>
             <div>
-              <Label>إجمالي الجرعات</Label>
-              <Input type="number" min="1" value={form.total_doses} onChange={e => setForm(f => ({ ...f, total_doses: e.target.value }))} className="mt-1" placeholder="اختياري" />
+              <Label>{t('إجمالي الجرعات')}</Label>
+              <Input type="number" min="1" value={form.total_doses} onChange={e => setForm(f => ({ ...f, total_doses: e.target.value }))} className="mt-1" placeholder={t('اختياري')} />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>تاريخ التطعيم</Label>
+              <Label>{t('تاريخ التطعيم')}</Label>
               <Input type="date" value={form.date_given} onChange={e => setForm(f => ({ ...f, date_given: e.target.value }))} className="mt-1" />
             </div>
             <div>
-              <Label>موعد الجرعة التالية</Label>
+              <Label>{t('موعد الجرعة التالية')}</Label>
               <Input type="date" value={form.next_due_date} onChange={e => setForm(f => ({ ...f, next_due_date: e.target.value }))} className="mt-1" />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>الجهة المقدِّمة</Label>
-              <Input value={form.provider} onChange={e => setForm(f => ({ ...f, provider: e.target.value }))} className="mt-1" placeholder="مثال: مستشفى..." />
+              <Label>{t('الجهة المقدِّمة')}</Label>
+              <Input value={form.provider} onChange={e => setForm(f => ({ ...f, provider: e.target.value }))} className="mt-1" placeholder={t('مثال: مستشفى...')} />
             </div>
             <div>
-              <Label>موقع الحقن</Label>
+              <Label>{t('موقع الحقن')}</Label>
               <select value={form.administration_site} onChange={e => setForm(f => ({ ...f, administration_site: e.target.value }))} className="mt-1 w-full border rounded-md px-3 py-2 text-sm">
-                <option value="">اختر...</option>
-                <option>ذراع يمين</option>
-                <option>ذراع يسار</option>
-                <option>فخذ يمين</option>
-                <option>فخذ يسار</option>
-                <option>عضلي</option>
-                <option>تحت الجلد</option>
-                <option>فموي</option>
+                <option value="">{t('اختر...')}</option>
+                <option value="ذراع يمين">{t('ذراع يمين')}</option>
+                <option value="ذراع يسار">{t('ذراع يسار')}</option>
+                <option value="فخذ يمين">{t('فخذ يمين')}</option>
+                <option value="فخذ يسار">{t('فخذ يسار')}</option>
+                <option value="عضلي">{t('عضلي')}</option>
+                <option value="تحت الجلد">{t('تحت الجلد')}</option>
+                <option value="فموي">{t('فموي')}</option>
               </select>
             </div>
           </div>
           <div>
-            <Label>رقم التشغيلة (Batch)</Label>
-            <Input value={form.batch_number} onChange={e => setForm(f => ({ ...f, batch_number: e.target.value }))} className="mt-1" placeholder="اختياري" />
+            <Label>{t('رقم التشغيلة (Batch)')}</Label>
+            <Input value={form.batch_number} onChange={e => setForm(f => ({ ...f, batch_number: e.target.value }))} className="mt-1" placeholder={t('اختياري')} />
           </div>
           <div>
-            <Label>تفاعل ما بعد التطعيم</Label>
-            <Input value={form.reaction} onChange={e => setForm(f => ({ ...f, reaction: e.target.value }))} className="mt-1" placeholder="لا يوجد / ألم موضعي / ارتفاع حرارة..." />
+            <Label>{t('تفاعل ما بعد التطعيم')}</Label>
+            <Input value={form.reaction} onChange={e => setForm(f => ({ ...f, reaction: e.target.value }))} className="mt-1" placeholder={t('لا يوجد / ألم موضعي / ارتفاع حرارة...')} />
           </div>
           <div>
-            <Label>ملاحظات</Label>
+            <Label>{t('ملاحظات')}</Label>
             <textarea value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} rows={2} className="mt-1 w-full border rounded-md px-3 py-2 text-sm resize-none" />
           </div>
         </div>
         <div className="flex justify-end gap-3 p-5 border-t">
-          <Button variant="outline" onClick={onClose}>إلغاء</Button>
+          <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
           <Button onClick={save} disabled={saving || !form.vaccine_name} className="bg-blue-600 hover:bg-blue-700">
-            {saving ? 'جاري الحفظ...' : 'حفظ التطعيم'}
+            {saving ? t('جاري الحفظ...') : t('حفظ التطعيم')}
           </Button>
         </div>
       </div>
@@ -298,6 +301,7 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
 }
 
 function FamilyMemberVaccinations({ members }) {
+  const { t } = useLanguage()
   const [selected, setSelected] = useState(null)
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -327,7 +331,7 @@ function FamilyMemberVaccinations({ members }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-gray-500">اختر فرداً من الأسرة لعرض جدول تطعيماته:</p>
+      <p className="text-sm text-gray-500">{t('اختر فرداً من الأسرة لعرض جدول تطعيماته:')}</p>
       <div className="flex flex-wrap gap-2">
         {members.map(m => (
           <button key={m.id} onClick={() => loadMember(m)}
@@ -338,21 +342,21 @@ function FamilyMemberVaccinations({ members }) {
         ))}
       </div>
 
-      {loading && <p className="text-center text-gray-500 py-4">جاري التحميل...</p>}
+      {loading && <p className="text-center text-gray-500 py-4">{t('جاري التحميل...')}</p>}
 
       {data && selected && !loading && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h4 className="font-semibold text-gray-900">تطعيمات {selected.first_name}</h4>
+            <h4 className="font-semibold text-gray-900">{t('تطعيمات {name}', { name: selected.first_name })}</h4>
             <Button size="sm" onClick={() => { setAddPrefill({}); setShowAdd(true) }} className="bg-blue-600 hover:bg-blue-700">
-              <Plus className="w-4 h-4 ml-1" /> إضافة
+              <Plus className="w-4 h-4 ml-1" /> {t('إضافة')}
             </Button>
           </div>
 
           {/* الجرعات المسجلة */}
           {data.vaccinations?.length > 0 ? (
             <div className="space-y-2">
-              <p className="text-xs text-gray-500 font-medium">الجرعات المسجلة</p>
+              <p className="text-xs text-gray-500 font-medium">{t('الجرعات المسجلة')}</p>
               {data.vaccinations.map(v => (
                 <div key={v.id} className="bg-green-50 border border-green-200 rounded-xl px-4 py-3">
                   <div className="flex items-center justify-between">
@@ -362,18 +366,18 @@ function FamilyMemberVaccinations({ members }) {
                     </div>
                     <div className="text-right text-xs text-gray-500">
                       {v.date && <p>{v.date}</p>}
-                      {v.next_due_date && <p className="text-amber-600">التالي: {v.next_due_date}</p>}
+                      {v.next_due_date && <p className="text-amber-600">{t('التالي: {date}', { date: v.next_due_date })}</p>}
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-          ) : <p className="text-sm text-gray-400">لا توجد جرعات مسجلة بعد</p>}
+          ) : <p className="text-sm text-gray-400">{t('لا توجد جرعات مسجلة بعد')}</p>}
 
           {/* الجدول المقترح للطفل */}
           {data.schedule?.length > 0 && (
             <div className="space-y-2">
-              <p className="text-xs text-gray-500 font-medium">الجدول المقترح</p>
+              <p className="text-xs text-gray-500 font-medium">{t('الجدول المقترح')}</p>
               <div className="space-y-1.5 max-h-64 overflow-y-auto">
                 {data.schedule.map((item, i) => (
                   <div key={i} className="flex items-center justify-between bg-white border border-gray-100 rounded-lg px-3 py-2">
@@ -385,7 +389,7 @@ function FamilyMemberVaccinations({ members }) {
                       <Badge status={item.status} />
                       {item.status !== 'taken' && (
                         <button onClick={() => { setAddPrefill({ vaccine_name: item.vaccine_name, disease_prevented: item.disease_prevented }); setShowAdd(true) }}
-                          className="text-xs text-blue-600 hover:underline">سجّل</button>
+                          className="text-xs text-blue-600 hover:underline">{t('سجّل')}</button>
                       )}
                     </div>
                   </div>
@@ -408,6 +412,7 @@ function FamilyMemberVaccinations({ members }) {
 }
 
 function AddMemberVacModal({ onClose, onSave, prefill = {} }) {
+  const { t } = useLanguage()
   const [form, setForm] = useState({
     vaccine_name: prefill.vaccine_name || '',
     disease_prevented: prefill.disease_prevented || '',
@@ -427,29 +432,29 @@ function AddMemberVacModal({ onClose, onSave, prefill = {} }) {
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-5 border-b">
-          <h3 className="font-bold text-gray-900">تسجيل تطعيم لفرد الأسرة</h3>
+          <h3 className="font-bold text-gray-900">{t('تسجيل تطعيم لفرد الأسرة')}</h3>
           <button onClick={onClose}><X className="w-5 h-5 text-gray-400" /></button>
         </div>
         <div className="p-5 space-y-3">
           <div>
-            <Label>اسم اللقاح *</Label>
+            <Label>{t('اسم اللقاح *')}</Label>
             <Input value={form.vaccine_name} onChange={e => setForm(f => ({ ...f, vaccine_name: e.target.value }))} className="mt-1" />
           </div>
           <div>
-            <Label>المرض الذي يقي منه</Label>
+            <Label>{t('المرض الذي يقي منه')}</Label>
             <Input value={form.disease_prevented} onChange={e => setForm(f => ({ ...f, disease_prevented: e.target.value }))} className="mt-1" />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div><Label>تاريخ التطعيم *</Label><Input type="date" value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} className="mt-1" /></div>
-            <div><Label>الجرعة التالية</Label><Input type="date" value={form.next_due_date} onChange={e => setForm(f => ({ ...f, next_due_date: e.target.value }))} className="mt-1" /></div>
+            <div><Label>{t('تاريخ التطعيم *')}</Label><Input type="date" value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} className="mt-1" /></div>
+            <div><Label>{t('الجرعة التالية')}</Label><Input type="date" value={form.next_due_date} onChange={e => setForm(f => ({ ...f, next_due_date: e.target.value }))} className="mt-1" /></div>
           </div>
-          <div><Label>الجهة</Label><Input value={form.provider} onChange={e => setForm(f => ({ ...f, provider: e.target.value }))} className="mt-1" /></div>
-          <div><Label>تفاعل</Label><Input value={form.reaction} onChange={e => setForm(f => ({ ...f, reaction: e.target.value }))} className="mt-1" /></div>
+          <div><Label>{t('الجهة')}</Label><Input value={form.provider} onChange={e => setForm(f => ({ ...f, provider: e.target.value }))} className="mt-1" /></div>
+          <div><Label>{t('تفاعل')}</Label><Input value={form.reaction} onChange={e => setForm(f => ({ ...f, reaction: e.target.value }))} className="mt-1" /></div>
         </div>
         <div className="flex justify-end gap-3 p-5 border-t">
-          <Button variant="outline" onClick={onClose}>إلغاء</Button>
+          <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
           <Button onClick={save} disabled={saving || !form.vaccine_name || !form.date} className="bg-blue-600 hover:bg-blue-700">
-            {saving ? 'حفظ...' : 'حفظ'}
+            {saving ? t('حفظ...') : t('حفظ')}
           </Button>
         </div>
       </div>
@@ -458,6 +463,7 @@ function AddMemberVacModal({ onClose, onSave, prefill = {} }) {
 }
 
 export default function VaccinationPage() {
+  const { t } = useLanguage()
   const [tab, setTab] = useState('my')
   const [vaccinations, setVaccinations] = useState([])
   const [schedule, setSchedule] = useState([])
@@ -505,7 +511,7 @@ export default function VaccinationPage() {
   const takenCount = vaccinations.filter(v => v.date_given).length
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8" dir="rtl">
+    <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-5xl mx-auto px-4">
         {/* Header */}
         <div className="mb-8">
@@ -514,8 +520,8 @@ export default function VaccinationPage() {
               <Syringe className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">إدارة التطعيمات</h1>
-              <p className="text-sm text-gray-500">تتبع جدول تطعيماتك وتطعيمات أسرتك</p>
+              <h1 className="text-2xl font-bold text-gray-900">{t('إدارة التطعيمات')}</h1>
+              <p className="text-sm text-gray-500">{t('تتبع جدول تطعيماتك وتطعيمات أسرتك')}</p>
             </div>
           </div>
 
@@ -523,19 +529,19 @@ export default function VaccinationPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
             <div className="bg-white rounded-xl p-4 border border-gray-100 shadow-sm text-center">
               <p className="text-2xl font-bold text-green-600">{takenCount}</p>
-              <p className="text-xs text-gray-500 mt-0.5">تطعيم مُكتمل</p>
+              <p className="text-xs text-gray-500 mt-0.5">{t('تطعيم مُكتمل')}</p>
             </div>
             <div className="bg-white rounded-xl p-4 border border-gray-100 shadow-sm text-center">
               <p className="text-2xl font-bold text-amber-500">{upcoming.length}</p>
-              <p className="text-xs text-gray-500 mt-0.5">قادم خلال 30 يوم</p>
+              <p className="text-xs text-gray-500 mt-0.5">{t('قادم خلال 30 يوم')}</p>
             </div>
             <div className="bg-white rounded-xl p-4 border border-gray-100 shadow-sm text-center">
               <p className="text-2xl font-bold text-red-500">{overdue.length}</p>
-              <p className="text-xs text-gray-500 mt-0.5">متأخر</p>
+              <p className="text-xs text-gray-500 mt-0.5">{t('متأخر')}</p>
             </div>
             <div className="bg-white rounded-xl p-4 border border-gray-100 shadow-sm text-center">
               <p className="text-2xl font-bold text-blue-600">{familyMembers.length}</p>
-              <p className="text-xs text-gray-500 mt-0.5">أفراد الأسرة</p>
+              <p className="text-xs text-gray-500 mt-0.5">{t('أفراد الأسرة')}</p>
             </div>
           </div>
         </div>
@@ -545,10 +551,10 @@ export default function VaccinationPage() {
           <div className="mb-4 bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-red-500 mt-0.5 shrink-0" />
             <div>
-              <p className="font-semibold text-red-700">لديك {overdue.length} تطعيم متأخر</p>
+              <p className="font-semibold text-red-700">{t('لديك {count} تطعيم متأخر', { count: overdue.length })}</p>
               <ul className="mt-1 space-y-0.5">
                 {overdue.slice(0, 3).map(v => (
-                  <li key={v.id} className="text-sm text-red-600">• {v.vaccine_name} — كان موعده {v.next_due_date}</li>
+                  <li key={v.id} className="text-sm text-red-600">{t('• {name} — كان موعده {date}', { name: v.vaccine_name, date: v.next_due_date })}</li>
                 ))}
               </ul>
             </div>
@@ -558,10 +564,10 @@ export default function VaccinationPage() {
           <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
             <Bell className="w-5 h-5 text-amber-500 mt-0.5 shrink-0" />
             <div>
-              <p className="font-semibold text-amber-700">{upcoming.length} تطعيم قادم خلال 30 يوماً</p>
+              <p className="font-semibold text-amber-700">{t('{count} تطعيم قادم خلال 30 يوماً', { count: upcoming.length })}</p>
               <ul className="mt-1 space-y-0.5">
                 {upcoming.slice(0, 3).map(v => (
-                  <li key={v.id} className="text-sm text-amber-700">• {v.vaccine_name} — {v.next_due_date}</li>
+                  <li key={v.id} className="text-sm text-amber-700">{t('• {name} — {date}', { name: v.vaccine_name, date: v.next_due_date })}</li>
                 ))}
               </ul>
             </div>
@@ -578,7 +584,7 @@ export default function VaccinationPage() {
             ].map(({ id, label, icon: Icon }) => (
               <button key={id} onClick={() => setTab(id)}
                 className={`flex-1 flex items-center justify-center gap-2 py-3.5 text-sm font-medium transition-colors border-b-2 ${tab === id ? 'border-blue-500 text-blue-600 bg-blue-50/50' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-                <Icon className="w-4 h-4" />{label}
+                <Icon className="w-4 h-4" />{t(label)}
               </button>
             ))}
           </div>
@@ -587,7 +593,7 @@ export default function VaccinationPage() {
             {loading ? (
               <div className="text-center py-10 text-gray-400">
                 <div className="animate-spin w-8 h-8 border-2 border-blue-400 border-t-transparent rounded-full mx-auto mb-2" />
-                جاري التحميل...
+                {t('جاري التحميل...')}
               </div>
             ) : (
               <>
@@ -595,18 +601,18 @@ export default function VaccinationPage() {
                 {tab === 'my' && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-gray-900">سجل تطعيماتي</h3>
+                      <h3 className="font-semibold text-gray-900">{t('سجل تطعيماتي')}</h3>
                       <Button size="sm" onClick={() => { setAddPrefill({}); setShowAdd(true) }} className="bg-blue-600 hover:bg-blue-700">
-                        <Plus className="w-4 h-4 ml-1" /> إضافة تطعيم
+                        <Plus className="w-4 h-4 ml-1" /> {t('إضافة تطعيم')}
                       </Button>
                     </div>
 
                     {vaccinations.length === 0 ? (
                       <div className="text-center py-10 text-gray-400">
                         <Syringe className="w-12 h-12 mx-auto mb-2 opacity-30" />
-                        <p>لا يوجد سجل تطعيمات بعد</p>
+                        <p>{t('لا يوجد سجل تطعيمات بعد')}</p>
                         <Button size="sm" variant="outline" className="mt-3" onClick={() => { setAddPrefill({}); setShowAdd(true) }}>
-                          أضف أول تطعيم
+                          {t('أضف أول تطعيم')}
                         </Button>
                       </div>
                     ) : (
@@ -615,17 +621,17 @@ export default function VaccinationPage() {
                           <div key={v.id} className="bg-white border border-gray-100 rounded-xl px-4 py-3 shadow-sm flex items-center justify-between">
                             <div>
                               <p className="font-medium text-gray-900">{v.vaccine_name}</p>
-                              {v.disease_prevented && <p className="text-xs text-gray-500">يقي من: {v.disease_prevented}</p>}
+                              {v.disease_prevented && <p className="text-xs text-gray-500">{t('يقي من: {disease}', { disease: v.disease_prevented })}</p>}
                               <div className="flex flex-wrap gap-2 mt-1 text-xs text-gray-400">
-                                {v.date_given && <span>تاريخ: {v.date_given}</span>}
-                                {v.provider && <span>الجهة: {v.provider}</span>}
-                                {v.administration_site && <span>الموقع: {v.administration_site}</span>}
+                                {v.date_given && <span>{t('تاريخ: {date}', { date: v.date_given })}</span>}
+                                {v.provider && <span>{t('الجهة: {provider}', { provider: v.provider })}</span>}
+                                {v.administration_site && <span>{t('الموقع: {site}', { site: t(v.administration_site) })}</span>}
                               </div>
                             </div>
                             <div className="text-right">
                               {v.next_due_date && (
                                 <div className="text-xs text-amber-600 flex items-center gap-1 mb-1">
-                                  <Clock className="w-3 h-3" /> التالي: {v.next_due_date}
+                                  <Clock className="w-3 h-3" /> {t('التالي: {date}', { date: v.next_due_date })}
                                 </div>
                               )}
                               <Badge status="taken" />
@@ -653,8 +659,8 @@ export default function VaccinationPage() {
                   familyMembers.length === 0 ? (
                     <div className="text-center py-10 text-gray-400">
                       <Users className="w-12 h-12 mx-auto mb-2 opacity-30" />
-                      <p>لم تضف أفراداً للأسرة بعد</p>
-                      <a href="/family-health" className="mt-2 text-blue-600 hover:underline text-sm block">إضافة أفراد الأسرة</a>
+                      <p>{t('لم تضف أفراداً للأسرة بعد')}</p>
+                      <a href="/family-health" className="mt-2 text-blue-600 hover:underline text-sm block">{t('إضافة أفراد الأسرة')}</a>
                     </div>
                   ) : (
                     <FamilyMemberVaccinations members={familyMembers} />

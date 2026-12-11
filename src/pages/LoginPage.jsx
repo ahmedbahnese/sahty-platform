@@ -90,7 +90,7 @@ export default function LoginPage() {
       const result = await login(formData.identifier, formData.password)
 
       if (result.success) {
-        notifications.success('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.', 'تم تسجيل الدخول')
+        notifications.success(t('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.'), t('تم تسجيل الدخول'))
         const type = result.user?.user_type
         if (type === 'admin' || type === 'super_admin') {
           navigate('/admin')
@@ -102,11 +102,11 @@ export default function LoginPage() {
         navigate('/pending', { state: { status: result.provider_status || 'pending' } })
       } else {
         setError(result.message)
-        notifications.error(result.message || 'تحقق من بيانات الدخول وحاول مرة أخرى.', 'لم يتم تسجيل الدخول')
+        notifications.error(result.message ? t(result.message) : t('تحقق من بيانات الدخول وحاول مرة أخرى.'), t('لم يتم تسجيل الدخول'))
       }
     } catch {
       setError('حدث خطأ غير متوقع')
-      notifications.error('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.', 'لم يتم تسجيل الدخول')
+      notifications.error(t('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.'), t('لم يتم تسجيل الدخول'))
     } finally {
       setLoading(false)
     }
@@ -115,11 +115,11 @@ export default function LoginPage() {
   const finishSupabaseSignIn = async (accessToken) => {
     const result = await loginWithSupabase(accessToken)
     if (result.success) {
-      notifications.success('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.', 'تم تسجيل الدخول')
+      notifications.success(t('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.'), t('تم تسجيل الدخول'))
       navigate('/dashboard')
     } else {
       setError(result.message)
-      notifications.error(result.message || 'تحقق من بيانات الدخول وحاول مرة أخرى.', 'لم يتم تسجيل الدخول')
+      notifications.error(result.message ? t(result.message) : t('تحقق من بيانات الدخول وحاول مرة أخرى.'), t('لم يتم تسجيل الدخول'))
     }
   }
 
@@ -156,7 +156,7 @@ export default function LoginPage() {
       }
     } catch {
       setError('حدث خطأ غير متوقع')
-      notifications.error('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.', 'لم يتم تسجيل الدخول')
+      notifications.error(t('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.'), t('لم يتم تسجيل الدخول'))
     } finally {
       setSupabaseLoading(false)
     }
@@ -174,26 +174,26 @@ export default function LoginPage() {
               </div>
             </div>
             <h2 className="text-3xl font-bold text-gray-900">
-              تسجيل الدخول
+              {t('تسجيل الدخول')}
             </h2>
             <p className="mt-2 text-gray-600">
-              أدخل اسم المستخدم أو رقم الهاتف أو البريد الإلكتروني وكلمة المرور
+              {t('أدخل اسم المستخدم أو رقم الهاتف أو البريد الإلكتروني وكلمة المرور')}
             </p>
           </div>
 
-          <p className="sr-only" aria-live="assertive">{error}</p>
+          <p className="sr-only" aria-live="assertive">{t(error)}</p>
 
-          {showDemoAccounts && <section className="mb-6 rounded-2xl border border-cyan-100 bg-cyan-50/70 p-4" aria-label="حسابات التجربة">
-            <div className="mb-3 flex items-center justify-between"><div><h3 className="font-bold text-cyan-950">تجربة الخدمات حسب الدور</h3><p className="mt-1 text-xs text-cyan-700">اختر دورًا لملء بيانات الدخول تلقائيًا</p></div><span className="rounded-full bg-white px-2 py-1 text-[10px] font-bold text-cyan-700">بيئة اختبار</span></div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{demoAccounts.map(({ email, label, icon: Icon, className }) => <button key={email} type="button" onClick={() => selectDemoAccount(email)} className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border bg-white px-2 py-2 text-xs font-semibold transition hover:-translate-y-0.5 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 ${className}`}><Icon className="h-5 w-5" aria-hidden="true"/><span>{label}</span></button>)}</div>
-            <p className="mt-3 text-center text-[11px] text-cyan-800">كلمة مرور التجربة مضبوطة من Secret في بيئة الاختبار.</p>
+          {showDemoAccounts && <section className="mb-6 rounded-2xl border border-cyan-100 bg-cyan-50/70 p-4" aria-label={t('حسابات التجربة')}>
+            <div className="mb-3 flex items-center justify-between"><div><h3 className="font-bold text-cyan-950">{t('تجربة الخدمات حسب الدور')}</h3><p className="mt-1 text-xs text-cyan-700">{t('اختر دورًا لملء بيانات الدخول تلقائيًا')}</p></div><span className="rounded-full bg-white px-2 py-1 text-[10px] font-bold text-cyan-700">{t('بيئة اختبار')}</span></div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{demoAccounts.map(({ email, label, icon: Icon, className }) => <button key={email} type="button" onClick={() => selectDemoAccount(email)} className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border bg-white px-2 py-2 text-xs font-semibold transition hover:-translate-y-0.5 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 ${className}`}><Icon className="h-5 w-5" aria-hidden="true"/><span>{t(label)}</span></button>)}</div>
+            <p className="mt-3 text-center text-[11px] text-cyan-800">{t('كلمة مرور التجربة مضبوطة من Secret في بيئة الاختبار.')}</p>
           </section>}
 
           {/* النموذج */}
           <form onSubmit={handleSubmit} className="space-y-6">
             <div>
               <Label htmlFor="identifier" className="text-gray-700">
-                اسم المستخدم أو الهاتف أو البريد الإلكتروني
+                {t('اسم المستخدم أو الهاتف أو البريد الإلكتروني')}
               </Label>
               <div className="mt-1 relative">
                 <Input
@@ -204,7 +204,7 @@ export default function LoginPage() {
                   value={formData.identifier}
                   onChange={handleChange}
                   className="pl-10"
-                  placeholder="أدخل اسم المستخدم أو الهاتف أو البريد"
+                  placeholder={t('أدخل اسم المستخدم أو الهاتف أو البريد')}
                 />
                 <UserRound className="h-5 w-5 text-gray-400 absolute left-3 top-1/2 transform -translate-y-1/2" />
               </div>
@@ -212,7 +212,7 @@ export default function LoginPage() {
 
             <div>
               <Label htmlFor="password" className="text-gray-700">
-                كلمة المرور
+                {t('كلمة المرور')}
               </Label>
               <div className="mt-1 relative">
                 <Input
@@ -223,7 +223,7 @@ export default function LoginPage() {
                   value={formData.password}
                   onChange={handleChange}
                   className="pl-10 pr-10"
-                  placeholder="أدخل كلمة المرور"
+                  placeholder={t('أدخل كلمة المرور')}
                 />
                 <Lock className="h-5 w-5 text-gray-400 absolute left-3 top-1/2 transform -translate-y-1/2" />
                 <button
@@ -261,7 +261,7 @@ export default function LoginPage() {
               className="w-full"
               disabled={loading}
             >
-              {loading ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول'}
+              {loading ? t('جاري تسجيل الدخول...') : t('تسجيل الدخول')}
             </Button>
 
           </form>
@@ -275,7 +275,7 @@ export default function LoginPage() {
                   <div className="w-full border-t border-gray-200" />
                 </div>
                 <div className="relative flex justify-center">
-                  <span className="bg-white px-3 text-sm text-gray-500">أو تابع عبر</span>
+                  <span className="bg-white px-3 text-sm text-gray-500">{t('أو تابع عبر')}</span>
                 </div>
               </div>
 
@@ -286,7 +286,7 @@ export default function LoginPage() {
                   className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <GoogleIcon />
-                  الدخول بجوجل
+                  {t('الدخول بجوجل')}
                 </button>
                 {supabaseAzureEnabled && (
                   <button
@@ -295,7 +295,7 @@ export default function LoginPage() {
                     className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <MicrosoftIcon />
-                    الدخول بميكروسوفت
+                    {t('الدخول بميكروسوفت')}
                   </button>
                 )}
               </div>
@@ -306,22 +306,22 @@ export default function LoginPage() {
                   onClick={() => setShowSupabaseEmail(true)}
                   className="mt-3 w-full text-center text-sm font-medium text-blue-600 hover:text-blue-500"
                 >
-                  الدخول بالبريد الإلكتروني عبر Supabase
+                  {t('الدخول بالبريد الإلكتروني عبر Supabase')}
                 </button>
               ) : (
                 <form onSubmit={handleSupabaseEmailSubmit} className="mt-4 space-y-3 rounded-2xl border border-gray-200 bg-gray-50 p-4">
                   <p className="text-sm font-semibold text-gray-700">
                     {supabaseEmailMode === 'signup'
-                      ? 'إنشاء حساب بالبريد الإلكتروني'
-                      : 'الدخول بالبريد الإلكتروني'}
+                      ? t('إنشاء حساب بالبريد الإلكتروني')
+                      : t('الدخول بالبريد الإلكتروني')}
                   </p>
                   {supabaseEmailMode === 'signup' && (
                     <Input
                       type="text"
                       value={supabaseForm.name}
                       onChange={(e) => setSupabaseForm({ ...supabaseForm, name: e.target.value })}
-                      placeholder="الاسم الكامل"
-                      aria-label="الاسم الكامل"
+                      placeholder={t('الاسم الكامل')}
+                      aria-label={t('الاسم الكامل')}
                     />
                   )}
                   <Input
@@ -329,8 +329,8 @@ export default function LoginPage() {
                     required
                     value={supabaseForm.email}
                     onChange={(e) => setSupabaseForm({ ...supabaseForm, email: e.target.value })}
-                    placeholder="البريد الإلكتروني"
-                    aria-label="البريد الإلكتروني"
+                    placeholder={t('البريد الإلكتروني')}
+                    aria-label={t('البريد الإلكتروني')}
                   />
                   <Input
                     type="password"
@@ -338,20 +338,20 @@ export default function LoginPage() {
                     minLength={8}
                     value={supabaseForm.password}
                     onChange={(e) => setSupabaseForm({ ...supabaseForm, password: e.target.value })}
-                    placeholder="كلمة المرور (8 أحرف على الأقل)"
-                    aria-label="كلمة المرور"
+                    placeholder={t('كلمة المرور (8 أحرف على الأقل)')}
+                    aria-label={t('كلمة المرور')}
                   />
                   {supabaseNotice && (
                     <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">
-                      {supabaseNotice}
+                      {t(supabaseNotice)}
                     </p>
                   )}
                   <Button type="submit" className="w-full" disabled={supabaseLoading}>
                     {supabaseLoading
-                      ? 'جارٍ التنفيذ…'
+                      ? t('جارٍ التنفيذ…')
                       : supabaseEmailMode === 'signup'
-                        ? 'إنشاء الحساب'
-                        : 'تسجيل الدخول بالبريد'}
+                        ? t('إنشاء الحساب')
+                        : t('تسجيل الدخول بالبريد')}
                   </Button>
                   <button
                     type="button"
@@ -363,8 +363,8 @@ export default function LoginPage() {
                     className="w-full text-center text-sm font-medium text-blue-600 hover:text-blue-500"
                   >
                     {supabaseEmailMode === 'signup'
-                      ? 'لديك حساب بالفعل؟ سجّل الدخول'
-                      : 'ليس لديك حساب بريد؟ أنشئ حسابًا'}
+                      ? t('لديك حساب بالفعل؟ سجّل الدخول')
+                      : t('ليس لديك حساب بريد؟ أنشئ حسابًا')}
                   </button>
                 </form>
               )}
@@ -374,9 +374,9 @@ export default function LoginPage() {
           {/* رابط التسجيل */}
           <div className="mt-6 text-center">
             <p className="text-gray-600">
-              ليس لديك حساب؟{' '}
+              {t('ليس لديك حساب؟')}{' '}
               <Link to="/register" className="font-medium text-blue-600 hover:text-blue-500">
-                إنشاء حساب جديد
+                {t('إنشاء حساب جديد')}
               </Link>
             </p>
           </div>
@@ -385,7 +385,7 @@ export default function LoginPage() {
         {/* روابط إضافية */}
         <div className="text-center">
           <Link to="/" className="text-blue-600 hover:text-blue-500 text-sm">
-            العودة إلى الصفحة الرئيسية
+            {t('العودة إلى الصفحة الرئيسية')}
           </Link>
         </div>
       </div>

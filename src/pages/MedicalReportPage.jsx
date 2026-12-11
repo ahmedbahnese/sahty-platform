@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import {
   ArrowRight, Printer, User, Droplets, Ruler, Weight, Activity,
   AlertTriangle, Pill, FlaskConical, RadioTower, Syringe, History,
@@ -14,11 +15,12 @@ const statusLabels   = { active: 'نشط', chronic: 'مزمن', resolved: 'شُ�
 const scanTypeLabels = { xray: 'أشعة X', mri: 'رنين مغناطيسي', ct: 'أشعة مقطعية', ultrasound: 'موجات صوتية', pet: 'PET Scan', mammo: 'ماموجرام' }
 
 function Section({ title, icon: Icon, color = 'blue', children }) {
+  const { t } = useLanguage()
   return (
     <div className="mb-6 print:mb-4 break-inside-avoid">
       <div className={`flex items-center gap-2 mb-3 pb-2 border-b-2 border-${color}-200`}>
         <Icon className={`w-5 h-5 text-${color}-600`} />
-        <h2 className={`text-base font-bold text-${color}-800`}>{title}</h2>
+        <h2 className={`text-base font-bold text-${color}-800`}>{t(title)}</h2>
       </div>
       {children}
     </div>
@@ -26,6 +28,7 @@ function Section({ title, icon: Icon, color = 'blue', children }) {
 }
 
 export default function MedicalReportPage() {
+  const { t } = useLanguage()
   const { token } = useAuth()
   const navigate  = useNavigate()
   const [report, setReport]   = useState(null)
@@ -53,26 +56,26 @@ export default function MedicalReportPage() {
   )
   if (!report) return (
     <div className="min-h-screen flex items-center justify-center text-gray-500">
-      تعذّر تحميل التقرير
+      {t('تعذّر تحميل التقرير')}
     </div>
   )
 
   const { patient, allergies, active_diseases, current_medications, vaccinations, recent_lab_tests, recent_radiology, surgeries = [], medical_history } = report
 
   return (
-    <div className="min-h-screen bg-gray-50" dir="rtl">
+    <div className="min-h-screen bg-gray-50">
       {/* شريط أدوات — مخفي عند الطباعة */}
       <div className="print:hidden sticky top-0 z-10 bg-white border-b shadow-sm px-4 py-3 flex items-center justify-between">
         <button onClick={() => navigate('/medical-record')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 text-sm font-medium">
-          <ArrowRight className="w-4 h-4" /> العودة للملف الطبي
+          <ArrowRight className="w-4 h-4" /> {t('العودة للملف الطبي')}
         </button>
         <div className="flex items-center gap-3">
-          <h1 className="text-base font-bold text-gray-800 hidden sm:block">التقرير الطبي الشامل</h1>
+          <h1 className="text-base font-bold text-gray-800 hidden sm:block">{t('التقرير الطبي الشامل')}</h1>
           <button
             onClick={() => window.print()}
             className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-medium"
           >
-            <Printer className="w-4 h-4" /> طباعة / PDF
+            <Printer className="w-4 h-4" /> {t('طباعة / PDF')}
           </button>
         </div>
       </div>
@@ -89,12 +92,12 @@ export default function MedicalReportPage() {
                   <Heart className="w-6 h-6 text-white" />
                 </div>
                 <div>
-                  <h1 className="text-xl font-bold text-gray-900">التقرير الطبي الشامل</h1>
-                  <p className="text-sm text-gray-500">منصة صحتك في أمان</p>
+                  <h1 className="text-xl font-bold text-gray-900">{t('التقرير الطبي الشامل')}</h1>
+                  <p className="text-sm text-gray-500">{t('منصة صحتك في أمان')}</p>
                 </div>
               </div>
               <p className="text-xs text-gray-400 mt-2">
-                تاريخ الإنشاء: {new Date(report.generated_at).toLocaleString('ar-EG')}
+                {t('تاريخ الإنشاء: {date}', { date: new Date(report.generated_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') })}
               </p>
             </div>
             {/* QR Code */}
@@ -107,7 +110,7 @@ export default function MedicalReportPage() {
                     className="w-24 h-24 rounded-lg"
                   />
                 </div>
-                <p className="text-xs text-gray-400 mt-1">امسح للقراءة</p>
+                <p className="text-xs text-gray-400 mt-1">{t('امسح للقراءة')}</p>
               </div>
             )}
           </div>
@@ -117,18 +120,18 @@ export default function MedicalReportPage() {
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
               {[
                 ['الاسم الكامل', patient?.name],
-                ['العمر',         patient?.age ? `${patient.age} سنة` : '—'],
-                ['الجنس',         patient?.gender === 'male' ? 'ذكر' : patient?.gender === 'female' ? 'أنثى' : '—'],
+                ['العمر',         patient?.age ? t('{age} سنة', { age: patient.age }) : '—'],
+                ['الجنس',         patient?.gender === 'male' ? t('ذكر') : patient?.gender === 'female' ? t('أنثى') : '—'],
                 ['فصيلة الدم',    patient?.blood_type || '—'],
-                ['الطول',         patient?.height ? `${patient.height} سم` : '—'],
-                ['الوزن',         patient?.weight ? `${patient.weight} كجم` : '—'],
+                ['الطول',         patient?.height ? t('{height} سم', { height: patient.height }) : '—'],
+                ['الوزن',         patient?.weight ? t('{weight} كجم', { weight: patient.weight }) : '—'],
                 ['مؤشر الكتلة BMI', patient?.bmi || '—'],
                 ['الهاتف', patient?.phone || '—'],
                 ['العنوان', patient?.address || '—'],
                 ['طوارئ', patient?.emergency_contact_phone || '—'],
               ].map(([label, val]) => (
                 <div key={label} className="bg-gray-50 rounded-xl p-3">
-                  <p className="text-xs text-gray-400 mb-0.5">{label}</p>
+                  <p className="text-xs text-gray-400 mb-0.5">{t(label)}</p>
                   <p className="font-semibold text-gray-800">{val}</p>
                 </div>
               ))}
@@ -163,7 +166,7 @@ export default function MedicalReportPage() {
                 {allergies.map((a, i) => (
                   <span key={i} className="inline-flex items-center gap-1 bg-red-50 text-red-800 border border-red-200 rounded-xl px-3 py-1.5 text-sm font-medium">
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    {a.allergen} — {severityLabels[a.severity] || a.severity}
+                    {a.allergen} — {t(severityLabels[a.severity] || a.severity)}
                   </span>
                 ))}
               </div>
@@ -178,12 +181,12 @@ export default function MedicalReportPage() {
                   <div key={i} className="flex items-center justify-between bg-purple-50 rounded-xl px-4 py-2.5 border border-purple-100">
                     <div>
                       <span className="font-medium text-gray-800 text-sm">{d.name}</span>
-                      {d.treating_doctor && <span className="text-xs text-gray-500 mr-3">د. {d.treating_doctor}</span>}
+                      {d.treating_doctor && <span className="text-xs text-gray-500 mr-3">{t('د. {name}', { name: d.treating_doctor })}</span>}
                       {d.diagnosis_date   && <span className="text-xs text-gray-400 mr-2">{d.diagnosis_date}</span>}
                     </div>
                     <div className="flex gap-2">
-                      {d.status   && <span className="text-xs bg-white border rounded-lg px-2 py-0.5 text-gray-700">{statusLabels[d.status] || d.status}</span>}
-                      {d.severity && <span className="text-xs bg-white border rounded-lg px-2 py-0.5 text-gray-700">{severityLabels[d.severity]}</span>}
+                      {d.status   && <span className="text-xs bg-white border rounded-lg px-2 py-0.5 text-gray-700">{t(statusLabels[d.status] || d.status)}</span>}
+                      {d.severity && <span className="text-xs bg-white border rounded-lg px-2 py-0.5 text-gray-700">{t(severityLabels[d.severity])}</span>}
                     </div>
                   </div>
                 ))}
@@ -198,10 +201,10 @@ export default function MedicalReportPage() {
                 <table className="w-full text-sm border-collapse">
                   <thead>
                     <tr className="bg-green-50 text-green-800 text-xs">
-                      <th className="text-right px-3 py-2 rounded-r-lg">الدواء</th>
-                      <th className="text-right px-3 py-2">الجرعة</th>
-                      <th className="text-right px-3 py-2">التكرار</th>
-                      <th className="text-right px-3 py-2 rounded-l-lg">من / إلى</th>
+                      <th className="text-right px-3 py-2 rounded-r-lg">{t('الدواء')}</th>
+                      <th className="text-right px-3 py-2">{t('الجرعة')}</th>
+                      <th className="text-right px-3 py-2">{t('التكرار')}</th>
+                      <th className="text-right px-3 py-2 rounded-l-lg">{t('من / إلى')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50">
@@ -226,23 +229,23 @@ export default function MedicalReportPage() {
                 <table className="w-full text-sm border-collapse">
                   <thead>
                     <tr className="bg-indigo-50 text-indigo-800 text-xs">
-                      <th className="text-right px-3 py-2 rounded-r-lg">التحليل</th>
-                      <th className="text-right px-3 py-2">التاريخ</th>
-                      <th className="text-right px-3 py-2">النتيجة</th>
-                      <th className="text-right px-3 py-2">المجال الطبيعي</th>
-                      <th className="text-right px-3 py-2 rounded-l-lg">الحالة</th>
+                      <th className="text-right px-3 py-2 rounded-r-lg">{t('التحليل')}</th>
+                      <th className="text-right px-3 py-2">{t('التاريخ')}</th>
+                      <th className="text-right px-3 py-2">{t('النتيجة')}</th>
+                      <th className="text-right px-3 py-2">{t('المجال الطبيعي')}</th>
+                      <th className="text-right px-3 py-2 rounded-l-lg">{t('الحالة')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50">
-                    {recent_lab_tests.slice(0, 15).map((t, i) => (
-                      <tr key={i} className={`hover:bg-gray-50 ${t.status === 'critical' ? 'bg-red-50' : t.status === 'abnormal' ? 'bg-orange-50' : ''}`}>
-                        <td className="px-3 py-2 font-medium">{t.test_name}</td>
-                        <td className="px-3 py-2 text-gray-500 text-xs">{t.test_date}</td>
-                        <td className="px-3 py-2">{t.result_value} {t.unit}</td>
-                        <td className="px-3 py-2 text-gray-500 text-xs">{t.reference_range}</td>
+                    {recent_lab_tests.slice(0, 15).map((lab, i) => (
+                      <tr key={i} className={`hover:bg-gray-50 ${lab.status === 'critical' ? 'bg-red-50' : lab.status === 'abnormal' ? 'bg-orange-50' : ''}`}>
+                        <td className="px-3 py-2 font-medium">{lab.test_name}</td>
+                        <td className="px-3 py-2 text-gray-500 text-xs">{lab.test_date}</td>
+                        <td className="px-3 py-2">{lab.result_value} {lab.unit}</td>
+                        <td className="px-3 py-2 text-gray-500 text-xs">{lab.reference_range}</td>
                         <td className="px-3 py-2">
-                          <span className={`text-xs px-2 py-0.5 rounded-lg ${t.status === 'normal' ? 'bg-green-100 text-green-700' : t.status === 'abnormal' ? 'bg-orange-100 text-orange-700' : t.status === 'critical' ? 'bg-red-100 text-red-700' : 'bg-gray-100'}`}>
-                            {statusLabels[t.status] || t.status}
+                          <span className={`text-xs px-2 py-0.5 rounded-lg ${lab.status === 'normal' ? 'bg-green-100 text-green-700' : lab.status === 'abnormal' ? 'bg-orange-100 text-orange-700' : lab.status === 'critical' ? 'bg-red-100 text-red-700' : 'bg-gray-100'}`}>
+                            {t(statusLabels[lab.status] || lab.status)}
                           </span>
                         </td>
                       </tr>
@@ -261,12 +264,12 @@ export default function MedicalReportPage() {
                   <div key={i} className="bg-indigo-50 rounded-xl p-3 border border-indigo-100">
                     <div className="flex items-start justify-between gap-3 mb-1.5">
                       <div>
-                        <span className="font-medium text-sm text-gray-800">{scanTypeLabels[r.scan_type] || r.scan_type} — {r.body_part}</span>
+                        <span className="font-medium text-sm text-gray-800">{t(scanTypeLabels[r.scan_type] || r.scan_type)} — {r.body_part}</span>
                         {r.facility && <span className="text-xs text-gray-500 mr-2">({r.facility})</span>}
                       </div>
                       <span className="text-xs text-gray-400 whitespace-nowrap">{r.scan_date}</span>
                     </div>
-                    {r.impression && <p className="text-xs text-gray-700 bg-white rounded-lg px-3 py-2 mt-1"><span className="font-medium">النتيجة:</span> {r.impression}</p>}
+                    {r.impression && <p className="text-xs text-gray-700 bg-white rounded-lg px-3 py-2 mt-1"><span className="font-medium">{t('النتيجة:')}</span> {r.impression}</p>}
                     {r.findings   && !r.impression && <p className="text-xs text-gray-700">{r.findings}</p>}
                   </div>
                 ))}
@@ -293,13 +296,13 @@ export default function MedicalReportPage() {
           {medical_history && Object.keys(medical_history).some(k => medical_history[k]) && (
             <Section title="التاريخ المرضي العام" icon={History} color="gray">
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-                {medical_history.smoking_status  && <div className="bg-gray-50 rounded-xl p-3"><p className="text-xs text-gray-400">التدخين</p><p className="font-medium">{medical_history.smoking_status === 'never' ? 'لا يدخن' : medical_history.smoking_status === 'former' ? 'سبق له' : 'مدخن'}</p></div>}
-                {medical_history.physical_activity && <div className="bg-gray-50 rounded-xl p-3"><p className="text-xs text-gray-400">النشاط البدني</p><p className="font-medium">{medical_history.physical_activity}</p></div>}
-                {medical_history.chronic_conditions && <div className="bg-gray-50 rounded-xl p-3 col-span-full"><p className="text-xs text-gray-400">الأمراض المزمنة</p><p className="font-medium">{medical_history.chronic_conditions}</p></div>}
+                {medical_history.smoking_status  && <div className="bg-gray-50 rounded-xl p-3"><p className="text-xs text-gray-400">{t('التدخين')}</p><p className="font-medium">{medical_history.smoking_status === 'never' ? t('لا يدخن') : medical_history.smoking_status === 'former' ? t('سبق له') : t('مدخن')}</p></div>}
+                {medical_history.physical_activity && <div className="bg-gray-50 rounded-xl p-3"><p className="text-xs text-gray-400">{t('النشاط البدني')}</p><p className="font-medium">{t(medical_history.physical_activity)}</p></div>}
+                {medical_history.chronic_conditions && <div className="bg-gray-50 rounded-xl p-3 col-span-full"><p className="text-xs text-gray-400">{t('الأمراض المزمنة')}</p><p className="font-medium">{medical_history.chronic_conditions}</p></div>}
               </div>
               {medical_history.family_history?.length > 0 && (
                 <div className="mt-3">
-                  <p className="text-xs font-semibold text-gray-600 mb-2">التاريخ العائلي:</p>
+                  <p className="text-xs font-semibold text-gray-600 mb-2">{t('التاريخ العائلي:')}</p>
                   <div className="space-y-1">
                     {medical_history.family_history.map((f, i) => (
                       <div key={i} className="flex gap-3 text-sm text-gray-700 bg-gray-50 rounded-lg px-3 py-1.5">
@@ -316,8 +319,8 @@ export default function MedicalReportPage() {
 
           {/* تذييل التقرير */}
           <div className="mt-8 pt-4 border-t border-gray-100 text-center text-xs text-gray-400">
-            <p>هذا التقرير صادر من منصة <strong>صحتك في أمان</strong> — للأغراض المرجعية فقط</p>
-            <p className="mt-1">تاريخ الطباعة: {new Date().toLocaleString('ar-EG')}</p>
+            <p>{t('هذا التقرير صادر من منصة')} <strong>{t('صحتك في أمان')}</strong> {t('— للأغراض المرجعية فقط')}</p>
+            <p className="mt-1">{t('تاريخ الطباعة: {date}', { date: new Date().toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') })}</p>
           </div>
         </div>
       </div>

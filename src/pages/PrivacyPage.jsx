@@ -1,4 +1,5 @@
 import { ShieldCheck, Mail } from 'lucide-react'
+import { useLanguage } from '../contexts/LanguageContext'
 
 const SECTIONS = [
   {
@@ -55,8 +56,9 @@ const SECTIONS = [
 ]
 
 export default function PrivacyPage() {
+  const { t } = useLanguage()
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-16" dir="rtl">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-16">
       <div className="mx-auto max-w-3xl w-full">
         <div className="rounded-2xl bg-white shadow-xl overflow-hidden">
           {/* رأس البطاقة */}
@@ -64,27 +66,27 @@ export default function PrivacyPage() {
             <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-white/20">
               <ShieldCheck className="h-10 w-10" />
             </div>
-            <h1 className="text-3xl font-bold">سياسة الخصوصية</h1>
-            <p className="mt-2 text-blue-100 text-sm">آخر تحديث: 11 ديسمبر 2026</p>
+            <h1 className="text-3xl font-bold">{t('سياسة الخصوصية')}</h1>
+            <p className="mt-2 text-blue-100 text-sm">{t('آخر تحديث: 11 ديسمبر 2026')}</p>
           </div>
 
           {/* محتوى السياسة */}
           <div className="px-6 py-8 sm:px-10 space-y-8">
             {SECTIONS.map((section) => (
               <section key={section.title} className="space-y-3">
-                <h2 className="text-xl font-bold text-gray-900">{section.title}</h2>
+                <h2 className="text-xl font-bold text-gray-900">{t(section.title)}</h2>
                 {section.paragraphs.map((paragraph) => (
                   <p key={paragraph.slice(0, 40)} className="text-gray-700 leading-8">
-                    {paragraph}
+                    {t(paragraph)}
                   </p>
                 ))}
               </section>
             ))}
 
             <section className="space-y-3 border-t border-gray-100 pt-6">
-              <h2 className="text-xl font-bold text-gray-900">تواصل معنا</h2>
+              <h2 className="text-xl font-bold text-gray-900">{t('تواصل معنا')}</h2>
               <p className="text-gray-700 leading-8">
-                لأي سؤال عن هذه السياسة أو عن بياناتك، راسلنا على:
+                {t('لأي سؤال عن هذه السياسة أو عن بياناتك، راسلنا على:')}
               </p>
               <a
                 href="mailto:saheaty@gmail.com"

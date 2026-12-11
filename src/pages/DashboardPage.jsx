@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import {
   Activity, AlertTriangle, Brain, Calendar, CheckCircle, Clock3, FileText, Heart,
   Hospital, Languages, LogOut, MapPin, Phone, Plus, ShieldCheck, Stethoscope,
@@ -23,6 +24,7 @@ const roleDescriptions = {
 }
 
 function StatCard({ label, value, icon: Icon, tone = 'blue', onClick }) {
+  const { t } = useLanguage()
   const tones = {
     blue: 'bg-blue-50 text-blue-600',
     green: 'bg-emerald-50 text-emerald-600',
@@ -41,7 +43,7 @@ function StatCard({ label, value, icon: Icon, tone = 'blue', onClick }) {
         <div className={`rounded-xl p-3 ${tones[tone]}`}><Icon className="h-6 w-6" /></div>
         <div><p className="text-sm text-gray-500">{label}</p><p className="mt-1 text-3xl font-bold text-gray-900">{value}</p></div>
       </div>
-      {onClick && <p className="mt-3 text-xs font-medium text-blue-600/80">اضغط لعرض التفاصيل ←</p>}
+      {onClick && <p className="mt-3 text-xs font-medium text-blue-600/80">{t('اضغط لعرض التفاصيل ←')}</p>}
     </div>
   )
 }
@@ -88,6 +90,7 @@ const LINK_COLORS = {
 const DAYS_AR = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد']
 
 function AvailabilityEditor({ token }) {
+  const { t } = useLanguage()
   const [rows, setRows] = useState(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -125,28 +128,29 @@ function AvailabilityEditor({ token }) {
   if (!rows) return null
   return (
     <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-      <h3 className="text-lg font-bold text-gray-900">أوقات العمل والمواعيد المتاحة</h3>
-      <p className="mt-1 text-sm text-gray-500">حدد الأيام والأوقات التي تستقبل فيها الحجوزات — تظهر للمرضى في صفحة ملفك.</p>
+      <h3 className="text-lg font-bold text-gray-900">{t('أوقات العمل والمواعيد المتاحة')}</h3>
+      <p className="mt-1 text-sm text-gray-500">{t('حدد الأيام والأوقات التي تستقبل فيها الحجوزات — تظهر للمرضى في صفحة ملفك.')}</p>
       <div className="mt-4 space-y-3">
         {rows.map((row, i) => (
           <div key={row.day_of_week} className="flex flex-wrap items-center gap-3 rounded-xl bg-gray-50 px-4 py-3">
             <label className="flex w-28 items-center gap-2 text-sm font-semibold text-gray-900">
               <input type="checkbox" checked={row.is_available} onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, is_available: e.target.checked } : r))} />
-              {DAYS_AR[row.day_of_week]}
+              {t(DAYS_AR[row.day_of_week])}
             </label>
             <input type="time" value={row.start_time} disabled={!row.is_available} onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, start_time: e.target.value } : r))} className="rounded-lg border px-2 py-1.5 text-sm disabled:opacity-40" />
-            <span className="text-sm text-gray-400">إلى</span>
+            <span className="text-sm text-gray-400">{t('إلى')}</span>
             <input type="time" value={row.end_time} disabled={!row.is_available} onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, end_time: e.target.value } : r))} className="rounded-lg border px-2 py-1.5 text-sm disabled:opacity-40" />
           </div>
         ))}
       </div>
-      <button onClick={save} disabled={saving} className="mt-4 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? 'جارٍ الحفظ...' : 'حفظ أوقات العمل'}</button>
-      {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
+      <button onClick={save} disabled={saving} className="mt-4 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? t('جارٍ الحفظ...') : t('حفظ أوقات العمل')}</button>
+      {message && <p className="mt-3 text-sm text-emerald-700">{t(message)}</p>}
     </div>
   )
 }
 
 function ConsultationFeeEditor({ token }) {
+  const { t } = useLanguage()
   const [fee, setFee] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -179,21 +183,22 @@ function ConsultationFeeEditor({ token }) {
   if (!loaded) return null
   return (
     <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-      <h3 className="text-lg font-bold text-gray-900">سعر الكشف</h3>
-      <p className="mt-1 text-sm text-gray-500">حدد سعر الكشف بالجنيه كما تريده أن يظهر للمرضى. اتركه فارغًا إن لم ترد إظهاره.</p>
+      <h3 className="text-lg font-bold text-gray-900">{t('سعر الكشف')}</h3>
+      <p className="mt-1 text-sm text-gray-500">{t('حدد سعر الكشف بالجنيه كما تريده أن يظهر للمرضى. اتركه فارغًا إن لم ترد إظهاره.')}</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <input type="number" min="0" step="any" value={fee} onChange={e => setFee(e.target.value)}
-          placeholder="مثال: 300" aria-label="سعر الكشف بالجنيه"
+          placeholder={t('مثال: 300')} aria-label={t('سعر الكشف بالجنيه')}
           className="w-40 rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-blue-400" />
-        <span className="text-sm text-gray-500">جنيه</span>
-        <button onClick={save} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? 'جارٍ الحفظ...' : 'حفظ سعر الكشف'}</button>
+        <span className="text-sm text-gray-500">{t('جنيه')}</span>
+        <button onClick={save} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? t('جارٍ الحفظ...') : t('حفظ سعر الكشف')}</button>
       </div>
-      {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
+      {message && <p className="mt-3 text-sm text-emerald-700">{t(message)}</p>}
     </div>
   )
 }
 
 function ProviderDashboard({ user, token }) {
+  const { t } = useLanguage()
   const [stats, setStats] = useState(null)
   // النافذة العائمة المفتوحة: 'pending' | 'upcoming' | 'completed' | 'accreditation'
   const [openWindow, setOpenWindow] = useState(null)
@@ -215,9 +220,9 @@ function ProviderDashboard({ user, token }) {
   return (
     <div className="space-y-6">
       <div className="rounded-2xl bg-gradient-to-l from-blue-700 to-indigo-600 p-7 text-white">
-        <p className="text-blue-100">لوحة {typeLabel}</p>
+        <p className="text-blue-100">{t('لوحة {type}', { type: t(typeLabel) })}</p>
         <h2 className="mt-2 text-2xl font-bold">{user.profile?.legal_name || user.profile?.first_name || user.email}</h2>
-        <p className="mt-2 text-sm text-blue-100">استخدم الروابط أدناه لأداء عملك مباشرة.</p>
+        <p className="mt-2 text-sm text-blue-100">{t('استخدم الروابط أدناه لأداء عملك مباشرة.')}</p>
       </div>
 
       {quickLinks.length > 0 && (
@@ -228,17 +233,17 @@ function ProviderDashboard({ user, token }) {
               <div className={`w-12 h-12 rounded-xl ${LINK_COLORS[l.color]} flex items-center justify-center mb-4 group-hover:scale-110 transition-transform`}>
                 <l.icon className="w-6 h-6 text-white" />
               </div>
-              <h3 className="font-bold text-gray-900">{l.label}</h3>
-              <p className="text-sm text-gray-500 mt-1">{l.desc}</p>
+              <h3 className="font-bold text-gray-900">{t(l.label)}</h3>
+              <p className="text-sm text-gray-500 mt-1">{t(l.desc)}</p>
             </Link>
           ))}
         </div>
       )}
 
       <div className="grid gap-5 md:grid-cols-3">
-        <StatCard label="المواعيد المعلقة" value={stats?.pending ?? '—'} icon={Clock3} tone="amber" onClick={() => setOpenWindow('pending')} />
-        <StatCard label="المواعيد القادمة" value={stats?.upcoming ?? '—'} icon={Activity} tone="green" onClick={() => setOpenWindow('upcoming')} />
-        <StatCard label="المواعيد المكتملة" value={stats?.completed ?? '—'} icon={Heart} tone="purple" onClick={() => setOpenWindow('completed')} />
+        <StatCard label={t('المواعيد المعلقة')} value={stats?.pending ?? '—'} icon={Clock3} tone="amber" onClick={() => setOpenWindow('pending')} />
+        <StatCard label={t('المواعيد القادمة')} value={stats?.upcoming ?? '—'} icon={Activity} tone="green" onClick={() => setOpenWindow('upcoming')} />
+        <StatCard label={t('المواعيد المكتملة')} value={stats?.completed ?? '—'} icon={Heart} tone="purple" onClick={() => setOpenWindow('completed')} />
       </div>
 
       <div
@@ -248,51 +253,51 @@ function ProviderDashboard({ user, token }) {
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenWindow('accreditation') } }}
         className="sehaty-interactive cursor-pointer rounded-2xl border border-gray-100 bg-white p-6 shadow-sm hover:shadow-lg hover:border-blue-200"
       >
-        <h3 className="text-lg font-bold text-gray-900">بيانات الاعتماد</h3>
+        <h3 className="text-lg font-bold text-gray-900">{t('بيانات الاعتماد')}</h3>
         <div className="mt-4 grid gap-4 text-sm text-gray-600 md:grid-cols-2">
-          <p><span className="font-semibold text-gray-900">الترخيص:</span> {user.profile?.license_number || 'غير متاح'}</p>
-          <p><span className="font-semibold text-gray-900">الحالة:</span> <span className="text-emerald-600">معتمد</span></p>
-          <p><span className="font-semibold text-gray-900">العنوان:</span> {user.profile?.address || 'غير متاح'}</p>
-          <p><span className="font-semibold text-gray-900">المدينة:</span> {user.profile?.city || 'غير متاح'}</p>
+          <p><span className="font-semibold text-gray-900">{t('الترخيص:')}</span> {user.profile?.license_number || t('غير متاح')}</p>
+          <p><span className="font-semibold text-gray-900">{t('الحالة:')}</span> <span className="text-emerald-600">{t('معتمد')}</span></p>
+          <p><span className="font-semibold text-gray-900">{t('العنوان:')}</span> {user.profile?.address || t('غير متاح')}</p>
+          <p><span className="font-semibold text-gray-900">{t('المدينة:')}</span> {user.profile?.city || t('غير متاح')}</p>
         </div>
-        <p className="mt-3 text-xs font-medium text-blue-600/80">اضغط لعرض التفاصيل ←</p>
+        <p className="mt-3 text-xs font-medium text-blue-600/80">{t('اضغط لعرض التفاصيل ←')}</p>
       </div>
 
       {user.user_type === 'doctor' && <><AvailabilityEditor token={token} /><ConsultationFeeEditor token={token} /></>}
 
       {/* نوافذ عائمة — من البيانات المحملة بالفعل، بدون جلب جديد */}
       {openWindow === 'pending' && (
-        <FloatingWindow title="المواعيد المعلقة" icon={Clock3} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة المواعيد ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{stats?.pending ?? '—'}</span> موعداً معلقاً بانتظار التأكيد.</p>
-          <p className="mt-2 text-xs text-gray-400">قائمة المواعيد الكاملة وإجراءات التأكيد متاحة في صفحة المواعيد.</p>
+        <FloatingWindow title={t('المواعيد المعلقة')} icon={Clock3} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة المواعيد ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{stats?.pending ?? '—'}</span> {t('موعداً معلقاً بانتظار التأكيد.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('قائمة المواعيد الكاملة وإجراءات التأكيد متاحة في صفحة المواعيد.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'upcoming' && (
-        <FloatingWindow title="المواعيد القادمة" icon={Activity} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة المواعيد ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{stats?.upcoming ?? '—'}</span> موعداً قادماً.</p>
-          <p className="mt-2 text-xs text-gray-400">قائمة المواعيد الكاملة متاحة في صفحة المواعيد.</p>
+        <FloatingWindow title={t('المواعيد القادمة')} icon={Activity} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة المواعيد ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{stats?.upcoming ?? '—'}</span> {t('موعداً قادماً.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('قائمة المواعيد الكاملة متاحة في صفحة المواعيد.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'completed' && (
-        <FloatingWindow title="المواعيد المكتملة" icon={Heart} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة المواعيد ←</Link>}>
-          <p className="text-sm text-gray-600">أكملت <span className="font-bold text-gray-900">{stats?.completed ?? '—'}</span> موعداً.</p>
-          <p className="mt-2 text-xs text-gray-400">سجل المواعيد الكامل متاح في صفحة المواعيد.</p>
+        <FloatingWindow title={t('المواعيد المكتملة')} icon={Heart} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة المواعيد ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('أكملت')} <span className="font-bold text-gray-900">{stats?.completed ?? '—'}</span> {t('موعداً.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('سجل المواعيد الكامل متاح في صفحة المواعيد.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'accreditation' && (
-        <FloatingWindow title="بيانات الاعتماد" icon={ShieldCheck} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/account-settings" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح إعدادات الحساب ←</Link>}>
+        <FloatingWindow title={t('بيانات الاعتماد')} icon={ShieldCheck} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/account-settings" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح إعدادات الحساب ←')}</Link>}>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الاسم</dt><dd className="font-semibold text-gray-900">{user.profile?.legal_name || user.profile?.first_name || user.email}</dd></div>
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الترخيص</dt><dd className="font-semibold text-gray-900">{user.profile?.license_number || 'غير متاح'}</dd></div>
-            <div className="flex justify-between gap-4 rounded-xl bg-emerald-50 px-4 py-2.5"><dt className="text-emerald-800">الحالة</dt><dd className="font-semibold text-emerald-700">معتمد</dd></div>
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">العنوان</dt><dd className="font-semibold text-gray-900">{user.profile?.address || 'غير متاح'}</dd></div>
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المدينة</dt><dd className="font-semibold text-gray-900">{user.profile?.city || 'غير متاح'}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الاسم')}</dt><dd className="font-semibold text-gray-900">{user.profile?.legal_name || user.profile?.first_name || user.email}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الترخيص')}</dt><dd className="font-semibold text-gray-900">{user.profile?.license_number || t('غير متاح')}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-emerald-50 px-4 py-2.5"><dt className="text-emerald-800">{t('الحالة')}</dt><dd className="font-semibold text-emerald-700">{t('معتمد')}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('العنوان')}</dt><dd className="font-semibold text-gray-900">{user.profile?.address || t('غير متاح')}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المدينة')}</dt><dd className="font-semibold text-gray-900">{user.profile?.city || t('غير متاح')}</dd></div>
           </dl>
-          <p className="mt-3 text-xs text-gray-400">لتحديث بيانات الاعتماد تواصل مع إدارة المنصة من صفحة إعدادات الحساب.</p>
+          <p className="mt-3 text-xs text-gray-400">{t('لتحديث بيانات الاعتماد تواصل مع إدارة المنصة من صفحة إعدادات الحساب.')}</p>
         </FloatingWindow>
       )}
     </div>
@@ -300,22 +305,24 @@ function ProviderDashboard({ user, token }) {
 }
 
 // تنسيق التاريخ والوقت بالعربية (من بيانات محملة بالفعل — لا جلب جديد)
-function fmtDateTime(iso) {
+function fmtDateTime(iso, lang = 'ar') {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return `${d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })} • ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`
+  const locale = lang === 'en' ? 'en-GB' : 'ar-EG'
+  return `${d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })} • ${d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`
 }
 
-function fmtDate(iso) {
+function fmtDate(iso, lang = 'ar') {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })
+  return d.toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
 // بطاقة نظرة عامة: سطر رئيسي + سطر توضيحي، تفتح نافذة عائمة أو صفحة
 function OverviewCard({ label, main, sub, icon: Icon, tone = 'blue', onClick, to }) {
+  const { t } = useLanguage()
   const tones = {
     blue: 'bg-blue-50 text-blue-600',
     green: 'bg-emerald-50 text-emerald-600',
@@ -332,7 +339,7 @@ function OverviewCard({ label, main, sub, icon: Icon, tone = 'blue', onClick, to
           {sub && <p className="mt-0.5 truncate text-xs text-gray-500">{sub}</p>}
         </div>
       </div>
-      <p className="mt-3 text-xs font-medium text-blue-600/80">{to ? 'فتح الصفحة ←' : 'اضغط لعرض التفاصيل ←'}</p>
+      <p className="mt-3 text-xs font-medium text-blue-600/80">{to ? t('فتح الصفحة ←') : t('اضغط لعرض التفاصيل ←')}</p>
     </>
   )
   const cls = 'sehaty-interactive rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5 cursor-pointer hover:shadow-lg hover:border-blue-200'
@@ -349,6 +356,7 @@ function OverviewCard({ label, main, sub, icon: Icon, tone = 'blue', onClick, to
 }
 
 function PatientDashboard({ user }) {
+  const { t, lang } = useLanguage()
   const { token } = useAuth()
   const [overview, setOverview] = useState(null)
   // النافذة العائمة المفتوحة: 'upcoming' | 'medications' | 'vaccinations'
@@ -382,7 +390,7 @@ function PatientDashboard({ user }) {
       setOverview({
         upcomingCount: appointmentsStats?.upcoming ?? upcomingList.length,
         nextAppointment: upcomingList[0] ? {
-          doctor: upcomingList[0].doctor?.name || 'طبيب',
+          doctor: upcomingList[0].doctor?.name || null,
           date: upcomingList[0].appointment_date,
           forMember: upcomingList[0].for_member_name || null,
         } : null,
@@ -405,114 +413,114 @@ function PatientDashboard({ user }) {
 
   // إجراءات سريعة — نقرة واحدة إلى الصفحة الحقيقية
   const quickActions = [
-    { label: 'أقرب منشأة طبية', desc: 'مستشفى أو صيدلية أو معمل قريب منك', icon: MapPin, color: 'blue', to: '/hospitals' },
-    { label: 'احجز موعداً', desc: 'ابحث عن طبيب واحجز موعدك', icon: Calendar, color: 'green', to: '/doctors' },
-    { label: 'اسأل المساعد الذكي', desc: 'اسأل عن صحتك بالكتابة أو الصوت أو صورة', icon: Brain, color: 'purple', to: '/ai-assistant' },
-    { label: 'فاحص الأعراض', desc: 'حلّل أعراضك واحصل على إرشاد أولي', icon: Activity, color: 'amber', to: '/symptom-checker' },
+    { label: t('أقرب منشأة طبية'), desc: t('مستشفى أو صيدلية أو معمل قريب منك'), icon: MapPin, color: 'blue', to: '/hospitals' },
+    { label: t('احجز موعداً'), desc: t('ابحث عن طبيب واحجز موعدك'), icon: Calendar, color: 'green', to: '/doctors' },
+    { label: t('اسأل المساعد الذكي'), desc: t('اسأل عن صحتك بالكتابة أو الصوت أو صورة'), icon: Brain, color: 'purple', to: '/ai-assistant' },
+    { label: t('فاحص الأعراض'), desc: t('حلّل أعراضك واحصل على إرشاد أولي'), icon: Activity, color: 'amber', to: '/symptom-checker' },
   ]
 
   // (أ) الرعاية — الحجز والملف الطبي والأدوية والتحاليل والأشعة والأسرة
   const careServices = [
-    { label: 'الأطباء', desc: 'ابحث عن طبيب واحجز موعداً', icon: Stethoscope, color: 'purple', to: '/doctors' },
-    { label: 'مواعيدي', desc: 'مواعيدك المحجوزة وإدارتها', icon: Clock3, color: 'blue', to: '/appointments' },
-    { label: 'الاستشارات المرئية', desc: 'استشارة بالفيديو مع طبيبك', icon: Phone, color: 'indigo', to: '/consultations' },
-    { label: 'الملف الطبي', desc: 'الأمراض والعمليات والتحاليل والأشعة', icon: ClipboardList, color: 'blue', to: '/medical-record' },
-    { label: 'التقرير الطبي الشامل', desc: 'تقرير شامل قابل للطباعة', icon: FileText, color: 'teal', to: '/clinical-summary' },
-    { label: 'الوصفات الدوائية', desc: 'وصفاتك وأرسلها للصيدلية', icon: Pill, color: 'purple', to: '/prescriptions' },
-    { label: 'طلب الأدوية', desc: 'اطلب أدويتك من أقرب صيدلية', icon: Plus, color: 'green', to: '/medication-orders' },
-    { label: 'متابعة الأدوية', desc: 'جرعاتك وتذكيراتك اليومية', icon: Activity, color: 'teal', to: '/medications' },
-    { label: 'طلبات التحاليل', desc: 'اطلب تحليلاً وتابع نتيجته', icon: TestTube2, color: 'cyan', to: '/lab-requests' },
-    { label: 'طلبات الأشعة', desc: 'اطلب أشعة وتابع تقريرها', icon: TestTube2, color: 'amber', to: '/radiology' },
-    { label: 'التطعيمات', desc: 'سجل تطعيماتك والجرعات القادمة', icon: Syringe, color: 'purple', to: '/vaccinations' },
-    { label: 'صحة الأسرة', desc: 'ملفات أفراد أسرتك وسجلاتهم', icon: Users, color: 'amber', to: '/family-health' },
-    { label: 'التمريض المنزلي', desc: 'اطلب زيارة تمريضية في المنزل وتابع طلباتك', icon: Heart, color: 'green', to: '/nursing' },
-    { label: 'الدليل الطبي', desc: 'مستشفيات ومنشآت صحية قريبة منك', icon: Hospital, color: 'blue', to: '/hospitals' },
-    { label: 'دليل الصيدليات', desc: 'صيدليات قريبة منك', icon: MapPin, color: 'teal', to: '/pharmacies' },
-    { label: 'دليل المعامل', desc: 'معامل تحاليل قريبة منك', icon: MapPin, color: 'cyan', to: '/labs-directory' },
-    { label: 'دليل مراكز الأشعة', desc: 'مراكز أشعة قريبة منك', icon: MapPin, color: 'amber', to: '/radiology-centers' },
+    { label: t('الأطباء'), desc: t('ابحث عن طبيب واحجز موعداً'), icon: Stethoscope, color: 'purple', to: '/doctors' },
+    { label: t('مواعيدي'), desc: t('مواعيدك المحجوزة وإدارتها'), icon: Clock3, color: 'blue', to: '/appointments' },
+    { label: t('الاستشارات المرئية'), desc: t('استشارة بالفيديو مع طبيبك'), icon: Phone, color: 'indigo', to: '/consultations' },
+    { label: t('الملف الطبي'), desc: t('الأمراض والعمليات والتحاليل والأشعة'), icon: ClipboardList, color: 'blue', to: '/medical-record' },
+    { label: t('التقرير الطبي الشامل'), desc: t('تقرير شامل قابل للطباعة'), icon: FileText, color: 'teal', to: '/clinical-summary' },
+    { label: t('الوصفات الدوائية'), desc: t('وصفاتك وأرسلها للصيدلية'), icon: Pill, color: 'purple', to: '/prescriptions' },
+    { label: t('طلب الأدوية'), desc: t('اطلب أدويتك من أقرب صيدلية'), icon: Plus, color: 'green', to: '/medication-orders' },
+    { label: t('متابعة الأدوية'), desc: t('جرعاتك وتذكيراتك اليومية'), icon: Activity, color: 'teal', to: '/medications' },
+    { label: t('طلبات التحاليل'), desc: t('اطلب تحليلاً وتابع نتيجته'), icon: TestTube2, color: 'cyan', to: '/lab-requests' },
+    { label: t('طلبات الأشعة'), desc: t('اطلب أشعة وتابع تقريرها'), icon: TestTube2, color: 'amber', to: '/radiology' },
+    { label: t('التطعيمات'), desc: t('سجل تطعيماتك والجرعات القادمة'), icon: Syringe, color: 'purple', to: '/vaccinations' },
+    { label: t('صحة الأسرة'), desc: t('ملفات أفراد أسرتك وسجلاتهم'), icon: Users, color: 'amber', to: '/family-health' },
+    { label: t('التمريض المنزلي'), desc: t('اطلب زيارة تمريضية في المنزل وتابع طلباتك'), icon: Heart, color: 'green', to: '/nursing' },
+    { label: t('الدليل الطبي'), desc: t('مستشفيات ومنشآت صحية قريبة منك'), icon: Hospital, color: 'blue', to: '/hospitals' },
+    { label: t('دليل الصيدليات'), desc: t('صيدليات قريبة منك'), icon: MapPin, color: 'teal', to: '/pharmacies' },
+    { label: t('دليل المعامل'), desc: t('معامل تحاليل قريبة منك'), icon: MapPin, color: 'cyan', to: '/labs-directory' },
+    { label: t('دليل مراكز الأشعة'), desc: t('مراكز أشعة قريبة منك'), icon: MapPin, color: 'amber', to: '/radiology-centers' },
   ]
 
   // (ب) أدوات صحية ذكية
   const healthTools = [
-    { label: 'المساعد الذكي', desc: 'اسأل عن صحتك بالكتابة أو الصوت أو صورة', icon: Brain, color: 'blue', to: '/ai-assistant' },
-    { label: 'فاحص الأعراض', desc: 'حلّل أعراضك واحصل على إرشاد أولي', icon: Activity, color: 'purple', to: '/symptom-checker' },
-    { label: 'الصحة النفسية', desc: 'احجز طبيباً نفسياً أو تحدث مع المساعد', icon: Heart, color: 'red', to: '/mental-health' },
-    { label: 'الطبيب النفسي الذكي', desc: 'محادثة دعم نفسي مع الذكاء الاصطناعي', icon: Brain, color: 'teal', to: '/mental-health/chat' },
+    { label: t('المساعد الذكي'), desc: t('اسأل عن صحتك بالكتابة أو الصوت أو صورة'), icon: Brain, color: 'blue', to: '/ai-assistant' },
+    { label: t('فاحص الأعراض'), desc: t('حلّل أعراضك واحصل على إرشاد أولي'), icon: Activity, color: 'purple', to: '/symptom-checker' },
+    { label: t('الصحة النفسية'), desc: t('احجز طبيباً نفسياً أو تحدث مع المساعد'), icon: Heart, color: 'red', to: '/mental-health' },
+    { label: t('الطبيب النفسي الذكي'), desc: t('محادثة دعم نفسي مع الذكاء الاصطناعي'), icon: Brain, color: 'teal', to: '/mental-health/chat' },
   ]
 
   // (ج) الدعم — الطوارئ بارزة في الأعلى، ثم بنك الدم والخدمات والإعدادات
   const supportServices = [
-    { label: 'بنك الدم', desc: 'تبرع بالدم أو اطلب وحدات دم', icon: Heart, color: 'red', to: '/blood-bank' },
-    { label: 'الخدمات', desc: 'كل خدمات المنصة في مكان واحد', icon: ClipboardList, color: 'teal', to: '/services' },
-    { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
+    { label: t('بنك الدم'), desc: t('تبرع بالدم أو اطلب وحدات دم'), icon: Heart, color: 'red', to: '/blood-bank' },
+    { label: t('الخدمات'), desc: t('كل خدمات المنصة في مكان واحد'), icon: ClipboardList, color: 'teal', to: '/services' },
+    { label: t('إعدادات الحساب'), desc: t('بياناتك الشخصية وكلمة المرور'), icon: User, color: 'purple', to: '/account-settings' },
   ]
 
   return (
     <div className="space-y-8">
       {/* نظرة عامة على صحتك */}
       <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على صحتك{firstName ? `، ${firstName}` : ''}</h2>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">{firstName ? t('نظرة عامة على صحتك، {name}', { name: firstName }) : t('نظرة عامة على صحتك')}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <OverviewCard
-            label="الموعد القادم" icon={Clock3} tone="blue"
-            main={overview?.nextAppointment ? overview.nextAppointment.doctor : (overview ? 'لا مواعيد قادمة' : '…')}
+            label={t('الموعد القادم')} icon={Clock3} tone="blue"
+            main={overview?.nextAppointment ? (overview.nextAppointment.doctor || t('طبيب')) : (overview ? t('لا مواعيد قادمة') : '…')}
             sub={overview?.nextAppointment
-              ? `${fmtDateTime(overview.nextAppointment.date)}${overview.nextAppointment.forMember ? ` • لصالح: ${overview.nextAppointment.forMember}` : ''}`
-              : 'احجز موعدك الأول من صفحة الأطباء'}
+              ? `${fmtDateTime(overview.nextAppointment.date, lang)}${overview.nextAppointment.forMember ? ` • ${t('لصالح: {name}', { name: overview.nextAppointment.forMember })}` : ''}`
+              : t('احجز موعدك الأول من صفحة الأطباء')}
             onClick={() => setOpenWindow('upcoming')}
           />
           <OverviewCard
-            label="جرعات اليوم" icon={Pill} tone="green"
-            main={overview ? (overview.dosesRemaining > 0 ? `${overview.dosesRemaining} جرعة متبقية` : 'لا جرعات متبقية') : '…'}
-            sub={overview?.nextMedicationName ? `التالية: ${overview.nextMedicationName}` : (overview ? 'كل جرعات اليوم مكتملة' : '')}
+            label={t('جرعات اليوم')} icon={Pill} tone="green"
+            main={overview ? (overview.dosesRemaining > 0 ? t('{v1} جرعة متبقية', {v1: overview.dosesRemaining}) : t('لا جرعات متبقية')) : '…'}
+            sub={overview?.nextMedicationName ? t('التالية: {v1}', {v1: overview.nextMedicationName}) : (overview ? t('كل جرعات اليوم مكتملة') : '')}
             onClick={() => setOpenWindow('medications')}
           />
           <OverviewCard
-            label="التطعيمات" icon={Syringe} tone="purple"
-            main={overview ? (overview.overdueCount > 0 ? `${overview.overdueCount} تطعيم متأخر` : (overview.nextVaccine ? overview.nextVaccine.name : 'لا تطعيمات قادمة')) : '…'}
-            sub={overview?.nextVaccine ? `موعدها: ${fmtDate(overview.nextVaccine.date)}` : (overview ? `${overview.vaccinationsTotal} تطعيماً مسجلاً` : '')}
+            label={t('التطعيمات')} icon={Syringe} tone="purple"
+            main={overview ? (overview.overdueCount > 0 ? t('{v1} تطعيم متأخر', {v1: overview.overdueCount}) : (overview.nextVaccine ? overview.nextVaccine.name : t('لا تطعيمات قادمة'))) : '…'}
+            sub={overview?.nextVaccine ? t('موعدها: {v1}', {v1: fmtDate(overview.nextVaccine.date, lang)}) : (overview ? t('{v1} تطعيماً مسجلاً', {v1: overview.vaccinationsTotal}) : '')}
             onClick={() => setOpenWindow('vaccinations')}
           />
           <OverviewCard
-            label="أفراد الأسرة" icon={Users} tone="amber"
-            main={overview ? (overview.familyMembers > 0 ? `${overview.familyMembers} فرد مسجل` : 'أضف أفراد أسرتك') : '…'}
-            sub="ملفات أفراد أسرتك وجهات اتصال الطوارئ"
+            label={t('أفراد الأسرة')} icon={Users} tone="amber"
+            main={overview ? (overview.familyMembers > 0 ? t('{v1} فرد مسجل', {v1: overview.familyMembers}) : t('أضف أفراد أسرتك')) : '…'}
+            sub={t('ملفات أفراد أسرتك وجهات اتصال الطوارئ')}
             to="/family-health"
           />
         </div>
       </section>
 
       {/* إجراءات سريعة */}
-      <PatientHubSection title="إجراءات سريعة" subtitle="أكثر ما تحتاجه في نقرة واحدة">
+      <PatientHubSection title={t('إجراءات سريعة')} subtitle={t('أكثر ما تحتاجه في نقرة واحدة')}>
         {quickActions.map((a) => <PatientHubCard key={a.to} {...a} />)}
       </PatientHubSection>
 
       {/* الرعاية الصحية */}
-      <PatientHubSection title="الرعاية الصحية" subtitle="الحجز والملف الطبي والأدوية والتحاليل والأشعة">
+      <PatientHubSection title={t('الرعاية الصحية')} subtitle={t('الحجز والملف الطبي والأدوية والتحاليل والأشعة')}>
         {careServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
       </PatientHubSection>
 
       {/* أدوات صحية ذكية */}
-      <PatientHubSection title="أدوات صحية ذكية" subtitle="ذكاء اصطناعي يساعدك على فهم صحتك">
+      <PatientHubSection title={t('أدوات صحية ذكية')} subtitle={t('ذكاء اصطناعي يساعدك على فهم صحتك')}>
         {healthTools.map((t) => <PatientHubCard key={t.to} {...t} />)}
       </PatientHubSection>
 
       {/* الدعم والخدمات */}
       <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">الدعم والخدمات</h2>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">{t('الدعم والخدمات')}</h2>
         <div className="rounded-2xl bg-gradient-to-l from-rose-700 to-red-600 p-6 text-white shadow-sm sm:flex sm:items-center sm:justify-between sm:gap-6">
           <div className="flex items-start gap-4">
             <div className="shrink-0 rounded-xl bg-white/15 p-3"><AlertTriangle className="h-7 w-7" /></div>
             <div>
-              <h3 className="text-xl font-bold">الطوارئ</h3>
-              <p className="mt-1 text-sm text-red-100">تحتاج مساعدة فورية؟ اطلب سيارة إسعاف أو راجع إرشادات الإسعافات الأولية وأرقام الطوارئ.</p>
+              <h3 className="text-xl font-bold">{t('الطوارئ')}</h3>
+              <p className="mt-1 text-sm text-red-100">{t('تحتاج مساعدة فورية؟ اطلب سيارة إسعاف أو راجع إرشادات الإسعافات الأولية وأرقام الطوارئ.')}</p>
               <p className="mt-2 text-sm font-bold">
-                الإسعاف: <a href="tel:123" className="underline underline-offset-2">123</a>
-                {' '}•{' '}الشرطة: <a href="tel:122" className="underline underline-offset-2">122</a>
+                {t('الإسعاف:')} <a href="tel:123" className="underline underline-offset-2">123</a>
+                {' '}•{' '}{t('الشرطة:')} <a href="tel:122" className="underline underline-offset-2">122</a>
               </p>
             </div>
           </div>
-          <Link to="/emergency" className="mt-4 inline-block shrink-0 rounded-xl bg-white px-5 py-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-50 sm:mt-0">فتح صفحة الطوارئ ←</Link>
+          <Link to="/emergency" className="mt-4 inline-block shrink-0 rounded-xl bg-white px-5 py-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-50 sm:mt-0">{t('فتح صفحة الطوارئ ←')}</Link>
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {supportServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
@@ -521,44 +529,44 @@ function PatientDashboard({ user }) {
 
       {/* نوافذ عائمة — من البيانات المحملة بالفعل، بدون جلب جديد */}
       {openWindow === 'upcoming' && (
-        <FloatingWindow title="المواعيد القادمة" icon={Clock3} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة المواعيد ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.upcomingCount ?? '—'}</span> موعداً قادماً.</p>
+        <FloatingWindow title={t('المواعيد القادمة')} icon={Clock3} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة المواعيد ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.upcomingCount ?? '—'}</span> {t('موعداً قادماً.')}</p>
           {overview?.nextAppointment && (
             <p className="mt-2 text-sm text-gray-600">
-              أقرب موعد: <span className="font-bold text-gray-900">{overview.nextAppointment.doctor}</span>
-              {' — '}{fmtDateTime(overview.nextAppointment.date)}
-              {overview.nextAppointment.forMember && <> (لصالح: {overview.nextAppointment.forMember})</>}
+              {t('أقرب موعد:')} <span className="font-bold text-gray-900">{overview.nextAppointment.doctor || t('طبيب')}</span>
+              {' — '}{fmtDateTime(overview.nextAppointment.date, lang)}
+              {overview.nextAppointment.forMember && <>{' '}({t('لصالح: {name}', { name: overview.nextAppointment.forMember })})</>}
             </p>
           )}
-          <p className="mt-2 text-xs text-gray-400">التفاصيل الكاملة لكل موعد — الطبيب والتاريخ والمكان — متاحة في صفحة المواعيد.</p>
+          <p className="mt-2 text-xs text-gray-400">{t('التفاصيل الكاملة لكل موعد — الطبيب والتاريخ والمكان — متاحة في صفحة المواعيد.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'medications' && (
-        <FloatingWindow title="الأدوية النشطة" icon={Pill} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/medications" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة الأدوية ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.activeMedications ?? '—'}</span> دواءً نشطاً حالياً.</p>
+        <FloatingWindow title={t('الأدوية النشطة')} icon={Pill} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/medications" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة الأدوية ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.activeMedications ?? '—'}</span> {t('دواءً نشطاً حالياً.')}</p>
           {overview && (
             <p className="mt-2 text-sm text-gray-600">
               {overview.dosesRemaining > 0
-                ? <>متبقٍ <span className="font-bold text-gray-900">{overview.dosesRemaining}</span> جرعة اليوم{overview.nextMedicationName ? <> — التالية: {overview.nextMedicationName}</> : ''}.</>
-                : 'كل جرعات اليوم مكتملة.'}
+                ? <>{t('متبقٍ')} <span className="font-bold text-gray-900">{overview.dosesRemaining}</span> {t('جرعة اليوم')}{overview.nextMedicationName ? <> — {t('التالية: {name}', { name: overview.nextMedicationName })}</> : ''}.</>
+                : t('كل جرعات اليوم مكتملة.')}
             </p>
           )}
-          <p className="mt-2 text-xs text-gray-400">الجرعات ومواعيد التناول والتذكيرات متاحة في صفحة الأدوية.</p>
+          <p className="mt-2 text-xs text-gray-400">{t('الجرعات ومواعيد التناول والتذكيرات متاحة في صفحة الأدوية.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'vaccinations' && (
-        <FloatingWindow title="التطعيمات" icon={Syringe} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/vaccinations" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة التطعيمات ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.vaccinationsTotal ?? '—'}</span> تطعيماً مسجلاً في ملفك.</p>
+        <FloatingWindow title={t('التطعيمات')} icon={Syringe} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/vaccinations" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة التطعيمات ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.vaccinationsTotal ?? '—'}</span> {t('تطعيماً مسجلاً في ملفك.')}</p>
           {overview && overview.overdueCount > 0 && (
-            <p className="mt-2 text-sm font-semibold text-red-600">لديك {overview.overdueCount} تطعيم متأخر — راجع صفحة التطعيمات.</p>
+            <p className="mt-2 text-sm font-semibold text-red-600">{t('لديك {count} تطعيم متأخر — راجع صفحة التطعيمات.', { count: overview.overdueCount })}</p>
           )}
           {overview?.nextVaccine && (
-            <p className="mt-2 text-sm text-gray-600">التطعيم القادم: <span className="font-bold text-gray-900">{overview.nextVaccine.name}</span> — {fmtDate(overview.nextVaccine.date)}</p>
+            <p className="mt-2 text-sm text-gray-600">{t('التطعيم القادم:')} <span className="font-bold text-gray-900">{overview.nextVaccine.name}</span> — {fmtDate(overview.nextVaccine.date, lang)}</p>
           )}
-          <p className="mt-2 text-xs text-gray-400">سجل التطعيمات الكامل والجرعات القادمة متاح في صفحة التطعيمات.</p>
+          <p className="mt-2 text-xs text-gray-400">{t('سجل التطعيمات الكامل والجرعات القادمة متاح في صفحة التطعيمات.')}</p>
         </FloatingWindow>
       )}
     </div>
@@ -600,9 +608,10 @@ const HUB_GRADIENTS = {
 }
 
 function HubHero({ role, name, subtitle }) {
+  const { t } = useLanguage()
   return (
     <div className={`rounded-2xl bg-gradient-to-l ${HUB_GRADIENTS[role] || HUB_GRADIENTS.doctor} p-7 text-white`}>
-      <p className="text-sm text-white/80">{roleDescriptions[role] || 'لوحة مزود الخدمة'}</p>
+      <p className="text-sm text-white/80">{t(roleDescriptions[role] || 'لوحة مزود الخدمة')}</p>
       <h2 className="mt-2 text-2xl font-bold">{name}</h2>
       {subtitle && <p className="mt-2 text-sm text-white/85">{subtitle}</p>}
     </div>
@@ -622,6 +631,7 @@ const ACCREDITATION_STATUS = {
 // بطاقة بيانات الاعتماد — الحالة من الخادم فقط.
 // إن لم تصل حالة معروفة لا يظهر أي ادعاء بالاعتماد.
 function ProviderAccreditation({ user, status, canEdit, licenseNumber, address, city, phone }) {
+  const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const meta = status ? ACCREDITATION_STATUS[status] : null
   const name = user.profile?.legal_name || user.profile?.first_name || user.email
@@ -634,28 +644,28 @@ function ProviderAccreditation({ user, status, canEdit, licenseNumber, address, 
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }}
         className="sehaty-interactive cursor-pointer rounded-2xl border border-gray-100 bg-white p-6 shadow-sm hover:shadow-lg hover:border-blue-200"
       >
-        <h3 className="text-lg font-bold text-gray-900">بيانات الاعتماد</h3>
+        <h3 className="text-lg font-bold text-gray-900">{t('بيانات الاعتماد')}</h3>
         <div className="mt-4 grid gap-4 text-sm text-gray-600 md:grid-cols-2">
-          <p><span className="font-semibold text-gray-900">الترخيص:</span> {licenseNumber || user.profile?.license_number || 'غير متاح'}</p>
-          {meta && <p><span className="font-semibold text-gray-900">الحالة:</span> <span className={meta.text}>{meta.label}</span></p>}
-          <p><span className="font-semibold text-gray-900">العنوان:</span> {address || user.profile?.address || 'غير متاح'}</p>
-          <p><span className="font-semibold text-gray-900">المدينة:</span> {city || user.profile?.city || 'غير متاح'}</p>
-          {phone && <p><span className="font-semibold text-gray-900">الهاتف:</span> {phone}</p>}
+          <p><span className="font-semibold text-gray-900">{t('الترخيص:')}</span> {licenseNumber || user.profile?.license_number || t('غير متاح')}</p>
+          {meta && <p><span className="font-semibold text-gray-900">{t('الحالة:')}</span> <span className={meta.text}>{t(meta.label)}</span></p>}
+          <p><span className="font-semibold text-gray-900">{t('العنوان:')}</span> {address || user.profile?.address || t('غير متاح')}</p>
+          <p><span className="font-semibold text-gray-900">{t('المدينة:')}</span> {city || user.profile?.city || t('غير متاح')}</p>
+          {phone && <p><span className="font-semibold text-gray-900">{t('الهاتف:')}</span> {phone}</p>}
         </div>
-        <p className="mt-3 text-xs font-medium text-blue-600/80">اضغط لعرض التفاصيل ←</p>
+        <p className="mt-3 text-xs font-medium text-blue-600/80">{t('اضغط لعرض التفاصيل ←')}</p>
       </div>
       {open && (
-        <FloatingWindow title="بيانات الاعتماد" icon={ShieldCheck} onClose={() => setOpen(false)}
-          footer={<Link to="/account-settings" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح إعدادات الحساب ←</Link>}>
+        <FloatingWindow title={t('بيانات الاعتماد')} icon={ShieldCheck} onClose={() => setOpen(false)}
+          footer={<Link to="/account-settings" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح إعدادات الحساب ←')}</Link>}>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الاسم</dt><dd className="font-semibold text-gray-900">{name}</dd></div>
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الترخيص</dt><dd className="font-semibold text-gray-900">{licenseNumber || user.profile?.license_number || 'غير متاح'}</dd></div>
-            {meta && <div className={`flex justify-between gap-4 rounded-xl px-4 py-2.5 ${meta.chip}`}><dt>الحالة</dt><dd className="font-semibold">{meta.label}</dd></div>}
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">العنوان</dt><dd className="font-semibold text-gray-900">{address || user.profile?.address || 'غير متاح'}</dd></div>
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المدينة</dt><dd className="font-semibold text-gray-900">{city || user.profile?.city || 'غير متاح'}</dd></div>
-            {phone && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الهاتف</dt><dd className="font-semibold text-gray-900">{phone}</dd></div>}
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الاسم')}</dt><dd className="font-semibold text-gray-900">{name}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الترخيص')}</dt><dd className="font-semibold text-gray-900">{licenseNumber || user.profile?.license_number || t('غير متاح')}</dd></div>
+            {meta && <div className={`flex justify-between gap-4 rounded-xl px-4 py-2.5 ${meta.chip}`}><dt>{t('الحالة')}</dt><dd className="font-semibold">{t(meta.label)}</dd></div>}
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('العنوان')}</dt><dd className="font-semibold text-gray-900">{address || user.profile?.address || t('غير متاح')}</dd></div>
+            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المدينة')}</dt><dd className="font-semibold text-gray-900">{city || user.profile?.city || t('غير متاح')}</dd></div>
+            {phone && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الهاتف')}</dt><dd className="font-semibold text-gray-900">{phone}</dd></div>}
           </dl>
-          <p className="mt-3 text-xs text-gray-400">{canEdit ? 'يمكنك تحديث بياناتك المهنية من صفحة إعدادات الحساب.' : 'لتحديث بيانات الاعتماد تواصل مع إدارة المنصة من صفحة إعدادات الحساب.'}</p>
+          <p className="mt-3 text-xs text-gray-400">{canEdit ? t('يمكنك تحديث بياناتك المهنية من صفحة إعدادات الحساب.') : t('لتحديث بيانات الاعتماد تواصل مع إدارة المنصة من صفحة إعدادات الحساب.')}</p>
         </FloatingWindow>
       )}
     </>
@@ -670,6 +680,7 @@ function ProviderAccreditation({ user, status, canEdit, licenseNumber, address, 
 // GET /api/prescriptions (الوصفات النشطة).
 // بلا بطاقة متابعة أدوية (الرابط ميت: يتطلب صف Patient).
 function DoctorHub({ user, token }) {
+  const { t } = useLanguage()
   const [overview, setOverview] = useState(null)
   const [doctor, setDoctor] = useState(null)
   const [openWindow, setOpenWindow] = useState(null) // 'appointments' | 'consultations'
@@ -707,58 +718,60 @@ function DoctorHub({ user, token }) {
     : (user.profile?.first_name || user.profile?.legal_name || user.email)
   const doctorStatus = doctor?.is_verified === true ? 'approved' : doctor?.is_verified === false ? 'pending' : null
   const subtitle = doctor?.specialization
-    ? `تخصص: ${doctor.specialization}${doctor.clinic_name ? ` • ${doctor.clinic_name}` : ''}`
-    : 'إدارة المرضى والمواعيد والاستشارات'
+    ? (doctor.clinic_name
+      ? t('تخصص: {specialization} • {clinic}', { specialization: doctor.specialization, clinic: doctor.clinic_name })
+      : t('تخصص: {specialization}', { specialization: doctor.specialization }))
+    : t('إدارة المرضى والمواعيد والاستشارات')
 
   const quickActions = [
-    { label: 'إدارة المرضى', desc: 'ابحث وافتح الملفات الطبية المصرح بها', icon: Users, color: 'blue', to: '/doctor/patients' },
-    { label: 'المواعيد', desc: 'استعرض وأكّد مواعيد مرضاك', icon: Clock3, color: 'blue', to: '/appointments' },
-    { label: 'الاستشارات المرئية', desc: 'استشارات الفيديو — قبول أو اعتذار أو توثيق', icon: Video, color: 'indigo', to: '/consultations' },
-    { label: 'الوصفات الطبية', desc: 'اكتب الوصفات وأرسلها للصيدلية', icon: ClipboardList, color: 'purple', to: '/prescriptions' },
+    { label: t('إدارة المرضى'), desc: t('ابحث وافتح الملفات الطبية المصرح بها'), icon: Users, color: 'blue', to: '/doctor/patients' },
+    { label: t('المواعيد'), desc: t('استعرض وأكّد مواعيد مرضاك'), icon: Clock3, color: 'blue', to: '/appointments' },
+    { label: t('الاستشارات المرئية'), desc: t('استشارات الفيديو — قبول أو اعتذار أو توثيق'), icon: Video, color: 'indigo', to: '/consultations' },
+    { label: t('الوصفات الطبية'), desc: t('اكتب الوصفات وأرسلها للصيدلية'), icon: ClipboardList, color: 'purple', to: '/prescriptions' },
   ]
   const requestServices = [
-    { label: 'طلبات التحاليل', desc: 'اطلب تحليلاً لأحد مرضاك وتابع حالة الطلب', icon: TestTube2, color: 'green', to: '/lab-requests' },
-    { label: 'طلبات الأشعة', desc: 'اطلب أشعة لأحد مرضاك وتابع حالة الطلب', icon: Languages, color: 'amber', to: '/radiology' },
+    { label: t('طلبات التحاليل'), desc: t('اطلب تحليلاً لأحد مرضاك وتابع حالة الطلب'), icon: TestTube2, color: 'green', to: '/lab-requests' },
+    { label: t('طلبات الأشعة'), desc: t('اطلب أشعة لأحد مرضاك وتابع حالة الطلب'), icon: Languages, color: 'amber', to: '/radiology' },
   ]
 
   return (
     <div className="space-y-8">
       <HubHero role="doctor" name={name} subtitle={subtitle} />
       <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على عملك</h2>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">{t('نظرة عامة على عملك')}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <OverviewCard
-            label="المواعيد القادمة" icon={Clock3} tone="blue"
+            label={t('المواعيد القادمة')} icon={Clock3} tone="blue"
             main={overview?.upcomingAppointments ?? '…'}
-            sub={overview ? `${overview.pendingAppointments ?? 0} موعد بانتظار التأكيد` : ''}
+            sub={overview ? t('{v1} موعد بانتظار التأكيد', {v1: overview.pendingAppointments ?? 0}) : ''}
             onClick={() => setOpenWindow('appointments')}
           />
           <OverviewCard
-            label="مرضاي" icon={Users} tone="green"
-            main={overview ? `${overview.patientsCount} مريض` : '…'}
-            sub="مرضى لديهم موعد معك"
+            label={t('مرضاي')} icon={Users} tone="green"
+            main={overview ? t('{v1} مريض', {v1: overview.patientsCount}) : '…'}
+            sub={t('مرضى لديهم موعد معك')}
             to="/doctor/patients"
           />
           <OverviewCard
-            label="استشارات بانتظار التأكيد" icon={Video} tone="amber"
-            main={overview ? `${overview.pendingConsultations} استشارة` : '…'}
-            sub={overview ? `${overview.acceptedConsultations} مؤكدة • ${overview.completedConsultations} مكتملة` : ''}
+            label={t('استشارات بانتظار التأكيد')} icon={Video} tone="amber"
+            main={overview ? t('{v1} استشارة', {v1: overview.pendingConsultations}) : '…'}
+            sub={overview ? t('{v1} مؤكدة • {v2} مكتملة', {v1: overview.acceptedConsultations, v2: overview.completedConsultations}) : ''}
             onClick={() => setOpenWindow('consultations')}
           />
           <OverviewCard
-            label="وصفات نشطة" icon={ClipboardList} tone="purple"
-            main={overview ? `${overview.activePrescriptions} وصفة` : '…'}
-            sub={overview ? `${overview.sentPrescriptions} وصفة أُرسلت للصيدلية` : ''}
+            label={t('وصفات نشطة')} icon={ClipboardList} tone="purple"
+            main={overview ? t('{v1} وصفة', {v1: overview.activePrescriptions}) : '…'}
+            sub={overview ? t('{v1} وصفة أُرسلت للصيدلية', {v1: overview.sentPrescriptions}) : ''}
             to="/prescriptions"
           />
         </div>
       </section>
 
-      <PatientHubSection title="إجراءات سريعة" subtitle="أكثر ما تحتاجه في نقرة واحدة">
+      <PatientHubSection title={t('إجراءات سريعة')} subtitle={t('أكثر ما تحتاجه في نقرة واحدة')}>
         {quickActions.map((a) => <PatientHubCard key={a.to} {...a} />)}
       </PatientHubSection>
 
-      <PatientHubSection title="الطلبات والملفات" subtitle="تحاليل وأشعة تطلبها لمرضاك وتتابع حالتها">
+      <PatientHubSection title={t('الطلبات والملفات')} subtitle={t('تحاليل وأشعة تطلبها لمرضاك وتتابع حالتها')}>
         {requestServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
       </PatientHubSection>
 
@@ -774,17 +787,17 @@ function DoctorHub({ user, token }) {
       />
 
       {openWindow === 'appointments' && (
-        <FloatingWindow title="المواعيد" icon={Clock3} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة المواعيد ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.upcomingAppointments ?? '—'}</span> موعداً قادماً، منها <span className="font-bold text-gray-900">{overview?.pendingAppointments ?? '—'}</span> بانتظار التأكيد، وأكملت <span className="font-bold text-gray-900">{overview?.completedAppointments ?? '—'}</span> موعداً.</p>
-          <p className="mt-2 text-xs text-gray-400">التأكيد والإتمام والإلغاء متاحة من صفحة المواعيد.</p>
+        <FloatingWindow title={t('المواعيد')} icon={Clock3} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/appointments" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة المواعيد ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.upcomingAppointments ?? '—'}</span> {t('موعداً قادماً، منها')} <span className="font-bold text-gray-900">{overview?.pendingAppointments ?? '—'}</span> {t('بانتظار التأكيد، وأكملت')} <span className="font-bold text-gray-900">{overview?.completedAppointments ?? '—'}</span> {t('موعداً.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('التأكيد والإتمام والإلغاء متاحة من صفحة المواعيد.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'consultations' && (
-        <FloatingWindow title="الاستشارات" icon={Video} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/consultations" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة الاستشارات ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pendingConsultations ?? '—'}</span> استشارة بانتظار التأكيد، و<span className="font-bold text-gray-900">{overview?.acceptedConsultations ?? '—'}</span> مؤكدة، و<span className="font-bold text-gray-900">{overview?.completedConsultations ?? '—'}</span> مكتملة.</p>
-          <p className="mt-2 text-xs text-gray-400">القبول والاعتذار وتوثيق التشخيص وغرفة الفيديو متاحة من صفحة الاستشارات.</p>
+        <FloatingWindow title={t('الاستشارات')} icon={Video} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/consultations" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة الاستشارات ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.pendingConsultations ?? '—'}</span> {t('استشارة بانتظار التأكيد، و')}<span className="font-bold text-gray-900">{overview?.acceptedConsultations ?? '—'}</span> {t('مؤكدة، و')}<span className="font-bold text-gray-900">{overview?.completedConsultations ?? '—'}</span> {t('مكتملة.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('القبول والاعتذار وتوثيق التشخيص وغرفة الفيديو متاحة من صفحة الاستشارات.')}</p>
         </FloatingWindow>
       )}
     </div>
@@ -799,6 +812,7 @@ function DoctorHub({ user, token }) {
 // بلا بطاقة مرضى أو استشارات أو وصفات، وبلا بطاقة تحويل بنك دم
 // (لا توجد صفحة لها). حالة الاعتماد من user.profile.status.
 function HospitalHub({ user, token }) {
+  const { t } = useLanguage()
   const [overview, setOverview] = useState(null)
   const [openWindow, setOpenWindow] = useState(null) // 'lab' | 'radiology'
   useEffect(() => {
@@ -825,69 +839,69 @@ function HospitalHub({ user, token }) {
 
   const name = user.profile?.legal_name || user.profile?.first_name || user.email
   const services = [
-    { label: 'طلبات التحاليل', desc: 'اطّلع على طلبات التحاليل على المنصة', icon: TestTube2, color: 'green', to: '/lab-requests' },
-    { label: 'طلبات الأشعة', desc: 'اطّلع على طلبات الأشعة على المنصة', icon: Languages, color: 'amber', to: '/radiology' },
+    { label: t('طلبات التحاليل'), desc: t('اطّلع على طلبات التحاليل على المنصة'), icon: TestTube2, color: 'green', to: '/lab-requests' },
+    { label: t('طلبات الأشعة'), desc: t('اطّلع على طلبات الأشعة على المنصة'), icon: Languages, color: 'amber', to: '/radiology' },
   ]
   const directoryServices = [
-    { label: 'دليل المستشفيات', desc: 'اعرض موقع مستشفاك في الدليل العام', icon: Hospital, color: 'blue', to: '/hospitals' },
-    { label: 'بنك الدم', desc: 'اطلب وحدات دم أو سجّل تبرعاً من الصفحة العامة', icon: Heart, color: 'red', to: '/blood-bank' },
+    { label: t('دليل المستشفيات'), desc: t('اعرض موقع مستشفاك في الدليل العام'), icon: Hospital, color: 'blue', to: '/hospitals' },
+    { label: t('بنك الدم'), desc: t('اطلب وحدات دم أو سجّل تبرعاً من الصفحة العامة'), icon: Heart, color: 'red', to: '/blood-bank' },
   ]
 
   return (
     <div className="space-y-8">
-      <HubHero role="hospital" name={name} subtitle="متابعة طلبات التحاليل والأشعة الواردة على المنصة" />
+      <HubHero role="hospital" name={name} subtitle={t('متابعة طلبات التحاليل والأشعة الواردة على المنصة')} />
       <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على الطلبات</h2>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">{t('نظرة عامة على الطلبات')}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <OverviewCard
-            label="طلبات تحاليل بانتظار المراجعة" icon={TestTube2} tone="amber"
-            main={overview ? `${overview.labPending} طلب` : '…'}
-            sub="على مستوى المنصة"
+            label={t('طلبات تحاليل بانتظار المراجعة')} icon={TestTube2} tone="amber"
+            main={overview ? t('{v1} طلب', {v1: overview.labPending}) : '…'}
+            sub={t('على مستوى المنصة')}
             onClick={() => setOpenWindow('lab')}
           />
           <OverviewCard
-            label="طلبات أشعة بانتظار المعالجة" icon={Languages} tone="amber"
-            main={overview ? `${overview.radPending} طلب` : '…'}
-            sub="على مستوى المنصة"
+            label={t('طلبات أشعة بانتظار المعالجة')} icon={Languages} tone="amber"
+            main={overview ? t('{v1} طلب', {v1: overview.radPending}) : '…'}
+            sub={t('على مستوى المنصة')}
             onClick={() => setOpenWindow('radiology')}
           />
           <OverviewCard
-            label="نتائج تحاليل مكتملة" icon={CheckCircle} tone="green"
-            main={overview ? `${overview.labDone} نتيجة` : '…'}
-            sub={overview ? `${overview.labApproved} طلب معتمد` : ''}
+            label={t('نتائج تحاليل مكتملة')} icon={CheckCircle} tone="green"
+            main={overview ? t('{v1} نتيجة', {v1: overview.labDone}) : '…'}
+            sub={overview ? t('{v1} طلب معتمد', {v1: overview.labApproved}) : ''}
             to="/lab-requests"
           />
           <OverviewCard
-            label="تقارير أشعة جاهزة" icon={FileText} tone="blue"
-            main={overview ? `${overview.radReports} تقرير` : '…'}
-            sub={overview ? `${overview.radRejected} طلب مرفوض` : ''}
+            label={t('تقارير أشعة جاهزة')} icon={FileText} tone="blue"
+            main={overview ? t('{v1} تقرير', {v1: overview.radReports}) : '…'}
+            sub={overview ? t('{v1} طلب مرفوض', {v1: overview.radRejected}) : ''}
             to="/radiology"
           />
         </div>
       </section>
 
-      <PatientHubSection title="الطلبات" subtitle="اطّلع على الطلبات الواردة — القوائم تشمل كل الطلبات على المنصة">
+      <PatientHubSection title={t('الطلبات')} subtitle={t('اطّلع على الطلبات الواردة — القوائم تشمل كل الطلبات على المنصة')}>
         {services.map((s) => <PatientHubCard key={s.to} {...s} />)}
       </PatientHubSection>
 
-      <PatientHubSection title="الدليل والخدمات" subtitle="ظهور مستشفاك وخدمات عامة">
+      <PatientHubSection title={t('الدليل والخدمات')} subtitle={t('ظهور مستشفاك وخدمات عامة')}>
         {directoryServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
       </PatientHubSection>
 
       <ProviderAccreditation user={user} status={user.profile?.status || null} />
 
       {openWindow === 'lab' && (
-        <FloatingWindow title="طلبات التحاليل" icon={TestTube2} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/lab-requests" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات التحاليل ←</Link>}>
-          <p className="text-sm text-gray-600">يوجد <span className="font-bold text-gray-900">{overview?.labPending ?? '—'}</span> طلب تحليل بانتظار المراجعة، و<span className="font-bold text-gray-900">{overview?.labDone ?? '—'}</span> نتيجة مكتملة.</p>
-          <p className="mt-2 text-xs text-gray-400">هذه القائمة تشمل جميع الطلبات على المنصة؛ لا يوجد بعد عرض مخصص لطلبات مستشفاك فقط، ولا تملك المستشفى اعتماد الطلبات أو رفضها.</p>
+        <FloatingWindow title={t('طلبات التحاليل')} icon={TestTube2} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/lab-requests" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة طلبات التحاليل ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('يوجد')} <span className="font-bold text-gray-900">{overview?.labPending ?? '—'}</span> {t('طلب تحليل بانتظار المراجعة، و')}<span className="font-bold text-gray-900">{overview?.labDone ?? '—'}</span> {t('نتيجة مكتملة.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('هذه القائمة تشمل جميع الطلبات على المنصة؛ لا يوجد بعد عرض مخصص لطلبات مستشفاك فقط، ولا تملك المستشفى اعتماد الطلبات أو رفضها.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'radiology' && (
-        <FloatingWindow title="طلبات الأشعة" icon={Languages} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/radiology" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات الأشعة ←</Link>}>
-          <p className="text-sm text-gray-600">يوجد <span className="font-bold text-gray-900">{overview?.radPending ?? '—'}</span> طلب أشعة بانتظار المعالجة، و<span className="font-bold text-gray-900">{overview?.radReports ?? '—'}</span> تقرير جاهز.</p>
-          <p className="mt-2 text-xs text-gray-400">هذه القائمة تشمل جميع الطلبات على المنصة؛ لا يوجد بعد عرض مخصص لطلبات مستشفاك فقط.</p>
+        <FloatingWindow title={t('طلبات الأشعة')} icon={Languages} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/radiology" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة طلبات الأشعة ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('يوجد')} <span className="font-bold text-gray-900">{overview?.radPending ?? '—'}</span> {t('طلب أشعة بانتظار المعالجة، و')}<span className="font-bold text-gray-900">{overview?.radReports ?? '—'}</span> {t('تقرير جاهز.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('هذه القائمة تشمل جميع الطلبات على المنصة؛ لا يوجد بعد عرض مخصص لطلبات مستشفاك فقط.')}</p>
         </FloatingWindow>
       )}
     </div>
@@ -900,6 +914,7 @@ function HospitalHub({ user, token }) {
 // بلا بطاقة /medications (رابط ميت: يتطلب صف Patient)،
 // بلا بطاقة مواعيد (المسار لا يقبل الصيدلية أصلاً).
 function PharmacyHub({ user, token }) {
+  const { t } = useLanguage()
   const [overview, setOverview] = useState(null)
   const [openWindow, setOpenWindow] = useState(null) // 'prescriptions' | 'orders'
   useEffect(() => {
@@ -928,63 +943,63 @@ function PharmacyHub({ user, token }) {
 
   const name = user.profile?.legal_name || user.profile?.first_name || user.email
   const services = [
-    { label: 'الوصفات الطبية', desc: 'الوصفات المرسلة إليك — اعرضها واصرفها', icon: ClipboardList, color: 'purple', to: '/prescriptions' },
-    { label: 'طلبات الأدوية', desc: 'طلبات الأدوية — تأكيد وإرسال مندوب وصرف', icon: Pill, color: 'green', to: '/medication-orders' },
-    { label: 'دليل الصيدليات', desc: 'اعرض موقع صيدليتك في الدليل العام', icon: MapPin, color: 'teal', to: '/pharmacies' },
-    { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
+    { label: t('الوصفات الطبية'), desc: t('الوصفات المرسلة إليك — اعرضها واصرفها'), icon: ClipboardList, color: 'purple', to: '/prescriptions' },
+    { label: t('طلبات الأدوية'), desc: t('طلبات الأدوية — تأكيد وإرسال مندوب وصرف'), icon: Pill, color: 'green', to: '/medication-orders' },
+    { label: t('دليل الصيدليات'), desc: t('اعرض موقع صيدليتك في الدليل العام'), icon: MapPin, color: 'teal', to: '/pharmacies' },
+    { label: t('إعدادات الحساب'), desc: t('بياناتك الشخصية وكلمة المرور'), icon: User, color: 'purple', to: '/account-settings' },
   ]
 
   return (
     <div className="space-y-8">
-      <HubHero role="pharmacy" name={name} subtitle="صرف الوصفات وإدارة طلبات الأدوية" />
+      <HubHero role="pharmacy" name={name} subtitle={t('صرف الوصفات وإدارة طلبات الأدوية')} />
       <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على عملك</h2>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">{t('نظرة عامة على عملك')}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <OverviewCard
-            label="وصفات بانتظار الصرف" icon={ClipboardList} tone="amber"
-            main={overview ? `${overview.rxToDispense} وصفة` : '…'}
-            sub={overview ? `${overview.rxActive} وصفة نشطة` : ''}
+            label={t('وصفات بانتظار الصرف')} icon={ClipboardList} tone="amber"
+            main={overview ? t('{v1} وصفة', {v1: overview.rxToDispense}) : '…'}
+            sub={overview ? t('{v1} وصفة نشطة', {v1: overview.rxActive}) : ''}
             onClick={() => setOpenWindow('prescriptions')}
           />
           <OverviewCard
-            label="وصفات تم صرفها" icon={CheckCircle} tone="green"
-            main={overview ? `${overview.rxDispensed} وصفة` : '…'}
-            sub="وصفات صرفتها من قبل"
+            label={t('وصفات تم صرفها')} icon={CheckCircle} tone="green"
+            main={overview ? t('{v1} وصفة', {v1: overview.rxDispensed}) : '…'}
+            sub={t('وصفات صرفتها من قبل')}
             to="/prescriptions"
           />
           <OverviewCard
-            label="طلبات أدوية قيد الانتظار" icon={Pill} tone="amber"
-            main={overview ? `${overview.ordersPending} طلب` : '…'}
-            sub={overview ? `${overview.ordersConfirmed} مؤكد · ${overview.ordersOutForDelivery} خرج للتوصيل` : ''}
+            label={t('طلبات أدوية قيد الانتظار')} icon={Pill} tone="amber"
+            main={overview ? t('{v1} طلب', {v1: overview.ordersPending}) : '…'}
+            sub={overview ? t('{v1} مؤكد · {v2} خرج للتوصيل', {v1: overview.ordersConfirmed, v2: overview.ordersOutForDelivery}) : ''}
             onClick={() => setOpenWindow('orders')}
           />
           <OverviewCard
-            label="طلبات أدوية تم صرفها" icon={CheckCircle} tone="green"
-            main={overview ? `${overview.ordersDispensed} طلب` : '…'}
-            sub={overview ? `${overview.ordersDelivered} طلب تم توصيله` : ""}
+            label={t('طلبات أدوية تم صرفها')} icon={CheckCircle} tone="green"
+            main={overview ? t('{v1} طلب', {v1: overview.ordersDispensed}) : '…'}
+            sub={overview ? t('{v1} طلب تم توصيله', {v1: overview.ordersDelivered}) : ""}
             to="/medication-orders"
           />
         </div>
       </section>
 
-      <PatientHubSection title="خدمات الصيدلية" subtitle="كل ما يخص الصيدلية في مكان واحد">
+      <PatientHubSection title={t('خدمات الصيدلية')} subtitle={t('كل ما يخص الصيدلية في مكان واحد')}>
         {services.map((s) => <PatientHubCard key={s.to} {...s} />)}
       </PatientHubSection>
 
       <ProviderAccreditation user={user} status={user.profile?.status || null} />
 
       {openWindow === 'prescriptions' && (
-        <FloatingWindow title="الوصفات الطبية" icon={ClipboardList} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/prescriptions" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة الوصفات ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.rxToDispense ?? '—'}</span> وصفة بانتظار الصرف، وصرفت <span className="font-bold text-gray-900">{overview?.rxDispensed ?? '—'}</span> وصفة.</p>
-          <p className="mt-2 text-xs text-gray-400">تظهر هنا فقط الوصفات المرسلة إلى صيدليتك. الصرف متاح من صفحة الوصفات.</p>
+        <FloatingWindow title={t('الوصفات الطبية')} icon={ClipboardList} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/prescriptions" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة الوصفات ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.rxToDispense ?? '—'}</span> {t('وصفة بانتظار الصرف، وصرفت')} <span className="font-bold text-gray-900">{overview?.rxDispensed ?? '—'}</span> {t('وصفة.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('تظهر هنا فقط الوصفات المرسلة إلى صيدليتك. الصرف متاح من صفحة الوصفات.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'orders' && (
-        <FloatingWindow title="طلبات الأدوية" icon={Pill} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/medication-orders" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات الأدوية ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.ordersPending ?? '—'}</span> طلب قيد الانتظار، و<span className="font-bold text-gray-900">{overview?.ordersConfirmed ?? '—'}</span> مؤكد، و<span className="font-bold text-gray-900">{overview?.ordersDispensed ?? '—'}</span> تم صرفه، و<span className="font-bold text-gray-900">{overview?.ordersDelivered ?? '—'}</span> تم توصيله.</p>
-          <p className="mt-2 text-xs text-gray-400">التأكيد وإرسال المندوب والصرف والإلغاء متاحة من صفحة طلبات الأدوية.</p>
+        <FloatingWindow title={t('طلبات الأدوية')} icon={Pill} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/medication-orders" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة طلبات الأدوية ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.ordersPending ?? '—'}</span> {t('طلب قيد الانتظار، و')}<span className="font-bold text-gray-900">{overview?.ordersConfirmed ?? '—'}</span> {t('مؤكد، و')}<span className="font-bold text-gray-900">{overview?.ordersDispensed ?? '—'}</span> {t('تم صرفه، و')}<span className="font-bold text-gray-900">{overview?.ordersDelivered ?? '—'}</span> {t('تم توصيله.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('التأكيد وإرسال المندوب والصرف والإلغاء متاحة من صفحة طلبات الأدوية.')}</p>
         </FloatingWindow>
       )}
     </div>
@@ -998,6 +1013,7 @@ function PharmacyHub({ user, token }) {
 // الرفض والإشعار تعمل.
 // بلا بطاقة مواعيد (403)، بلا بطاقة أشعة (المسار لا يقبل المعمل).
 function LabHub({ user, token }) {
+  const { t } = useLanguage()
   const [overview, setOverview] = useState(null)
   const [openWindow, setOpenWindow] = useState(null) // 'requests'
   useEffect(() => {
@@ -1019,60 +1035,60 @@ function LabHub({ user, token }) {
 
   const name = user.profile?.legal_name || user.profile?.first_name || user.email
   const services = [
-    { label: 'طلبات التحاليل', desc: 'راجع الطلبات وحدد التجهيز والميعاد والتعليمات ثم اعتمدها أو ارفضها، وارفع النتائج بعد الاعتماد', icon: TestTube2, color: 'green', to: '/lab-requests' },
-    { label: 'دليل المعامل', desc: 'اعرض موقع معملك في الدليل العام', icon: MapPin, color: 'cyan', to: '/labs-directory' },
-    { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
+    { label: t('طلبات التحاليل'), desc: t('راجع الطلبات وحدد التجهيز والميعاد والتعليمات ثم اعتمدها أو ارفضها، وارفع النتائج بعد الاعتماد'), icon: TestTube2, color: 'green', to: '/lab-requests' },
+    { label: t('دليل المعامل'), desc: t('اعرض موقع معملك في الدليل العام'), icon: MapPin, color: 'cyan', to: '/labs-directory' },
+    { label: t('إعدادات الحساب'), desc: t('بياناتك الشخصية وكلمة المرور'), icon: User, color: 'purple', to: '/account-settings' },
   ]
 
   return (
     <div className="space-y-8">
-      <HubHero role="lab" name={name} subtitle="تحديد التجهيز والميعاد والتعليمات والاعتماد ورفع النتائج" />
+      <HubHero role="lab" name={name} subtitle={t('تحديد التجهيز والميعاد والتعليمات والاعتماد ورفع النتائج')} />
       <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على الطلبات</h2>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">{t('نظرة عامة على الطلبات')}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <OverviewCard
-            label="طلبات بانتظار الاعتماد" icon={Clock3} tone="amber"
-            main={overview ? `${overview.pending} طلب` : '…'}
-            sub={overview ? `${overview.rejected} طلب مرفوض` : ''}
+            label={t('طلبات بانتظار الاعتماد')} icon={Clock3} tone="amber"
+            main={overview ? t('{v1} طلب', {v1: overview.pending}) : '…'}
+            sub={overview ? t('{v1} طلب مرفوض', {v1: overview.rejected}) : ''}
             onClick={() => setOpenWindow('requests')}
           />
           <OverviewCard
-            label="طلبات معتمدة" icon={CheckCircle} tone="blue"
-            main={overview ? `${overview.approved} طلب` : '…'}
-            sub="بانتظار رفع النتائج"
+            label={t('طلبات معتمدة')} icon={CheckCircle} tone="blue"
+            main={overview ? t('{v1} طلب', {v1: overview.approved}) : '…'}
+            sub={t('بانتظار رفع النتائج')}
             to="/lab-requests"
           />
           <OverviewCard
-            label="نتائج مرفوعة" icon={FileText} tone="purple"
-            main={overview ? `${overview.uploaded} نتيجة` : '…'}
-            sub="بانتظار إشعار المريض"
+            label={t('نتائج مرفوعة')} icon={FileText} tone="purple"
+            main={overview ? t('{v1} نتيجة', {v1: overview.uploaded}) : '…'}
+            sub={t('بانتظار إشعار المريض')}
             to="/lab-requests"
           />
           <OverviewCard
-            label="طلبات مكتملة" icon={CheckCircle} tone="green"
-            main={overview ? `${overview.completed} طلب` : '…'}
-            sub="اكتملت وأُشعر المريض"
+            label={t('طلبات مكتملة')} icon={CheckCircle} tone="green"
+            main={overview ? t('{v1} طلب', {v1: overview.completed}) : '…'}
+            sub={t('اكتملت وأُشعر المريض')}
             to="/lab-requests"
           />
         </div>
       </section>
 
       <div className="rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
-        <span className="font-bold">كيف تعمل الطلبات الآن: </span>
-        عند الاعتماد حدد التجهيز والميعاد والتعليمات لكل فحص من صفحة الطلبات، وبعدها ارفع النتائج لأي طلب معتمد — بما فيها طلبات المرضى والأطباء.
+        <span className="font-bold">{t('كيف تعمل الطلبات الآن:')}{' '}</span>
+        {t('عند الاعتماد حدد التجهيز والميعاد والتعليمات لكل فحص من صفحة الطلبات، وبعدها ارفع النتائج لأي طلب معتمد — بما فيها طلبات المرضى والأطباء.')}
       </div>
 
-      <PatientHubSection title="خدمات المعمل" subtitle="كل ما يخص المعمل في مكان واحد">
+      <PatientHubSection title={t('خدمات المعمل')} subtitle={t('كل ما يخص المعمل في مكان واحد')}>
         {services.map((s) => <PatientHubCard key={s.to} {...s} />)}
       </PatientHubSection>
 
       <ProviderAccreditation user={user} status={user.profile?.status || null} />
 
       {openWindow === 'requests' && (
-        <FloatingWindow title="طلبات التحاليل" icon={TestTube2} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/lab-requests" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات التحاليل ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> طلب بانتظار الاعتماد، و<span className="font-bold text-gray-900">{overview?.approved ?? '—'}</span> معتمداً، و<span className="font-bold text-gray-900">{overview?.uploaded ?? '—'}</span> نتيجة مرفوعة، و<span className="font-bold text-gray-900">{overview?.completed ?? '—'}</span> مكتملاً.</p>
-          <p className="mt-2 text-xs text-gray-400">الاعتماد (مع التجهيز والميعاد والتعليمات) والرفض ورفع النتائج والإشعار متاحة من صفحة طلبات التحاليل. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمعملك فقط.</p>
+        <FloatingWindow title={t('طلبات التحاليل')} icon={TestTube2} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/lab-requests" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة طلبات التحاليل ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> {t('طلب بانتظار الاعتماد، و')}<span className="font-bold text-gray-900">{overview?.approved ?? '—'}</span> {t('معتمداً، و')}<span className="font-bold text-gray-900">{overview?.uploaded ?? '—'}</span> {t('نتيجة مرفوعة، و')}<span className="font-bold text-gray-900">{overview?.completed ?? '—'}</span> {t('مكتملاً.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('الاعتماد (مع التجهيز والميعاد والتعليمات) والرفض ورفع النتائج والإشعار متاحة من صفحة طلبات التحاليل. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمعملك فقط.')}</p>
         </FloatingWindow>
       )}
     </div>
@@ -1086,6 +1102,7 @@ function LabHub({ user, token }) {
 // معتمد (أُصلح قيد الصلاحيات)؛ والرفض والمشاركة تعمل.
 // بلا بطاقة مواعيد (403)، بلا بطاقة تحاليل (المسار لا يقبل المركز).
 function RadiologyHub({ user, token }) {
+  const { t } = useLanguage()
   const [overview, setOverview] = useState(null)
   const [openWindow, setOpenWindow] = useState(null) // 'requests'
   useEffect(() => {
@@ -1107,60 +1124,60 @@ function RadiologyHub({ user, token }) {
 
   const name = user.profile?.legal_name || user.profile?.first_name || user.email
   const services = [
-    { label: 'طلبات الأشعة', desc: 'راجع الطلبات وحدد التجهيز والميعاد والتعليمات ثم اعتمدها أو ارفضها، وارفع الصور والتقارير', icon: Languages, color: 'amber', to: '/radiology' },
-    { label: 'دليل مراكز الأشعة', desc: 'اعرض موقع مركزك في الدليل العام', icon: MapPin, color: 'amber', to: '/radiology-centers' },
-    { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, color: 'purple', to: '/account-settings' },
+    { label: t('طلبات الأشعة'), desc: t('راجع الطلبات وحدد التجهيز والميعاد والتعليمات ثم اعتمدها أو ارفضها، وارفع الصور والتقارير'), icon: Languages, color: 'amber', to: '/radiology' },
+    { label: t('دليل مراكز الأشعة'), desc: t('اعرض موقع مركزك في الدليل العام'), icon: MapPin, color: 'amber', to: '/radiology-centers' },
+    { label: t('إعدادات الحساب'), desc: t('بياناتك الشخصية وكلمة المرور'), icon: User, color: 'purple', to: '/account-settings' },
   ]
 
   return (
     <div className="space-y-8">
-      <HubHero role="radiology_center" name={name} subtitle="تحديد التجهيز والميعاد والتعليمات والاعتماد ورفع الصور والتقارير" />
+      <HubHero role="radiology_center" name={name} subtitle={t('تحديد التجهيز والميعاد والتعليمات والاعتماد ورفع الصور والتقارير')} />
       <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">نظرة عامة على الطلبات</h2>
+        <h2 className="mb-3 text-lg font-bold text-gray-900">{t('نظرة عامة على الطلبات')}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <OverviewCard
-            label="طلبات بانتظار المعالجة" icon={Clock3} tone="amber"
-            main={overview ? `${overview.pending} طلب` : '…'}
-            sub={overview ? `${overview.rejected} طلب مرفوض` : ''}
+            label={t('طلبات بانتظار المعالجة')} icon={Clock3} tone="amber"
+            main={overview ? t('{v1} طلب', {v1: overview.pending}) : '…'}
+            sub={overview ? t('{v1} طلب مرفوض', {v1: overview.rejected}) : ''}
             onClick={() => setOpenWindow('requests')}
           />
           <OverviewCard
-            label="طلبات معتمدة" icon={CheckCircle} tone="blue"
-            main={overview ? `${overview.approved} طلب` : '…'}
-            sub="بانتظار رفع الصور"
+            label={t('طلبات معتمدة')} icon={CheckCircle} tone="blue"
+            main={overview ? t('{v1} طلب', {v1: overview.approved}) : '…'}
+            sub={t('بانتظار رفع الصور')}
             to="/radiology"
           />
           <OverviewCard
-            label="تقارير جاهزة" icon={CheckCircle} tone="purple"
-            main={overview ? `${overview.reports} تقرير` : '…'}
-            sub="تقارير أشعة جاهزة"
+            label={t('تقارير جاهزة')} icon={CheckCircle} tone="purple"
+            main={overview ? t('{v1} تقرير', {v1: overview.reports}) : '…'}
+            sub={t('تقارير أشعة جاهزة')}
             to="/radiology"
           />
           <OverviewCard
-            label="طلبات مرفوضة" icon={XCircle} tone="red"
-            main={overview ? `${overview.rejected} طلب` : '…'}
-            sub="طلبات رفضها المركز"
+            label={t('طلبات مرفوضة')} icon={XCircle} tone="red"
+            main={overview ? t('{v1} طلب', {v1: overview.rejected}) : '…'}
+            sub={t('طلبات رفضها المركز')}
             to="/radiology"
           />
         </div>
       </section>
 
       <div className="rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
-        <span className="font-bold">كيف تعمل الطلبات الآن: </span>
-        عند الاعتماد حدد التجهيز والميعاد والتعليمات لكل فحص من صفحة الطلبات، وبعدها ارفع الصور والتقرير لأي طلب معتمد — بما فيها طلبات المرضى والأطباء.
+        <span className="font-bold">{t('كيف تعمل الطلبات الآن:')}{' '}</span>
+        {t('عند الاعتماد حدد التجهيز والميعاد والتعليمات لكل فحص من صفحة الطلبات، وبعدها ارفع الصور والتقرير لأي طلب معتمد — بما فيها طلبات المرضى والأطباء.')}
       </div>
 
-      <PatientHubSection title="خدمات مركز الأشعة" subtitle="كل ما يخص المركز في مكان واحد">
+      <PatientHubSection title={t('خدمات مركز الأشعة')} subtitle={t('كل ما يخص المركز في مكان واحد')}>
         {services.map((s) => <PatientHubCard key={s.to} {...s} />)}
       </PatientHubSection>
 
       <ProviderAccreditation user={user} status={user.profile?.status || null} />
 
       {openWindow === 'requests' && (
-        <FloatingWindow title="طلبات الأشعة" icon={Languages} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/radiology" className="text-sm font-bold text-blue-600 hover:text-blue-800">فتح صفحة طلبات الأشعة ←</Link>}>
-          <p className="text-sm text-gray-600">لديك <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> طلب بانتظار المعالجة، و<span className="font-bold text-gray-900">{overview?.approved ?? '—'}</span> معتمداً، و<span className="font-bold text-gray-900">{overview?.images ?? '—'}</span> طلب صوره مرفوعة، و<span className="font-bold text-gray-900">{overview?.reports ?? '—'}</span> تقرير جاهز، و<span className="font-bold text-gray-900">{overview?.rejected ?? '—'}</span> مرفوضاً.</p>
-          <p className="mt-2 text-xs text-gray-400">الاعتماد (مع التجهيز والميعاد والتعليمات) والرفض ورفع الصور والتقارير والمشاركة متاحة من صفحة طلبات الأشعة. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمركزك فقط.</p>
+        <FloatingWindow title={t('طلبات الأشعة')} icon={Languages} onClose={() => setOpenWindow(null)}
+          footer={<Link to="/radiology" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة طلبات الأشعة ←')}</Link>}>
+          <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.pending ?? '—'}</span> {t('طلب بانتظار المعالجة، و')}<span className="font-bold text-gray-900">{overview?.approved ?? '—'}</span> {t('معتمداً، و')}<span className="font-bold text-gray-900">{overview?.images ?? '—'}</span> {t('طلب صوره مرفوعة، و')}<span className="font-bold text-gray-900">{overview?.reports ?? '—'}</span> {t('تقرير جاهز، و')}<span className="font-bold text-gray-900">{overview?.rejected ?? '—'}</span> {t('مرفوضاً.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('الاعتماد (مع التجهيز والميعاد والتعليمات) والرفض ورفع الصور والتقارير والمشاركة متاحة من صفحة طلبات الأشعة. القائمة تشمل كل الطلبات على المنصة، وليست مخصصة لمركزك فقط.')}</p>
         </FloatingWindow>
       )}
     </div>
@@ -1168,6 +1185,7 @@ function RadiologyHub({ user, token }) {
 }
 
 export default function DashboardPage() {
+  const { t } = useLanguage()
   const { user, token, isAdmin, roleLabel } = useAuth()
   const role = user?.user_type
   const name = user?.profile?.first_name || user?.profile?.legal_name || user?.email
@@ -1175,8 +1193,8 @@ export default function DashboardPage() {
     <div className="min-h-screen bg-transparent py-5 sm:py-8">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-6 flex flex-col justify-between gap-4 sm:mb-8 md:flex-row md:items-center">
-          <div><p className="text-sm font-semibold text-blue-600">{roleLabel}</p><h1 className="mt-1 text-2xl font-bold text-gray-900 sm:text-3xl">مرحباً، {name}</h1><p className="mt-1 text-gray-500">{roleDescriptions[role] || 'إدارة المنصة والصلاحيات'}</p></div>
-          {isAdmin && <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800"><ShieldCheck className="h-5 w-5" /> صلاحيات الإدارة مفعلة</div>}
+          <div><p className="text-sm font-semibold text-blue-600">{t(roleLabel)}</p><h1 className="mt-1 text-2xl font-bold text-gray-900 sm:text-3xl">{t('مرحباً، {name}', { name })}</h1><p className="mt-1 text-gray-500">{t(roleDescriptions[role] || 'إدارة المنصة والصلاحيات')}</p></div>
+          {isAdmin && <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800"><ShieldCheck className="h-5 w-5" /> {t('صلاحيات الإدارة مفعلة')}</div>}
         </div>
         {role === 'patient' ? <PatientDashboard user={user} />
           : role === 'doctor' ? <DoctorHub user={user} token={token} />

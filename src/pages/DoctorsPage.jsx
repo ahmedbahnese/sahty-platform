@@ -78,8 +78,8 @@ export default function DoctorsPage() {
   // «الأقرب لي»: موقع المتصفح بإذن المستخدم، ثم تصفية بمدينة أقرب منشأة
   // (بيانات الأطباء بلا إحداثيات، فالمدينة هي أقرب تقريب صادق).
   const findNearest = () => {
-    if (!navigator.geolocation) { setNearestMsg('المتصفح لا يدعم تحديد الموقع — اختر المدينة يدويًا'); return }
-    setNearestMsg('جارٍ تحديد موقعك…')
+    if (!navigator.geolocation) { setNearestMsg(t('المتصفح لا يدعم تحديد الموقع — اختر المدينة يدويًا')); return }
+    setNearestMsg(t('جارٍ تحديد موقعك…'))
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
@@ -88,13 +88,13 @@ export default function DoctorsPage() {
           const city = data?.facilities?.[0]?.city
           if (city) {
             setSelectedCity(city)
-            setNearestMsg(`يعرض أطباء ${city} — الأقرب لموقعك`)
+            setNearestMsg(t('يعرض أطباء {city} — الأقرب لموقعك', { city }))
           } else {
-            setNearestMsg('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا')
+            setNearestMsg(t('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا'))
           }
-        } catch { setNearestMsg('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا') }
+        } catch { setNearestMsg(t('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا')) }
       },
-      () => setNearestMsg('رفضت إذن الموقع — اختر المدينة يدويًا من الفلاتر'),
+      () => setNearestMsg(t('رفضت إذن الموقع — اختر المدينة يدويًا من الفلاتر')),
       { enableHighAccuracy: true, timeout: 10000 },
     )
   }
@@ -145,14 +145,14 @@ export default function DoctorsPage() {
   const hasFilters = searchTerm || selectedSpec || selectedCity || telemedicine
 
   return (
-    <div className="min-h-screen bg-gray-50 py-10" dir="rtl">
+    <div className="min-h-screen bg-gray-50 py-10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
         {/* Header */}
         <div className="text-center mb-10">
           <h1 className="text-4xl font-bold text-gray-900 mb-3">{t('أطباؤنا المعتمدون')}</h1>
           <p className="text-lg text-gray-500 max-w-2xl mx-auto">
-            اختر من بين أفضل الأطباء المعتمدين في مختلف التخصصات
+            {t('اختر من بين أفضل الأطباء المعتمدين في مختلف التخصصات')}
           </p>
         </div>
 
@@ -165,8 +165,8 @@ export default function DoctorsPage() {
               <Sparkles className="h-5 w-5 text-white" />
             </div>
             <div className="flex-1">
-              <p className="font-semibold text-gray-900 text-sm">لا تعرف التخصص المطلوب؟</p>
-              <p className="text-xs text-gray-500">اكتب أعراضك وسأساعدك في تحديد التخصص المناسب</p>
+              <p className="font-semibold text-gray-900 text-sm">{t('لا تعرف التخصص المطلوب؟')}</p>
+              <p className="text-xs text-gray-500">{t('اكتب أعراضك وسأساعدك في تحديد التخصص المناسب')}</p>
             </div>
             <ChevronDown className={`h-5 w-5 text-gray-400 transition-transform ${showSymptomBox ? 'rotate-180' : ''}`} />
           </div>
@@ -176,7 +176,7 @@ export default function DoctorsPage() {
                 <textarea
                   value={symptoms}
                   onChange={e => setSymptoms(e.target.value)}
-                  placeholder="مثال: أشعر بألم في الصدر وضيق في التنفس..."
+                  placeholder={t('مثال: أشعر بألم في الصدر وضيق في التنفس...')}
                   rows={2}
                   className="flex-1 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-blue-400 bg-white resize-none"
                   style={{ direction: 'rtl' }}
@@ -184,7 +184,7 @@ export default function DoctorsPage() {
                 <button onClick={handleSymptomAnalyze} disabled={!symptoms.trim()}
                   className="px-5 py-2 rounded-xl text-white text-sm font-medium disabled:opacity-40"
                   style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
-                  تحليل
+                  {t('تحليل')}
                 </button>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -192,7 +192,7 @@ export default function DoctorsPage() {
                   <button key={s}
                     onClick={() => { setSymptoms(s); setTimeout(handleSymptomAnalyze, 0) }}
                     className="text-xs bg-white border border-blue-200 text-blue-700 px-3 py-1.5 rounded-full hover:bg-blue-50 transition-colors">
-                    {s}
+                    {t(s)}
                   </button>
                 ))}
               </div>
@@ -200,7 +200,7 @@ export default function DoctorsPage() {
                 <div className="mt-3 flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3">
                   <span className="w-2 h-2 bg-green-500 rounded-full flex-shrink-0" />
                   <p className="text-sm text-green-800 flex-1">
-                    يُنصح بمراجعة: <strong>{detectedSpec}</strong>
+                    {t('يُنصح بمراجعة:')} <strong>{t(detectedSpec)}</strong>
                   </p>
                   <button onClick={() => { setDetectedSpec(null); setSymptoms('') }}
                     className="text-gray-400 hover:text-gray-600"><X className="h-4 w-4" /></button>
@@ -228,14 +228,14 @@ export default function DoctorsPage() {
               onChange={e => { setSelectedSpec(e.target.value); setDetectedSpec(null) }}
               className="border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400 bg-white"
               style={{ direction: 'rtl' }}>
-              <option value="">جميع التخصصات</option>
-              {SPECIALIZATIONS.map((s, i) => <option key={i} value={s.name}>{s.name}</option>)}
+              <option value="">{t('جميع التخصصات')}</option>
+              {SPECIALIZATIONS.map((s, i) => <option key={i} value={s.name}>{t(s.name)}</option>)}
             </select>
             <select value={selectedCity} onChange={e => setSelectedCity(e.target.value)}
               className="border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400 bg-white"
               style={{ direction: 'rtl' }}>
-              <option value="">جميع المدن</option>
-              {CITIES.map((c, i) => <option key={i} value={c}>{c}</option>)}
+              <option value="">{t('جميع المدن')}</option>
+              {CITIES.map((c, i) => <option key={i} value={c}>{t(c)}</option>)}
             </select>
             <button
               onClick={() => setTelemedicine(t => !t)}
@@ -246,20 +246,20 @@ export default function DoctorsPage() {
               }`}
               style={telemedicine ? { background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' } : {}}>
               <Video className="h-4 w-4" />
-              عيادة افتراضية
+              {t('عيادة افتراضية')}
             </button>
           </div>
           {hasFilters && (
             <div className="mt-3 flex items-center gap-2 flex-wrap">
-              <span className="text-xs text-gray-500">الفلاتر:</span>
+              <span className="text-xs text-gray-500">{t('الفلاتر:')}</span>
               {selectedSpec && (
                 <span className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1 rounded-full">
-                  {selectedSpec}<button onClick={() => { setSelectedSpec(''); setDetectedSpec(null) }}><X className="h-3 w-3" /></button>
+                  {t(selectedSpec)}<button onClick={() => { setSelectedSpec(''); setDetectedSpec(null) }}><X className="h-3 w-3" /></button>
                 </span>
               )}
               {selectedCity && (
                 <span className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1 rounded-full">
-                  {selectedCity}<button onClick={() => setSelectedCity('')}><X className="h-3 w-3" /></button>
+                  {t(selectedCity)}<button onClick={() => setSelectedCity('')}><X className="h-3 w-3" /></button>
                 </span>
               )}
               {searchTerm && (
@@ -267,14 +267,14 @@ export default function DoctorsPage() {
                   "{searchTerm}"<button onClick={() => setSearchTerm('')}><X className="h-3 w-3" /></button>
                 </span>
               )}
-              <button onClick={clearAll} className="text-xs text-gray-400 hover:text-red-500 transition-colors">مسح الكل</button>
+              <button onClick={clearAll} className="text-xs text-gray-400 hover:text-red-500 transition-colors">{t('مسح الكل')}</button>
             </div>
           )}
         </div>
 
         {/* Specialization chips */}
         <div className="mb-6">
-          <h3 className="text-sm font-semibold text-gray-700 mb-3">التخصصات الشائعة</h3>
+          <h3 className="text-sm font-semibold text-gray-700 mb-3">{t('التخصصات الشائعة')}</h3>
           <div className="grid grid-cols-4 md:grid-cols-8 gap-2">
             {SPECIALIZATIONS.map((spec, i) => {
               const Icon = spec.icon
@@ -287,7 +287,7 @@ export default function DoctorsPage() {
                       : 'border-gray-200 bg-white hover:border-blue-200 hover:bg-blue-50/50 text-gray-600'
                   }`}>
                   <Icon className="h-5 w-5 mb-1.5" />
-                  <span className="text-xs font-medium leading-tight">{spec.name}</span>
+                  <span className="text-xs font-medium leading-tight">{t(spec.name)}</span>
                 </button>
               )
             })}
@@ -297,7 +297,7 @@ export default function DoctorsPage() {
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <button onClick={findNearest}
             className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-100">
-            <MapPin className="h-4 w-4" /> الأقرب لي
+            <MapPin className="h-4 w-4" /> {t('الأقرب لي')}
           </button>
           {nearestMsg && <span className="text-xs text-gray-500">{nearestMsg}</span>}
         </div>
@@ -305,20 +305,20 @@ export default function DoctorsPage() {
         {/* Results count */}
         <div className="flex items-center justify-between mb-4">
           <p className="text-sm text-gray-500">
-            {loading ? 'جارٍ البحث...' : apiError ? '' : `${total} طبيب متاح`}
+            {loading ? t('جارٍ البحث...') : apiError ? '' : t('{total} طبيب متاح', { total })}
           </p>
           {total > PER_PAGE && !loading && (
             <div className="flex items-center gap-2 text-sm">
               <button disabled={page === 1}
                 onClick={() => setPage(p => p - 1)}
                 className="px-3 py-1 rounded-lg border border-gray-200 disabled:opacity-40 hover:bg-gray-50">
-                السابق
+                {t('السابق')}
               </button>
               <span className="text-gray-500">{page} / {Math.ceil(total / PER_PAGE)}</span>
               <button disabled={page >= Math.ceil(total / PER_PAGE)}
                 onClick={() => setPage(p => p + 1)}
                 className="px-3 py-1 rounded-lg border border-gray-200 disabled:opacity-40 hover:bg-gray-50">
-                التالي
+                {t('التالي')}
               </button>
             </div>
           )}
@@ -332,24 +332,24 @@ export default function DoctorsPage() {
         ) : apiError ? (
           <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
             <Stethoscope className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500 font-medium">لا يوجد أطباء مسجلون بعد</p>
-            <p className="text-gray-400 text-sm mt-1">سيظهر الأطباء هنا بعد تسجيلهم وتوثيقهم</p>
+            <p className="text-gray-500 font-medium">{t('لا يوجد أطباء مسجلون بعد')}</p>
+            <p className="text-gray-400 text-sm mt-1">{t('سيظهر الأطباء هنا بعد تسجيلهم وتوثيقهم')}</p>
           </div>
         ) : doctors.length === 0 ? (
           <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
             <Stethoscope className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500 font-medium">لا توجد أطباء بهذه المعايير</p>
-            <p className="mt-2 text-sm text-gray-400">جرّب تخصصًا موجودًا فعلًا في الدليل:</p>
+            <p className="text-gray-500 font-medium">{t('لا توجد أطباء بهذه المعايير')}</p>
+            <p className="mt-2 text-sm text-gray-400">{t('جرّب تخصصًا موجودًا فعلًا في الدليل:')}</p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
               {['قلب', 'أطفال', 'عيون', 'عظام', 'جلدية', 'باطنة'].map(spec => (
                 <button key={spec} onClick={() => { clearAll(); setSelectedSpec(spec) }}
                   className="rounded-full bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100">
-                  {spec}
+                  {t(spec)}
                 </button>
               ))}
             </div>
             <button onClick={clearAll} className="mt-4 block mx-auto text-sm text-blue-600 hover:underline">
-              عرض جميع الأطباء
+              {t('عرض جميع الأطباء')}
             </button>
           </div>
         ) : (
@@ -366,6 +366,7 @@ export default function DoctorsPage() {
 }
 
 function DoctorCard({ doctor, onClick }) {
+  const { t } = useLanguage()
   const stars = Array.from({ length: 5 }, (_, i) => i < Math.round(doctor.rating || 0))
   return (
     <div className="bg-white rounded-2xl border border-gray-100 hover:border-blue-200 hover:shadow-lg transition-all duration-300 overflow-hidden cursor-pointer"
@@ -374,12 +375,12 @@ function DoctorCard({ doctor, onClick }) {
         <div className="flex items-start gap-4 mb-4">
           <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold flex-shrink-0"
             style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
-            {doctor.first_name?.charAt(0) || 'د'}
+            {doctor.first_name?.charAt(0) || t('د')}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h3 className="font-bold text-gray-900 text-base truncate">
-                د. {doctor.first_name} {doctor.last_name}
+                {t('د.')} {doctor.first_name} {doctor.last_name}
               </h3>
               {doctor.is_verified && (
                 <CheckCircle className="h-4 w-4 text-green-500 flex-shrink-0" />
@@ -402,7 +403,7 @@ function DoctorCard({ doctor, onClick }) {
           {doctor.years_of_experience && (
             <div className="flex items-center gap-2 text-xs text-gray-500">
               <Clock className="h-3.5 w-3.5 text-gray-400" />
-              <span>خبرة {doctor.years_of_experience} سنة</span>
+              <span>{t('خبرة {years} سنة', { years: doctor.years_of_experience })}</span>
             </div>
           )}
           {(doctor.clinic_name || doctor.clinic_address) && (
@@ -426,7 +427,7 @@ function DoctorCard({ doctor, onClick }) {
           {doctor.available_for_telemedicine && (
             <div className="flex items-center gap-1.5 text-xs text-blue-600">
               <Video className="h-3.5 w-3.5" />
-              <span>عيادة افتراضية متاحة</span>
+              <span>{t('عيادة افتراضية متاحة')}</span>
             </div>
           )}
         </div>
@@ -436,21 +437,21 @@ function DoctorCard({ doctor, onClick }) {
             {doctor.consultation_fee ? (
               <>
                 <span className="text-lg font-bold text-gray-900">{doctor.consultation_fee}</span>
-                <span className="text-xs text-gray-400 mr-1">ج.م</span>
+                <span className="text-xs text-gray-400 mr-1">{t('ج.م')}</span>
               </>
             ) : (
-              <span className="text-sm text-gray-400">السعر عند الحجز</span>
+              <span className="text-sm text-gray-400">{t('السعر عند الحجز')}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
             {doctor.phone && (
               <>
-                <a href={`tel:${doctor.phone}`} aria-label="اتصال بالعيادة" title="اتصال"
+                <a href={`tel:${doctor.phone}`} aria-label={t('اتصال بالعيادة')} title={t('اتصال')}
                   className="rounded-xl border border-gray-200 p-2 text-blue-700 hover:bg-blue-50">
                   <Phone className="h-4 w-4" />
                 </a>
                 <a href={`https://wa.me/${String(doctor.phone).replace(/\D/g, '').replace(/^0/, '20')}`}
-                  target="_blank" rel="noopener noreferrer" aria-label="واتساب العيادة" title="واتساب"
+                  target="_blank" rel="noopener noreferrer" aria-label={t('واتساب العيادة')} title={t('واتساب')}
                   className="rounded-xl border border-gray-200 p-2 text-emerald-700 hover:bg-emerald-50">
                   <MessageCircle className="h-4 w-4" />
                 </a>
@@ -458,7 +459,7 @@ function DoctorCard({ doctor, onClick }) {
             )}
             {(doctor.clinic_address || doctor.clinic_name) && (
               <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(doctor.clinic_address || doctor.clinic_name)}`}
-                target="_blank" rel="noopener noreferrer" aria-label="الاتجاهات للعيادة" title="الاتجاهات"
+                target="_blank" rel="noopener noreferrer" aria-label={t('الاتجاهات للعيادة')} title={t('الاتجاهات')}
                 className="rounded-xl border border-gray-200 p-2 text-gray-600 hover:bg-gray-50">
                 <Navigation className="h-4 w-4" />
               </a>
@@ -468,7 +469,7 @@ function DoctorCard({ doctor, onClick }) {
               style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}
               onClick={onClick}>
               <Calendar className="h-4 w-4 inline ml-1.5" />
-              {doctor.availability_days?.length > 0 ? 'احجز موعداً' : 'تواصل مع العيادة'}
+              {doctor.availability_days?.length > 0 ? t('احجز موعداً') : t('تواصل مع العيادة')}
             </button>
           </div>
         </div>

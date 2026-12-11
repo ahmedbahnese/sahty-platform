@@ -86,10 +86,11 @@ const BORDER_SELECTED = {
 
 // ── حقول مشتركة لجميع الأنواع ────────────────────────────────────────────────
 function CommonAuthFields({ data, onChange }) {
+  const { t } = useLanguage()
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div>
-        <Label htmlFor="email">البريد الإلكتروني *</Label>
+        <Label htmlFor="email">{t('البريد الإلكتروني *')}</Label>
         <div className="relative mt-1">
           <Input id="email" name="email" type="email" required
             value={data.email} onChange={onChange} placeholder="name@example.com" />
@@ -97,7 +98,7 @@ function CommonAuthFields({ data, onChange }) {
         </div>
       </div>
       <div>
-        <Label htmlFor="phone">رقم الهاتف *</Label>
+        <Label htmlFor="phone">{t('رقم الهاتف *')}</Label>
         <div className="relative mt-1">
           <Input id="phone" name="phone" required
             value={data.phone} onChange={onChange} placeholder="01xxxxxxxxx" />
@@ -105,18 +106,18 @@ function CommonAuthFields({ data, onChange }) {
         </div>
       </div>
       <div>
-        <Label htmlFor="password">كلمة المرور *</Label>
+        <Label htmlFor="password">{t('كلمة المرور *')}</Label>
         <div className="relative mt-1">
           <Input id="password" name="password" type="password" required
-            value={data.password} onChange={onChange} placeholder="8 أحرف على الأقل" />
+            value={data.password} onChange={onChange} placeholder={t('8 أحرف على الأقل')} />
           <Lock className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
         </div>
       </div>
       <div>
-        <Label htmlFor="confirmPassword">تأكيد كلمة المرور *</Label>
+        <Label htmlFor="confirmPassword">{t('تأكيد كلمة المرور *')}</Label>
         <div className="relative mt-1">
           <Input id="confirmPassword" name="confirmPassword" type="password" required
-            value={data.confirmPassword} onChange={onChange} placeholder="أعد كتابة كلمة المرور" />
+            value={data.confirmPassword} onChange={onChange} placeholder={t('أعد كتابة كلمة المرور')} />
           <Lock className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
         </div>
       </div>
@@ -126,40 +127,41 @@ function CommonAuthFields({ data, onChange }) {
 
 // ── نموذج المريض ─────────────────────────────────────────────────────────────
 function PatientForm({ data, onChange }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <Label htmlFor="first_name">الاسم الأول *</Label>
+          <Label htmlFor="first_name">{t('الاسم الأول *')}</Label>
           <Input id="first_name" name="first_name" required className="mt-1"
-            value={data.first_name} onChange={onChange} placeholder="الاسم الأول" />
+            value={data.first_name} onChange={onChange} placeholder={t('الاسم الأول')} />
         </div>
         <div>
-          <Label htmlFor="last_name">الاسم الأخير *</Label>
+          <Label htmlFor="last_name">{t('الاسم الأخير *')}</Label>
           <Input id="last_name" name="last_name" required className="mt-1"
-            value={data.last_name} onChange={onChange} placeholder="الاسم الأخير" />
+            value={data.last_name} onChange={onChange} placeholder={t('الاسم الأخير')} />
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
       <div className="grid gap-4 rounded-xl bg-gray-50 p-4 md:grid-cols-3">
         <div>
-          <Label htmlFor="date_of_birth">تاريخ الميلاد</Label>
+          <Label htmlFor="date_of_birth">{t('تاريخ الميلاد')}</Label>
           <Input id="date_of_birth" name="date_of_birth" type="date" className="mt-1"
             value={data.date_of_birth} onChange={onChange} />
         </div>
         <div>
-          <Label htmlFor="gender">النوع</Label>
+          <Label htmlFor="gender">{t('النوع')}</Label>
           <select id="gender" name="gender" value={data.gender} onChange={onChange}
             className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm">
-            <option value="">اختر</option>
-            <option value="male">ذكر</option>
-            <option value="female">أنثى</option>
+            <option value="">{t('اختر')}</option>
+            <option value="male">{t('ذكر')}</option>
+            <option value="female">{t('أنثى')}</option>
           </select>
         </div>
         <div>
-          <Label htmlFor="national_id">الرقم القومي</Label>
+          <Label htmlFor="national_id">{t('الرقم القومي')}</Label>
           <Input id="national_id" name="national_id" className="mt-1"
-            value={data.national_id} onChange={onChange} placeholder="14 رقماً" />
+            value={data.national_id} onChange={onChange} placeholder={t('14 رقماً')} />
         </div>
       </div>
     </div>
@@ -168,55 +170,56 @@ function PatientForm({ data, onChange }) {
 
 // ── نموذج الطبيب ─────────────────────────────────────────────────────────────
 function DoctorForm({ data, onChange }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <Label htmlFor="first_name">الاسم الأول *</Label>
+          <Label htmlFor="first_name">{t('الاسم الأول *')}</Label>
           <Input id="first_name" name="first_name" required className="mt-1"
-            value={data.first_name} onChange={onChange} placeholder="الاسم الأول" />
+            value={data.first_name} onChange={onChange} placeholder={t('الاسم الأول')} />
         </div>
         <div>
-          <Label htmlFor="last_name">الاسم الأخير *</Label>
+          <Label htmlFor="last_name">{t('الاسم الأخير *')}</Label>
           <Input id="last_name" name="last_name" required className="mt-1"
-            value={data.last_name} onChange={onChange} placeholder="الاسم الأخير" />
+            value={data.last_name} onChange={onChange} placeholder={t('الاسم الأخير')} />
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
       <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-5 space-y-4">
         <h3 className="flex items-center gap-2 font-semibold text-indigo-900">
-          <Stethoscope className="h-4 w-4" /> بيانات الترخيص المهني
+          <Stethoscope className="h-4 w-4" /> {t('بيانات الترخيص المهني')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <Label htmlFor="doc_national_id">رقم الهوية الوطنية *</Label>
+            <Label htmlFor="doc_national_id">{t('رقم الهوية الوطنية *')}</Label>
             <Input id="doc_national_id" name="doc_national_id" required className="mt-1"
-              value={data.doc_national_id} onChange={onChange} placeholder="رقم الهوية" />
+              value={data.doc_national_id} onChange={onChange} placeholder={t('رقم الهوية')} />
           </div>
           <div>
-            <Label htmlFor="license_number">رقم ترخيص مزاولة المهنة *</Label>
+            <Label htmlFor="license_number">{t('رقم ترخيص مزاولة المهنة *')}</Label>
             <Input id="license_number" name="license_number" required className="mt-1"
-              value={data.license_number} onChange={onChange} placeholder="رقم الترخيص" />
+              value={data.license_number} onChange={onChange} placeholder={t('رقم الترخيص')} />
           </div>
           <div>
-            <Label htmlFor="syndicate_number">رقم السجل النقابي *</Label>
+            <Label htmlFor="syndicate_number">{t('رقم السجل النقابي *')}</Label>
             <Input id="syndicate_number" name="syndicate_number" required className="mt-1"
-              value={data.syndicate_number} onChange={onChange} placeholder="رقم النقابة" />
+              value={data.syndicate_number} onChange={onChange} placeholder={t('رقم النقابة')} />
           </div>
           <div>
-            <Label htmlFor="specialization">التخصص *</Label>
+            <Label htmlFor="specialization">{t('التخصص *')}</Label>
             <Input id="specialization" name="specialization" required className="mt-1"
-              value={data.specialization} onChange={onChange} placeholder="مثال: طب الأطفال" />
+              value={data.specialization} onChange={onChange} placeholder={t('مثال: طب الأطفال')} />
           </div>
           <div>
-            <Label htmlFor="city">المحافظة *</Label>
+            <Label htmlFor="city">{t('المحافظة *')}</Label>
             <Input id="city" name="city" required className="mt-1"
-              value={data.city} onChange={onChange} placeholder="القاهرة، الجيزة..." />
+              value={data.city} onChange={onChange} placeholder={t('القاهرة، الجيزة...')} />
           </div>
           <div>
-            <Label htmlFor="address">عنوان العيادة *</Label>
+            <Label htmlFor="address">{t('عنوان العيادة *')}</Label>
             <Input id="address" name="address" required className="mt-1"
-              value={data.address} onChange={onChange} placeholder="الشارع والمنطقة" />
+              value={data.address} onChange={onChange} placeholder={t('الشارع والمنطقة')} />
           </div>
         </div>
       </div>
@@ -226,45 +229,46 @@ function DoctorForm({ data, onChange }) {
 
 // ── نموذج الصيدلية ───────────────────────────────────────────────────────────
 function PharmacyForm({ data, onChange }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <Label htmlFor="first_name">اسم الصيدلاني المسؤول *</Label>
+          <Label htmlFor="first_name">{t('اسم الصيدلاني المسؤول *')}</Label>
           <Input id="first_name" name="first_name" required className="mt-1"
-            value={data.first_name} onChange={onChange} placeholder="الاسم الأول" />
+            value={data.first_name} onChange={onChange} placeholder={t('الاسم الأول')} />
         </div>
         <div>
-          <Label htmlFor="last_name">الاسم الأخير *</Label>
+          <Label htmlFor="last_name">{t('الاسم الأخير *')}</Label>
           <Input id="last_name" name="last_name" required className="mt-1"
-            value={data.last_name} onChange={onChange} placeholder="الاسم الأخير" />
+            value={data.last_name} onChange={onChange} placeholder={t('الاسم الأخير')} />
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
       <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-5 space-y-4">
         <h3 className="flex items-center gap-2 font-semibold text-emerald-900">
-          <Pill className="h-4 w-4" /> بيانات الصيدلية
+          <Pill className="h-4 w-4" /> {t('بيانات الصيدلية')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2">
-            <Label htmlFor="legal_name">اسم الصيدلية *</Label>
+            <Label htmlFor="legal_name">{t('اسم الصيدلية *')}</Label>
             <Input id="legal_name" name="legal_name" required className="mt-1"
-              value={data.legal_name} onChange={onChange} placeholder="الاسم الرسمي للصيدلية" />
+              value={data.legal_name} onChange={onChange} placeholder={t('الاسم الرسمي للصيدلية')} />
           </div>
           <div>
-            <Label htmlFor="license_number">رقم الترخيص *</Label>
+            <Label htmlFor="license_number">{t('رقم الترخيص *')}</Label>
             <Input id="license_number" name="license_number" required className="mt-1"
-              value={data.license_number} onChange={onChange} placeholder="رقم ترخيص الصيدلية" />
+              value={data.license_number} onChange={onChange} placeholder={t('رقم ترخيص الصيدلية')} />
           </div>
           <div>
-            <Label htmlFor="city">المحافظة / المدينة *</Label>
+            <Label htmlFor="city">{t('المحافظة / المدينة *')}</Label>
             <Input id="city" name="city" required className="mt-1"
-              value={data.city} onChange={onChange} placeholder="المدينة" />
+              value={data.city} onChange={onChange} placeholder={t('المدينة')} />
           </div>
           <div className="md:col-span-2">
-            <Label htmlFor="address">عنوان الصيدلية *</Label>
+            <Label htmlFor="address">{t('عنوان الصيدلية *')}</Label>
             <Input id="address" name="address" required className="mt-1"
-              value={data.address} onChange={onChange} placeholder="الشارع والمنطقة والمبنى" />
+              value={data.address} onChange={onChange} placeholder={t('الشارع والمنطقة والمبنى')} />
           </div>
         </div>
       </div>
@@ -274,45 +278,46 @@ function PharmacyForm({ data, onChange }) {
 
 // ── نموذج المعمل ─────────────────────────────────────────────────────────────
 function LabForm({ data, onChange }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <Label htmlFor="first_name">اسم المسؤول / المدير *</Label>
+          <Label htmlFor="first_name">{t('اسم المسؤول / المدير *')}</Label>
           <Input id="first_name" name="first_name" required className="mt-1"
-            value={data.first_name} onChange={onChange} placeholder="الاسم الأول" />
+            value={data.first_name} onChange={onChange} placeholder={t('الاسم الأول')} />
         </div>
         <div>
-          <Label htmlFor="last_name">الاسم الأخير *</Label>
+          <Label htmlFor="last_name">{t('الاسم الأخير *')}</Label>
           <Input id="last_name" name="last_name" required className="mt-1"
-            value={data.last_name} onChange={onChange} placeholder="الاسم الأخير" />
+            value={data.last_name} onChange={onChange} placeholder={t('الاسم الأخير')} />
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
       <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-5 space-y-4">
         <h3 className="flex items-center gap-2 font-semibold text-amber-900">
-          <FlaskConical className="h-4 w-4" /> بيانات المعمل
+          <FlaskConical className="h-4 w-4" /> {t('بيانات المعمل')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2">
-            <Label htmlFor="legal_name">اسم المعمل *</Label>
+            <Label htmlFor="legal_name">{t('اسم المعمل *')}</Label>
             <Input id="legal_name" name="legal_name" required className="mt-1"
-              value={data.legal_name} onChange={onChange} placeholder="الاسم الرسمي للمعمل" />
+              value={data.legal_name} onChange={onChange} placeholder={t('الاسم الرسمي للمعمل')} />
           </div>
           <div>
-            <Label htmlFor="license_number">رقم الترخيص *</Label>
+            <Label htmlFor="license_number">{t('رقم الترخيص *')}</Label>
             <Input id="license_number" name="license_number" required className="mt-1"
-              value={data.license_number} onChange={onChange} placeholder="رقم ترخيص المعمل" />
+              value={data.license_number} onChange={onChange} placeholder={t('رقم ترخيص المعمل')} />
           </div>
           <div>
-            <Label htmlFor="city">المحافظة / المدينة *</Label>
+            <Label htmlFor="city">{t('المحافظة / المدينة *')}</Label>
             <Input id="city" name="city" required className="mt-1"
-              value={data.city} onChange={onChange} placeholder="المدينة" />
+              value={data.city} onChange={onChange} placeholder={t('المدينة')} />
           </div>
           <div className="md:col-span-2">
-            <Label htmlFor="address">العنوان *</Label>
+            <Label htmlFor="address">{t('العنوان *')}</Label>
             <Input id="address" name="address" required className="mt-1"
-              value={data.address} onChange={onChange} placeholder="الشارع والمنطقة" />
+              value={data.address} onChange={onChange} placeholder={t('الشارع والمنطقة')} />
           </div>
         </div>
       </div>
@@ -322,45 +327,46 @@ function LabForm({ data, onChange }) {
 
 // ── نموذج مركز الأشعة ────────────────────────────────────────────────────────
 function RadiologyForm({ data, onChange }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <Label htmlFor="first_name">اسم المسؤول *</Label>
+          <Label htmlFor="first_name">{t('اسم المسؤول *')}</Label>
           <Input id="first_name" name="first_name" required className="mt-1"
-            value={data.first_name} onChange={onChange} placeholder="الاسم الأول" />
+            value={data.first_name} onChange={onChange} placeholder={t('الاسم الأول')} />
         </div>
         <div>
-          <Label htmlFor="last_name">الاسم الأخير *</Label>
+          <Label htmlFor="last_name">{t('الاسم الأخير *')}</Label>
           <Input id="last_name" name="last_name" required className="mt-1"
-            value={data.last_name} onChange={onChange} placeholder="الاسم الأخير" />
+            value={data.last_name} onChange={onChange} placeholder={t('الاسم الأخير')} />
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
       <div className="rounded-xl border border-purple-100 bg-purple-50/50 p-5 space-y-4">
         <h3 className="flex items-center gap-2 font-semibold text-purple-900">
-          <Radio className="h-4 w-4" /> بيانات مركز الأشعة
+          <Radio className="h-4 w-4" /> {t('بيانات مركز الأشعة')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2">
-            <Label htmlFor="legal_name">اسم المركز *</Label>
+            <Label htmlFor="legal_name">{t('اسم المركز *')}</Label>
             <Input id="legal_name" name="legal_name" required className="mt-1"
-              value={data.legal_name} onChange={onChange} placeholder="الاسم الرسمي لمركز الأشعة" />
+              value={data.legal_name} onChange={onChange} placeholder={t('الاسم الرسمي لمركز الأشعة')} />
           </div>
           <div>
-            <Label htmlFor="license_number">رقم الترخيص *</Label>
+            <Label htmlFor="license_number">{t('رقم الترخيص *')}</Label>
             <Input id="license_number" name="license_number" required className="mt-1"
-              value={data.license_number} onChange={onChange} placeholder="رقم الترخيص" />
+              value={data.license_number} onChange={onChange} placeholder={t('رقم الترخيص')} />
           </div>
           <div>
-            <Label htmlFor="city">المحافظة / المدينة *</Label>
+            <Label htmlFor="city">{t('المحافظة / المدينة *')}</Label>
             <Input id="city" name="city" required className="mt-1"
-              value={data.city} onChange={onChange} placeholder="المدينة" />
+              value={data.city} onChange={onChange} placeholder={t('المدينة')} />
           </div>
           <div className="md:col-span-2">
-            <Label htmlFor="address">العنوان *</Label>
+            <Label htmlFor="address">{t('العنوان *')}</Label>
             <Input id="address" name="address" required className="mt-1"
-              value={data.address} onChange={onChange} placeholder="الشارع والمنطقة" />
+              value={data.address} onChange={onChange} placeholder={t('الشارع والمنطقة')} />
           </div>
         </div>
       </div>
@@ -370,45 +376,46 @@ function RadiologyForm({ data, onChange }) {
 
 // ── نموذج المستشفى ───────────────────────────────────────────────────────────
 function HospitalForm({ data, onChange }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <Label htmlFor="first_name">اسم المدير المسؤول *</Label>
+          <Label htmlFor="first_name">{t('اسم المدير المسؤول *')}</Label>
           <Input id="first_name" name="first_name" required className="mt-1"
-            value={data.first_name} onChange={onChange} placeholder="الاسم الأول" />
+            value={data.first_name} onChange={onChange} placeholder={t('الاسم الأول')} />
         </div>
         <div>
-          <Label htmlFor="last_name">الاسم الأخير *</Label>
+          <Label htmlFor="last_name">{t('الاسم الأخير *')}</Label>
           <Input id="last_name" name="last_name" required className="mt-1"
-            value={data.last_name} onChange={onChange} placeholder="الاسم الأخير" />
+            value={data.last_name} onChange={onChange} placeholder={t('الاسم الأخير')} />
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
       <div className="rounded-xl border border-rose-100 bg-rose-50/50 p-5 space-y-4">
         <h3 className="flex items-center gap-2 font-semibold text-rose-900">
-          <Hospital className="h-4 w-4" /> بيانات المستشفى
+          <Hospital className="h-4 w-4" /> {t('بيانات المستشفى')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2">
-            <Label htmlFor="legal_name">اسم المستشفى / المركز الطبي *</Label>
+            <Label htmlFor="legal_name">{t('اسم المستشفى / المركز الطبي *')}</Label>
             <Input id="legal_name" name="legal_name" required className="mt-1"
-              value={data.legal_name} onChange={onChange} placeholder="الاسم الرسمي" />
+              value={data.legal_name} onChange={onChange} placeholder={t('الاسم الرسمي')} />
           </div>
           <div>
-            <Label htmlFor="license_number">رقم الترخيص *</Label>
+            <Label htmlFor="license_number">{t('رقم الترخيص *')}</Label>
             <Input id="license_number" name="license_number" required className="mt-1"
-              value={data.license_number} onChange={onChange} placeholder="رقم الترخيص الصادر من الوزارة" />
+              value={data.license_number} onChange={onChange} placeholder={t('رقم الترخيص الصادر من الوزارة')} />
           </div>
           <div>
-            <Label htmlFor="city">المحافظة / المدينة *</Label>
+            <Label htmlFor="city">{t('المحافظة / المدينة *')}</Label>
             <Input id="city" name="city" required className="mt-1"
-              value={data.city} onChange={onChange} placeholder="المدينة" />
+              value={data.city} onChange={onChange} placeholder={t('المدينة')} />
           </div>
           <div className="md:col-span-2">
-            <Label htmlFor="address">العنوان *</Label>
+            <Label htmlFor="address">{t('العنوان *')}</Label>
             <Input id="address" name="address" required className="mt-1"
-              value={data.address} onChange={onChange} placeholder="الشارع والمنطقة" />
+              value={data.address} onChange={onChange} placeholder={t('الشارع والمنطقة')} />
           </div>
         </div>
       </div>
@@ -417,20 +424,21 @@ function HospitalForm({ data, onChange }) {
 }
 
 function NurseForm({ data, onChange }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
-        <div><Label htmlFor="first_name">الاسم الأول *</Label><Input id="first_name" name="first_name" required className="mt-1" value={data.first_name} onChange={onChange} /></div>
-        <div><Label htmlFor="last_name">الاسم الأخير *</Label><Input id="last_name" name="last_name" required className="mt-1" value={data.last_name} onChange={onChange} /></div>
+        <div><Label htmlFor="first_name">{t('الاسم الأول *')}</Label><Input id="first_name" name="first_name" required className="mt-1" value={data.first_name} onChange={onChange} /></div>
+        <div><Label htmlFor="last_name">{t('الاسم الأخير *')}</Label><Input id="last_name" name="last_name" required className="mt-1" value={data.last_name} onChange={onChange} /></div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
       <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-5 space-y-4">
-        <h3 className="flex items-center gap-2 font-semibold text-teal-900"><BadgeCheck className="h-4 w-4" /> بيانات اعتماد التمريض</h3>
+        <h3 className="flex items-center gap-2 font-semibold text-teal-900"><BadgeCheck className="h-4 w-4" /> {t('بيانات اعتماد التمريض')}</h3>
         <div className="grid gap-4 md:grid-cols-2">
-          <div><Label htmlFor="qualification">المؤهل التمريضي *</Label><Input id="qualification" name="qualification" required className="mt-1" value={data.qualification} onChange={onChange} placeholder="بكالوريوس تمريض / دبلوم" /></div>
-          <div><Label htmlFor="license_number">رقم ترخيص التمريض *</Label><Input id="license_number" name="license_number" required className="mt-1" value={data.license_number} onChange={onChange} /></div>
-          <div><Label htmlFor="doc_national_id">وثيقة الهوية *</Label><Input id="doc_national_id" name="doc_national_id" required className="mt-1" value={data.doc_national_id} onChange={onChange} /></div>
-          <div><Label htmlFor="city">المحافظة / المدينة</Label><Input id="city" name="city" className="mt-1" value={data.city} onChange={onChange} /></div>
+          <div><Label htmlFor="qualification">{t('المؤهل التمريضي *')}</Label><Input id="qualification" name="qualification" required className="mt-1" value={data.qualification} onChange={onChange} placeholder={t('بكالوريوس تمريض / دبلوم')} /></div>
+          <div><Label htmlFor="license_number">{t('رقم ترخيص التمريض *')}</Label><Input id="license_number" name="license_number" required className="mt-1" value={data.license_number} onChange={onChange} /></div>
+          <div><Label htmlFor="doc_national_id">{t('وثيقة الهوية *')}</Label><Input id="doc_national_id" name="doc_national_id" required className="mt-1" value={data.doc_national_id} onChange={onChange} /></div>
+          <div><Label htmlFor="city">{t('المحافظة / المدينة')}</Label><Input id="city" name="city" className="mt-1" value={data.city} onChange={onChange} /></div>
         </div>
       </div>
     </div>
@@ -487,15 +495,15 @@ export default function RegisterPage() {
     e.preventDefault()
     setError('')
     if (formData.password.length < 8) {
-      const message = 'كلمة المرور يجب أن تكون 8 أحرف على الأقل'
+      const message = t('كلمة المرور يجب أن تكون 8 أحرف على الأقل')
       setError(message)
-      notifications.error(message, 'تعذر إنشاء الحساب')
+      notifications.error(t(message), t('تعذر إنشاء الحساب'))
       return
     }
     if (formData.password !== formData.confirmPassword) {
-      const message = 'كلمات المرور غير متطابقة'
+      const message = t('كلمات المرور غير متطابقة')
       setError(message)
-      notifications.error(message, 'تعذر إنشاء الحساب')
+      notifications.error(t(message), t('تعذر إنشاء الحساب'))
       return
     }
 
@@ -545,17 +553,17 @@ export default function RegisterPage() {
     setLoading(false)
 
     if (!result.success) {
-      const message = result.message || 'راجع البيانات المطلوبة وحاول مرة أخرى.'
+      const message = result.message || t('راجع البيانات المطلوبة وحاول مرة أخرى.')
       setError(message)
-      notifications.error(message, 'تعذر إنشاء الحساب')
+      notifications.error(t(message), t('تعذر إنشاء الحساب'))
       return
     }
 
     notifications.success(
       PROFESSIONAL_TYPES.has(selectedRole)
-        ? 'تم إرسال طلبك للمراجعة، وسيظهر الحساب بعد اعتماد الإدارة الطبية.'
-        : 'تم إنشاء حسابك بنجاح. جارٍ فتح لوحة التحكم.',
-      PROFESSIONAL_TYPES.has(selectedRole) ? 'تم إرسال طلب الاعتماد' : 'تم إنشاء الحساب',
+        ? t('تم إرسال طلبك للمراجعة، وسيظهر الحساب بعد اعتماد الإدارة الطبية.')
+        : t('تم إنشاء حسابك بنجاح. جارٍ فتح لوحة التحكم.'),
+      PROFESSIONAL_TYPES.has(selectedRole) ? t('تم إرسال طلب الاعتماد') : t('تم إنشاء الحساب'),
     )
     if (PROFESSIONAL_TYPES.has(selectedRole)) {
       navigate('/pending')
@@ -570,14 +578,14 @@ export default function RegisterPage() {
   // ── الخطوة 1: اختيار نوع الحساب ─────────────────────────────────────────
   if (step === 1) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-12" dir="rtl">
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-12">
         <div className="mx-auto max-w-4xl">
           <div className="mb-10 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-blue-100">
               <Heart className="h-8 w-8 text-blue-600" />
             </div>
-            <h1 className="text-3xl font-bold text-gray-900">إنشاء حساب جديد</h1>
-            <p className="mt-2 text-gray-600">اختر نوع حسابك للبدء</p>
+            <h1 className="text-3xl font-bold text-gray-900">{t('إنشاء حساب جديد')}</h1>
+            <p className="mt-2 text-gray-600">{t('اختر نوع حسابك للبدء')}</p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -592,10 +600,10 @@ export default function RegisterPage() {
                   <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl ${ICON_COLORS[role.color]}`}>
                     <Icon className="h-6 w-6" />
                   </div>
-                  <h3 className="font-bold text-gray-900">{role.label}</h3>
-                  <p className="mt-1 text-sm text-gray-500">{role.desc}</p>
+                  <h3 className="font-bold text-gray-900">{t(role.label)}</h3>
+                  <p className="mt-1 text-sm text-gray-500">{t(role.desc)}</p>
                   <div className="mt-4 flex items-center text-sm font-semibold text-blue-600">
-                    <span>ابدأ التسجيل</span>
+                    <span>{t('ابدأ التسجيل')}</span>
                     <ChevronLeft className="mr-1 h-4 w-4 transition-transform group-hover:-translate-x-1" />
                   </div>
                 </button>
@@ -604,8 +612,8 @@ export default function RegisterPage() {
           </div>
 
           <p className="mt-8 text-center text-gray-600">
-            لديك حساب بالفعل؟{' '}
-            <Link to="/login" className="font-semibold text-blue-600 hover:underline">تسجيل الدخول</Link>
+            {t('لديك حساب بالفعل؟')}{' '}
+            <Link to="/login" className="font-semibold text-blue-600 hover:underline">{t('تسجيل الدخول')}</Link>
           </p>
         </div>
       </div>
@@ -614,13 +622,13 @@ export default function RegisterPage() {
 
   // ── الخطوة 2: ملء بيانات التسجيل ────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-12" dir="rtl">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-12">
       <div className="mx-auto max-w-3xl rounded-2xl bg-white p-8 shadow-xl">
         {/* رأس الصفحة */}
         <div className="mb-8 flex items-center gap-4">
           <button onClick={() => setStep(1)}
             className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
-            <ChevronRight className="h-4 w-4" /> تغيير نوع الحساب
+            <ChevronRight className="h-4 w-4" /> {t('تغيير نوع الحساب')}
           </button>
           <div className="flex items-center gap-2">
             {roleInfo && (
@@ -628,42 +636,42 @@ export default function RegisterPage() {
                 <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${ICON_COLORS[roleInfo.color]}`}>
                   <roleInfo.icon className="h-4 w-4" />
                 </div>
-                <span className="font-semibold text-gray-900">{roleInfo.label}</span>
+                <span className="font-semibold text-gray-900">{t(roleInfo.label)}</span>
               </>
             )}
           </div>
         </div>
 
         <h1 className="mb-2 text-2xl font-bold text-gray-900">
-          {selectedRole === 'patient' ? 'بيانات التسجيل' : 'طلب اعتماد حساب مهني'}
+          {selectedRole === 'patient' ? t('بيانات التسجيل') : t('طلب اعتماد حساب مهني')}
         </h1>
         {PROFESSIONAL_TYPES.has(selectedRole) && (
           <p className="mb-6 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 border border-amber-200">
-            ⏳ سيتم مراجعة بياناتك من الإدارة الطبية قبل تفعيل الحساب. لا يمكن تسجيل الدخول حتى يتم الاعتماد.
+            {t('⏳ سيتم مراجعة بياناتك من الإدارة الطبية قبل تفعيل الحساب. لا يمكن تسجيل الدخول حتى يتم الاعتماد.')}
           </p>
         )}
 
-        <p className="sr-only" aria-live="assertive">{error || success}</p>
+        <p className="sr-only" aria-live="assertive">{t(error || success)}</p>
 
         <form onSubmit={handleSubmit} className="space-y-6">
           {FormComponent && <FormComponent data={formData} onChange={handleChange} />}
 
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input type="checkbox" required className="h-4 w-4 rounded border-gray-300 text-blue-600" />
-            أوافق على شروط الاستخدام وسياسة الخصوصية
+            {t('أوافق على شروط الاستخدام وسياسة الخصوصية')}
           </label>
 
           <Button type="submit" className="w-full" disabled={loading}>
             {loading
-              ? 'جاري إرسال الطلب...'
-              : selectedRole === 'patient' ? 'إنشاء الحساب' : 'إرسال طلب الاعتماد'
+              ? t('جاري إرسال الطلب...')
+              : selectedRole === 'patient' ? t('إنشاء الحساب') : t('إرسال طلب الاعتماد')
             }
           </Button>
         </form>
 
         <p className="mt-6 text-center text-gray-600">
-          لديك حساب بالفعل؟{' '}
-          <Link to="/login" className="font-semibold text-blue-600 hover:underline">تسجيل الدخول</Link>
+          {t('لديك حساب بالفعل؟')}{' '}
+          <Link to="/login" className="font-semibold text-blue-600 hover:underline">{t('تسجيل الدخول')}</Link>
         </p>
       </div>
     </div>

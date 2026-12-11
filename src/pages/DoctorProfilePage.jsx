@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import {
   Star, MapPin, Clock, Calendar, Phone, Award, CheckCircle,
   Video, Stethoscope, ChevronLeft, ChevronRight, User, X, MessageCircle, Navigation,
@@ -10,6 +11,7 @@ import {
 const DAYS_AR = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد']
 
 export default function DoctorProfilePage() {
+  const { t, lang } = useLanguage()
   const { id } = useParams()
   const navigate = useNavigate()
   const { isAuthenticated, token } = useAuth()
@@ -140,12 +142,13 @@ export default function DoctorProfilePage() {
   const availableDates = Object.keys(slotsByDate)
   const visibleSlots = slotsByDate[selectedDate] || []
 
+  const locale = lang === 'en' ? 'en-GB' : 'ar-EG'
   const formatDate = (iso) => {
     const d = new Date(iso)
-    return d.toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+    return d.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   }
 
-  const formatDateShort = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('ar-EG', {
+  const formatDateShort = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(locale, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -161,9 +164,9 @@ export default function DoctorProfilePage() {
     <div className="min-h-screen flex items-center justify-center">
       <div className="text-center">
         <AlertCircle className="h-12 w-12 text-red-400 mx-auto mb-3" />
-        <p className="text-gray-600">{error}</p>
+        <p className="text-gray-600">{t(error)}</p>
         <button onClick={() => navigate('/doctors')} className="mt-4 text-blue-600 hover:underline">
-          العودة لقائمة الأطباء
+          {t('العودة لقائمة الأطباء')}
         </button>
       </div>
     </div>
@@ -174,14 +177,14 @@ export default function DoctorProfilePage() {
   const stars = Array.from({ length: 5 }, (_, i) => i < Math.round(doctor.rating || 0))
 
   return (
-    <div className="min-h-screen bg-gray-50" dir="rtl">
+    <div className="min-h-screen bg-gray-50">
       <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
 
         {/* Back */}
         <button onClick={() => navigate('/doctors')}
           className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 transition-colors">
           <ChevronRight className="h-4 w-4" />
-          العودة للأطباء
+          {t('العودة للأطباء')}
         </button>
 
         {/* Doctor Card */}
@@ -197,15 +200,15 @@ export default function DoctorProfilePage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h1 className="text-xl font-bold text-gray-900">د. {doctor.first_name} {doctor.last_name}</h1>
+                    <h1 className="text-xl font-bold text-gray-900">{t('د.')} {doctor.first_name} {doctor.last_name}</h1>
                     {doctor.is_verified && (
                       <span className="flex items-center gap-1 px-2 py-0.5 bg-green-50 text-green-700 text-xs rounded-full font-medium">
-                        <CheckCircle className="h-3 w-3" /> موثق
+                        <CheckCircle className="h-3 w-3" /> {t('موثق')}
                       </span>
                     )}
                     {doctor.available_for_telemedicine && (
                       <span className="flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-700 text-xs rounded-full">
-                        <Video className="h-3 w-3" /> عيادة افتراضية
+                        <Video className="h-3 w-3" /> {t('عيادة افتراضية')}
                       </span>
                     )}
                   </div>
@@ -217,8 +220,8 @@ export default function DoctorProfilePage() {
                 {/* Fee */}
                 {doctor.consultation_fee && (
                   <div className="text-right">
-                    <p className="text-2xl font-bold text-gray-900">{doctor.consultation_fee} ج.م</p>
-                    <p className="text-xs text-gray-400">رسوم الكشف</p>
+                    <p className="text-2xl font-bold text-gray-900">{doctor.consultation_fee} {t('ج.م')}</p>
+                    <p className="text-xs text-gray-400">{t('رسوم الكشف')}</p>
                   </div>
                 )}
               </div>
@@ -228,7 +231,7 @@ export default function DoctorProfilePage() {
                 {doctor.years_of_experience && (
                   <span className="flex items-center gap-1.5">
                     <Award className="h-4 w-4 text-yellow-500" />
-                    {doctor.years_of_experience} سنة خبرة
+                    {t('{years} سنة خبرة', { years: doctor.years_of_experience })}
                   </span>
                 )}
                 {doctor.clinic_name && (
@@ -252,7 +255,7 @@ export default function DoctorProfilePage() {
                 {doctor.consultation_duration && (
                   <span className="flex items-center gap-1.5">
                     <Clock className="h-4 w-4 text-purple-400" />
-                    {doctor.consultation_duration} دقيقة
+                    {t('{duration} دقيقة', { duration: doctor.consultation_duration })}
                   </span>
                 )}
               </div>
@@ -265,9 +268,9 @@ export default function DoctorProfilePage() {
                   ))}
                 </div>
                 <span className="text-sm font-semibold text-gray-700">{(doctor.rating || 0).toFixed(1)}</span>
-                <span className="text-sm text-gray-400">({doctor.total_reviews || 0} تقييم)</span>
+                <span className="text-sm text-gray-400">{t('({count} تقييم)', { count: doctor.total_reviews || 0 })}</span>
                 {doctor.appointments_count > 0 && (
-                  <span className="text-sm text-gray-400">• {doctor.appointments_count} حالة منجزة</span>
+                  <span className="text-sm text-gray-400">{t('• {count} حالة منجزة', { count: doctor.appointments_count })}</span>
                 )}
               </div>
 
@@ -277,12 +280,12 @@ export default function DoctorProfilePage() {
                     <>
                       <a href={`tel:${doctor.phone}`}
                         className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700">
-                        <Phone className="h-4 w-4" /> اتصال بالعيادة
+                        <Phone className="h-4 w-4" /> {t('اتصال بالعيادة')}
                       </a>
                       <a href={`https://wa.me/${String(doctor.phone).replace(/\D/g, '').replace(/^0/, '20')}`}
                         target="_blank" rel="noopener noreferrer"
                         className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700">
-                        <MessageCircle className="h-4 w-4" /> واتساب
+                        <MessageCircle className="h-4 w-4" /> {t('واتساب')}
                       </a>
                     </>
                   )}
@@ -290,7 +293,7 @@ export default function DoctorProfilePage() {
                     <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(doctor.clinic_address || doctor.clinic_name)}`}
                       target="_blank" rel="noopener noreferrer"
                       className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50">
-                      <Navigation className="h-4 w-4" /> الاتجاهات
+                      <Navigation className="h-4 w-4" /> {t('الاتجاهات')}
                     </a>
                   )}
                 </div>
@@ -307,20 +310,20 @@ export default function DoctorProfilePage() {
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                   <Calendar className="h-5 w-5 text-blue-500" />
-                  احجز في 3 خطوات
+                  {t('احجز في 3 خطوات')}
                 </h2>
                 <select
                   value={slotDays}
                   onChange={e => setSlotDays(Number(e.target.value))}
                   className="text-sm border border-gray-200 rounded-lg px-2 py-1 text-gray-700 focus:outline-none"
                 >
-                  <option value={7}>أسبوع</option>
-                  <option value={14}>أسبوعان</option>
-                  <option value={30}>شهر</option>
+                  <option value={7}>{t('أسبوع')}</option>
+                  <option value={14}>{t('أسبوعان')}</option>
+                  <option value={30}>{t('شهر')}</option>
                 </select>
               </div>
 
-              <ol className="mb-5 flex items-center gap-2 text-xs font-bold sm:text-sm" aria-label="خطوات الحجز">
+              <ol className="mb-5 flex items-center gap-2 text-xs font-bold sm:text-sm" aria-label={t('خطوات الحجز')}>
                 {['اختر اليوم', 'اختر الوقت', 'أكّد الحجز'].map((label, i) => {
                   const step = (bookingOpen || selectedSlot) ? 3 : selectedDate ? 2 : 1
                   const active = step === i + 1
@@ -330,7 +333,7 @@ export default function DoctorProfilePage() {
                       <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${active ? 'bg-white text-blue-700' : done ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}`}>
                         {done ? '✓' : i + 1}
                       </span>
-                      {label}
+                      {t(label)}
                     </li>
                   )
                 })}
@@ -343,11 +346,11 @@ export default function DoctorProfilePage() {
               ) : Object.keys(slotsByDate).length === 0 ? (
                 <div className="text-center py-10 text-gray-400">
                   <Calendar className="h-10 w-10 opacity-30 mx-auto mb-2" />
-                  <p className="text-sm">لا توجد أوقات متاحة خلال هذه الفترة</p>
+                  <p className="text-sm">{t('لا توجد أوقات متاحة خلال هذه الفترة')}</p>
                 </div>
               ) : (
                 <div className="space-y-5">
-                  <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label="اختر تاريخ الموعد">
+                  <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label={t('اختر تاريخ الموعد')}>
                     {availableDates.map(date => (
                       <button
                         key={date}
@@ -374,7 +377,7 @@ export default function DoctorProfilePage() {
                           type="button"
                           disabled={!slot.available}
                           onClick={() => { setSelectedSlot(slot); setBookingOpen(true) }}
-                          aria-label={`${slot.time}${slot.available ? '' : ' غير متاح'}`}
+                          aria-label={slot.available ? slot.time : t('{time} غير متاح', { time: slot.time })}
                           className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-all ${
                             !slot.available
                               ? 'cursor-not-allowed border-slate-100 bg-slate-100 text-slate-400 line-through'
@@ -391,8 +394,8 @@ export default function DoctorProfilePage() {
                       ))}
                     </div>
                     <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">
-                      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> متاح للحجز</span>
-                      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-slate-300" /> محجوز</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> {t('متاح للحجز')}</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-slate-300" /> {t('محجوز')}</span>
                     </div>
                   </div>
                 </div>
@@ -402,7 +405,7 @@ export default function DoctorProfilePage() {
             {/* Reviews */}
             {doctor.reviews?.length > 0 && (
               <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                <h2 className="text-base font-bold text-gray-900 mb-4">آراء المرضى</h2>
+                <h2 className="text-base font-bold text-gray-900 mb-4">{t('آراء المرضى')}</h2>
                 <div className="space-y-4">
                   {doctor.reviews.map(r => (
                     <div key={r.id} className="border-b border-gray-50 pb-4 last:border-0 last:pb-0">
@@ -414,7 +417,7 @@ export default function DoctorProfilePage() {
                         </div>
                         <span className="text-xs font-medium text-gray-700">{r.patient_name}</span>
                         <span className="text-xs text-gray-400 mr-auto">
-                          {r.created_at ? new Date(r.created_at).toLocaleDateString('ar-EG') : ''}
+                          {r.created_at ? new Date(r.created_at).toLocaleDateString(locale) : ''}
                         </span>
                       </div>
                       {r.review && <p className="text-sm text-gray-600 leading-relaxed">{r.review}</p>}
@@ -432,7 +435,7 @@ export default function DoctorProfilePage() {
               <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
                 <h3 className="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
                   <Clock className="h-4 w-4 text-blue-500" />
-                  أوقات العمل
+                  {t('أوقات العمل')}
                 </h3>
                 <div className="space-y-2">
                   {doctor.availability.map((a, i) => (
@@ -449,9 +452,9 @@ export default function DoctorProfilePage() {
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               {!(doctor.availability?.length > 0) ? (
                 <>
-                  <h3 className="text-sm font-bold text-gray-900 mb-3">تواصل مع العيادة</h3>
+                  <h3 className="text-sm font-bold text-gray-900 mb-3">{t('تواصل مع العيادة')}</h3>
                   <p className="text-sm text-gray-500">
-                    هذا الطبيب مدرج في الدليل — الحجز عبر الإنترنت غير متاح له. للحجز اتصل بالعيادة مباشرة.
+                    {t('هذا الطبيب مدرج في الدليل — الحجز عبر الإنترنت غير متاح له. للحجز اتصل بالعيادة مباشرة.')}
                   </p>
                   {doctor.phone && (
                     <a href={`tel:${doctor.phone}`} className="mt-4 flex items-center justify-center gap-2 w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white hover:bg-blue-700" dir="ltr">
@@ -468,42 +471,42 @@ export default function DoctorProfilePage() {
                 </>
               ) : (
                 <>
-                  <h3 className="text-sm font-bold text-gray-900 mb-3">حجز موعد</h3>
+                  <h3 className="text-sm font-bold text-gray-900 mb-3">{t('حجز موعد')}</h3>
                   {confirmedConsultation ? (
                     <div className="text-center py-3">
                       <CheckCircle className="h-10 w-10 text-blue-500 mx-auto mb-2" />
-                      <p className="text-sm font-semibold text-blue-700">تم إرسال طلب الاستشارة عن بُعد!</p>
+                      <p className="text-sm font-semibold text-blue-700">{t('تم إرسال طلب الاستشارة عن بُعد!')}</p>
                       <div className="mt-3 rounded-xl bg-blue-50 p-3 text-right text-xs text-blue-800">
-                        <p className="font-bold">د. {doctor.first_name} {doctor.last_name}</p>
-                        <p className="mt-1">{formatDate(confirmedConsultation.scheduled_at)} — {new Date(confirmedConsultation.scheduled_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</p>
-                        <p className="mt-1">الحالة: بانتظار تأكيد الطبيب — ستصلك غرفة الفيديو بعد التأكيد</p>
+                        <p className="font-bold">{t('د.')} {doctor.first_name} {doctor.last_name}</p>
+                        <p className="mt-1">{formatDate(confirmedConsultation.scheduled_at)} — {new Date(confirmedConsultation.scheduled_at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</p>
+                        <p className="mt-1">{t('الحالة: بانتظار تأكيد الطبيب — ستصلك غرفة الفيديو بعد التأكيد')}</p>
                       </div>
                       <button onClick={() => navigate('/consultations')}
                         className="mt-3 w-full py-2 text-sm text-blue-600 border border-blue-200 rounded-xl hover:bg-blue-50 transition-colors">
-                        عرض استشاراتي
+                        {t('عرض استشاراتي')}
                       </button>
                     </div>
                   ) : bookingSuccess ? (
                 <div className="text-center py-3">
                       <CheckCircle className="h-10 w-10 text-green-500 mx-auto mb-2" />
-                      <p className="text-sm font-semibold text-green-700">تم الحجز بنجاح!</p>
+                      <p className="text-sm font-semibold text-green-700">{t('تم الحجز بنجاح!')}</p>
                       {confirmedAppointment && (
                         <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-right text-xs text-emerald-800">
-                          <p className="font-bold">د. {doctor.first_name} {doctor.last_name}</p>
+                          <p className="font-bold">{t('د.')} {doctor.first_name} {doctor.last_name}</p>
                           <p className="mt-1">{doctor.specialization}</p>
-                          <p className="mt-1">{formatDate(confirmedAppointment.appointment_date)} — {new Date(confirmedAppointment.appointment_date).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</p>
-                          <p className="mt-1">الحالة: بانتظار تأكيد الطبيب</p>
+                          <p className="mt-1">{formatDate(confirmedAppointment.appointment_date)} — {new Date(confirmedAppointment.appointment_date).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</p>
+                          <p className="mt-1">{t('الحالة: بانتظار تأكيد الطبيب')}</p>
                         </div>
                       )}
-                      <p className="text-xs text-gray-500 mt-2">تم إرسال إشعار إلى الطبيب</p>
+                      <p className="text-xs text-gray-500 mt-2">{t('تم إرسال إشعار إلى الطبيب')}</p>
                       <button onClick={() => navigate('/appointments')}
                         className="mt-3 w-full py-2 text-sm text-blue-600 border border-blue-200 rounded-xl hover:bg-blue-50 transition-colors">
-                        عرض مواعيدي
+                        {t('عرض مواعيدي')}
                       </button>
                     </div>
                   ) : (
                     <p className="text-sm text-gray-500">
-                      اختر وقتاً من التقويم لبدء الحجز
+                      {t('اختر وقتاً من التقويم لبدء الحجز')}
                     </p>
                   )}
                 </>
@@ -516,40 +519,40 @@ export default function DoctorProfilePage() {
       {/* Booking Modal */}
       {bookingOpen && selectedSlot && !bookingSuccess && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" dir="rtl">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
             <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <h3 className="font-bold text-gray-900">تأكيد الحجز</h3>
+              <h3 className="font-bold text-gray-900">{t('تأكيد الحجز')}</h3>
               <button onClick={() => setBookingOpen(false)} className="p-1 text-gray-400 hover:text-gray-600">
                 <X className="h-5 w-5" />
               </button>
             </div>
             <div className="px-6 py-5 space-y-4">
               <div className="p-3 rounded-xl bg-blue-50 text-sm text-blue-800">
-                <p className="font-semibold">د. {doctor.first_name} {doctor.last_name}</p>
+                <p className="font-semibold">{t('د.')} {doctor.first_name} {doctor.last_name}</p>
                 <p className="mt-0.5">{formatDate(selectedSlot.date)} — {selectedSlot.time}</p>
                 {doctor.consultation_fee && (
-                  <p className="mt-0.5">رسوم الكشف: {doctor.consultation_fee} ج.م</p>
+                  <p className="mt-0.5">{t('رسوم الكشف: {fee} ج.م', { fee: doctor.consultation_fee })}</p>
                 )}
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">نوع الزيارة</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('نوع الزيارة')}</label>
                 <select
                   value={bookingForm.appointment_type}
                   onChange={e => setBookingForm(f => ({ ...f, appointment_type: e.target.value }))}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
                 >
-                  <option value="in_person">حضوري</option>
-                  {doctor.available_for_telemedicine && <option value="telemedicine">عبر الإنترنت</option>}
-                  <option value="home_visit">زيارة منزلية</option>
+                  <option value="in_person">{t('حضوري')}</option>
+                  {doctor.available_for_telemedicine && <option value="telemedicine">{t('عبر الإنترنت')}</option>}
+                  <option value="home_visit">{t('زيارة منزلية')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">سبب الزيارة</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('سبب الزيارة')}</label>
                 <input
                   type="text"
-                  placeholder="مثال: فحص دوري، متابعة علاج..."
+                  placeholder={t('مثال: فحص دوري، متابعة علاج...')}
                   value={bookingForm.reason}
                   onChange={e => setBookingForm(f => ({ ...f, reason: e.target.value }))}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
@@ -557,10 +560,10 @@ export default function DoctorProfilePage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">الأعراض (اختياري)</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('الأعراض (اختياري)')}</label>
                 <textarea
                   rows={2}
-                  placeholder="صف الأعراض التي تعاني منها..."
+                  placeholder={t('صف الأعراض التي تعاني منها...')}
                   value={bookingForm.symptoms}
                   onChange={e => setBookingForm(f => ({ ...f, symptoms: e.target.value }))}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300 resize-none"
@@ -569,13 +572,13 @@ export default function DoctorProfilePage() {
 
               {error && (
                 <p className="text-sm text-red-600 flex items-center gap-1.5">
-                  <AlertCircle className="h-4 w-4" /> {error}
+                  <AlertCircle className="h-4 w-4" /> {t(error)}
                 </p>
               )}
 
               {!isAuthenticated && (
                 <p className="text-sm text-amber-700 bg-amber-50 rounded-xl p-3">
-                  يجب تسجيل الدخول أولاً لحجز موعد
+                  {t('يجب تسجيل الدخول أولاً لحجز موعد')}
                 </p>
               )}
             </div>
@@ -584,7 +587,7 @@ export default function DoctorProfilePage() {
                 onClick={() => setBookingOpen(false)}
                 className="flex-1 py-2.5 text-sm font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
               >
-                إلغاء
+                {t('إلغاء')}
               </button>
               <button
                 onClick={isAuthenticated ? handleBook : () => navigate('/login')}
@@ -593,7 +596,7 @@ export default function DoctorProfilePage() {
                 style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}
               >
                 {bookingLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Calendar className="h-4 w-4" />}
-                {bookingForm.appointment_type === 'telemedicine' ? 'تأكيد طلب الاستشارة' : (isAuthenticated ? 'تأكيد الحجز' : 'تسجيل الدخول للحجز')}
+                {bookingForm.appointment_type === 'telemedicine' ? t('تأكيد طلب الاستشارة') : (isAuthenticated ? t('تأكيد الحجز') : t('تسجيل الدخول للحجز'))}
               </button>
             </div>
           </div>

@@ -234,10 +234,10 @@ export default function ServicesPage() {
         {/* الرأس */}
         <div className="text-center mb-12">
           <h1 className="text-4xl font-bold text-gray-900 mb-4">
-            خدماتنا الطبية
+            {t('خدماتنا الطبية')}
           </h1>
           <p className="text-xl text-gray-600 max-w-3xl mx-auto">
-            نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية
+            {t('نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية')}
           </p>
         </div>
 
@@ -257,7 +257,7 @@ export default function ServicesPage() {
                   }`}
                 >
                   <IconComponent className="h-5 w-5 ml-2" />
-                  <span className="font-medium">{category.name}</span>
+                  <span className="font-medium">{t(category.name)}</span>
                 </button>
               )
             })}
@@ -267,7 +267,7 @@ export default function ServicesPage() {
         {/* عدد الخدمات */}
         <div className="mb-6">
           <p className="text-gray-600 text-center">
-            {filteredServices.length} خدمة متاحة
+            {t('{count} خدمة متاحة', { count: filteredServices.length })}
           </p>
         </div>
 
@@ -285,7 +285,7 @@ export default function ServicesPage() {
                     </div>
                     {service.popular && (
                       <span className="bg-green-100 text-green-800 text-xs font-medium px-2 py-1 rounded-full">
-                        الأكثر طلباً
+                        {t('الأكثر طلباً')}
                       </span>
                     )}
                     {service.comingSoon && (
@@ -296,10 +296,10 @@ export default function ServicesPage() {
                   </div>
 
                   <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                    {service.title}
+                    {t(service.title)}
                   </h3>
                   <p className="text-gray-600 text-sm leading-relaxed mb-4">
-                    {service.description}
+                    {t(service.description)}
                   </p>
 
                   {/* الميزات */}
@@ -307,7 +307,7 @@ export default function ServicesPage() {
                     {service.features.map((feature, index) => (
                       <div key={index} className="flex items-center text-sm text-gray-600">
                         <CheckCircle className="h-4 w-4 text-green-500 ml-2 flex-shrink-0" />
-                        <span>{feature}</span>
+                        <span>{t(feature)}</span>
                       </div>
                     ))}
                   </div>
@@ -316,10 +316,12 @@ export default function ServicesPage() {
                   <div className="flex items-center justify-between text-sm text-gray-600 mb-6">
                     <div className="flex items-center">
                       <Clock className="h-4 w-4 ml-1" />
-                      <span>{service.duration}</span>
+                      <span>{t(service.duration)}</span>
                     </div>
                     <div className="font-semibold text-blue-600">
-                      {service.price}
+                      {service.price.includes('جنيه')
+                        ? service.price.replace(/^من /, `${t('من')} `).replace('جنيه', t('جنيه')).replace('يوم', t('يوم'))
+                        : t(service.price)}
                     </div>
                   </div>
                 </div>
@@ -331,9 +333,9 @@ export default function ServicesPage() {
                     disabled={service.comingSoon}
                     className="w-full flex items-center justify-center"
                   >
-                    {service.comingSoon ? 'ستتوفر قريباً' : (
+                    {service.comingSoon ? t('ستتوفر قريباً') : (
                       <>
-                        طلب الخدمة
+                        {t('طلب الخدمة')}
                         <ArrowRight className="h-4 w-4 mr-2" />
                       </>
                     )}
@@ -348,10 +350,10 @@ export default function ServicesPage() {
         <div className="mt-16 bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
           <div className="text-center mb-8">
             <h2 className="text-3xl font-bold text-gray-900 mb-4">
-              لماذا تختار خدماتنا؟
+              {t('لماذا تختار خدماتنا؟')}
             </h2>
             <p className="text-gray-600 max-w-2xl mx-auto">
-              نحن ملتزمون بتقديم أعلى مستويات الرعاية الصحية باستخدام أحدث التقنيات
+              {t('نحن ملتزمون بتقديم أعلى مستويات الرعاية الصحية باستخدام أحدث التقنيات')}
             </p>
           </div>
 
@@ -361,10 +363,10 @@ export default function ServicesPage() {
                 <Shield className="h-8 w-8 text-blue-600" />
               </div>
               <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                أمان وخصوصية
+                {t('أمان وخصوصية')}
               </h3>
               <p className="text-gray-600">
-                بياناتك الطبية محمية بأعلى معايير الأمان والخصوصية
+                {t('بياناتك الطبية محمية بأعلى معايير الأمان والخصوصية')}
               </p>
             </div>
 
@@ -373,10 +375,10 @@ export default function ServicesPage() {
                 <Stethoscope className="h-8 w-8 text-green-600" />
               </div>
               <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                أطباء معتمدون
+                {t('أطباء معتمدون')}
               </h3>
               <p className="text-gray-600">
-                جميع أطبائنا معتمدون ومرخصون من الجهات المختصة
+                {t('جميع أطبائنا معتمدون ومرخصون من الجهات المختصة')}
               </p>
             </div>
 
@@ -385,10 +387,10 @@ export default function ServicesPage() {
                 <Clock className="h-8 w-8 text-purple-600" />
               </div>
               <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                متاح 24/7
+                {t('متاح 24/7')}
               </h3>
               <p className="text-gray-600">
-                خدماتنا متاحة على مدار الساعة لضمان حصولك على الرعاية عند الحاجة
+                {t('خدماتنا متاحة على مدار الساعة لضمان حصولك على الرعاية عند الحاجة')}
               </p>
             </div>
           </div>
@@ -397,17 +399,17 @@ export default function ServicesPage() {
         {/* دعوة للعمل */}
         <div className="mt-12 bg-gradient-to-r from-blue-600 to-blue-800 text-white p-8 rounded-xl text-center">
           <h3 className="text-2xl font-bold mb-4">
-            هل تحتاج مساعدة في اختيار الخدمة المناسبة؟
+            {t('هل تحتاج مساعدة في اختيار الخدمة المناسبة؟')}
           </h3>
           <p className="text-blue-100 mb-6">
-            تواصل مع فريق الدعم الطبي للحصول على استشارة مجانية
+            {t('تواصل مع فريق الدعم الطبي للحصول على استشارة مجانية')}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Button className="bg-white text-blue-600 hover:bg-gray-100">
-              تواصل معنا
+              {t('تواصل معنا')}
             </Button>
             <Button variant="outline" className="border-white text-white hover:bg-white hover:text-blue-600">
-              دليل الخدمات
+              {t('دليل الخدمات')}
             </Button>
           </div>
         </div>

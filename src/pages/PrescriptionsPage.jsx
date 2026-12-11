@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -21,17 +22,19 @@ const DRUG_FORMS = ['أقراص', 'كبسولات', 'شراب', 'حقن', 'كر�
 const FREQUENCIES = ['مرة يومياً', 'مرتان يومياً', 'ثلاث مرات يومياً', 'كل 8 ساعات', 'كل 6 ساعات', 'عند الحاجة', 'أسبوعياً']
 
 function StatusBadge({ status }) {
+  const { t } = useLanguage()
   const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.active
   const Icon = cfg.icon
   return (
     <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${cfg.color}`}>
       <Icon className="w-3 h-3" />
-      {cfg.label}
+      {t(cfg.label)}
     </span>
   )
 }
 
 function PrescriptionCard({ rx, onAction, userType }) {
+  const { t } = useLanguage()
   const [expanded, setExpanded] = useState(false)
 
   return (
@@ -44,11 +47,11 @@ function PrescriptionCard({ rx, onAction, userType }) {
             </div>
             <div>
               {userType === 'patient' ? (
-                <p className="font-semibold text-gray-900">{rx.doctor?.name || 'طبيب'}</p>
+                <p className="font-semibold text-gray-900">{rx.doctor?.name || t('طبيب')}</p>
               ) : userType === 'doctor' ? (
-                <p className="font-semibold text-gray-900">{rx.patient?.name || 'مريض'}</p>
+                <p className="font-semibold text-gray-900">{rx.patient?.name || t('مريض')}</p>
               ) : (
-                <p className="font-semibold text-gray-900">وصفة #{rx.id}</p>
+                <p className="font-semibold text-gray-900">{t('وصفة #{id}', { id: rx.id })}</p>
               )}
               <p className="text-sm text-gray-500">
                 {userType === 'patient' ? rx.doctor?.specialization : rx.patient?.phone || ''}
@@ -56,15 +59,15 @@ function PrescriptionCard({ rx, onAction, userType }) {
               <div className="flex flex-wrap items-center gap-3 mt-1.5 text-sm text-gray-600">
                 <span className="flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5" />
-                  {new Date(rx.created_at).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })}
+                  {new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })}
                 </span>
                 <span className="flex items-center gap-1">
                   <Pill className="w-3.5 h-3.5" />
-                  {rx.items?.length || 0} {rx.items?.length === 1 ? 'دواء' : 'أدوية'}
+                  {rx.items?.length || 0} {rx.items?.length === 1 ? t('دواء') : t('أدوية')}
                 </span>
                 {rx.valid_until && (
                   <span className="text-xs bg-gray-100 px-2 py-0.5 rounded-md">
-                    صالحة حتى: {new Date(rx.valid_until).toLocaleDateString('ar-EG')}
+                    {t('صالحة حتى: {date}', { date: new Date(rx.valid_until).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') })}
                   </span>
                 )}
               </div>
@@ -81,23 +84,23 @@ function PrescriptionCard({ rx, onAction, userType }) {
         {expanded && (
           <div className="mt-4 pt-4 border-t border-gray-50">
             {rx.diagnosis && (
-              <p className="text-sm text-gray-600 mb-3"><span className="font-medium">التشخيص:</span> {rx.diagnosis}</p>
+              <p className="text-sm text-gray-600 mb-3"><span className="font-medium">{t('التشخيص:')}</span> {rx.diagnosis}</p>
             )}
             {rx.notes && (
-              <p className="text-sm text-gray-600 mb-3"><span className="font-medium">ملاحظات:</span> {rx.notes}</p>
+              <p className="text-sm text-gray-600 mb-3"><span className="font-medium">{t('ملاحظات:')}</span> {rx.notes}</p>
             )}
             {rx.pharmacy_name && (
-              <p className="text-sm text-gray-600 mb-3"><span className="font-medium">الصيدلية:</span> {rx.pharmacy_name}</p>
+              <p className="text-sm text-gray-600 mb-3"><span className="font-medium">{t('الصيدلية:')}</span> {rx.pharmacy_name}</p>
             )}
             {rx.dispensed_at && (
               <p className="text-sm text-gray-600 mb-3">
-                <span className="font-medium">تاريخ الصرف:</span> {new Date(rx.dispensed_at).toLocaleString('ar-EG')}
+                <span className="font-medium">{t('تاريخ الصرف:')}</span> {new Date(rx.dispensed_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG')}
                 {rx.dispensed_by && ` — ${rx.dispensed_by}`}
               </p>
             )}
             {/* الأدوية */}
             <div className="space-y-2 mt-3">
-              <p className="text-sm font-semibold text-gray-800">الأدوية الموصوفة:</p>
+              <p className="text-sm font-semibold text-gray-800">{t('الأدوية الموصوفة:')}</p>
               {rx.items?.map(item => (
                 <div key={item.id} className="bg-gray-50 rounded-xl p-3">
                   <div className="flex items-start justify-between gap-2">
@@ -105,13 +108,13 @@ function PrescriptionCard({ rx, onAction, userType }) {
                       <p className="font-medium text-gray-900 text-sm">{item.drug_name}</p>
                       {item.generic_name && <p className="text-xs text-gray-500">{item.generic_name}</p>}
                     </div>
-                    <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-md shrink-0">{item.form || ''}</span>
+                    <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-md shrink-0">{item.form ? t(item.form) : ''}</span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2 text-xs text-gray-600">
-                    <span className="bg-white border rounded-md px-2 py-0.5">الجرعة: {item.dosage}</span>
-                    <span className="bg-white border rounded-md px-2 py-0.5">التكرار: {item.frequency}</span>
-                    {item.duration && <span className="bg-white border rounded-md px-2 py-0.5">المدة: {item.duration}</span>}
-                    {item.quantity && <span className="bg-white border rounded-md px-2 py-0.5">الكمية: {item.quantity}</span>}
+                    <span className="bg-white border rounded-md px-2 py-0.5">{t('الجرعة: {dosage}', { dosage: item.dosage })}</span>
+                    <span className="bg-white border rounded-md px-2 py-0.5">{t('التكرار:')} {t(item.frequency)}</span>
+                    {item.duration && <span className="bg-white border rounded-md px-2 py-0.5">{t('المدة: {duration}', { duration: item.duration })}</span>}
+                    {item.quantity && <span className="bg-white border rounded-md px-2 py-0.5">{t('الكمية: {quantity}', { quantity: item.quantity })}</span>}
                   </div>
                   {item.instructions && <p className="text-xs text-gray-500 mt-1.5 italic">{item.instructions}</p>}
                 </div>
@@ -126,22 +129,22 @@ function PrescriptionCard({ rx, onAction, userType }) {
             <>
               <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5"
                 onClick={() => onAction('send', rx)}>
-                <Send className="w-3.5 h-3.5" /> إرسال للصيدلية
+                <Send className="w-3.5 h-3.5" /> {t('إرسال للصيدلية')}
               </Button>
               <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50"
-                onClick={() => onAction('cancel', rx)}>إلغاء الوصفة</Button>
+                onClick={() => onAction('cancel', rx)}>{t('إلغاء الوصفة')}</Button>
             </>
           )}
           {userType === 'doctor' && rx.status === 'sent_to_pharmacy' && (
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5"
               onClick={() => onAction('dispense', rx)}>
-              <CheckCircle className="w-3.5 h-3.5" /> تأكيد الصرف
+              <CheckCircle className="w-3.5 h-3.5" /> {t('تأكيد الصرف')}
             </Button>
           )}
           {userType === 'pharmacy' && rx.status === 'sent_to_pharmacy' && (
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5"
               onClick={() => onAction('dispense', rx)}>
-              <CheckCircle className="w-3.5 h-3.5" /> تأكيد الصرف
+              <CheckCircle className="w-3.5 h-3.5" /> {t('تأكيد الصرف')}
             </Button>
           )}
         </div>
@@ -152,6 +155,7 @@ function PrescriptionCard({ rx, onAction, userType }) {
 
 // ── نموذج إنشاء وصفة ──────────────────────────────
 function CreatePrescriptionModal({ onClose, onCreated, token, initialPatientId = '' }) {
+  const { t } = useLanguage()
   const [patients, setPatients] = useState([])
   const [form, setForm] = useState({ patient_id: initialPatientId, diagnosis: '', notes: '', valid_until: '' })
   const [items, setItems] = useState([{ drug_name: '', generic_name: '', dosage: '', form: '', frequency: '', duration: '', quantity: '', instructions: '' }])
@@ -171,9 +175,9 @@ function CreatePrescriptionModal({ onClose, onCreated, token, initialPatientId =
   const removeItem = (i) => { if (items.length > 1) setItems(prev => prev.filter((_, idx) => idx !== i)) }
 
   const submit = async () => {
-    if (!form.patient_id) { setError('يرجى اختيار المريض'); return }
+    if (!form.patient_id) { setError(t('يرجى اختيار المريض')); return }
     const validItems = items.filter(it => it.drug_name && it.dosage && it.frequency)
-    if (validItems.length === 0) { setError('يرجى إضافة دواء واحد على الأقل بجميع الحقول المطلوبة'); return }
+    if (validItems.length === 0) { setError(t('يرجى إضافة دواء واحد على الأقل بجميع الحقول المطلوبة')); return }
     setLoading(true); setError('')
     try {
       const res = await fetch(`${API}/prescriptions`, {
@@ -183,61 +187,61 @@ function CreatePrescriptionModal({ onClose, onCreated, token, initialPatientId =
       })
       const data = await res.json()
       if (res.ok) onCreated(data.prescription)
-      else setError(data.message || 'حدث خطأ')
+      else setError(data.message || t('حدث خطأ'))
     } finally { setLoading(false) }
   }
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-start justify-center z-50 p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl my-8" dir="rtl">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl my-8">
         <div className="p-6 border-b sticky top-0 bg-white rounded-t-2xl z-10">
-          <h2 className="text-xl font-bold text-gray-900">وصفة طبية جديدة</h2>
+          <h2 className="text-xl font-bold text-gray-900">{t('وصفة طبية جديدة')}</h2>
         </div>
         <div className="p-6 space-y-5">
-          {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{error}</div>}
+          {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{t(error)}</div>}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">المريض *</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('المريض *')}</label>
               <select value={form.patient_id} onChange={e => setField('patient_id', e.target.value)}
                 className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500">
-                <option value="">اختر مريضاً…</option>
+                <option value="">{t('اختر مريضاً…')}</option>
                 {patients.map(p => (
                   <option key={p.id} value={p.id}>{p.first_name} {p.last_name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">صالحة حتى</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('صالحة حتى')}</label>
               <input type="date" value={form.valid_until} onChange={e => setField('valid_until', e.target.value)}
                 min={new Date().toISOString().split('T')[0]}
                 className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">التشخيص</label>
-            <Input value={form.diagnosis} onChange={e => setField('diagnosis', e.target.value)} placeholder="التشخيص الطبي…" />
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('التشخيص')}</label>
+            <Input value={form.diagnosis} onChange={e => setField('diagnosis', e.target.value)} placeholder={t('التشخيص الطبي…')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">ملاحظات</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملاحظات')}</label>
             <textarea value={form.notes} onChange={e => setField('notes', e.target.value)}
               className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 resize-none"
-              rows={2} placeholder="ملاحظات إضافية…" />
+              rows={2} placeholder={t('ملاحظات إضافية…')} />
           </div>
 
           {/* الأدوية */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <label className="text-sm font-semibold text-gray-800">الأدوية *</label>
+              <label className="text-sm font-semibold text-gray-800">{t('الأدوية *')}</label>
               <Button size="sm" variant="outline" onClick={addItem} className="flex items-center gap-1 text-xs">
-                <Plus className="w-3.5 h-3.5" /> إضافة دواء
+                <Plus className="w-3.5 h-3.5" /> {t('إضافة دواء')}
               </Button>
             </div>
             <div className="space-y-4">
               {items.map((item, i) => (
                 <div key={i} className="border rounded-xl p-4 bg-gray-50">
                   <div className="flex items-center justify-between mb-3">
-                    <span className="text-sm font-medium text-gray-700">دواء {i + 1}</span>
+                    <span className="text-sm font-medium text-gray-700">{t('دواء {n}', { n: i + 1 })}</span>
                     {items.length > 1 && (
                       <button onClick={() => removeItem(i)} className="text-red-400 hover:text-red-600 p-1">
                         <Trash2 className="w-4 h-4" />
@@ -246,44 +250,44 @@ function CreatePrescriptionModal({ onClose, onCreated, token, initialPatientId =
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs text-gray-600 mb-1 block">اسم الدواء *</label>
-                      <Input value={item.drug_name} onChange={e => setItem(i, 'drug_name', e.target.value)} placeholder="اسم الدواء التجاري" />
+                      <label className="text-xs text-gray-600 mb-1 block">{t('اسم الدواء *')}</label>
+                      <Input value={item.drug_name} onChange={e => setItem(i, 'drug_name', e.target.value)} placeholder={t('اسم الدواء التجاري')} />
                     </div>
                     <div>
-                      <label className="text-xs text-gray-600 mb-1 block">الاسم العلمي</label>
-                      <Input value={item.generic_name} onChange={e => setItem(i, 'generic_name', e.target.value)} placeholder="الاسم العلمي (اختياري)" />
+                      <label className="text-xs text-gray-600 mb-1 block">{t('الاسم العلمي')}</label>
+                      <Input value={item.generic_name} onChange={e => setItem(i, 'generic_name', e.target.value)} placeholder={t('الاسم العلمي (اختياري)')} />
                     </div>
                     <div>
-                      <label className="text-xs text-gray-600 mb-1 block">الجرعة *</label>
-                      <Input value={item.dosage} onChange={e => setItem(i, 'dosage', e.target.value)} placeholder="مثال: 500 مجم" />
+                      <label className="text-xs text-gray-600 mb-1 block">{t('الجرعة *')}</label>
+                      <Input value={item.dosage} onChange={e => setItem(i, 'dosage', e.target.value)} placeholder={t('مثال: 500 مجم')} />
                     </div>
                     <div>
-                      <label className="text-xs text-gray-600 mb-1 block">الشكل الدوائي</label>
+                      <label className="text-xs text-gray-600 mb-1 block">{t('الشكل الدوائي')}</label>
                       <select value={item.form} onChange={e => setItem(i, 'form', e.target.value)}
                         className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white">
-                        <option value="">اختر…</option>
-                        {DRUG_FORMS.map(f => <option key={f} value={f}>{f}</option>)}
+                        <option value="">{t('اختر…')}</option>
+                        {DRUG_FORMS.map(f => <option key={f} value={f}>{t(f)}</option>)}
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-gray-600 mb-1 block">تكرار الجرعة *</label>
+                      <label className="text-xs text-gray-600 mb-1 block">{t('تكرار الجرعة *')}</label>
                       <select value={item.frequency} onChange={e => setItem(i, 'frequency', e.target.value)}
                         className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white">
-                        <option value="">اختر…</option>
-                        {FREQUENCIES.map(f => <option key={f} value={f}>{f}</option>)}
+                        <option value="">{t('اختر…')}</option>
+                        {FREQUENCIES.map(f => <option key={f} value={f}>{t(f)}</option>)}
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-gray-600 mb-1 block">مدة العلاج</label>
-                      <Input value={item.duration} onChange={e => setItem(i, 'duration', e.target.value)} placeholder="مثال: 7 أيام" />
+                      <label className="text-xs text-gray-600 mb-1 block">{t('مدة العلاج')}</label>
+                      <Input value={item.duration} onChange={e => setItem(i, 'duration', e.target.value)} placeholder={t('مثال: 7 أيام')} />
                     </div>
                     <div>
-                      <label className="text-xs text-gray-600 mb-1 block">الكمية</label>
-                      <Input value={item.quantity} onChange={e => setItem(i, 'quantity', e.target.value)} placeholder="مثال: 20 قرص" />
+                      <label className="text-xs text-gray-600 mb-1 block">{t('الكمية')}</label>
+                      <Input value={item.quantity} onChange={e => setItem(i, 'quantity', e.target.value)} placeholder={t('مثال: 20 قرص')} />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="text-xs text-gray-600 mb-1 block">تعليمات خاصة</label>
-                      <Input value={item.instructions} onChange={e => setItem(i, 'instructions', e.target.value)} placeholder="مثال: تؤخذ بعد الأكل" />
+                      <label className="text-xs text-gray-600 mb-1 block">{t('تعليمات خاصة')}</label>
+                      <Input value={item.instructions} onChange={e => setItem(i, 'instructions', e.target.value)} placeholder={t('مثال: تؤخذ بعد الأكل')} />
                     </div>
                   </div>
                 </div>
@@ -292,9 +296,9 @@ function CreatePrescriptionModal({ onClose, onCreated, token, initialPatientId =
           </div>
         </div>
         <div className="p-6 border-t flex gap-3 justify-end sticky bottom-0 bg-white rounded-b-2xl">
-          <Button variant="outline" onClick={onClose}>إلغاء</Button>
+          <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
           <Button onClick={submit} disabled={loading} className="bg-purple-600 hover:bg-purple-700 text-white">
-            {loading ? 'جاري الإنشاء…' : 'إنشاء الوصفة'}
+            {loading ? t('جاري الإنشاء…') : t('إنشاء الوصفة')}
           </Button>
         </div>
       </div>
@@ -303,6 +307,7 @@ function CreatePrescriptionModal({ onClose, onCreated, token, initialPatientId =
 }
 
 function SendPharmacyModal({ rx, onClose, onSent, token }) {
+  const { t } = useLanguage()
   const [pharmacyName, setPharmacyName] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -317,29 +322,29 @@ function SendPharmacyModal({ rx, onClose, onSent, token }) {
       })
       const data = await res.json()
       if (res.ok) onSent(data.prescription)
-      else setError(data.message || 'حدث خطأ')
+      else setError(data.message || t('حدث خطأ'))
     } finally { setLoading(false) }
   }
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm" dir="rtl">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm">
         <div className="p-6 border-b">
-          <h2 className="text-xl font-bold text-gray-900">إرسال إلى الصيدلية</h2>
+          <h2 className="text-xl font-bold text-gray-900">{t('إرسال إلى الصيدلية')}</h2>
         </div>
         <div className="p-6 space-y-4">
-          {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{error}</div>}
+          {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{t(error)}</div>}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">اسم الصيدلية</label>
-            <Input value={pharmacyName} onChange={e => setPharmacyName(e.target.value)} placeholder="اسم الصيدلية (اختياري)" />
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('اسم الصيدلية')}</label>
+            <Input value={pharmacyName} onChange={e => setPharmacyName(e.target.value)} placeholder={t('اسم الصيدلية (اختياري)')} />
           </div>
-          <p className="text-sm text-gray-500">سيتم إرسال الوصفة إلى الصيدلية المحددة لصرفها للمريض.</p>
+          <p className="text-sm text-gray-500">{t('سيتم إرسال الوصفة إلى الصيدلية المحددة لصرفها للمريض.')}</p>
         </div>
         <div className="p-6 border-t flex gap-3 justify-end">
-          <Button variant="outline" onClick={onClose}>إلغاء</Button>
+          <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
           <Button onClick={submit} disabled={loading} className="bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5">
             <Send className="w-3.5 h-3.5" />
-            {loading ? 'جاري الإرسال…' : 'إرسال'}
+            {loading ? t('جاري الإرسال…') : t('إرسال')}
           </Button>
         </div>
       </div>
@@ -348,6 +353,7 @@ function SendPharmacyModal({ rx, onClose, onSent, token }) {
 }
 
 export default function PrescriptionsPage() {
+  const { t } = useLanguage()
   const { user, token, isDoctor } = useAuth()
   const initialPatientId = new URLSearchParams(window.location.search).get('patient_id') || ''
   const isPharmacy = user?.user_type === 'pharmacy'
@@ -379,22 +385,22 @@ export default function PrescriptionsPage() {
   const handleAction = async (type, rx) => {
     if (type === 'send') { setModal({ type: 'send', rx }); return }
     if (type === 'cancel') {
-      if (!window.confirm('هل تريد إلغاء هذه الوصفة؟')) return
+      if (!window.confirm(t('هل تريد إلغاء هذه الوصفة؟'))) return
       const res = await fetch(`${API}/prescriptions/${rx.id}/cancel`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
       })
-      if (res.ok) { updateRx({ ...rx, status: 'cancelled' }); showToast('تم إلغاء الوصفة') }
+      if (res.ok) { updateRx({ ...rx, status: 'cancelled' }); showToast(t('تم إلغاء الوصفة')) }
       return
     }
     if (type === 'dispense') {
-      const dispensedBy = window.prompt('اسم الصيدلي / الصيدلية:', user?.profile?.legal_name || 'الصيدلية') || 'الصيدلية'
+      const dispensedBy = window.prompt(t('اسم الصيدلي / الصيدلية:'), user?.profile?.legal_name || 'الصيدلية') || 'الصيدلية'
       const res = await fetch(`${API}/prescriptions/${rx.id}/dispense`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ dispensed_by: dispensedBy })
       })
       const data = await res.json()
-      if (res.ok) { updateRx(data.prescription); showToast('تم تأكيد صرف الوصفة ✓') }
+      if (res.ok) { updateRx(data.prescription); showToast(t('تم تأكيد صرف الوصفة ✓')) }
       return
     }
   }
@@ -424,21 +430,21 @@ export default function PrescriptionsPage() {
     : prescriptions.filter(rx => rx.status === activeTab)
 
   return (
-    <div className="min-h-screen bg-gray-50" dir="rtl">
+    <div className="min-h-screen bg-gray-50">
       {/* هيدر */}
       <div className="bg-gradient-to-l from-purple-700 to-violet-600 text-white">
         <div className="max-w-4xl mx-auto px-4 py-8">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold">الوصفات الدوائية</h1>
+              <h1 className="text-2xl font-bold">{t('الوصفات الدوائية')}</h1>
               <p className="text-purple-100 mt-1 text-sm">
-                {isDoctor ? 'إدارة وصفاتك الطبية' : isPharmacy ? 'وصفات للصرف' : 'وصفاتك الطبية'}
+                {isDoctor ? t('إدارة وصفاتك الطبية') : isPharmacy ? t('وصفات للصرف') : t('وصفاتك الطبية')}
               </p>
             </div>
             {isDoctor && (
               <Button onClick={() => setModal({ type: 'create' })}
                 className="bg-white text-purple-700 hover:bg-purple-50 font-semibold flex items-center gap-2">
-                <Plus className="w-4 h-4" /> وصفة جديدة
+                <Plus className="w-4 h-4" /> {t('وصفة جديدة')}
               </Button>
             )}
           </div>
@@ -453,7 +459,7 @@ export default function PrescriptionsPage() {
             ].map(s => (
               <div key={s.key} className="bg-white/10 rounded-xl p-3 text-center">
                 <p className="text-2xl font-bold text-white">{s.value}</p>
-                <p className="text-xs mt-0.5 text-purple-200">{s.label}</p>
+                <p className="text-xs mt-0.5 text-purple-200">{t(s.label)}</p>
               </div>
             ))}
           </div>
@@ -464,10 +470,10 @@ export default function PrescriptionsPage() {
       <div className="max-w-4xl mx-auto px-4 py-6">
         {/* تابز */}
         <div className="flex gap-1 bg-white rounded-xl p-1 shadow-sm border border-gray-100 mb-6 overflow-x-auto">
-          {tabs.map(t => (
-            <button key={t.key} onClick={() => setActiveTab(t.key)}
-              className={`flex-1 min-w-fit px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${activeTab === t.key ? 'bg-purple-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}>
-              {t.label}
+          {tabs.map(tabItem => (
+            <button key={tabItem.key} onClick={() => setActiveTab(tabItem.key)}
+              className={`flex-1 min-w-fit px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${activeTab === tabItem.key ? 'bg-purple-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}>
+              {t(tabItem.label)}
             </button>
           ))}
         </div>
@@ -479,10 +485,10 @@ export default function PrescriptionsPage() {
         ) : filtered.length === 0 ? (
           <div className="text-center py-20">
             <FileText className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500 font-medium">لا توجد وصفات</p>
+            <p className="text-gray-500 font-medium">{t('لا توجد وصفات')}</p>
             {isDoctor && (
               <Button onClick={() => setModal({ type: 'create' })} className="mt-4 bg-purple-600 hover:bg-purple-700 text-white">
-                أنشئ وصفة الآن
+                {t('أنشئ وصفة الآن')}
               </Button>
             )}
           </div>
@@ -498,17 +504,17 @@ export default function PrescriptionsPage() {
       {/* نوافذ */}
       {modal?.type === 'create' && (
         <CreatePrescriptionModal token={token} initialPatientId={initialPatientId} onClose={() => setModal(null)}
-          onCreated={rx => { setPrescriptions(prev => [rx, ...prev]); setModal(null); showToast('تم إنشاء الوصفة ✓') }} />
+          onCreated={rx => { setPrescriptions(prev => [rx, ...prev]); setModal(null); showToast(t('تم إنشاء الوصفة ✓')) }} />
       )}
       {modal?.type === 'send' && (
         <SendPharmacyModal token={token} rx={modal.rx} onClose={() => setModal(null)}
-          onSent={rx => { updateRx(rx); showToast('تم إرسال الوصفة للصيدلية ✓') }} />
+          onSent={rx => { updateRx(rx); showToast(t('تم إرسال الوصفة للصيدلية ✓')) }} />
       )}
 
       {/* Toast */}
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-gray-900 text-white px-6 py-3 rounded-xl shadow-xl text-sm font-medium z-50">
-          {toast}
+          {t(toast)}
         </div>
       )}
     </div>

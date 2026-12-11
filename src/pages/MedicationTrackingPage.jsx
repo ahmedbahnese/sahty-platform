@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -16,6 +17,7 @@ const authHeader = () => ({
 })
 
 export default function MedicationTrackingPage() {
+  const { t } = useLanguage()
   const [medications, setMedications] = useState([])
   const [todaySummary, setTodaySummary] = useState([])
   const [adherenceStats, setAdherenceStats] = useState(null)
@@ -80,12 +82,12 @@ export default function MedicationTrackingPage() {
       })
       const data = await res.json()
       if (data.success) {
-        setMsg({ type: 'success', text: 'تم إضافة الدواء بنجاح' })
+        setMsg({ type: 'success', text: t('تم إضافة الدواء بنجاح') })
         setShowAddForm(false)
         setForm({ name: '', dosage: '', frequency: '', start_date: '', end_date: '', form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'], notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3 })
         fetchData()
-      } else setMsg({ type: 'error', text: data.error || 'حدث خطأ' })
-    } catch { setMsg({ type: 'error', text: 'خطأ في الاتصال' }) }
+      } else setMsg({ type: 'error', text: data.error || t('حدث خطأ') })
+    } catch { setMsg({ type: 'error', text: t('خطأ في الاتصال') }) }
   }
 
   const handleImportFromPrescription = async (prescriptionId) => {
@@ -97,11 +99,11 @@ export default function MedicationTrackingPage() {
       })
       const data = await res.json()
       if (data.success) {
-        setMsg({ type: 'success', text: `تم استيراد ${data.imported} دواء من الوصفة بنجاح` })
+        setMsg({ type: 'success', text: t('تم استيراد {count} دواء من الوصفة بنجاح', { count: data.imported }) })
         setShowImport(false)
         fetchData()
-      } else setMsg({ type: 'error', text: data.error || 'حدث خطأ' })
-    } catch { setMsg({ type: 'error', text: 'خطأ في الاتصال' }) }
+      } else setMsg({ type: 'error', text: data.error || t('حدث خطأ') })
+    } catch { setMsg({ type: 'error', text: t('خطأ في الاتصال') }) }
     setImportBusy(false)
   }
 
@@ -113,7 +115,7 @@ export default function MedicationTrackingPage() {
       })
       const data = await res.json()
       if (data.success) {
-        setMsg({ type: 'success', text: status === 'taken' ? 'تم تسجيل تناول الدواء ✓' : 'تم تسجيل تفويت الدواء' })
+        setMsg({ type: 'success', text: status === 'taken' ? t('تم تسجيل تناول الدواء ✓') : t('تم تسجيل تفويت الدواء') })
         fetchData()
       }
     } catch (e) { console.error(e) }
@@ -132,8 +134,8 @@ export default function MedicationTrackingPage() {
       const res = await fetch('/api/ai/medication-adherence', { headers: authHeader() })
       const data = await res.json()
       if (data.success) setAiAnalysis(data.analysis)
-      else setMsg({ type: 'error', text: data.error || 'لم يتمكن الذكاء الاصطناعي من التحليل' })
-    } catch { setMsg({ type: 'error', text: 'خطأ في التحليل' }) }
+      else setMsg({ type: 'error', text: data.error || t('لم يتمكن الذكاء الاصطناعي من التحليل') })
+    } catch { setMsg({ type: 'error', text: t('خطأ في التحليل') }) }
     setAiLoading(false)
   }
 
@@ -164,7 +166,7 @@ export default function MedicationTrackingPage() {
     : 0
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8" dir="rtl">
+    <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-5xl mx-auto px-4">
 
         {/* Header */}
@@ -172,21 +174,21 @@ export default function MedicationTrackingPage() {
           <div>
             <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-2">
               <Pill className="text-blue-600" size={32} />
-              متابعة الأدوية
+              {t('متابعة الأدوية')}
             </h1>
-            <p className="text-gray-500 mt-1">تتبع جدول أدويتك وسجل تناولها يومياً</p>
+            <p className="text-gray-500 mt-1">{t('تتبع جدول أدويتك وسجل تناولها يومياً')}</p>
           </div>
           <div className="flex gap-2 flex-wrap">
             <Button variant="outline" onClick={async () => { setShowImport(v => !v); if (!showImport) await fetchPrescriptions() }}
               className="border-green-300 text-green-700 hover:bg-green-50">
-              <Download size={16} className="ml-1" /> استيراد من وصفة
+              <Download size={16} className="ml-1" /> {t('استيراد من وصفة')}
             </Button>
             <Button variant="outline" onClick={async () => { setShowStats(v => !v); if (!showStats) await fetchStats() }}
               className="border-purple-300 text-purple-700 hover:bg-purple-50">
-              <BarChart3 size={16} className="ml-1" /> إحصائيات الالتزام
+              <BarChart3 size={16} className="ml-1" /> {t('إحصائيات الالتزام')}
             </Button>
             <Button onClick={() => setShowAddForm(!showAddForm)} className="bg-blue-600 hover:bg-blue-700">
-              <Plus size={18} className="ml-1" /> إضافة دواء
+              <Plus size={18} className="ml-1" /> {t('إضافة دواء')}
             </Button>
           </div>
         </div>
@@ -194,7 +196,7 @@ export default function MedicationTrackingPage() {
         {msg && (
           <Alert className={`mb-4 ${msg.type === 'success' ? 'border-green-500' : 'border-red-500'}`}>
             <AlertDescription className="flex items-center justify-between">
-              {msg.text}
+              {t(msg.text)}
               <button onClick={() => setMsg(null)} className="text-gray-400 hover:text-gray-600 text-xs ml-3">✕</button>
             </AlertDescription>
           </Alert>
@@ -204,39 +206,39 @@ export default function MedicationTrackingPage() {
         {showImport && (
           <div className="bg-white rounded-xl shadow-sm border border-green-100 p-5 mb-6">
             <h2 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
-              <Download size={20} className="text-green-600" /> استيراد الأدوية من وصفة طبيب
+              <Download size={20} className="text-green-600" /> {t('استيراد الأدوية من وصفة طبيب')}
             </h2>
             <div className="flex gap-4 mb-4 text-sm">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={importOptions.notify_family}
                   onChange={e => setImportOptions(o => ({ ...o, notify_family: e.target.checked }))}
                   className="w-4 h-4 rounded text-blue-600" />
-                <span className="flex items-center gap-1"><Users size={14} className="text-blue-500" /> إشعار أفراد الأسرة عند التفويت</span>
+                <span className="flex items-center gap-1"><Users size={14} className="text-blue-500" /> {t('إشعار أفراد الأسرة عند التفويت')}</span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={importOptions.notify_doctor_on_missed}
                   onChange={e => setImportOptions(o => ({ ...o, notify_doctor_on_missed: e.target.checked }))}
                   className="w-4 h-4 rounded text-blue-600" />
-                <span className="flex items-center gap-1"><Bell size={14} className="text-orange-500" /> إشعار الطبيب عند التفويت المتكرر</span>
+                <span className="flex items-center gap-1"><Bell size={14} className="text-orange-500" /> {t('إشعار الطبيب عند التفويت المتكرر')}</span>
               </label>
             </div>
             {prescriptions.length === 0 ? (
-              <p className="text-gray-400 text-sm py-4 text-center">لا توجد وصفات نشطة متاحة للاستيراد</p>
+              <p className="text-gray-400 text-sm py-4 text-center">{t('لا توجد وصفات نشطة متاحة للاستيراد')}</p>
             ) : (
               <div className="space-y-2">
                 {prescriptions.map(rx => (
                   <div key={rx.id} className="flex items-center justify-between bg-gray-50 rounded-lg p-3 border border-gray-100">
                     <div className="text-sm">
                       <p className="font-medium text-gray-800">
-                        وصفة #{rx.id} — {rx.items?.length || 0} دواء
+                        {t('وصفة #{id} — {count} دواء', { id: rx.id, count: rx.items?.length || 0 })}
                       </p>
-                      <p className="text-gray-400 text-xs">{rx.created_at ? new Date(rx.created_at).toLocaleDateString('ar-SA') : ''}</p>
+                      <p className="text-gray-400 text-xs">{rx.created_at ? new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') : ''}</p>
                     </div>
                     <button
                       disabled={importBusy}
                       onClick={() => handleImportFromPrescription(rx.id)}
                       className="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                      {importBusy ? 'جاري...' : 'استيراد'}
+                      {importBusy ? t('جاري...') : t('استيراد')}
                     </button>
                   </div>
                 ))}
@@ -249,12 +251,12 @@ export default function MedicationTrackingPage() {
         {showStats && adherenceStats && (
           <div className="bg-white rounded-xl shadow-sm border border-purple-100 p-5 mb-6">
             <h2 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
-              <BarChart3 size={20} className="text-purple-600" /> إحصائيات الالتزام (آخر {adherenceStats.period_days} يوماً)
+              <BarChart3 size={20} className="text-purple-600" /> {t('إحصائيات الالتزام (آخر {days} يوماً)', { days: adherenceStats.period_days })}
             </h2>
             <div className="flex items-center gap-4 mb-4">
               <div className="text-center">
                 <p className="text-4xl font-bold text-purple-600">{adherenceStats.overall_adherence_rate}%</p>
-                <p className="text-sm text-gray-500">معدل الالتزام الإجمالي</p>
+                <p className="text-sm text-gray-500">{t('معدل الالتزام الإجمالي')}</p>
               </div>
             </div>
             <div className="space-y-3">
@@ -272,7 +274,7 @@ export default function MedicationTrackingPage() {
                         style={{ width: `${stat.adherence_rate}%` }} />
                     </div>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      أُخذ {stat.taken} · فُوِّت {stat.missed} · تُجووّز {stat.skipped}
+                      {t('أُخذ {taken} · فُوِّت {missed} · تُجووّز {skipped}', { taken: stat.taken, missed: stat.missed, skipped: stat.skipped })}
                     </p>
                   </div>
                 </div>
@@ -286,7 +288,7 @@ export default function MedicationTrackingPage() {
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-gray-500 text-sm">جرعات اليوم</p>
+                <p className="text-gray-500 text-sm">{t('جرعات اليوم')}</p>
                 <p className="text-3xl font-bold text-blue-600">{todayDone}/{todayTotal}</p>
               </div>
               <Calendar className="text-blue-400" size={36} />
@@ -295,7 +297,7 @@ export default function MedicationTrackingPage() {
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-gray-500 text-sm">الأدوية النشطة</p>
+                <p className="text-gray-500 text-sm">{t('الأدوية النشطة')}</p>
                 <p className="text-3xl font-bold text-green-600">{medications.length}</p>
               </div>
               <Activity className="text-green-400" size={36} />
@@ -304,7 +306,7 @@ export default function MedicationTrackingPage() {
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-gray-500 text-sm">متوسط الالتزام</p>
+                <p className="text-gray-500 text-sm">{t('متوسط الالتزام')}</p>
                 <p className={`text-3xl font-bold ${avgAdherence >= 80 ? 'text-green-600' : avgAdherence >= 50 ? 'text-orange-500' : 'text-purple-600'}`}>
                   {avgAdherence}%
                 </p>
@@ -318,7 +320,7 @@ export default function MedicationTrackingPage() {
         {todaySummary.length > 0 && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 mb-6">
             <h2 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
-              <Clock size={20} className="text-blue-500" /> جدول اليوم
+              <Clock size={20} className="text-blue-500" /> {t('جدول اليوم')}
             </h2>
             <div className="space-y-3">
               {todaySummary.map((item, i) => (
@@ -327,9 +329,9 @@ export default function MedicationTrackingPage() {
                     <div className={`w-2 h-2 rounded-full ${item.is_complete ? 'bg-green-500' : 'bg-gray-300'}`} />
                     <div>
                       <p className="font-medium text-gray-800">{item.medication.name}</p>
-                      <p className="text-sm text-gray-500">{item.medication.dosage} — {item.medication.frequency}</p>
+                      <p className="text-sm text-gray-500">{item.medication.dosage} — {t(item.medication.frequency)}</p>
                       {item.medication.source === 'prescription' && (
-                        <span className="text-xs text-green-600 bg-green-50 px-1.5 py-0.5 rounded">من وصفة طبيب</span>
+                        <span className="text-xs text-green-600 bg-green-50 px-1.5 py-0.5 rounded">{t('من وصفة طبيب')}</span>
                       )}
                     </div>
                   </div>
@@ -339,15 +341,15 @@ export default function MedicationTrackingPage() {
                       <>
                         <Button size="sm" onClick={() => logMedication(item.medication.id, 'taken')}
                           className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 text-xs">
-                          <Check size={14} className="ml-1" /> تناولت
+                          <Check size={14} className="ml-1" /> {t('تناولت')}
                         </Button>
                         <Button size="sm" variant="outline" onClick={() => logMedication(item.medication.id, 'missed')}
                           className="text-red-500 border-red-300 px-3 py-1 text-xs">
-                          <X size={14} className="ml-1" /> فوّت
+                          <X size={14} className="ml-1" /> {t('فوّت')}
                         </Button>
                       </>
                     )}
-                    {item.is_complete && <span className="text-green-600 text-sm font-medium">✓ مكتمل</span>}
+                    {item.is_complete && <span className="text-green-600 text-sm font-medium">{t('✓ مكتمل')}</span>}
                   </div>
                 </div>
               ))}
@@ -359,11 +361,11 @@ export default function MedicationTrackingPage() {
         <div className="bg-white rounded-xl shadow-sm border border-blue-100 p-5 mb-6">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-              <Activity size={20} className="text-purple-500" /> تحليل الالتزام بالذكاء الاصطناعي
+              <Activity size={20} className="text-purple-500" /> {t('تحليل الالتزام بالذكاء الاصطناعي')}
             </h2>
             <Button onClick={runAIAnalysis} disabled={aiLoading} variant="outline"
               className="border-purple-300 text-purple-600 hover:bg-purple-50">
-              {aiLoading ? 'جار التحليل...' : '🤖 حلل التزامي'}
+              {aiLoading ? t('جار التحليل...') : t('🤖 حلل التزامي')}
             </Button>
           </div>
           {aiAnalysis && (
@@ -371,52 +373,52 @@ export default function MedicationTrackingPage() {
               {aiAnalysis}
             </div>
           )}
-          {!aiAnalysis && <p className="text-gray-400 text-sm">اضغط على "حلل التزامي" للحصول على تقرير مخصص</p>}
+          {!aiAnalysis && <p className="text-gray-400 text-sm">{t('اضغط على "حلل التزامي" للحصول على تقرير مخصص')}</p>}
         </div>
 
         {/* Add Medication Form */}
         {showAddForm && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6">
             <h2 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
-              <Plus size={20} className="text-blue-600" /> إضافة دواء للمتابعة
+              <Plus size={20} className="text-blue-600" /> {t('إضافة دواء للمتابعة')}
             </h2>
             <form onSubmit={handleAddMedication} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <Label>اسم الدواء *</Label>
-                  <Input required value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} placeholder="اسم الدواء" className="mt-1" />
+                  <Label>{t('اسم الدواء *')}</Label>
+                  <Input required value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} placeholder={t('اسم الدواء')} className="mt-1" />
                 </div>
                 <div>
-                  <Label>الجرعة *</Label>
-                  <Input required value={form.dosage} onChange={e => setForm(f => ({...f, dosage: e.target.value}))} placeholder="مثال: 500mg" className="mt-1" />
+                  <Label>{t('الجرعة *')}</Label>
+                  <Input required value={form.dosage} onChange={e => setForm(f => ({...f, dosage: e.target.value}))} placeholder={t('مثال: 500mg')} className="mt-1" />
                 </div>
                 <div>
-                  <Label>الشكل الدوائي</Label>
+                  <Label>{t('الشكل الدوائي')}</Label>
                   <select value={form.form} onChange={e => setForm(f => ({...f, form: e.target.value}))}
                     className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    {formOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    {formOptions.map(o => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
                   </select>
                 </div>
                 <div>
-                  <Label>التكرار *</Label>
+                  <Label>{t('التكرار *')}</Label>
                   <select required value={form.frequency} onChange={e => setForm(f => ({...f, frequency: e.target.value}))}
                     className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="">-- اختر --</option>
-                    {frequencyOptions.map(o => <option key={o} value={o}>{o}</option>)}
+                    <option value="">{t('-- اختر --')}</option>
+                    {frequencyOptions.map(o => <option key={o} value={o}>{t(o)}</option>)}
                   </select>
                 </div>
                 <div>
-                  <Label>تاريخ البدء *</Label>
+                  <Label>{t('تاريخ البدء *')}</Label>
                   <Input required type="date" value={form.start_date} onChange={e => setForm(f => ({...f, start_date: e.target.value}))} className="mt-1" />
                 </div>
                 <div>
-                  <Label>تاريخ الانتهاء</Label>
+                  <Label>{t('تاريخ الانتهاء')}</Label>
                   <Input type="date" value={form.end_date} onChange={e => setForm(f => ({...f, end_date: e.target.value}))} className="mt-1" />
                 </div>
               </div>
 
               <div>
-                <Label>أوقات التذكير</Label>
+                <Label>{t('أوقات التذكير')}</Label>
                 <div className="flex flex-wrap gap-2 mt-1">
                   {form.schedule_times.map((t, i) => (
                     <div key={i} className="flex items-center gap-1">
@@ -431,47 +433,47 @@ export default function MedicationTrackingPage() {
                   ))}
                   <button type="button" onClick={() => setForm(f => ({ ...f, schedule_times: [...f.schedule_times, '12:00'] }))}
                     className="text-blue-600 hover:text-blue-800 text-xs flex items-center gap-1 border border-blue-200 px-2 py-1 rounded-lg">
-                    <Plus size={12} /> إضافة وقت
+                    <Plus size={12} /> {t('إضافة وقت')}
                   </button>
                 </div>
               </div>
 
               <div>
-                <Label>تعليمات خاصة</Label>
-                <Input value={form.instructions} onChange={e => setForm(f => ({...f, instructions: e.target.value}))} placeholder="مثال: بعد الأكل" className="mt-1" />
+                <Label>{t('تعليمات خاصة')}</Label>
+                <Input value={form.instructions} onChange={e => setForm(f => ({...f, instructions: e.target.value}))} placeholder={t('مثال: بعد الأكل')} className="mt-1" />
               </div>
 
               {/* إعدادات الإشعارات */}
               <div className="bg-blue-50 rounded-xl p-4 border border-blue-100">
-                <h4 className="text-sm font-semibold text-blue-800 mb-3 flex items-center gap-1"><Bell size={14}/> إعدادات الإشعارات</h4>
+                <h4 className="text-sm font-semibold text-blue-800 mb-3 flex items-center gap-1"><Bell size={14}/> {t('إعدادات الإشعارات')}</h4>
                 <div className="space-y-2">
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={form.notify_family}
                       onChange={e => setForm(f => ({...f, notify_family: e.target.checked}))}
                       className="w-4 h-4 rounded text-blue-600" />
-                    <span className="text-sm text-gray-700 flex items-center gap-1"><Users size={13} className="text-blue-500"/> إشعار أفراد الأسرة عند تفويت جرعة</span>
+                    <span className="text-sm text-gray-700 flex items-center gap-1"><Users size={13} className="text-blue-500"/> {t('إشعار أفراد الأسرة عند تفويت جرعة')}</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={form.notify_doctor_on_missed}
                       onChange={e => setForm(f => ({...f, notify_doctor_on_missed: e.target.checked}))}
                       className="w-4 h-4 rounded text-blue-600" />
-                    <span className="text-sm text-gray-700 flex items-center gap-1"><Bell size={13} className="text-orange-500"/> إشعار الطبيب عند تكرار التفويت</span>
+                    <span className="text-sm text-gray-700 flex items-center gap-1"><Bell size={13} className="text-orange-500"/> {t('إشعار الطبيب عند تكرار التفويت')}</span>
                   </label>
                   {form.notify_doctor_on_missed && (
                     <div className="flex items-center gap-2 mt-1 mr-6">
-                      <span className="text-xs text-gray-500">إشعار الطبيب بعد</span>
+                      <span className="text-xs text-gray-500">{t('إشعار الطبيب بعد')}</span>
                       <input type="number" min={1} max={10} value={form.missed_dose_threshold}
                         onChange={e => setForm(f => ({...f, missed_dose_threshold: parseInt(e.target.value)}))}
                         className="w-14 border border-gray-200 rounded px-2 py-1 text-sm text-center" />
-                      <span className="text-xs text-gray-500">جرعات فائتة</span>
+                      <span className="text-xs text-gray-500">{t('جرعات فائتة')}</span>
                     </div>
                   )}
                 </div>
               </div>
 
               <div className="flex gap-3 justify-end">
-                <Button type="button" variant="outline" onClick={() => setShowAddForm(false)}>إلغاء</Button>
-                <Button type="submit" className="bg-blue-600 hover:bg-blue-700">حفظ الدواء</Button>
+                <Button type="button" variant="outline" onClick={() => setShowAddForm(false)}>{t('إلغاء')}</Button>
+                <Button type="submit" className="bg-blue-600 hover:bg-blue-700">{t('حفظ الدواء')}</Button>
               </div>
             </form>
           </div>
@@ -479,12 +481,12 @@ export default function MedicationTrackingPage() {
 
         {/* Medications List */}
         <div className="space-y-4">
-          <h2 className="text-lg font-bold text-gray-800">أدويتي النشطة ({medications.length})</h2>
+          <h2 className="text-lg font-bold text-gray-800">{t('أدويتي النشطة ({count})', { count: medications.length })}</h2>
           {medications.length === 0 ? (
             <div className="text-center py-12 bg-white rounded-xl border border-gray-100">
               <Pill size={40} className="mx-auto mb-3 text-gray-300" />
-              <p className="text-gray-400">لا توجد أدوية مضافة</p>
-              <p className="text-sm text-gray-400 mt-1">أضف دواء يدوياً أو استورد من وصفة طبيبك</p>
+              <p className="text-gray-400">{t('لا توجد أدوية مضافة')}</p>
+              <p className="text-sm text-gray-400 mt-1">{t('أضف دواء يدوياً أو استورد من وصفة طبيبك')}</p>
             </div>
           ) : (
             medications.map(med => (
@@ -499,12 +501,12 @@ export default function MedicationTrackingPage() {
                       <div className="flex items-center gap-2">
                         <p className="font-semibold text-gray-800">{med.name}</p>
                         {med.source === 'prescription' && (
-                          <span className="text-xs text-green-600 bg-green-50 px-1.5 py-0.5 rounded">وصفة طبيب</span>
+                          <span className="text-xs text-green-600 bg-green-50 px-1.5 py-0.5 rounded">{t('وصفة طبيب')}</span>
                         )}
-                        {med.notify_family && <Users size={12} className="text-blue-500" title="إشعار الأسرة مفعّل" />}
-                        {med.notify_doctor_on_missed && <Bell size={12} className="text-orange-500" title="إشعار الطبيب مفعّل" />}
+                        {med.notify_family && <Users size={12} className="text-blue-500" title={t('إشعار الأسرة مفعّل')} />}
+                        {med.notify_doctor_on_missed && <Bell size={12} className="text-orange-500" title={t('إشعار الطبيب مفعّل')} />}
                       </div>
-                      <p className="text-sm text-gray-500">{med.dosage} — {med.frequency}</p>
+                      <p className="text-sm text-gray-500">{med.dosage} — {t(med.frequency)}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -512,7 +514,7 @@ export default function MedicationTrackingPage() {
                       <p className={`text-lg font-bold ${med.adherence_rate >= 80 ? 'text-green-600' : med.adherence_rate >= 50 ? 'text-orange-500' : 'text-red-500'}`}>
                         {med.adherence_rate}%
                       </p>
-                      <p className="text-xs text-gray-400">التزام</p>
+                      <p className="text-xs text-gray-400">{t('التزام')}</p>
                     </div>
                     <button onClick={e => { e.stopPropagation(); deleteMedication(med.id) }}
                       className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
@@ -525,10 +527,10 @@ export default function MedicationTrackingPage() {
                 {expandedMed === med.id && (
                   <div className="border-t border-gray-50 p-4 bg-gray-50/50">
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm mb-3">
-                      {med.form && <div><span className="text-gray-500">الشكل: </span><span className="font-medium">{med.form}</span></div>}
-                      {med.start_date && <div><span className="text-gray-500">البدء: </span><span className="font-medium">{med.start_date}</span></div>}
-                      {med.end_date && <div><span className="text-gray-500">الانتهاء: </span><span className="font-medium">{med.end_date}</span></div>}
-                      {med.instructions && <div className="col-span-2"><span className="text-gray-500">التعليمات: </span><span>{med.instructions}</span></div>}
+                      {med.form && <div><span className="text-gray-500">{t('الشكل:')} </span><span className="font-medium">{med.form}</span></div>}
+                      {med.start_date && <div><span className="text-gray-500">{t('البدء:')} </span><span className="font-medium">{med.start_date}</span></div>}
+                      {med.end_date && <div><span className="text-gray-500">{t('الانتهاء:')} </span><span className="font-medium">{med.end_date}</span></div>}
+                      {med.instructions && <div className="col-span-2"><span className="text-gray-500">{t('التعليمات:')} </span><span>{med.instructions}</span></div>}
                     </div>
                     {med.schedules?.length > 0 && (
                       <div className="flex flex-wrap gap-2 mb-3">
@@ -542,11 +544,11 @@ export default function MedicationTrackingPage() {
                     <div className="flex gap-2 mt-2">
                       <button onClick={() => logMedication(med.id, 'taken')}
                         className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <Check size={13}/> تناولت الآن
+                        <Check size={13}/> {t('تناولت الآن')}
                       </button>
                       <button onClick={() => logMedication(med.id, 'missed')}
                         className="flex items-center gap-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <X size={13}/> سجّل تفويتاً
+                        <X size={13}/> {t('سجّل تفويتاً')}
                       </button>
                     </div>
                   </div>

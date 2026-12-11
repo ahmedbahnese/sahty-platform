@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import { useNavigate } from 'react-router-dom'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -46,6 +47,7 @@ const outcomeLabels = { successful: 'ناجحة', complicated: 'مع مضاعف�
 
 // ── مكوّن رفع/تصوير صورة ──
 function ImageUpload({ label, value, onChange }) {
+  const { t } = useLanguage()
   const inputRef = useRef()
 
   const handleChange = (e) => {
@@ -71,7 +73,7 @@ function ImageUpload({ label, value, onChange }) {
       <input ref={inputRef} type="file" accept="image/*" onChange={handleChange} className="hidden" />
       {value ? (
         <div className="relative rounded-lg border border-gray-200 overflow-hidden bg-gray-50">
-          <img src={value} alt="صورة مرفقة" className="w-full max-h-52 object-contain" />
+          <img src={value} alt={t('صورة مرفقة')} className="w-full max-h-52 object-contain" />
           <button
             type="button"
             onClick={() => onChange(null)}
@@ -87,14 +89,14 @@ function ImageUpload({ label, value, onChange }) {
             onClick={handleCamera}
             className="flex-1 border-2 border-dashed border-gray-300 rounded-lg py-3 px-2 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600 flex items-center justify-center gap-1.5 transition-colors"
           >
-            <Camera className="w-4 h-4" /> تصوير
+            <Camera className="w-4 h-4" /> {t('تصوير')}
           </button>
           <button
             type="button"
             onClick={handleUpload}
             className="flex-1 border-2 border-dashed border-gray-300 rounded-lg py-3 px-2 text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600 flex items-center justify-center gap-1.5 transition-colors"
           >
-            <Upload className="w-4 h-4" /> رفع صورة
+            <Upload className="w-4 h-4" /> {t('رفع صورة')}
           </button>
         </div>
       )}
@@ -104,6 +106,7 @@ function ImageUpload({ label, value, onChange }) {
 
 // ── بطاقة المقاييس الحيوية للمريض ──
 function PatientVitalsCard({ api }) {
+  const { t, lang } = useLanguage()
   const [profile, setProfile] = useState(null)
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({})
@@ -150,7 +153,7 @@ function PatientVitalsCard({ api }) {
             <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
               <User className="w-4 h-4 text-blue-500" />
               <span className="text-sm font-semibold text-gray-800">{profile.first_name} {profile.last_name}</span>
-              {age !== null && <span className="text-xs text-gray-500">({age} سنة)</span>}
+              {age !== null && <span className="text-xs text-gray-500">({t('{age} سنة', { age })})</span>}
             </div>
             {profile.blood_type && (
               <div className={`flex items-center gap-1.5 rounded-lg px-3 py-2 border shadow-sm ${bloodTypeColors[profile.blood_type] || 'bg-gray-100'}`}>
@@ -161,13 +164,13 @@ function PatientVitalsCard({ api }) {
             {profile.height && (
               <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
                 <Ruler className="w-4 h-4 text-teal-500" />
-                <span className="text-sm text-gray-700">{profile.height} سم</span>
+                <span className="text-sm text-gray-700">{t('{height} سم', { height: profile.height })}</span>
               </div>
             )}
             {profile.weight && (
               <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
                 <Weight className="w-4 h-4 text-orange-500" />
-                <span className="text-sm text-gray-700">{profile.weight} كجم</span>
+                <span className="text-sm text-gray-700">{t('{weight} كجم', { weight: profile.weight })}</span>
               </div>
             )}
             {bmi && (
@@ -180,33 +183,33 @@ function PatientVitalsCard({ api }) {
               <div className="flex items-center gap-1.5 bg-red-50 rounded-lg px-3 py-2 border border-red-200 shadow-sm">
                 <AlertTriangle className="w-4 h-4 text-red-500" />
                 <span className="text-sm text-red-700 font-medium">
-                  حساسية: {profile.allergies.map(a => a.allergen).join('، ')}
+                  {t('حساسية: {list}', { list: profile.allergies.map(a => a.allergen).join(lang === 'en' ? ', ' : '، ') })}
                 </span>
               </div>
             )}
           </div>
           <Button size="sm" variant="outline" onClick={() => setEditing(true)} className="shrink-0">
-            <Pencil className="w-3.5 h-3.5 ml-1" /> تعديل
+            <Pencil className="w-3.5 h-3.5 ml-1" /> {t('تعديل')}
           </Button>
         </div>
       </CardContent>
 
       <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent className="max-w-md" dir="rtl">
-          <DialogHeader><DialogTitle>تحديث البيانات الحيوية</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>{t('تحديث البيانات الحيوية')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
             <div>
-              <label className="text-xs font-medium text-gray-600 block mb-1">الطول (سم)</label>
+              <label className="text-xs font-medium text-gray-600 block mb-1">{t('الطول (سم)')}</label>
               <Input type="number" placeholder="170" value={form.height || ''} onChange={e => setForm({ ...form, height: e.target.value })} />
             </div>
             <div>
-              <label className="text-xs font-medium text-gray-600 block mb-1">الوزن (كجم)</label>
+              <label className="text-xs font-medium text-gray-600 block mb-1">{t('الوزن (كجم)')}</label>
               <Input type="number" placeholder="70" value={form.weight || ''} onChange={e => setForm({ ...form, weight: e.target.value })} />
             </div>
             <div className="col-span-2">
-              <label className="text-xs font-medium text-gray-600 block mb-1">فصيلة الدم</label>
+              <label className="text-xs font-medium text-gray-600 block mb-1">{t('فصيلة الدم')}</label>
               <Select value={form.blood_type || ''} onValueChange={v => setForm({ ...form, blood_type: v })}>
-                <SelectTrigger><SelectValue placeholder="اختر فصيلة الدم" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t('اختر فصيلة الدم')} /></SelectTrigger>
                 <SelectContent>
                   {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(bt => (
                     <SelectItem key={bt} value={bt}>{bt}</SelectItem>
@@ -216,9 +219,9 @@ function PatientVitalsCard({ api }) {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditing(false)}>إلغاء</Button>
+            <Button variant="outline" onClick={() => setEditing(false)}>{t('إلغاء')}</Button>
             <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -229,6 +232,7 @@ function PatientVitalsCard({ api }) {
 
 // ── قائمة عامة ──
 function SectionList({ items, renderCard, onAdd, addLabel }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
@@ -239,7 +243,7 @@ function SectionList({ items, renderCard, onAdd, addLabel }) {
       {items.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <FileText className="w-12 h-12 mx-auto mb-3 opacity-30" />
-          <p>لا توجد سجلات بعد</p>
+          <p>{t('لا توجد سجلات بعد')}</p>
         </div>
       ) : (
         <div className="grid gap-4">{items.map(renderCard)}</div>
@@ -252,6 +256,7 @@ function SectionList({ items, renderCard, onAdd, addLabel }) {
 // الأمراض
 // ══════════════════════════════════════════════
 function DiseasesTab({ api }) {
+  const { t } = useLanguage()
   const [items, setItems] = useState([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -269,26 +274,26 @@ function DiseasesTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('هل تريد حذف هذا السجل؟')) { await api.del(`/diseases/${id}`); load() } }
+  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/diseases/${id}`); load() } }
 
   return (
     <>
-      <SectionList items={items} addLabel="إضافة مرض" onAdd={openAdd} renderCard={(d) => (
+      <SectionList items={items} addLabel={t('إضافة مرض')} onAdd={openAdd} renderCard={(d) => (
         <Card key={d.id} className="border-r-4 border-r-blue-500">
           <CardContent className="p-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-4">
-                <FieldRow label="اسم المرض" value={d.name} />
-                <FieldRow label="رمز ICD" value={d.icd_code} />
-                <FieldRow label="الحالة"><Badge className={statusColors[d.status] || 'bg-gray-100'}>{statusLabels[d.status] || d.status}</Badge></FieldRow>
-                <FieldRow label="الشدة">{d.severity && <Badge className={severityColors[d.severity]}>{severityLabels[d.severity]}</Badge>}</FieldRow>
-                <FieldRow label="تاريخ التشخيص" value={d.diagnosis_date} />
-                <FieldRow label="الطبيب المعالج" value={d.treating_doctor} />
-                {d.notes && <div className="col-span-full"><FieldRow label="ملاحظات" value={d.notes} /></div>}
+                <FieldRow label={t('اسم المرض')} value={d.name} />
+                <FieldRow label={t('رمز ICD')} value={d.icd_code} />
+                <FieldRow label={t('الحالة')}><Badge className={statusColors[d.status] || 'bg-gray-100'}>{t(statusLabels[d.status] || d.status)}</Badge></FieldRow>
+                <FieldRow label={t('الشدة')}>{d.severity && <Badge className={severityColors[d.severity]}>{t(severityLabels[d.severity])}</Badge>}</FieldRow>
+                <FieldRow label={t('تاريخ التشخيص')} value={d.diagnosis_date} />
+                <FieldRow label={t('الطبيب المعالج')} value={d.treating_doctor} />
+                {d.notes && <div className="col-span-full"><FieldRow label={t('ملاحظات')} value={d.notes} /></div>}
                 {d.attachment_data && (
                   <div className="col-span-full">
-                    <p className="text-xs font-medium text-gray-500 mb-1">الروشتة المرفقة</p>
-                    <img src={d.attachment_data} alt="الروشتة" className="max-h-32 rounded border object-contain bg-gray-50" />
+                    <p className="text-xs font-medium text-gray-500 mb-1">{t('الروشتة المرفقة')}</p>
+                    <img src={d.attachment_data} alt={t('الروشتة')} className="max-h-32 rounded border object-contain bg-gray-50" />
                   </div>
                 )}
               </div>
@@ -302,30 +307,30 @@ function DiseasesTab({ api }) {
       )} />
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'إضافة'} مرض</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل مرض') : t('إضافة مرض')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
-            <div className="col-span-2"><Input placeholder="اسم المرض *" value={form.name || ''} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
-            <Input placeholder="رمز ICD" value={form.icd_code || ''} onChange={e => setForm({ ...form, icd_code: e.target.value })} />
+            <div className="col-span-2"><Input placeholder={t('اسم المرض *')} value={form.name || ''} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
+            <Input placeholder={t('رمز ICD')} value={form.icd_code || ''} onChange={e => setForm({ ...form, icd_code: e.target.value })} />
             <Select value={form.status || 'active'} onValueChange={v => setForm({ ...form, status: v })}>
-              <SelectTrigger><SelectValue placeholder="الحالة" /></SelectTrigger>
-              <SelectContent><SelectItem value="active">نشط</SelectItem><SelectItem value="chronic">مزمن</SelectItem><SelectItem value="resolved">شُفي</SelectItem></SelectContent>
+              <SelectTrigger><SelectValue placeholder={t('الحالة')} /></SelectTrigger>
+              <SelectContent><SelectItem value="active">{t('نشط')}</SelectItem><SelectItem value="chronic">{t('مزمن')}</SelectItem><SelectItem value="resolved">{t('شُفي')}</SelectItem></SelectContent>
             </Select>
             <Select value={form.severity || ''} onValueChange={v => setForm({ ...form, severity: v })}>
-              <SelectTrigger><SelectValue placeholder="الشدة" /></SelectTrigger>
-              <SelectContent><SelectItem value="mild">خفيف</SelectItem><SelectItem value="moderate">متوسط</SelectItem><SelectItem value="severe">شديد</SelectItem></SelectContent>
+              <SelectTrigger><SelectValue placeholder={t('الشدة')} /></SelectTrigger>
+              <SelectContent><SelectItem value="mild">{t('خفيف')}</SelectItem><SelectItem value="moderate">{t('متوسط')}</SelectItem><SelectItem value="severe">{t('شديد')}</SelectItem></SelectContent>
             </Select>
             <Input type="date" value={form.diagnosis_date || ''} onChange={e => setForm({ ...form, diagnosis_date: e.target.value })} />
-            <Input placeholder="الطبيب المعالج" value={form.treating_doctor || ''} onChange={e => setForm({ ...form, treating_doctor: e.target.value })} />
-            <Input placeholder="المستشفى / العيادة" value={form.hospital || ''} onChange={e => setForm({ ...form, hospital: e.target.value })} />
+            <Input placeholder={t('الطبيب المعالج')} value={form.treating_doctor || ''} onChange={e => setForm({ ...form, treating_doctor: e.target.value })} />
+            <Input placeholder={t('المستشفى / العيادة')} value={form.hospital || ''} onChange={e => setForm({ ...form, hospital: e.target.value })} />
             <Input type="date" value={form.resolution_date || ''} onChange={e => setForm({ ...form, resolution_date: e.target.value })} />
-            <div className="col-span-2"><Input placeholder="ملخص العلاج" value={form.treatment_summary || ''} onChange={e => setForm({ ...form, treatment_summary: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="ملاحظات" value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} /></div>
-            <ImageUpload label="📋 صورة الروشتة (اختياري)" value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
+            <div className="col-span-2"><Input placeholder={t('ملخص العلاج')} value={form.treatment_summary || ''} onChange={e => setForm({ ...form, treatment_summary: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('ملاحظات')} value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} /></div>
+            <ImageUpload label={t('📋 صورة الروشتة (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -337,6 +342,7 @@ function DiseasesTab({ api }) {
 // العمليات الجراحية
 // ══════════════════════════════════════════════
 function SurgeriesTab({ api }) {
+  const { t } = useLanguage()
   const [items, setItems] = useState([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -354,22 +360,22 @@ function SurgeriesTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('هل تريد حذف هذا السجل؟')) { await api.del(`/surgeries/${id}`); load() } }
+  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/surgeries/${id}`); load() } }
 
   return (
     <>
-      <SectionList items={items} addLabel="إضافة عملية" onAdd={openAdd} renderCard={(s) => (
+      <SectionList items={items} addLabel={t('إضافة عملية')} onAdd={openAdd} renderCard={(s) => (
         <Card key={s.id} className="border-r-4 border-r-purple-500">
           <CardContent className="p-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-4">
-                <FieldRow label="اسم العملية" value={s.name} />
-                <FieldRow label="النوع" value={s.surgery_type} />
-                <FieldRow label="التاريخ" value={s.surgery_date} />
-                <FieldRow label="الجراح" value={s.surgeon} />
-                <FieldRow label="المستشفى" value={s.hospital} />
-                <FieldRow label="النتيجة">{s.outcome && <Badge className={s.outcome === 'successful' ? 'bg-green-100 text-green-800' : 'bg-orange-100 text-orange-800'}>{outcomeLabels[s.outcome]}</Badge>}</FieldRow>
-                {s.complications && <div className="col-span-full"><FieldRow label="مضاعفات" value={s.complications} /></div>}
+                <FieldRow label={t('اسم العملية')} value={s.name} />
+                <FieldRow label={t('النوع')} value={s.surgery_type} />
+                <FieldRow label={t('التاريخ')} value={s.surgery_date} />
+                <FieldRow label={t('الجراح')} value={s.surgeon} />
+                <FieldRow label={t('المستشفى')} value={s.hospital} />
+                <FieldRow label={t('النتيجة')}>{s.outcome && <Badge className={s.outcome === 'successful' ? 'bg-green-100 text-green-800' : 'bg-orange-100 text-orange-800'}>{t(outcomeLabels[s.outcome])}</Badge>}</FieldRow>
+                {s.complications && <div className="col-span-full"><FieldRow label={t('مضاعفات')} value={s.complications} /></div>}
               </div>
               <div className="flex gap-2 shrink-0">
                 <Button size="icon" variant="ghost" onClick={() => openEdit(s)}><Pencil className="w-4 h-4" /></Button>
@@ -381,28 +387,28 @@ function SurgeriesTab({ api }) {
       )} />
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'إضافة'} عملية جراحية</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل عملية جراحية') : t('إضافة عملية جراحية')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
-            <div className="col-span-2"><Input placeholder="اسم العملية *" value={form.name || ''} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
-            <Input placeholder="نوع العملية" value={form.surgery_type || ''} onChange={e => setForm({ ...form, surgery_type: e.target.value })} />
+            <div className="col-span-2"><Input placeholder={t('اسم العملية *')} value={form.name || ''} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
+            <Input placeholder={t('نوع العملية')} value={form.surgery_type || ''} onChange={e => setForm({ ...form, surgery_type: e.target.value })} />
             <Input type="date" value={form.surgery_date || ''} onChange={e => setForm({ ...form, surgery_date: e.target.value })} />
-            <Input placeholder="الجراح" value={form.surgeon || ''} onChange={e => setForm({ ...form, surgeon: e.target.value })} />
-            <Input placeholder="المستشفى" value={form.hospital || ''} onChange={e => setForm({ ...form, hospital: e.target.value })} />
+            <Input placeholder={t('الجراح')} value={form.surgeon || ''} onChange={e => setForm({ ...form, surgeon: e.target.value })} />
+            <Input placeholder={t('المستشفى')} value={form.hospital || ''} onChange={e => setForm({ ...form, hospital: e.target.value })} />
             <Select value={form.anesthesia_type || ''} onValueChange={v => setForm({ ...form, anesthesia_type: v })}>
-              <SelectTrigger><SelectValue placeholder="نوع التخدير" /></SelectTrigger>
-              <SelectContent><SelectItem value="general">عامة</SelectItem><SelectItem value="local">موضعية</SelectItem><SelectItem value="spinal">نخاعية</SelectItem><SelectItem value="epidural">فوق الجافية</SelectItem></SelectContent>
+              <SelectTrigger><SelectValue placeholder={t('نوع التخدير')} /></SelectTrigger>
+              <SelectContent><SelectItem value="general">{t('عامة')}</SelectItem><SelectItem value="local">{t('موضعية')}</SelectItem><SelectItem value="spinal">{t('نخاعية')}</SelectItem><SelectItem value="epidural">{t('فوق الجافية')}</SelectItem></SelectContent>
             </Select>
             <Select value={form.outcome || 'successful'} onValueChange={v => setForm({ ...form, outcome: v })}>
-              <SelectTrigger><SelectValue placeholder="النتيجة" /></SelectTrigger>
-              <SelectContent><SelectItem value="successful">ناجحة</SelectItem><SelectItem value="complicated">مع مضاعفات</SelectItem><SelectItem value="failed">فاشلة</SelectItem></SelectContent>
+              <SelectTrigger><SelectValue placeholder={t('النتيجة')} /></SelectTrigger>
+              <SelectContent><SelectItem value="successful">{t('ناجحة')}</SelectItem><SelectItem value="complicated">{t('مع مضاعفات')}</SelectItem><SelectItem value="failed">{t('فاشلة')}</SelectItem></SelectContent>
             </Select>
-            <div className="col-span-2"><Input placeholder="مضاعفات (إن وجدت)" value={form.complications || ''} onChange={e => setForm({ ...form, complications: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="ملاحظات ما بعد العملية" value={form.post_op_notes || ''} onChange={e => setForm({ ...form, post_op_notes: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('مضاعفات (إن وجدت)')} value={form.complications || ''} onChange={e => setForm({ ...form, complications: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('ملاحظات ما بعد العملية')} value={form.post_op_notes || ''} onChange={e => setForm({ ...form, post_op_notes: e.target.value })} /></div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -414,6 +420,7 @@ function SurgeriesTab({ api }) {
 // الحساسية
 // ══════════════════════════════════════════════
 function AllergiesTab({ api }) {
+  const { t } = useLanguage()
   const [items, setItems] = useState([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -431,19 +438,19 @@ function AllergiesTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('هل تريد حذف هذا السجل؟')) { await api.del(`/allergies/${id}`); load() } }
+  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/allergies/${id}`); load() } }
 
   return (
     <>
-      <SectionList items={items} addLabel="إضافة حساسية" onAdd={openAdd} renderCard={(a) => (
+      <SectionList items={items} addLabel={t('إضافة حساسية')} onAdd={openAdd} renderCard={(a) => (
         <Card key={a.id} className="border-r-4 border-r-red-400">
           <CardContent className="p-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-4">
-                <FieldRow label="المسبب" value={a.allergen} />
-                <FieldRow label="الشدة">{a.severity && <Badge className={severityColors[a.severity]}>{severityLabels[a.severity]}</Badge>}</FieldRow>
-                <FieldRow label="رد الفعل" value={a.reaction} />
-                {a.notes && <FieldRow label="ملاحظات" value={a.notes} />}
+                <FieldRow label={t('المسبب')} value={a.allergen} />
+                <FieldRow label={t('الشدة')}>{a.severity && <Badge className={severityColors[a.severity]}>{t(severityLabels[a.severity])}</Badge>}</FieldRow>
+                <FieldRow label={t('رد الفعل')} value={a.reaction} />
+                {a.notes && <FieldRow label={t('ملاحظات')} value={a.notes} />}
               </div>
               <div className="flex gap-2 shrink-0">
                 <Button size="icon" variant="ghost" onClick={() => openEdit(a)}><Pencil className="w-4 h-4" /></Button>
@@ -455,20 +462,20 @@ function AllergiesTab({ api }) {
       )} />
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'إضافة'} حساسية</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل حساسية') : t('إضافة حساسية')}</DialogTitle></DialogHeader>
           <div className="grid gap-4 py-2">
-            <Input placeholder="المسبب للحساسية *" value={form.allergen || ''} onChange={e => setForm({ ...form, allergen: e.target.value })} />
+            <Input placeholder={t('المسبب للحساسية *')} value={form.allergen || ''} onChange={e => setForm({ ...form, allergen: e.target.value })} />
             <Select value={form.severity || ''} onValueChange={v => setForm({ ...form, severity: v })}>
-              <SelectTrigger><SelectValue placeholder="الشدة" /></SelectTrigger>
-              <SelectContent><SelectItem value="mild">خفيفة</SelectItem><SelectItem value="moderate">متوسطة</SelectItem><SelectItem value="severe">شديدة</SelectItem></SelectContent>
+              <SelectTrigger><SelectValue placeholder={t('الشدة')} /></SelectTrigger>
+              <SelectContent><SelectItem value="mild">{t('خفيفة')}</SelectItem><SelectItem value="moderate">{t('متوسطة')}</SelectItem><SelectItem value="severe">{t('شديدة')}</SelectItem></SelectContent>
             </Select>
-            <Input placeholder="رد الفعل" value={form.reaction || ''} onChange={e => setForm({ ...form, reaction: e.target.value })} />
-            <Input placeholder="ملاحظات" value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} />
+            <Input placeholder={t('رد الفعل')} value={form.reaction || ''} onChange={e => setForm({ ...form, reaction: e.target.value })} />
+            <Input placeholder={t('ملاحظات')} value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -480,6 +487,7 @@ function AllergiesTab({ api }) {
 // الأدوية
 // ══════════════════════════════════════════════
 function MedicationsTab({ api }) {
+  const { t } = useLanguage()
   const [items, setItems] = useState([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -497,7 +505,7 @@ function MedicationsTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('هل تريد حذف هذا السجل؟')) { await api.del(`/medications/${id}`); load() } }
+  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/medications/${id}`); load() } }
 
   const active = items.filter(m => m.is_active)
   const inactive = items.filter(m => !m.is_active)
@@ -507,18 +515,18 @@ function MedicationsTab({ api }) {
       <CardContent className="p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-4">
-            <FieldRow label="اسم الدواء" value={m.name} />
-            <FieldRow label="الجرعة" value={m.dosage} />
-            <FieldRow label="التكرار" value={m.frequency} />
-            <FieldRow label="الشكل" value={m.form} />
-            <FieldRow label="من" value={m.start_date} />
-            <FieldRow label="إلى" value={m.end_date} />
-            <FieldRow label="الحالة"><Badge className={m.is_active ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}>{m.is_active ? 'جارٍ' : 'منتهٍ'}</Badge></FieldRow>
-            {m.instructions && <FieldRow label="التعليمات" value={m.instructions} />}
+            <FieldRow label={t('اسم الدواء')} value={m.name} />
+            <FieldRow label={t('الجرعة')} value={m.dosage} />
+            <FieldRow label={t('التكرار')} value={m.frequency} />
+            <FieldRow label={t('الشكل')} value={m.form} />
+            <FieldRow label={t('من')} value={m.start_date} />
+            <FieldRow label={t('إلى')} value={m.end_date} />
+            <FieldRow label={t('الحالة')}><Badge className={m.is_active ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}>{m.is_active ? t('جارٍ') : t('منتهٍ')}</Badge></FieldRow>
+            {m.instructions && <FieldRow label={t('التعليمات')} value={m.instructions} />}
             {m.attachment_data && (
               <div className="col-span-full">
-                <p className="text-xs font-medium text-gray-500 mb-1">الروشتة المرفقة</p>
-                <img src={m.attachment_data} alt="الروشتة" className="max-h-32 rounded border object-contain bg-gray-50" />
+                <p className="text-xs font-medium text-gray-500 mb-1">{t('الروشتة المرفقة')}</p>
+                <img src={m.attachment_data} alt={t('الروشتة')} className="max-h-32 rounded border object-contain bg-gray-50" />
               </div>
             )}
           </div>
@@ -534,37 +542,37 @@ function MedicationsTab({ api }) {
   return (
     <>
       <div className="flex justify-end mb-4">
-        <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> إضافة دواء</Button>
+        <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> {t('إضافة دواء')}</Button>
       </div>
       {items.length === 0 ? (
-        <div className="text-center py-16 text-gray-400"><FileText className="w-12 h-12 mx-auto mb-3 opacity-30" /><p>لا توجد سجلات بعد</p></div>
+        <div className="text-center py-16 text-gray-400"><FileText className="w-12 h-12 mx-auto mb-3 opacity-30" /><p>{t('لا توجد سجلات بعد')}</p></div>
       ) : (
         <div className="space-y-6">
-          {active.length > 0 && <div><h3 className="text-sm font-semibold text-green-700 mb-3 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-green-500 inline-block" />الأدوية الحالية</h3><div className="grid gap-3">{active.map(m => <MedCard key={m.id} m={m} />)}</div></div>}
-          {inactive.length > 0 && <div><h3 className="text-sm font-semibold text-gray-500 mb-3 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-gray-400 inline-block" />الأدوية السابقة</h3><div className="grid gap-3">{inactive.map(m => <MedCard key={m.id} m={m} />)}</div></div>}
+          {active.length > 0 && <div><h3 className="text-sm font-semibold text-green-700 mb-3 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-green-500 inline-block" />{t('الأدوية الحالية')}</h3><div className="grid gap-3">{active.map(m => <MedCard key={m.id} m={m} />)}</div></div>}
+          {inactive.length > 0 && <div><h3 className="text-sm font-semibold text-gray-500 mb-3 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-gray-400 inline-block" />{t('الأدوية السابقة')}</h3><div className="grid gap-3">{inactive.map(m => <MedCard key={m.id} m={m} />)}</div></div>}
         </div>
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'إضافة'} دواء</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل دواء') : t('إضافة دواء')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
-            <div className="col-span-2"><Input placeholder="اسم الدواء *" value={form.name || ''} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
-            <Input placeholder="الجرعة *" value={form.dosage || ''} onChange={e => setForm({ ...form, dosage: e.target.value })} />
-            <Input placeholder="التكرار *" value={form.frequency || ''} onChange={e => setForm({ ...form, frequency: e.target.value })} />
+            <div className="col-span-2"><Input placeholder={t('اسم الدواء *')} value={form.name || ''} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
+            <Input placeholder={t('الجرعة *')} value={form.dosage || ''} onChange={e => setForm({ ...form, dosage: e.target.value })} />
+            <Input placeholder={t('التكرار *')} value={form.frequency || ''} onChange={e => setForm({ ...form, frequency: e.target.value })} />
             <Select value={form.form || ''} onValueChange={v => setForm({ ...form, form: v })}>
-              <SelectTrigger><SelectValue placeholder="الشكل" /></SelectTrigger>
-              <SelectContent><SelectItem value="tablet">قرص</SelectItem><SelectItem value="capsule">كبسولة</SelectItem><SelectItem value="syrup">شراب</SelectItem><SelectItem value="injection">حقنة</SelectItem><SelectItem value="drops">قطرة</SelectItem><SelectItem value="cream">مرهم</SelectItem></SelectContent>
+              <SelectTrigger><SelectValue placeholder={t('الشكل')} /></SelectTrigger>
+              <SelectContent><SelectItem value="tablet">{t('قرص')}</SelectItem><SelectItem value="capsule">{t('كبسولة')}</SelectItem><SelectItem value="syrup">{t('شراب')}</SelectItem><SelectItem value="injection">{t('حقنة')}</SelectItem><SelectItem value="drops">{t('قطرة')}</SelectItem><SelectItem value="cream">{t('مرهم')}</SelectItem></SelectContent>
             </Select>
-            <Input placeholder="المدة" value={form.duration || ''} onChange={e => setForm({ ...form, duration: e.target.value })} />
-            <div><label className="text-xs text-gray-500 mb-1 block">تاريخ البداية</label><Input type="date" value={form.start_date || ''} onChange={e => setForm({ ...form, start_date: e.target.value })} /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">تاريخ الانتهاء</label><Input type="date" value={form.end_date || ''} onChange={e => setForm({ ...form, end_date: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="تعليمات خاصة" value={form.instructions || ''} onChange={e => setForm({ ...form, instructions: e.target.value })} /></div>
-            <ImageUpload label="📋 صورة الروشتة (اختياري)" value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
+            <Input placeholder={t('المدة')} value={form.duration || ''} onChange={e => setForm({ ...form, duration: e.target.value })} />
+            <div><label className="text-xs text-gray-500 mb-1 block">{t('تاريخ البداية')}</label><Input type="date" value={form.start_date || ''} onChange={e => setForm({ ...form, start_date: e.target.value })} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">{t('تاريخ الانتهاء')}</label><Input type="date" value={form.end_date || ''} onChange={e => setForm({ ...form, end_date: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('تعليمات خاصة')} value={form.instructions || ''} onChange={e => setForm({ ...form, instructions: e.target.value })} /></div>
+            <ImageUpload label={t('📋 صورة الروشتة (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -613,6 +621,7 @@ const VACCINE_SCHEDULE = [
 ]
 
 function VaccinationsTab({ api }) {
+  const { t, lang } = useLanguage()
   const [given, setGiven] = useState([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -660,7 +669,7 @@ function VaccinationsTab({ api }) {
     setLoading(false)
     if (res.id) { loadGiven(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('حذف هذا التطعيم؟')) { await api.del(`/vaccinations/${id}`); loadGiven() } }
+  const remove = async (id) => { if (confirm(t('حذف هذا التطعيم؟'))) { await api.del(`/vaccinations/${id}`); loadGiven() } }
 
   const VaccineRow = ({ v }) => {
     const given_ = isGiven(v.key)
@@ -676,20 +685,20 @@ function VaccinationsTab({ api }) {
             : <div className="w-5 h-5 rounded-full border-2 border-gray-300 shrink-0" />
           }
           <div className="min-w-0">
-            <p className="text-sm font-medium text-gray-800 truncate">{v.nameAr}</p>
-            <p className="text-xs text-gray-500 truncate">{v.disease} · {v.ageLabel}</p>
+            <p className="text-sm font-medium text-gray-800 truncate">{t(v.nameAr)}</p>
+            <p className="text-xs text-gray-500 truncate">{t(v.disease)} · {t(v.ageLabel)}</p>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {given_
-            ? <Badge className="bg-green-100 text-green-700 text-xs">✓ تم التطعيم</Badge>
-            : overdue_ ? <Badge className="bg-red-100 text-red-700 text-xs">متأخر</Badge>
-            : due_ ? <Badge className="bg-yellow-100 text-yellow-700 text-xs">موعده الآن</Badge>
+            ? <Badge className="bg-green-100 text-green-700 text-xs">{t('✓ تم التطعيم')}</Badge>
+            : overdue_ ? <Badge className="bg-red-100 text-red-700 text-xs">{t('متأخر')}</Badge>
+            : due_ ? <Badge className="bg-yellow-100 text-yellow-700 text-xs">{t('موعده الآن')}</Badge>
             : null
           }
           {!given_ && (
             <Button size="sm" variant="outline" onClick={() => openAdd({ vaccine_name: v.nameAr, disease_prevented: v.disease })} className="text-xs py-1 h-7">
-              تسجيل
+              {t('تسجيل')}
             </Button>
           )}
         </div>
@@ -704,32 +713,32 @@ function VaccinationsTab({ api }) {
         <div className="bg-red-50 border border-red-200 rounded-xl p-4">
           <div className="flex items-center gap-2 mb-2">
             <AlertCircle className="w-5 h-5 text-red-500" />
-            <p className="font-semibold text-red-800">تطعيمات متأخرة ({overdueVaccines.length})</p>
+            <p className="font-semibold text-red-800">{t('تطعيمات متأخرة ({count})', { count: overdueVaccines.length })}</p>
           </div>
-          <p className="text-sm text-red-700">{overdueVaccines.map(v => v.nameAr).join(' · ')}</p>
+          <p className="text-sm text-red-700">{overdueVaccines.map(v => t(v.nameAr)).join(' · ')}</p>
         </div>
       )}
       {dueVaccines.length > 0 && (
         <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4">
           <div className="flex items-center gap-2 mb-2">
             <Clock className="w-5 h-5 text-yellow-600" />
-            <p className="font-semibold text-yellow-800">تطعيمات موعدها الآن ({dueVaccines.length})</p>
+            <p className="font-semibold text-yellow-800">{t('تطعيمات موعدها الآن ({count})', { count: dueVaccines.length })}</p>
           </div>
-          <p className="text-sm text-yellow-700">{dueVaccines.map(v => v.nameAr).join(' · ')}</p>
+          <p className="text-sm text-yellow-700">{dueVaccines.map(v => t(v.nameAr)).join(' · ')}</p>
         </div>
       )}
 
       {/* تبديل بين الجدول والتطعيمات المعطاة */}
       <div className="flex gap-2">
         <Button size="sm" variant={activeView === 'schedule' ? 'default' : 'outline'} onClick={() => setActiveView('schedule')} className={activeView === 'schedule' ? 'bg-blue-600' : ''}>
-          جدول التطعيمات
+          {t('جدول التطعيمات')}
         </Button>
         <Button size="sm" variant={activeView === 'given' ? 'default' : 'outline'} onClick={() => setActiveView('given')} className={activeView === 'given' ? 'bg-blue-600' : ''}>
-          التطعيمات المُعطاة ({given.length})
+          {t('التطعيمات المُعطاة ({count})', { count: given.length })}
         </Button>
         <div className="flex-1" />
         <Button onClick={() => openAdd()} className="gap-1 bg-blue-600 hover:bg-blue-700 text-sm h-8 px-3">
-          <Plus className="w-3.5 h-3.5" /> إضافة تطعيم
+          <Plus className="w-3.5 h-3.5" /> {t('إضافة تطعيم')}
         </Button>
       </div>
 
@@ -738,18 +747,18 @@ function VaccinationsTab({ api }) {
           {/* إجبارية */}
           <div>
             <h3 className="text-sm font-bold text-gray-700 mb-3 flex items-center gap-2">
-              <Syringe className="w-4 h-4 text-blue-500" /> التطعيمات الإجبارية
-              {ageMonths !== null && <span className="text-xs font-normal text-gray-500">(حسب عمر المريض: {ageMonths < 24 ? `${ageMonths} شهراً` : `${Math.floor(ageMonths/12)} سنة`})</span>}
+              <Syringe className="w-4 h-4 text-blue-500" /> {t('التطعيمات الإجبارية')}
+              {ageMonths !== null && <span className="text-xs font-normal text-gray-500">{t('(حسب عمر المريض: {age})', { age: ageMonths < 24 ? t('{count} شهراً', { count: ageMonths }) : t('{count} سنة', { count: Math.floor(ageMonths / 12) }) })}</span>}
             </h3>
             <div className="space-y-2">
               {mandatory.map(v => <VaccineRow key={v.key} v={v} />)}
-              {mandatory.length === 0 && <p className="text-sm text-gray-400 text-center py-4">لا توجد تطعيمات إجبارية للعمر الحالي</p>}
+              {mandatory.length === 0 && <p className="text-sm text-gray-400 text-center py-4">{t('لا توجد تطعيمات إجبارية للعمر الحالي')}</p>}
             </div>
           </div>
           {/* إضافية */}
           <div>
             <h3 className="text-sm font-bold text-gray-700 mb-3 flex items-center gap-2">
-              <Heart className="w-4 h-4 text-pink-500" /> التطعيمات الإضافية (اختيارية)
+              <Heart className="w-4 h-4 text-pink-500" /> {t('التطعيمات الإضافية (اختيارية)')}
             </h3>
             <div className="space-y-2">
               {optional.map(v => <VaccineRow key={v.key} v={v} />)}
@@ -761,22 +770,22 @@ function VaccinationsTab({ api }) {
       {activeView === 'given' && (
         <div className="space-y-3">
           {given.length === 0
-            ? <div className="text-center py-12 text-gray-400"><Syringe className="w-12 h-12 mx-auto mb-3 opacity-30" /><p>لم يتم تسجيل أي تطعيمات بعد</p></div>
+            ? <div className="text-center py-12 text-gray-400"><Syringe className="w-12 h-12 mx-auto mb-3 opacity-30" /><p>{t('لم يتم تسجيل أي تطعيمات بعد')}</p></div>
             : given.map(g => (
               <Card key={g.id} className="border-r-4 border-r-green-400">
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1 grid grid-cols-2 md:grid-cols-4 gap-3">
-                      <FieldRow label="التطعيم" value={g.vaccine_name} />
-                      <FieldRow label="المرض المقاوم" value={g.disease_prevented} />
-                      <FieldRow label="تاريخ الإعطاء" value={g.date_given} />
-                      <FieldRow label="الجرعة" value={g.dose_number ? `${g.dose_number}/${g.total_doses || '?'}` : '—'} />
-                      {g.provider && <FieldRow label="الجهة" value={g.provider} />}
-                      {g.reaction && <FieldRow label="التفاعل" value={g.reaction} />}
+                      <FieldRow label={t('التطعيم')} value={g.vaccine_name} />
+                      <FieldRow label={t('المرض المقاوم')} value={g.disease_prevented} />
+                      <FieldRow label={t('تاريخ الإعطاء')} value={g.date_given} />
+                      <FieldRow label={t('الجرعة')} value={g.dose_number ? `${g.dose_number}/${g.total_doses || '?'}` : '—'} />
+                      {g.provider && <FieldRow label={t('الجهة')} value={g.provider} />}
+                      {g.reaction && <FieldRow label={t('التفاعل')} value={g.reaction} />}
                       {g.attachment_data && (
                         <div className="col-span-full">
-                          <p className="text-xs text-gray-500 mb-1">شهادة التطعيم</p>
-                          <img src={g.attachment_data} alt="شهادة" className="max-h-28 rounded border object-contain bg-gray-50" />
+                          <p className="text-xs text-gray-500 mb-1">{t('شهادة التطعيم')}</p>
+                          <img src={g.attachment_data} alt={t('شهادة')} className="max-h-28 rounded border object-contain bg-gray-50" />
                         </div>
                       )}
                     </div>
@@ -792,34 +801,34 @@ function VaccinationsTab({ api }) {
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'تسجيل'} تطعيم</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل تطعيم') : t('تسجيل تطعيم')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
-            <div className="col-span-2"><Input placeholder="اسم التطعيم *" value={form.vaccine_name || ''} onChange={e => setForm({ ...form, vaccine_name: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="المرض الذي يقي منه" value={form.disease_prevented || ''} onChange={e => setForm({ ...form, disease_prevented: e.target.value })} /></div>
-            <Input type="number" placeholder="رقم الجرعة" value={form.dose_number || ''} onChange={e => setForm({ ...form, dose_number: parseInt(e.target.value) })} />
-            <Input type="number" placeholder="إجمالي الجرعات" value={form.total_doses || ''} onChange={e => setForm({ ...form, total_doses: parseInt(e.target.value) })} />
-            <div><label className="text-xs text-gray-500 mb-1 block">تاريخ الإعطاء</label><Input type="date" value={form.date_given || ''} onChange={e => setForm({ ...form, date_given: e.target.value })} /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">الموعد القادم</label><Input type="date" value={form.next_due_date || ''} onChange={e => setForm({ ...form, next_due_date: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="الجهة المقدِّمة (مستشفى / مركز صحي)" value={form.provider || ''} onChange={e => setForm({ ...form, provider: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('اسم التطعيم *')} value={form.vaccine_name || ''} onChange={e => setForm({ ...form, vaccine_name: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('المرض الذي يقي منه')} value={form.disease_prevented || ''} onChange={e => setForm({ ...form, disease_prevented: e.target.value })} /></div>
+            <Input type="number" placeholder={t('رقم الجرعة')} value={form.dose_number || ''} onChange={e => setForm({ ...form, dose_number: parseInt(e.target.value) })} />
+            <Input type="number" placeholder={t('إجمالي الجرعات')} value={form.total_doses || ''} onChange={e => setForm({ ...form, total_doses: parseInt(e.target.value) })} />
+            <div><label className="text-xs text-gray-500 mb-1 block">{t('تاريخ الإعطاء')}</label><Input type="date" value={form.date_given || ''} onChange={e => setForm({ ...form, date_given: e.target.value })} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">{t('الموعد القادم')}</label><Input type="date" value={form.next_due_date || ''} onChange={e => setForm({ ...form, next_due_date: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('الجهة المقدِّمة (مستشفى / مركز صحي)')} value={form.provider || ''} onChange={e => setForm({ ...form, provider: e.target.value })} /></div>
             <Select value={form.administration_site || ''} onValueChange={v => setForm({ ...form, administration_site: v })}>
-              <SelectTrigger><SelectValue placeholder="موضع الحقن" /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder={t('موضع الحقن')} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="left_arm">الذراع الأيسر</SelectItem>
-                <SelectItem value="right_arm">الذراع الأيمن</SelectItem>
-                <SelectItem value="left_thigh">الفخذ الأيسر</SelectItem>
-                <SelectItem value="right_thigh">الفخذ الأيمن</SelectItem>
-                <SelectItem value="oral">فموي</SelectItem>
+                <SelectItem value="left_arm">{t('الذراع الأيسر')}</SelectItem>
+                <SelectItem value="right_arm">{t('الذراع الأيمن')}</SelectItem>
+                <SelectItem value="left_thigh">{t('الفخذ الأيسر')}</SelectItem>
+                <SelectItem value="right_thigh">{t('الفخذ الأيمن')}</SelectItem>
+                <SelectItem value="oral">{t('فموي')}</SelectItem>
               </SelectContent>
             </Select>
-            <Input placeholder="رقم دفعة اللقاح" value={form.batch_number || ''} onChange={e => setForm({ ...form, batch_number: e.target.value })} />
-            <div className="col-span-2"><Input placeholder="تفاعل ما بعد التطعيم (إن وجد)" value={form.reaction || ''} onChange={e => setForm({ ...form, reaction: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="ملاحظات" value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} /></div>
-            <ImageUpload label="📜 صورة شهادة التطعيم (اختياري)" value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
+            <Input placeholder={t('رقم دفعة اللقاح')} value={form.batch_number || ''} onChange={e => setForm({ ...form, batch_number: e.target.value })} />
+            <div className="col-span-2"><Input placeholder={t('تفاعل ما بعد التطعيم (إن وجد)')} value={form.reaction || ''} onChange={e => setForm({ ...form, reaction: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('ملاحظات')} value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} /></div>
+            <ImageUpload label={t('📜 صورة شهادة التطعيم (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -831,6 +840,7 @@ function VaccinationsTab({ api }) {
 // التحاليل المخبرية
 // ══════════════════════════════════════════════
 function LabTestsTab({ api }) {
+  const { t } = useLanguage()
   const [items, setItems] = useState([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -859,13 +869,13 @@ function LabTestsTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('هل تريد حذف هذا السجل؟')) { await api.del(`/lab-tests/${id}`); load() } }
+  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/lab-tests/${id}`); load() } }
 
   // Group by test_name for comparison table
-  const grouped = items.reduce((acc, t) => {
-    const key = t.test_name || 'غير مصنف'
+  const grouped = items.reduce((acc, item) => {
+    const key = item.test_name || 'غير مصنف'
     if (!acc[key]) acc[key] = []
-    acc[key].push(t)
+    acc[key].push(item)
     return acc
   }, {})
 
@@ -873,18 +883,18 @@ function LabTestsTab({ api }) {
     <>
       {lightbox && (
         <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
-          <img src={lightbox} alt="نتيجة التحليل" className="max-w-full max-h-full rounded-xl object-contain" />
+          <img src={lightbox} alt={t('نتيجة التحليل')} className="max-w-full max-h-full rounded-xl object-contain" />
         </div>
       )}
 
       <div className="flex justify-end mb-4">
-        <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> إضافة تحليل</Button>
+        <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> {t('إضافة تحليل')}</Button>
       </div>
 
       {items.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <FlaskConical className="w-12 h-12 mx-auto mb-3 opacity-30" />
-          <p>لا توجد تحاليل مخبرية مسجلة بعد</p>
+          <p>{t('لا توجد تحاليل مخبرية مسجلة بعد')}</p>
         </div>
       ) : (
         <div className="space-y-6">
@@ -897,14 +907,14 @@ function LabTestsTab({ api }) {
                 <div className="flex items-center justify-between gap-3 px-4 py-3 bg-indigo-50 border-b border-indigo-100">
                   <div className="flex items-center gap-2">
                     <FlaskConical className="w-4 h-4 text-indigo-600" />
-                    <span className="font-bold text-indigo-900 text-sm">{testName}</span>
+                    <span className="font-bold text-indigo-900 text-sm">{testName === 'غير مصنف' ? t('غير مصنف') : testName}</span>
                     {rows.length > 1 && (
-                      <span className="text-xs bg-indigo-200 text-indigo-800 rounded-full px-2 py-0.5">{rows.length} نتيجة</span>
+                      <span className="text-xs bg-indigo-200 text-indigo-800 rounded-full px-2 py-0.5">{t('{count} نتيجة', { count: rows.length })}</span>
                     )}
                   </div>
                   {refRange && (
                     <div className="text-xs bg-green-50 text-green-700 border border-green-200 rounded-lg px-3 py-1">
-                      <span className="opacity-60 ml-1">المجال الطبيعي:</span>
+                      <span className="opacity-60 ml-1">{t('المجال الطبيعي:')}</span>
                       <span className="font-mono font-medium">{refRange}</span>
                     </div>
                   )}
@@ -915,36 +925,36 @@ function LabTestsTab({ api }) {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="text-xs text-gray-500 bg-gray-50 border-b border-gray-100">
-                        <th className="text-right px-4 py-2">التاريخ</th>
-                        <th className="text-center px-3 py-2">النتيجة</th>
-                        <th className="text-center px-3 py-2">الحالة</th>
-                        <th className="text-right px-3 py-2">المعمل</th>
-                        <th className="text-center px-3 py-2">صورة</th>
-                        <th className="text-center px-3 py-2">إجراء</th>
+                        <th className="text-right px-4 py-2">{t('التاريخ')}</th>
+                        <th className="text-center px-3 py-2">{t('النتيجة')}</th>
+                        <th className="text-center px-3 py-2">{t('الحالة')}</th>
+                        <th className="text-right px-3 py-2">{t('المعمل')}</th>
+                        <th className="text-center px-3 py-2">{t('صورة')}</th>
+                        <th className="text-center px-3 py-2">{t('إجراء')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50">
-                      {sorted.map(t => (
-                        <tr key={t.id} className={`hover:bg-gray-50/50 ${t.status === 'critical' ? 'bg-red-50/40' : t.status === 'abnormal' ? 'bg-orange-50/40' : ''}`}>
-                          <td className="px-4 py-2.5 font-medium text-gray-800 whitespace-nowrap">{t.test_date || '—'}</td>
+                      {sorted.map(row => (
+                        <tr key={row.id} className={`hover:bg-gray-50/50 ${row.status === 'critical' ? 'bg-red-50/40' : row.status === 'abnormal' ? 'bg-orange-50/40' : ''}`}>
+                          <td className="px-4 py-2.5 font-medium text-gray-800 whitespace-nowrap">{row.test_date || '—'}</td>
                           <td className="px-3 py-2.5 text-center">
-                            <span className="font-mono font-semibold text-gray-900">{t.result_value || '—'}</span>
-                            {t.unit && <span className="text-xs text-gray-400 mr-1">{t.unit}</span>}
+                            <span className="font-mono font-semibold text-gray-900">{row.result_value || '—'}</span>
+                            {row.unit && <span className="text-xs text-gray-400 mr-1">{row.unit}</span>}
                           </td>
                           <td className="px-3 py-2.5 text-center">
-                            <Badge className={`text-xs ${statusColors[t.status] || 'bg-gray-100'}`}>{statusLabels[t.status] || t.status}</Badge>
+                            <Badge className={`text-xs ${statusColors[row.status] || 'bg-gray-100'}`}>{t(statusLabels[row.status] || row.status)}</Badge>
                           </td>
-                          <td className="px-3 py-2.5 text-gray-500 text-xs">{t.lab_name || '—'}</td>
+                          <td className="px-3 py-2.5 text-gray-500 text-xs">{row.lab_name || '—'}</td>
                           <td className="px-3 py-2.5 text-center">
-                            {t.attachment_data
-                              ? <button onClick={() => setLightbox(t.attachment_data)} className="text-blue-500 hover:text-blue-700"><ZoomIn className="w-4 h-4 mx-auto" /></button>
+                            {row.attachment_data
+                              ? <button onClick={() => setLightbox(row.attachment_data)} className="text-blue-500 hover:text-blue-700"><ZoomIn className="w-4 h-4 mx-auto" /></button>
                               : <span className="text-gray-300">—</span>
                             }
                           </td>
                           <td className="px-3 py-2.5">
                             <div className="flex items-center justify-center gap-1">
-                              <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(t)}><Pencil className="w-3.5 h-3.5" /></Button>
-                              <Button size="icon" variant="ghost" className="w-7 h-7 text-red-500" onClick={() => remove(t.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
+                              <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
+                              <Button size="icon" variant="ghost" className="w-7 h-7 text-red-500" onClick={() => remove(row.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
                             </div>
                           </td>
                         </tr>
@@ -959,42 +969,42 @@ function LabTestsTab({ api }) {
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'إضافة'} تحليل مخبري</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل تحليل مخبري') : t('إضافة تحليل مخبري')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
             <div className="col-span-2">
-              <Input placeholder="اسم التحليل *" value={form.test_name || ''} onChange={e => handleTestNameChange(e.target.value)} />
+              <Input placeholder={t('اسم التحليل *')} value={form.test_name || ''} onChange={e => handleTestNameChange(e.target.value)} />
               {bloodTypeDetected && (
                 <p className="text-xs text-blue-600 mt-1 flex items-center gap-1">
-                  <Droplets className="w-3 h-3" /> سيتم تحديث فصيلة الدم تلقائياً من النتيجة
+                  <Droplets className="w-3 h-3" /> {t('سيتم تحديث فصيلة الدم تلقائياً من النتيجة')}
                 </p>
               )}
             </div>
             <Select value={form.test_category || ''} onValueChange={v => setForm({ ...form, test_category: v })}>
-              <SelectTrigger><SelectValue placeholder="التصنيف" /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder={t('التصنيف')} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="blood">دم</SelectItem><SelectItem value="urine">بول</SelectItem>
-                <SelectItem value="culture">مزرعة</SelectItem><SelectItem value="hormones">هرمونات</SelectItem>
-                <SelectItem value="chemistry">كيمياء</SelectItem><SelectItem value="immunology">مناعة</SelectItem>
-                <SelectItem value="other">أخرى</SelectItem>
+                <SelectItem value="blood">{t('دم')}</SelectItem><SelectItem value="urine">{t('بول')}</SelectItem>
+                <SelectItem value="culture">{t('مزرعة')}</SelectItem><SelectItem value="hormones">{t('هرمونات')}</SelectItem>
+                <SelectItem value="chemistry">{t('كيمياء')}</SelectItem><SelectItem value="immunology">{t('مناعة')}</SelectItem>
+                <SelectItem value="other">{t('أخرى')}</SelectItem>
               </SelectContent>
             </Select>
             <Input type="date" value={form.test_date || ''} onChange={e => setForm({ ...form, test_date: e.target.value })} />
-            <Input placeholder="اسم المعمل" value={form.lab_name || ''} onChange={e => setForm({ ...form, lab_name: e.target.value })} />
-            <Input placeholder="الطبيب الطالب" value={form.ordering_doctor || ''} onChange={e => setForm({ ...form, ordering_doctor: e.target.value })} />
-            <Input placeholder="قيمة النتيجة" value={form.result_value || ''} onChange={e => setForm({ ...form, result_value: e.target.value })} />
-            <Input placeholder="الوحدة" value={form.unit || ''} onChange={e => setForm({ ...form, unit: e.target.value })} />
-            <Input placeholder="المجال الطبيعي" value={form.reference_range || ''} onChange={e => setForm({ ...form, reference_range: e.target.value })} />
+            <Input placeholder={t('اسم المعمل')} value={form.lab_name || ''} onChange={e => setForm({ ...form, lab_name: e.target.value })} />
+            <Input placeholder={t('الطبيب الطالب')} value={form.ordering_doctor || ''} onChange={e => setForm({ ...form, ordering_doctor: e.target.value })} />
+            <Input placeholder={t('قيمة النتيجة')} value={form.result_value || ''} onChange={e => setForm({ ...form, result_value: e.target.value })} />
+            <Input placeholder={t('الوحدة')} value={form.unit || ''} onChange={e => setForm({ ...form, unit: e.target.value })} />
+            <Input placeholder={t('المجال الطبيعي')} value={form.reference_range || ''} onChange={e => setForm({ ...form, reference_range: e.target.value })} />
             <Select value={form.status || 'normal'} onValueChange={v => setForm({ ...form, status: v })}>
-              <SelectTrigger><SelectValue placeholder="الحالة" /></SelectTrigger>
-              <SelectContent><SelectItem value="normal">طبيعي</SelectItem><SelectItem value="abnormal">غير طبيعي</SelectItem><SelectItem value="critical">حرج</SelectItem></SelectContent>
+              <SelectTrigger><SelectValue placeholder={t('الحالة')} /></SelectTrigger>
+              <SelectContent><SelectItem value="normal">{t('طبيعي')}</SelectItem><SelectItem value="abnormal">{t('غير طبيعي')}</SelectItem><SelectItem value="critical">{t('حرج')}</SelectItem></SelectContent>
             </Select>
-            <div className="col-span-2"><Input placeholder="التفسير" value={form.interpretation || ''} onChange={e => setForm({ ...form, interpretation: e.target.value })} /></div>
-            <ImageUpload label="🔬 صورة نتيجة التحليل (اختياري)" value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
+            <div className="col-span-2"><Input placeholder={t('التفسير')} value={form.interpretation || ''} onChange={e => setForm({ ...form, interpretation: e.target.value })} /></div>
+            <ImageUpload label={t('🔬 صورة نتيجة التحليل (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1006,6 +1016,7 @@ function LabTestsTab({ api }) {
 // الأشعة والتصوير الطبي
 // ══════════════════════════════════════════════
 function RadiologyTab({ api }) {
+  const { t } = useLanguage()
   const [items, setItems] = useState([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -1023,7 +1034,7 @@ function RadiologyTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('هل تريد حذف هذا السجل؟')) { await api.del(`/radiology/${id}`); load() } }
+  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/radiology/${id}`); load() } }
 
   const [lightboxRad, setLightboxRad] = useState(null)
 
@@ -1031,36 +1042,36 @@ function RadiologyTab({ api }) {
     <>
       {lightboxRad && (
         <div className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4" onClick={() => setLightboxRad(null)}>
-          <img src={lightboxRad} alt="صورة طبية" className="max-w-full max-h-[90vh] rounded-xl object-contain shadow-2xl" />
+          <img src={lightboxRad} alt={t('صورة طبية')} className="max-w-full max-h-[90vh] rounded-xl object-contain shadow-2xl" />
           <button className="absolute top-4 right-4 text-white bg-black/30 rounded-full p-2" onClick={() => setLightboxRad(null)}>✕</button>
         </div>
       )}
-      <SectionList items={items} addLabel="إضافة أشعة" onAdd={openAdd} renderCard={(r) => (
+      <SectionList items={items} addLabel={t('إضافة أشعة')} onAdd={openAdd} renderCard={(r) => (
         <Card key={r.id} className="border-r-4 border-r-indigo-400">
           <CardContent className="p-5">
             <div className="flex items-start justify-between gap-4">
               {/* صورة مصغرة قابلة للنقر */}
               {r.attachment_data && (
                 <button onClick={() => setLightboxRad(r.attachment_data)} className="shrink-0 group relative rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
-                  <img src={r.attachment_data} alt="أشعة" className="w-24 h-20 object-cover group-hover:opacity-75 transition-opacity" />
+                  <img src={r.attachment_data} alt={t('أشعة')} className="w-24 h-20 object-cover group-hover:opacity-75 transition-opacity" />
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/30 transition-opacity">
                     <ZoomIn className="w-6 h-6 text-white" />
                   </div>
                 </button>
               )}
               <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-4">
-                <FieldRow label="نوع الأشعة"><Badge className="bg-indigo-100 text-indigo-800">{scanTypeLabels[r.scan_type] || r.scan_type}</Badge></FieldRow>
-                <FieldRow label="الجزء المصوَّر" value={r.body_part} />
-                <FieldRow label="التاريخ" value={r.scan_date} />
-                <FieldRow label="المركز" value={r.facility} />
-                <FieldRow label="الطبيب الطالب" value={r.ordering_doctor} />
-                {r.findings && <div className="col-span-full"><FieldRow label="النتائج" value={r.findings} /></div>}
-                {r.impression && <div className="col-span-full"><FieldRow label="التفسير النهائي" value={r.impression} /></div>}
+                <FieldRow label={t('نوع الأشعة')}><Badge className="bg-indigo-100 text-indigo-800">{t(scanTypeLabels[r.scan_type] || r.scan_type)}</Badge></FieldRow>
+                <FieldRow label={t('الجزء المصوَّر')} value={r.body_part} />
+                <FieldRow label={t('التاريخ')} value={r.scan_date} />
+                <FieldRow label={t('المركز')} value={r.facility} />
+                <FieldRow label={t('الطبيب الطالب')} value={r.ordering_doctor} />
+                {r.findings && <div className="col-span-full"><FieldRow label={t('النتائج')} value={r.findings} /></div>}
+                {r.impression && <div className="col-span-full"><FieldRow label={t('التفسير النهائي')} value={r.impression} /></div>}
                 {r.report_data && (
                   <div className="col-span-full">
-                    <p className="text-xs text-gray-500 mb-1">صورة التقرير</p>
+                    <p className="text-xs text-gray-500 mb-1">{t('صورة التقرير')}</p>
                     <button onClick={() => setLightboxRad(r.report_data)} className="group relative inline-block rounded-lg overflow-hidden border border-gray-200">
-                      <img src={r.report_data} alt="تقرير" className="max-h-32 rounded object-contain bg-gray-50 group-hover:opacity-75 transition-opacity" />
+                      <img src={r.report_data} alt={t('تقرير')} className="max-h-32 rounded object-contain bg-gray-50 group-hover:opacity-75 transition-opacity" />
                     </button>
                   </div>
                 )}
@@ -1075,32 +1086,32 @@ function RadiologyTab({ api }) {
       )} />
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'إضافة'} أشعة / تصوير طبي</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل أشعة / تصوير طبي') : t('إضافة أشعة / تصوير طبي')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
             <Select value={form.scan_type || 'xray'} onValueChange={v => setForm({ ...form, scan_type: v })}>
-              <SelectTrigger><SelectValue placeholder="نوع الأشعة *" /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder={t('نوع الأشعة *')} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="xray">أشعة X</SelectItem><SelectItem value="mri">رنين مغناطيسي</SelectItem>
-                <SelectItem value="ct">أشعة مقطعية CT</SelectItem><SelectItem value="ultrasound">موجات صوتية</SelectItem>
-                <SelectItem value="pet">PET Scan</SelectItem><SelectItem value="mammo">ماموجرام</SelectItem>
+                <SelectItem value="xray">{t('أشعة X')}</SelectItem><SelectItem value="mri">{t('رنين مغناطيسي')}</SelectItem>
+                <SelectItem value="ct">{t('أشعة مقطعية CT')}</SelectItem><SelectItem value="ultrasound">{t('موجات صوتية')}</SelectItem>
+                <SelectItem value="pet">PET Scan</SelectItem><SelectItem value="mammo">{t('ماموجرام')}</SelectItem>
               </SelectContent>
             </Select>
-            <Input placeholder="الجزء المصوَّر *" value={form.body_part || ''} onChange={e => setForm({ ...form, body_part: e.target.value })} />
+            <Input placeholder={t('الجزء المصوَّر *')} value={form.body_part || ''} onChange={e => setForm({ ...form, body_part: e.target.value })} />
             <Input type="date" value={form.scan_date || ''} onChange={e => setForm({ ...form, scan_date: e.target.value })} />
-            <Input placeholder="المركز / المستشفى" value={form.facility || ''} onChange={e => setForm({ ...form, facility: e.target.value })} />
-            <Input placeholder="طبيب الأشعة" value={form.radiologist || ''} onChange={e => setForm({ ...form, radiologist: e.target.value })} />
-            <Input placeholder="الطبيب الطالب" value={form.ordering_doctor || ''} onChange={e => setForm({ ...form, ordering_doctor: e.target.value })} />
-            <div className="col-span-2"><Input placeholder="سبب الطلب" value={form.reason || ''} onChange={e => setForm({ ...form, reason: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="النتائج" value={form.findings || ''} onChange={e => setForm({ ...form, findings: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="التفسير النهائي" value={form.impression || ''} onChange={e => setForm({ ...form, impression: e.target.value })} /></div>
-            <div className="col-span-2"><Input placeholder="التوصيات" value={form.recommendation || ''} onChange={e => setForm({ ...form, recommendation: e.target.value })} /></div>
-            <ImageUpload label="🩻 صورة الأشعة (اختياري)" value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
-            <ImageUpload label="📄 صورة التقرير (اختياري)" value={form.report_data || null} onChange={v => setForm({ ...form, report_data: v })} />
+            <Input placeholder={t('المركز / المستشفى')} value={form.facility || ''} onChange={e => setForm({ ...form, facility: e.target.value })} />
+            <Input placeholder={t('طبيب الأشعة')} value={form.radiologist || ''} onChange={e => setForm({ ...form, radiologist: e.target.value })} />
+            <Input placeholder={t('الطبيب الطالب')} value={form.ordering_doctor || ''} onChange={e => setForm({ ...form, ordering_doctor: e.target.value })} />
+            <div className="col-span-2"><Input placeholder={t('سبب الطلب')} value={form.reason || ''} onChange={e => setForm({ ...form, reason: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('النتائج')} value={form.findings || ''} onChange={e => setForm({ ...form, findings: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('التفسير النهائي')} value={form.impression || ''} onChange={e => setForm({ ...form, impression: e.target.value })} /></div>
+            <div className="col-span-2"><Input placeholder={t('التوصيات')} value={form.recommendation || ''} onChange={e => setForm({ ...form, recommendation: e.target.value })} /></div>
+            <ImageUpload label={t('🩻 صورة الأشعة (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
+            <ImageUpload label={t('📄 صورة التقرير (اختياري)')} value={form.report_data || null} onChange={v => setForm({ ...form, report_data: v })} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1112,6 +1123,7 @@ function RadiologyTab({ api }) {
 // التاريخ المرضي
 // ══════════════════════════════════════════════
 function MedicalHistoryTab({ api }) {
+  const { t } = useLanguage()
   const [data, setData] = useState(null)
   const [form, setForm] = useState({})
   const [editing, setEditing] = useState(false)
@@ -1142,36 +1154,36 @@ function MedicalHistoryTab({ api }) {
   if (!editing) return (
     <div className="space-y-6">
       <div className="flex justify-end">
-        <Button onClick={() => setEditing(true)} className="gap-2 bg-blue-600 hover:bg-blue-700"><Pencil className="w-4 h-4" /> تعديل التاريخ المرضي</Button>
+        <Button onClick={() => setEditing(true)} className="gap-2 bg-blue-600 hover:bg-blue-700"><Pencil className="w-4 h-4" /> {t('تعديل التاريخ المرضي')}</Button>
       </div>
       {!data || Object.keys(data).length === 0 ? (
-        <div className="text-center py-16 text-gray-400"><History className="w-12 h-12 mx-auto mb-3 opacity-30" /><p>لم يتم إدخال التاريخ المرضي بعد</p></div>
+        <div className="text-center py-16 text-gray-400"><History className="w-12 h-12 mx-auto mb-3 opacity-30" /><p>{t('لم يتم إدخال التاريخ المرضي بعد')}</p></div>
       ) : (
         <div className="grid md:grid-cols-2 gap-6">
-          <Card><CardHeader><CardTitle className="text-base">العادات الصحية</CardTitle></CardHeader>
+          <Card><CardHeader><CardTitle className="text-base">{t('العادات الصحية')}</CardTitle></CardHeader>
             <CardContent className="grid grid-cols-2 gap-4">
-              <FieldRow label="التدخين" value={smokeLabels[data.smoking_status] || data.smoking_status} />
-              {data.smoking_years && <FieldRow label="سنوات التدخين" value={`${data.smoking_years} سنة`} />}
-              <FieldRow label="الكحول" value={alcoholLabels[data.alcohol_use] || data.alcohol_use} />
-              <FieldRow label="النشاط البدني" value={activityLabels[data.physical_activity] || data.physical_activity} />
+              <FieldRow label={t('التدخين')} value={t(smokeLabels[data.smoking_status] || data.smoking_status)} />
+              {data.smoking_years && <FieldRow label={t('سنوات التدخين')} value={t('{count} سنة', { count: data.smoking_years })} />}
+              <FieldRow label={t('الكحول')} value={t(alcoholLabels[data.alcohol_use] || data.alcohol_use)} />
+              <FieldRow label={t('النشاط البدني')} value={t(activityLabels[data.physical_activity] || data.physical_activity)} />
             </CardContent>
           </Card>
-          <Card><CardHeader><CardTitle className="text-base">الحالات المزمنة والوراثية</CardTitle></CardHeader>
+          <Card><CardHeader><CardTitle className="text-base">{t('الحالات المزمنة والوراثية')}</CardTitle></CardHeader>
             <CardContent className="space-y-3">
-              <FieldRow label="أمراض مزمنة" value={data.chronic_conditions} />
-              <FieldRow label="أمراض وراثية" value={data.genetic_conditions} />
-              <FieldRow label="ملاحظات" value={data.general_notes} />
+              <FieldRow label={t('أمراض مزمنة')} value={data.chronic_conditions} />
+              <FieldRow label={t('أمراض وراثية')} value={data.genetic_conditions} />
+              <FieldRow label={t('ملاحظات')} value={data.general_notes} />
             </CardContent>
           </Card>
           {data.family_history?.length > 0 && (
-            <Card className="md:col-span-2"><CardHeader><CardTitle className="text-base">التاريخ العائلي</CardTitle></CardHeader>
+            <Card className="md:col-span-2"><CardHeader><CardTitle className="text-base">{t('التاريخ العائلي')}</CardTitle></CardHeader>
               <CardContent>
                 <div className="divide-y">
                   {data.family_history.map((f, i) => (
                     <div key={i} className="py-3 grid grid-cols-3 gap-4">
-                      <FieldRow label="المرض" value={f.disease} />
-                      <FieldRow label="صلة القرابة" value={f.relation} />
-                      <FieldRow label="ملاحظات" value={f.notes} />
+                      <FieldRow label={t('المرض')} value={f.disease} />
+                      <FieldRow label={t('صلة القرابة')} value={f.relation} />
+                      <FieldRow label={t('ملاحظات')} value={f.notes} />
                     </div>
                   ))}
                 </div>
@@ -1187,25 +1199,25 @@ function MedicalHistoryTab({ api }) {
     <div className="space-y-5">
       <div className="grid md:grid-cols-2 gap-4">
         <div>
-          <label className="text-xs font-medium text-gray-600 block mb-1">التدخين</label>
+          <label className="text-xs font-medium text-gray-600 block mb-1">{t('التدخين')}</label>
           <Select value={form.smoking_status || ''} onValueChange={v => setForm({ ...form, smoking_status: v })}>
-            <SelectTrigger><SelectValue placeholder="اختر" /></SelectTrigger>
-            <SelectContent><SelectItem value="never">لا يدخن</SelectItem><SelectItem value="former">سبق له</SelectItem><SelectItem value="current">مدخن حالياً</SelectItem></SelectContent>
+            <SelectTrigger><SelectValue placeholder={t('اختر')} /></SelectTrigger>
+            <SelectContent><SelectItem value="never">{t('لا يدخن')}</SelectItem><SelectItem value="former">{t('سبق له')}</SelectItem><SelectItem value="current">{t('مدخن حالياً')}</SelectItem></SelectContent>
           </Select>
         </div>
         <div>
-          <label className="text-xs font-medium text-gray-600 block mb-1">النشاط البدني</label>
+          <label className="text-xs font-medium text-gray-600 block mb-1">{t('النشاط البدني')}</label>
           <Select value={form.physical_activity || ''} onValueChange={v => setForm({ ...form, physical_activity: v })}>
-            <SelectTrigger><SelectValue placeholder="اختر" /></SelectTrigger>
-            <SelectContent><SelectItem value="sedentary">خامل</SelectItem><SelectItem value="light">خفيف</SelectItem><SelectItem value="moderate">معتدل</SelectItem><SelectItem value="active">نشط</SelectItem></SelectContent>
+            <SelectTrigger><SelectValue placeholder={t('اختر')} /></SelectTrigger>
+            <SelectContent><SelectItem value="sedentary">{t('خامل')}</SelectItem><SelectItem value="light">{t('خفيف')}</SelectItem><SelectItem value="moderate">{t('معتدل')}</SelectItem><SelectItem value="active">{t('نشط')}</SelectItem></SelectContent>
           </Select>
         </div>
-        <div className="col-span-2"><Input placeholder="الأمراض المزمنة" value={form.chronic_conditions || ''} onChange={e => setForm({ ...form, chronic_conditions: e.target.value })} /></div>
-        <div className="col-span-2"><Input placeholder="الأمراض الوراثية" value={form.genetic_conditions || ''} onChange={e => setForm({ ...form, genetic_conditions: e.target.value })} /></div>
-        <div className="col-span-2"><Input placeholder="ملاحظات عامة" value={form.general_notes || ''} onChange={e => setForm({ ...form, general_notes: e.target.value })} /></div>
+        <div className="col-span-2"><Input placeholder={t('الأمراض المزمنة')} value={form.chronic_conditions || ''} onChange={e => setForm({ ...form, chronic_conditions: e.target.value })} /></div>
+        <div className="col-span-2"><Input placeholder={t('الأمراض الوراثية')} value={form.genetic_conditions || ''} onChange={e => setForm({ ...form, genetic_conditions: e.target.value })} /></div>
+        <div className="col-span-2"><Input placeholder={t('ملاحظات عامة')} value={form.general_notes || ''} onChange={e => setForm({ ...form, general_notes: e.target.value })} /></div>
       </div>
 
-      <Card><CardHeader><CardTitle className="text-base">التاريخ العائلي</CardTitle></CardHeader>
+      <Card><CardHeader><CardTitle className="text-base">{t('التاريخ العائلي')}</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           {(form.family_history || []).map((f, i) => (
             <div key={i} className="flex items-center gap-2 bg-gray-50 p-2 rounded-lg text-sm">
@@ -1214,16 +1226,16 @@ function MedicalHistoryTab({ api }) {
             </div>
           ))}
           <div className="grid grid-cols-3 gap-2">
-            <Input placeholder="المرض" value={familyForm.disease} onChange={e => setFamilyForm({ ...familyForm, disease: e.target.value })} />
-            <Input placeholder="صلة القرابة" value={familyForm.relation} onChange={e => setFamilyForm({ ...familyForm, relation: e.target.value })} />
+            <Input placeholder={t('المرض')} value={familyForm.disease} onChange={e => setFamilyForm({ ...familyForm, disease: e.target.value })} />
+            <Input placeholder={t('صلة القرابة')} value={familyForm.relation} onChange={e => setFamilyForm({ ...familyForm, relation: e.target.value })} />
             <Button variant="outline" onClick={addFamily}><Plus className="w-4 h-4" /></Button>
           </div>
         </CardContent>
       </Card>
 
       <div className="flex gap-2 justify-end">
-        <Button variant="outline" onClick={() => setEditing(false)}>إلغاء</Button>
-        <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ التغييرات'}</Button>
+        <Button variant="outline" onClick={() => setEditing(false)}>{t('إلغاء')}</Button>
+        <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ التغييرات')}</Button>
       </div>
     </div>
   )
@@ -1233,6 +1245,7 @@ function MedicalHistoryTab({ api }) {
 // التقرير الطبي الشامل
 // ══════════════════════════════════════════════
 function MedicalReportModal({ api, open, onClose }) {
+  const { t, lang } = useLanguage()
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -1246,45 +1259,45 @@ function MedicalReportModal({ api, open, onClose }) {
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl" dir="rtl">
-        <DialogHeader><DialogTitle className="flex items-center gap-2"><FileDown className="w-5 h-5 text-blue-500" /> التقرير الطبي الشامل</DialogTitle></DialogHeader>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader><DialogTitle className="flex items-center gap-2"><FileDown className="w-5 h-5 text-blue-500" /> {t('التقرير الطبي الشامل')}</DialogTitle></DialogHeader>
         {loading ? (
           <div className="flex items-center justify-center py-12"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
         ) : report ? (
           <div className="space-y-4 py-2 max-h-[60vh] overflow-y-auto">
             {/* بيانات المريض */}
             <div className="bg-blue-50 rounded-xl p-4">
-              <h3 className="font-bold text-blue-800 mb-3">بيانات المريض</h3>
+              <h3 className="font-bold text-blue-800 mb-3">{t('بيانات المريض')}</h3>
               <div className="grid grid-cols-2 gap-3 text-sm">
-                <FieldRow label="الاسم" value={report.patient?.name} />
-                <FieldRow label="العمر" value={report.patient?.age ? `${report.patient.age} سنة` : '—'} />
-                <FieldRow label="فصيلة الدم" value={report.patient?.blood_type || '—'} />
-                <FieldRow label="الطول / الوزن" value={`${report.patient?.height || '—'} سم / ${report.patient?.weight || '—'} كجم`} />
-                {report.patient?.bmi && <FieldRow label="مؤشر الكتلة (BMI)" value={report.patient.bmi} />}
+                <FieldRow label={t('الاسم')} value={report.patient?.name} />
+                <FieldRow label={t('العمر')} value={report.patient?.age ? t('{count} سنة', { count: report.patient.age }) : '—'} />
+                <FieldRow label={t('فصيلة الدم')} value={report.patient?.blood_type || '—'} />
+                <FieldRow label={t('الطول / الوزن')} value={t('{height} سم / {weight} كجم', { height: report.patient?.height || '—', weight: report.patient?.weight || '—' })} />
+                {report.patient?.bmi && <FieldRow label={t('مؤشر الكتلة (BMI)')} value={report.patient.bmi} />}
               </div>
             </div>
             {/* الحساسية */}
             {report.allergies?.length > 0 && (
               <div className="bg-red-50 rounded-xl p-4">
-                <h3 className="font-bold text-red-800 mb-2">⚠ الحساسية</h3>
+                <h3 className="font-bold text-red-800 mb-2">{t('⚠ الحساسية')}</h3>
                 <div className="flex flex-wrap gap-2">
-                  {report.allergies.map((a, i) => <Badge key={i} className="bg-red-100 text-red-800">{a.allergen} ({severityLabels[a.severity] || a.severity})</Badge>)}
+                  {report.allergies.map((a, i) => <Badge key={i} className="bg-red-100 text-red-800">{a.allergen} ({t(severityLabels[a.severity] || a.severity)})</Badge>)}
                 </div>
               </div>
             )}
             {/* الأمراض النشطة */}
             {report.active_diseases?.length > 0 && (
               <div className="bg-white border rounded-xl p-4">
-                <h3 className="font-bold text-gray-800 mb-2">التاريخ المرضي</h3>
+                <h3 className="font-bold text-gray-800 mb-2">{t('التاريخ المرضي')}</h3>
                 <ul className="space-y-1 text-sm">
-                  {report.active_diseases.map((d, i) => <li key={i} className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-400 inline-block" />{d.name} {d.severity && `(${severityLabels[d.severity]})`}</li>)}
+                  {report.active_diseases.map((d, i) => <li key={i} className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-400 inline-block" />{d.name} {d.severity && `(${t(severityLabels[d.severity] || d.severity)})`}</li>)}
                 </ul>
               </div>
             )}
             {/* الأدوية الحالية */}
             {report.current_medications?.length > 0 && (
               <div className="bg-white border rounded-xl p-4">
-                <h3 className="font-bold text-gray-800 mb-2">الأدوية الحالية</h3>
+                <h3 className="font-bold text-gray-800 mb-2">{t('الأدوية الحالية')}</h3>
                 <ul className="space-y-1 text-sm">
                   {report.current_medications.map((m, i) => <li key={i} className="flex items-center gap-2"><Pill className="w-3 h-3 text-green-500" />{m.name} — {m.dosage} — {m.frequency}</li>)}
                 </ul>
@@ -1293,20 +1306,20 @@ function MedicalReportModal({ api, open, onClose }) {
             {/* آخر التحاليل */}
             {report.recent_lab_tests?.length > 0 && (
               <div className="bg-white border rounded-xl p-4">
-                <h3 className="font-bold text-gray-800 mb-2">آخر التحاليل</h3>
+                <h3 className="font-bold text-gray-800 mb-2">{t('آخر التحاليل')}</h3>
                 <ul className="space-y-1 text-sm">
-                  {report.recent_lab_tests.slice(0, 5).map((t, i) => <li key={i} className="flex items-center gap-2"><FlaskConical className="w-3 h-3 text-indigo-500" />{t.test_name} — {t.result_value}{t.unit && ` ${t.unit}`} <Badge className={`text-xs ${statusColors[t.status] || 'bg-gray-100'}`}>{statusLabels[t.status]}</Badge></li>)}
+                  {report.recent_lab_tests.slice(0, 5).map((row, i) => <li key={i} className="flex items-center gap-2"><FlaskConical className="w-3 h-3 text-indigo-500" />{row.test_name} — {row.result_value}{row.unit && ` ${row.unit}`} <Badge className={`text-xs ${statusColors[row.status] || 'bg-gray-100'}`}>{t(statusLabels[row.status])}</Badge></li>)}
                 </ul>
               </div>
             )}
-            <p className="text-xs text-gray-400 text-center">تم إنشاء هذا التقرير في {new Date(report.generated_at).toLocaleString('ar-EG')}</p>
+            <p className="text-xs text-gray-400 text-center">{t('تم إنشاء هذا التقرير في {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG') })}</p>
           </div>
         ) : null}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>إغلاق</Button>
+          <Button variant="outline" onClick={onClose}>{t('إغلاق')}</Button>
           {report && (
             <Button onClick={() => window.print()} className="bg-blue-600 hover:bg-blue-700 gap-2">
-              <FileDown className="w-4 h-4" /> طباعة التقرير
+              <FileDown className="w-4 h-4" /> {t('طباعة التقرير')}
             </Button>
           )}
         </DialogFooter>
@@ -1329,6 +1342,7 @@ const ABG_FIELDS = [
 ]
 
 function BloodGasTab({ api }) {
+  const { t } = useLanguage()
   const [items, setItems]     = useState([])
   const [open, setOpen]       = useState(false)
   const [editing, setEditing] = useState(null)
@@ -1347,18 +1361,18 @@ function BloodGasTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('حذف هذه القراءة؟')) { await api.del(`/blood-gas/${id}`); load() } }
+  const remove = async (id) => { if (confirm(t('حذف هذه القراءة؟'))) { await api.del(`/blood-gas/${id}`); load() } }
 
   return (
     <>
       {lightbox && (
         <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
-          <img src={lightbox} alt="صورة مرفقة" className="max-w-full max-h-full rounded-xl object-contain" />
+          <img src={lightbox} alt={t('صورة مرفقة')} className="max-w-full max-h-full rounded-xl object-contain" />
         </div>
       )}
 
       <div className="flex justify-end mb-4">
-        <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> إضافة قراءة</Button>
+        <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> {t('إضافة قراءة')}</Button>
       </div>
 
       {/* معلومات المجالات الطبيعية */}
@@ -1374,17 +1388,17 @@ function BloodGasTab({ api }) {
       {items.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <Activity className="w-12 h-12 mx-auto mb-3 opacity-30" />
-          <p>لا توجد قراءات غازات دم بعد</p>
+          <p>{t('لا توجد قراءات غازات دم بعد')}</p>
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="bg-blue-50 text-blue-800">
-                <th className="text-right px-3 py-2.5 rounded-r-xl font-semibold">التاريخ / الوقت</th>
+                <th className="text-right px-3 py-2.5 rounded-r-xl font-semibold">{t('التاريخ / الوقت')}</th>
                 <th className="text-right px-3 py-2.5 font-semibold">Mode</th>
                 {ABG_FIELDS.map(f => <th key={f.key} className="text-center px-3 py-2.5 font-semibold">{f.label}</th>)}
-                <th className="text-center px-3 py-2.5 font-semibold rounded-l-xl">صورة / إجراء</th>
+                <th className="text-center px-3 py-2.5 font-semibold rounded-l-xl">{t('صورة / إجراء')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -1419,26 +1433,26 @@ function BloodGasTab({ api }) {
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'إضافة'} قراءة غازات الدم</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل قراءة غازات الدم') : t('إضافة قراءة غازات الدم')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">التاريخ</label>
+              <label className="text-xs text-gray-500 mb-1 block">{t('التاريخ')}</label>
               <Input type="date" value={form.reading_date || ''} onChange={e => setForm({...form, reading_date: e.target.value})} />
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">الوقت</label>
+              <label className="text-xs text-gray-500 mb-1 block">{t('الوقت')}</label>
               <Input type="time" value={form.reading_time || ''} onChange={e => setForm({...form, reading_time: e.target.value})} />
             </div>
             <div className="col-span-2">
-              <label className="text-xs text-gray-500 mb-1 block">وضع التنفس (Mode)</label>
+              <label className="text-xs text-gray-500 mb-1 block">{t('وضع التنفس (Mode)')}</label>
               <Select value={form.mode || ''} onValueChange={v => setForm({...form, mode: v})}>
-                <SelectTrigger><SelectValue placeholder="اختر وضع التنفس" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t('اختر وضع التنفس')} /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Room Air">Room Air (هواء الغرفة)</SelectItem>
-                  <SelectItem value="O2 Mask">O2 Mask (قناع أكسجين)</SelectItem>
-                  <SelectItem value="Nasal Cannula">Nasal Cannula (خرطوم أنفي)</SelectItem>
-                  <SelectItem value="Ventilator">Ventilator (جهاز تنفس)</SelectItem>
+                  <SelectItem value="Room Air">{t('Room Air (هواء الغرفة)')}</SelectItem>
+                  <SelectItem value="O2 Mask">{t('O2 Mask (قناع أكسجين)')}</SelectItem>
+                  <SelectItem value="Nasal Cannula">{t('Nasal Cannula (خرطوم أنفي)')}</SelectItem>
+                  <SelectItem value="Ventilator">{t('Ventilator (جهاز تنفس)')}</SelectItem>
                   <SelectItem value="CPAP">CPAP</SelectItem>
                   <SelectItem value="BiPAP">BiPAP</SelectItem>
                 </SelectContent>
@@ -1451,13 +1465,13 @@ function BloodGasTab({ api }) {
               </div>
             ))}
             <div className="col-span-2">
-              <Input placeholder="ملاحظات" value={form.notes || ''} onChange={e => setForm({...form, notes: e.target.value})} />
+              <Input placeholder={t('ملاحظات')} value={form.notes || ''} onChange={e => setForm({...form, notes: e.target.value})} />
             </div>
-            <ImageUpload label="📊 صورة مرفقة (اختياري)" value={form.attachment_data || null} onChange={v => setForm({...form, attachment_data: v})} />
+            <ImageUpload label={t('📊 صورة مرفقة (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({...form, attachment_data: v})} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1469,6 +1483,7 @@ function BloodGasTab({ api }) {
 // رسم القلب (ECG)
 // ══════════════════════════════════════════════
 function ECGTab({ api }) {
+  const { t } = useLanguage()
   const [items, setItems]     = useState([])
   const [open, setOpen]       = useState(false)
   const [editing, setEditing] = useState(null)
@@ -1487,23 +1502,23 @@ function ECGTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm('حذف هذا السجل؟')) { await api.del(`/ecg/${id}`); load() } }
+  const remove = async (id) => { if (confirm(t('حذف هذا السجل؟'))) { await api.del(`/ecg/${id}`); load() } }
 
   return (
     <>
       {lightbox && (
         <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
-          <img src={lightbox} alt="رسم القلب" className="max-w-full max-h-full rounded-xl object-contain" />
+          <img src={lightbox} alt={t('رسم القلب')} className="max-w-full max-h-full rounded-xl object-contain" />
         </div>
       )}
       <div className="flex justify-end mb-4">
-        <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> إضافة رسم قلب</Button>
+        <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> {t('إضافة رسم قلب')}</Button>
       </div>
 
       {items.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <Zap className="w-12 h-12 mx-auto mb-3 opacity-30" />
-          <p>لا توجد رسومات قلب مسجلة بعد</p>
+          <p>{t('لا توجد رسومات قلب مسجلة بعد')}</p>
         </div>
       ) : (
         <div className="grid gap-4">
@@ -1525,10 +1540,10 @@ function ECGTab({ api }) {
                       </div>
                     )}
                     <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-3">
-                      <FieldRow label="التاريخ" value={r.ecg_date} />
-                      {r.facility && <FieldRow label="المركز" value={r.facility} />}
-                      {r.ordering_doctor && <FieldRow label="الطبيب" value={r.ordering_doctor} />}
-                      {r.findings && <div className="col-span-full"><FieldRow label="النتائج" value={r.findings} /></div>}
+                      <FieldRow label={t('التاريخ')} value={r.ecg_date} />
+                      {r.facility && <FieldRow label={t('المركز')} value={r.facility} />}
+                      {r.ordering_doctor && <FieldRow label={t('الطبيب')} value={r.ordering_doctor} />}
+                      {r.findings && <div className="col-span-full"><FieldRow label={t('النتائج')} value={r.findings} /></div>}
                     </div>
                   </div>
                   <div className="flex gap-2 shrink-0">
@@ -1543,24 +1558,24 @@ function ECGTab({ api }) {
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? 'تعديل' : 'إضافة'} رسم قلب (ECG)</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{editing ? t('تعديل رسم قلب (ECG)') : t('إضافة رسم قلب (ECG)')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
             <div className="col-span-2">
-              <label className="text-xs text-gray-500 mb-1 block">تاريخ رسم القلب</label>
+              <label className="text-xs text-gray-500 mb-1 block">{t('تاريخ رسم القلب')}</label>
               <Input type="date" value={form.ecg_date || ''} onChange={e => setForm({...form, ecg_date: e.target.value})} />
             </div>
-            <Input placeholder="المركز / المستشفى" value={form.facility || ''} onChange={e => setForm({...form, facility: e.target.value})} />
-            <Input placeholder="الطبيب المعالج" value={form.ordering_doctor || ''} onChange={e => setForm({...form, ordering_doctor: e.target.value})} />
+            <Input placeholder={t('المركز / المستشفى')} value={form.facility || ''} onChange={e => setForm({...form, facility: e.target.value})} />
+            <Input placeholder={t('الطبيب المعالج')} value={form.ordering_doctor || ''} onChange={e => setForm({...form, ordering_doctor: e.target.value})} />
             <div className="col-span-2">
-              <label className="text-xs text-gray-500 mb-1 block">النتائج / الملاحظات</label>
-              <textarea value={form.findings || ''} onChange={e => setForm({...form, findings: e.target.value})} rows={3} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-400" placeholder="وصف موجات رسم القلب، أي ملاحظات..." />
+              <label className="text-xs text-gray-500 mb-1 block">{t('النتائج / الملاحظات')}</label>
+              <textarea value={form.findings || ''} onChange={e => setForm({...form, findings: e.target.value})} rows={3} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-400" placeholder={t('وصف موجات رسم القلب، أي ملاحظات...')} />
             </div>
-            <ImageUpload label="📈 صورة رسم القلب *" value={form.attachment_data || null} onChange={v => setForm({...form, attachment_data: v})} />
+            <ImageUpload label={t('📈 صورة رسم القلب *')} value={form.attachment_data || null} onChange={v => setForm({...form, attachment_data: v})} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'حفظ'}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
+            <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1573,24 +1588,25 @@ function ECGTab({ api }) {
 // ══════════════════════════════════════════════
 export default function MedicalRecordPage() {
   const { token } = useAuth()
+  const { t } = useLanguage()
   const navigate  = useNavigate()
   const api = useApi(token)
 
   const tabs = [
-    { id: 'diseases',    label: 'الأمراض',       icon: <Activity className="w-4 h-4" />,      component: <DiseasesTab api={api} /> },
-    { id: 'surgeries',   label: 'العمليات',       icon: <Stethoscope className="w-4 h-4" />,   component: <SurgeriesTab api={api} /> },
-    { id: 'allergies',   label: 'الحساسية',       icon: <AlertTriangle className="w-4 h-4" />, component: <AllergiesTab api={api} /> },
-    { id: 'medications', label: 'الأدوية',        icon: <Pill className="w-4 h-4" />,          component: <MedicationsTab api={api} /> },
-    { id: 'vaccinations',label: 'التطعيمات',      icon: <Syringe className="w-4 h-4" />,       component: <VaccinationsTab api={api} /> },
-    { id: 'lab_tests',   label: 'التحاليل',       icon: <FlaskConical className="w-4 h-4" />,  component: <LabTestsTab api={api} /> },
-    { id: 'blood_gas',   label: 'غازات الدم',     icon: <Activity className="w-4 h-4" />,      component: <BloodGasTab api={api} /> },
-    { id: 'ecg',         label: 'رسم القلب',      icon: <Zap className="w-4 h-4" />,           component: <ECGTab api={api} /> },
-    { id: 'radiology',   label: 'الأشعة',         icon: <RadioTower className="w-4 h-4" />,    component: <RadiologyTab api={api} /> },
-    { id: 'history',     label: 'التاريخ المرضي', icon: <History className="w-4 h-4" />,       component: <MedicalHistoryTab api={api} /> },
+    { id: 'diseases',    label: t('الأمراض'),       icon: <Activity className="w-4 h-4" />,      component: <DiseasesTab api={api} /> },
+    { id: 'surgeries',   label: t('العمليات'),       icon: <Stethoscope className="w-4 h-4" />,   component: <SurgeriesTab api={api} /> },
+    { id: 'allergies',   label: t('الحساسية'),       icon: <AlertTriangle className="w-4 h-4" />, component: <AllergiesTab api={api} /> },
+    { id: 'medications', label: t('الأدوية'),        icon: <Pill className="w-4 h-4" />,          component: <MedicationsTab api={api} /> },
+    { id: 'vaccinations',label: t('التطعيمات'),      icon: <Syringe className="w-4 h-4" />,       component: <VaccinationsTab api={api} /> },
+    { id: 'lab_tests',   label: t('التحاليل'),       icon: <FlaskConical className="w-4 h-4" />,  component: <LabTestsTab api={api} /> },
+    { id: 'blood_gas',   label: t('غازات الدم'),     icon: <Activity className="w-4 h-4" />,      component: <BloodGasTab api={api} /> },
+    { id: 'ecg',         label: t('رسم القلب'),      icon: <Zap className="w-4 h-4" />,           component: <ECGTab api={api} /> },
+    { id: 'radiology',   label: t('الأشعة'),         icon: <RadioTower className="w-4 h-4" />,    component: <RadiologyTab api={api} /> },
+    { id: 'history',     label: t('التاريخ المرضي'), icon: <History className="w-4 h-4" />,       component: <MedicalHistoryTab api={api} /> },
   ]
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8" dir="rtl">
+    <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-6xl mx-auto px-4">
         {/* رأس الصفحة */}
         <div className="flex items-center justify-between gap-4 mb-6">
@@ -1599,8 +1615,8 @@ export default function MedicalRecordPage() {
               <ClipboardList className="w-7 h-7 text-white" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">الملف الطبي الإلكتروني</h1>
-              <p className="text-gray-500 text-sm mt-0.5">سجلك الصحي الشامل في مكان واحد</p>
+              <h1 className="text-2xl font-bold text-gray-900">{t('الملف الطبي الإلكتروني')}</h1>
+              <p className="text-gray-500 text-sm mt-0.5">{t('سجلك الصحي الشامل في مكان واحد')}</p>
             </div>
           </div>
           <Button
@@ -1608,7 +1624,7 @@ export default function MedicalRecordPage() {
             variant="outline"
             className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
           >
-            <FileDown className="w-4 h-4" /> تقرير طبي شامل
+            <FileDown className="w-4 h-4" /> {t('تقرير طبي شامل')}
           </Button>
         </div>
 
@@ -1618,28 +1634,28 @@ export default function MedicalRecordPage() {
         {/* التبويبات */}
         <Tabs defaultValue="diseases">
           <TabsList className="flex flex-wrap h-auto gap-1 bg-white border rounded-xl p-2 mb-6 shadow-sm">
-            {tabs.map(t => (
+            {tabs.map(tab => (
               <TabsTrigger
-                key={t.id}
-                value={t.id}
+                key={tab.id}
+                value={tab.id}
                 className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm data-[state=active]:bg-blue-600 data-[state=active]:text-white"
               >
-                {t.icon} {t.label}
+                {tab.icon} {tab.label}
               </TabsTrigger>
             ))}
           </TabsList>
 
-          {tabs.map(t => (
-            <TabsContent key={t.id} value={t.id}>
+          {tabs.map(tab => (
+            <TabsContent key={tab.id} value={tab.id}>
               <Card className="shadow-sm">
                 <CardHeader className="border-b pb-4">
                   <div className="flex items-center gap-2">
-                    <span className="text-blue-600">{t.icon}</span>
-                    <CardTitle className="text-lg">{t.label}</CardTitle>
+                    <span className="text-blue-600">{tab.icon}</span>
+                    <CardTitle className="text-lg">{tab.label}</CardTitle>
                   </div>
                 </CardHeader>
                 <CardContent className="pt-6">
-                  {t.component}
+                  {tab.component}
                 </CardContent>
               </Card>
             </TabsContent>

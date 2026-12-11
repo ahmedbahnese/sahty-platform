@@ -169,7 +169,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="home-page min-h-screen bg-[#f7f8fc] pb-20 lg:pb-0" dir="rtl">
+    <div className="home-page min-h-screen bg-[#f7f8fc] pb-20 lg:pb-0">
       {/* Hero */}
       <section className="home-hero relative mx-auto max-w-7xl overflow-hidden rounded-b-[2rem] px-4 py-10 sm:px-8 sm:py-16 lg:mt-6 lg:rounded-[2rem] lg:px-12 lg:py-24"
         style={{ background: 'linear-gradient(135deg, #0f2444 0%, #1a3a6b 40%, #1e4d8c 100%)' }}>
@@ -182,27 +182,27 @@ export default function HomePage() {
             <div className="space-y-8">
               <div className="inline-flex items-center gap-2 bg-white/10 text-blue-200 rounded-full px-4 py-2 text-sm font-medium backdrop-blur-sm border border-white/20">
                 <Activity className="h-4 w-4" />
-                <span>{settings.hero_badge || DEFAULT_SETTINGS.hero_badge}</span>
+                <span>{t(settings.hero_badge || DEFAULT_SETTINGS.hero_badge)}</span>
               </div>
               <h1 className="text-4xl font-extrabold leading-[1.2] text-white sm:text-5xl md:text-6xl lg:text-7xl">
-                {settings.hero_title_line1 || DEFAULT_SETTINGS.hero_title_line1}<br />
-                <span style={{ color: '#60a5fa' }}>{settings.hero_title_line2 || DEFAULT_SETTINGS.hero_title_line2}</span>
+                {t(settings.hero_title_line1 || DEFAULT_SETTINGS.hero_title_line1)}<br />
+                <span style={{ color: '#60a5fa' }}>{t(settings.hero_title_line2 || DEFAULT_SETTINGS.hero_title_line2)}</span>
               </h1>
               <p className="text-lg md:text-xl text-blue-100 leading-relaxed max-w-lg">
-                {settings.hero_subtitle || DEFAULT_SETTINGS.hero_subtitle}
+                {t(settings.hero_subtitle || DEFAULT_SETTINGS.hero_subtitle)}
               </p>
               <div className="flex flex-col sm:flex-row gap-4">
                 {isAuthenticated ? (
                   <Link to="/dashboard">
                     <button className="group flex items-center gap-3 bg-white text-blue-900 font-bold px-8 py-4 rounded-2xl hover:bg-blue-50 transition-all shadow-xl hover:shadow-2xl hover:-translate-y-0.5 text-base">
-                      <span>لوحة التحكم</span>
+                      <span>{t('لوحة التحكم')}</span>
                       <ChevronLeft className="h-5 w-5 group-hover:-translate-x-1 transition-transform" />
                     </button>
                   </Link>
                 ) : (
                   <Link to="/register">
                     <button className="group flex items-center gap-3 bg-white text-blue-900 font-bold px-8 py-4 rounded-2xl hover:bg-blue-50 transition-all shadow-xl hover:shadow-2xl hover:-translate-y-0.5 text-base">
-                      <span>ابدأ مجاناً الآن</span>
+                      <span>{t('ابدأ مجاناً الآن')}</span>
                       <ChevronLeft className="h-5 w-5 group-hover:-translate-x-1 transition-transform" />
                     </button>
                   </Link>
@@ -210,7 +210,7 @@ export default function HomePage() {
                 <Link to="/doctors">
                   <button className="flex items-center gap-3 border-2 border-white/30 text-white font-semibold px-8 py-4 rounded-2xl hover:bg-white/10 transition-all backdrop-blur-sm text-base">
                     <Stethoscope className="h-5 w-5" />
-                    <span>تصفح الأطباء</span>
+                    <span>{t('تصفح الأطباء')}</span>
                   </button>
                 </Link>
               </div>
@@ -226,7 +226,7 @@ export default function HomePage() {
                       <Icon className="h-5 w-5 text-white" />
                     </div>
                     <div className="text-3xl font-bold text-white mb-1">{stat.number}</div>
-                    <div className="text-blue-200 text-sm">{stat.label}</div>
+                    <div className="text-blue-200 text-sm">{t(stat.label)}</div>
                   </div>
                 )
               })}
@@ -251,7 +251,7 @@ export default function HomePage() {
             { label: 'عظام', icon: Stethoscope, tone: 'bg-sky-50 text-sky-600', link: '/doctors?specialization=عظام' },
             { label: 'جلدية', icon: Shield, tone: 'bg-purple-50 text-purple-600', link: '/doctors?specialization=جلدية' },
             { label: 'أخرى', icon: ArrowRight, tone: 'bg-slate-100 text-slate-500', link: '/doctors' },
-          ].map(({ label, icon: Icon, tone, link }) => <Link key={label} to={link} className="group flex min-w-0 flex-col items-center gap-2"><span className={`flex h-14 w-14 items-center justify-center rounded-2xl shadow-sm transition group-hover:-translate-y-1 ${tone}`}><Icon className="h-6 w-6" /></span><span className="truncate text-[11px] font-bold text-slate-600">{label}</span></Link>)}
+          ].map(({ label, icon: Icon, tone, link }) => <Link key={label} to={link} className="group flex min-w-0 flex-col items-center gap-2"><span className={`flex h-14 w-14 items-center justify-center rounded-2xl shadow-sm transition group-hover:-translate-y-1 ${tone}`}><Icon className="h-6 w-6" /></span><span className="truncate text-[11px] font-bold text-slate-600">{t(label)}</span></Link>)}
         </div>
       </section>
 
@@ -261,11 +261,11 @@ export default function HomePage() {
           <div className="text-center mb-16">
             <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 rounded-full px-4 py-2 text-sm font-medium mb-4">
               <CheckCircle className="h-4 w-4" />
-              <span>ميزاتنا المتميزة</span>
+              <span>{t('ميزاتنا المتميزة')}</span>
             </div>
             <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('لماذا تختار صحتي؟')}</h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">
-              نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية
+              {t('نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية')}
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -277,11 +277,11 @@ export default function HomePage() {
                     style={{ background: f.color.includes('blue') ? '#eff6ff' : f.color.includes('indigo') ? '#eef2ff' : f.color.includes('red') ? '#fef2f2' : f.color.includes('cyan') ? '#ecfeff' : f.color.includes('green') ? '#f0fdf4' : '#fff7ed' }}>
                     <Icon className={`h-7 w-7 ${f.color.split(' ')[1]}`} />
                   </div>
-                  <h3 className="text-xl font-bold text-gray-900 mb-3">{f.title}</h3>
-                  <p className="text-gray-500 leading-relaxed text-sm">{f.description}</p>
+                  <h3 className="text-xl font-bold text-gray-900 mb-3">{t(f.title)}</h3>
+                  <p className="text-gray-500 leading-relaxed text-sm">{t(f.description)}</p>
                   {f.link && (
                     <div className="mt-4 flex items-center gap-2 text-blue-600 text-sm font-medium group-hover:gap-3 transition-all">
-                      <span>تعرف أكثر</span>
+                      <span>{t('تعرف أكثر')}</span>
                       <ArrowLeft className="h-4 w-4" />
                     </div>
                   )}
@@ -298,7 +298,7 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
             <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('خدماتنا الطبية')}</h2>
-            <p className="text-lg text-gray-500">كل ما تحتاجه في مكان واحد</p>
+            <p className="text-lg text-gray-500">{t('كل ما تحتاجه في مكان واحد')}</p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             {services.map((s, i) => {
@@ -309,8 +309,8 @@ export default function HomePage() {
                     <div className="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center mb-3 group-hover:bg-blue-100 transition-colors">
                       <Icon className="h-6 w-6 text-blue-700" />
                     </div>
-                    <h3 className="text-sm font-semibold text-gray-800 mb-1">{s.title}</h3>
-                    <p className="text-xs text-gray-400 leading-relaxed">{s.desc}</p>
+                    <h3 className="text-sm font-semibold text-gray-800 mb-1">{t(s.title)}</h3>
+                    <p className="text-xs text-gray-400 leading-relaxed">{t(s.desc)}</p>
                   </div>
                 </Link>
               )
@@ -322,14 +322,14 @@ export default function HomePage() {
       {/* Featured doctors */}
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-20">
         <div className="mb-5 flex items-center justify-between">
-          <div><p className="text-xs font-bold uppercase tracking-wider text-indigo-500">رعاية موثوقة</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">{t('أفضل الأطباء')}</h2></div>
+          <div><p className="text-xs font-bold uppercase tracking-wider text-indigo-500">{t('رعاية موثوقة')}</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">{t('أفضل الأطباء')}</h2></div>
           <Link to="/doctors" className="flex items-center gap-1 text-xs font-bold text-indigo-600">{t('عرض الكل')} <ChevronLeft className="h-4 w-4" /></Link>
         </div>
         {featuredDoctors.length > 0 ? <div className="grid gap-4 md:grid-cols-3">{featuredDoctors.map(doctor => {
-          const doctorName = doctor.full_name || doctor.name || [doctor.first_name, doctor.last_name].filter(Boolean).join(' ') || 'طبيب معتمد'
+          const doctorName = doctor.full_name || doctor.name || [doctor.first_name, doctor.last_name].filter(Boolean).join(' ') || t('طبيب معتمد')
           const doctorImage = doctor.profile_image || doctor.photo_url || doctor.image_url
-          return <Link key={doctor.id} to={`/doctors/${doctor.id}`} className="group flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-[0_8px_24px_rgba(26,39,74,.06)] transition hover:-translate-y-1 hover:shadow-lg"><div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-100 to-sky-100">{doctorImage ? <img src={doctorImage} alt={doctorName} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-indigo-600"><Stethoscope className="h-7 w-7" /></div>}</div><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-extrabold text-slate-900">{doctorName}</h3><p className="mt-0.5 truncate text-xs text-slate-500">{doctor.specialization || 'طب عام'}</p><div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-amber-500"><span>★</span><span>{doctor.rating || '—'}</span><span className="font-normal text-slate-400">{doctor.is_verified ? 'متاح للحجز' : 'تواصل مع العيادة'}</span></div></div><ChevronLeft className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:-translate-x-1" /></Link>
-        })}</div> : <Link to="/doctors" className="block rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/40 p-6 text-center text-sm font-bold text-indigo-700">استعرض الأطباء المتاحين واحجز موعدك الآن</Link>}
+          return <Link key={doctor.id} to={`/doctors/${doctor.id}`} className="group flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-[0_8px_24px_rgba(26,39,74,.06)] transition hover:-translate-y-1 hover:shadow-lg"><div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-100 to-sky-100">{doctorImage ? <img src={doctorImage} alt={doctorName} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-indigo-600"><Stethoscope className="h-7 w-7" /></div>}</div><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-extrabold text-slate-900">{doctorName}</h3><p className="mt-0.5 truncate text-xs text-slate-500">{doctor.specialization || t('طب عام')}</p><div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-amber-500"><span>★</span><span>{doctor.rating || '—'}</span><span className="font-normal text-slate-400">{doctor.is_verified ? t('متاح للحجز') : t('تواصل مع العيادة')}</span></div></div><ChevronLeft className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:-translate-x-1" /></Link>
+        })}</div> : <Link to="/doctors" className="block rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/40 p-6 text-center text-sm font-bold text-indigo-700">{t('استعرض الأطباء المتاحين واحجز موعدك الآن')}</Link>}
       </section>
 
       {/* Feedback / Customer Service */}
@@ -338,11 +338,11 @@ export default function HomePage() {
           <div className="text-center mb-14">
             <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 rounded-full px-4 py-2 text-sm font-medium mb-4">
               <MessageSquare className="h-4 w-4" />
-              <span>تواصل معنا</span>
+              <span>{t('تواصل معنا')}</span>
             </div>
             <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('خدمة العملاء والشكاوى والاقتراحات')}</h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">
-              رأيك يهمنا — نتابع جميع الرسائل ونرد عليها في أقرب وقت
+              {t('رأيك يهمنا — نتابع جميع الرسائل ونرد عليها في أقرب وقت')}
             </p>
           </div>
 
@@ -369,16 +369,16 @@ export default function HomePage() {
                       <Icon className={`h-5 w-5 ${feedbackForm.type === item.type ? '' : 'text-gray-400'}`} />
                     </div>
                     <div>
-                      <p className="font-semibold text-gray-900">{item.label}</p>
-                      <p className="text-xs text-gray-500 mt-0.5">{item.desc}</p>
+                      <p className="font-semibold text-gray-900">{t(item.label)}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">{t(item.desc)}</p>
                     </div>
                   </button>
                 )
               })}
 
               <div className="p-4 rounded-2xl border border-gray-100 bg-gray-50 text-sm text-gray-500 leading-relaxed">
-                <p className="font-medium text-gray-700 mb-1">🔒 خصوصية تامة</p>
-                جميع الرسائل تصل مباشرة للمسؤولين فقط ولا تُنشر علناً.
+                <p className="font-medium text-gray-700 mb-1">🔒 {t('خصوصية تامة')}</p>
+                {t('جميع الرسائل تصل مباشرة للمسؤولين فقط ولا تُنشر علناً.')}
               </div>
             </div>
 
@@ -389,32 +389,32 @@ export default function HomePage() {
                   <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mb-4">
                     <CheckCircle className="h-8 w-8 text-green-600" />
                   </div>
-                  <h3 className="text-xl font-bold text-gray-900 mb-2">تم الإرسال بنجاح!</h3>
-                  <p className="text-gray-600 max-w-sm">{feedbackResult.message}</p>
+                  <h3 className="text-xl font-bold text-gray-900 mb-2">{t('تم الإرسال بنجاح!')}</h3>
+                  <p className="text-gray-600 max-w-sm">{t(feedbackResult.message)}</p>
                   <button
                     onClick={() => setFeedbackResult(null)}
                     className="mt-6 px-6 py-2.5 rounded-xl text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors"
                   >
-                    إرسال رسالة أخرى
+                    {t('إرسال رسالة أخرى')}
                   </button>
                 </div>
               ) : (
                 <form onSubmit={handleFeedbackSubmit} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1.5">الاسم *</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('الاسم *')}</label>
                       <input
                         name="name" value={feedbackForm.name} onChange={handleFeedbackChange} required
-                        placeholder="أدخل اسمك الكامل"
+                        placeholder={t('أدخل اسمك الكامل')}
                         className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100"
                         style={{ direction: 'rtl' }}
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1.5">البريد الإلكتروني</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('البريد الإلكتروني')}</label>
                       <input
                         name="email" value={feedbackForm.email} onChange={handleFeedbackChange} type="email"
-                        placeholder="للرد عليك (اختياري)"
+                        placeholder={t('للرد عليك (اختياري)')}
                         className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100"
                         style={{ direction: 'rtl' }}
                       />
@@ -422,29 +422,29 @@ export default function HomePage() {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1.5">رقم الهاتف</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('رقم الهاتف')}</label>
                       <input
                         name="phone" value={feedbackForm.phone} onChange={handleFeedbackChange}
-                        placeholder="للتواصل السريع (اختياري)"
+                        placeholder={t('للتواصل السريع (اختياري)')}
                         className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100"
                         style={{ direction: 'rtl' }}
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1.5">الموضوع *</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('الموضوع *')}</label>
                       <input
                         name="subject" value={feedbackForm.subject} onChange={handleFeedbackChange} required
-                        placeholder="عنوان مختصر لرسالتك"
+                        placeholder={t('عنوان مختصر لرسالتك')}
                         className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100"
                         style={{ direction: 'rtl' }}
                       />
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">الرسالة *</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('الرسالة *')}</label>
                     <textarea
                       name="message" value={feedbackForm.message} onChange={handleFeedbackChange} required
-                      placeholder="اكتب رسالتك بالتفصيل..."
+                      placeholder={t('اكتب رسالتك بالتفصيل...')}
                       rows={5}
                       className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100 resize-none"
                       style={{ direction: 'rtl' }}
@@ -452,7 +452,7 @@ export default function HomePage() {
                   </div>
                   {feedbackResult?.success === false && (
                     <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
-                      {feedbackResult.message}
+                      {t(feedbackResult.message)}
                     </div>
                   )}
                   <button
@@ -463,12 +463,12 @@ export default function HomePage() {
                     {feedbackLoading ? (
                       <span className="flex items-center gap-2">
                         <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                        جاري الإرسال...
+                        {t('جاري الإرسال...')}
                       </span>
                     ) : (
                       <>
                         <Send className="h-4 w-4" />
-                        إرسال الرسالة
+                        {t('إرسال الرسالة')}
                       </>
                     )}
                   </button>
@@ -487,20 +487,20 @@ export default function HomePage() {
           </div>
           <h2 className="text-4xl font-bold text-white mb-4">{t('ابدأ رحلتك الصحية اليوم')}</h2>
           <p className="text-xl text-blue-200 mb-10 max-w-2xl mx-auto leading-relaxed">
-            انضم إلى آلاف المرضى والأطباء الذين يثقون في منصة صحتي
+            {t('انضم إلى آلاف المرضى والأطباء الذين يثقون في منصة صحتي')}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             {!isAuthenticated && (
               <Link to="/register">
                 <button className="flex items-center gap-3 bg-white text-blue-900 font-bold px-8 py-4 rounded-2xl hover:bg-blue-50 transition-all shadow-xl text-base">
                   <CheckCircle className="h-5 w-5" />
-                  <span>إنشاء حساب مجاني</span>
+                  <span>{t('إنشاء حساب مجاني')}</span>
                 </button>
               </Link>
             )}
             <Link to="/login">
               <button className="flex items-center gap-3 border-2 border-white/30 text-white font-semibold px-8 py-4 rounded-2xl hover:bg-white/10 transition-all text-base">
-                <span>{isAuthenticated ? 'الذهاب للوحة التحكم' : 'تسجيل الدخول'}</span>
+                <span>{isAuthenticated ? t('الذهاب للوحة التحكم') : t('تسجيل الدخول')}</span>
               </button>
             </Link>
           </div>

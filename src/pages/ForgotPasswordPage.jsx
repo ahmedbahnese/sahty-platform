@@ -5,12 +5,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { supabaseAuthConfigured, requestPasswordReset } from '../lib/supabaseAuth'
+import { useLanguage } from '../contexts/LanguageContext'
 
 // استرجاع كلمة المرور للحسابات المسجّلة بالبريد عبر Supabase Auth:
 // نرسل رابطًا إلى البريد، والضغط عليه يعود إلى /auth/callback حيث
 // يُعيَّن كلمة مرور جديدة. الحسابات القديمة (اسم مستخدم/هاتف وكلمة
 // مرور) لا بريد مؤكد لها، فتتواصل مع الدعم.
 export default function ForgotPasswordPage() {
+  const { t } = useLanguage()
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(false)
   const [sent, setSent] = useState(false)
@@ -43,32 +45,29 @@ export default function ForgotPasswordPage() {
               <Heart className="h-8 w-8 text-blue-600" />
             </div>
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 text-center">نسيت كلمة المرور؟</h2>
+          <h2 className="text-2xl font-bold text-gray-900 text-center">{t('نسيت كلمة المرور؟')}</h2>
 
           {sent ? (
             <div className="mt-4 text-center">
               <p className="text-gray-700 leading-7">
-                إذا كان هذا البريد مسجّلًا لدينا، ستصلك رسالة فيها رابط لتعيين
-                كلمة مرور جديدة. افتح الرسالة واضغط الرابط، وقد تصل خلال دقائق
-                — تحقق أيضًا من مجلد الرسائل غير المرغوبة.
+                {t('إذا كان هذا البريد مسجّلًا لدينا، ستصلك رسالة فيها رابط لتعيين كلمة مرور جديدة. افتح الرسالة واضغط الرابط، وقد تصل خلال دقائق — تحقق أيضًا من مجلد الرسائل غير المرغوبة.')}
               </p>
               <Link
                 to="/login"
                 className="mt-6 inline-block font-medium text-blue-600 hover:text-blue-500"
               >
-                العودة إلى صفحة تسجيل الدخول
+                {t('العودة إلى صفحة تسجيل الدخول')}
               </Link>
             </div>
           ) : (
             <>
               <p className="mt-3 text-gray-600 text-center leading-7">
-                أدخل البريد الإلكتروني الذي سجّلت به وسنرسل إليك رابطًا لتعيين
-                كلمة مرور جديدة.
+                {t('أدخل البريد الإلكتروني الذي سجّلت به وسنرسل إليك رابطًا لتعيين كلمة مرور جديدة.')}
               </p>
               {supabaseAuthConfigured ? (
                 <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                   <div>
-                    <Label htmlFor="reset-email">البريد الإلكتروني</Label>
+                    <Label htmlFor="reset-email">{t('البريد الإلكتروني')}</Label>
                     <Input
                       id="reset-email"
                       type="email"
@@ -81,20 +80,20 @@ export default function ForgotPasswordPage() {
                     />
                   </div>
                   {error && (
-                    <p className="text-sm text-red-600" role="alert">{error}</p>
+                    <p className="text-sm text-red-600" role="alert">{t(error)}</p>
                   )}
                   <Button type="submit" className="w-full" disabled={loading}>
-                    {loading ? 'جارٍ الإرسال...' : 'إرسال رابط الاسترجاع'}
+                    {loading ? t('جارٍ الإرسال...') : t('إرسال رابط الاسترجاع')}
                   </Button>
                 </form>
               ) : (
                 <p className="mt-6 text-center text-gray-600 leading-7">
-                  استرجاع كلمة المرور بالبريد غير متاح حاليًا.
+                  {t('استرجاع كلمة المرور بالبريد غير متاح حاليًا.')}
                 </p>
               )}
               <div className="mt-6 border-t border-gray-100 pt-4 text-center">
                 <p className="text-sm text-gray-600 leading-7">
-                  حسابك قديم باسم مستخدم أو رقم هاتف؟ راسلنا على{' '}
+                  {t('حسابك قديم باسم مستخدم أو رقم هاتف؟ راسلنا على')}{' '}
                   <a
                     href="mailto:saheaty@gmail.com"
                     className="inline-flex items-center gap-1 font-medium text-blue-600 hover:text-blue-500"
@@ -103,13 +102,13 @@ export default function ForgotPasswordPage() {
                     <Mail className="h-4 w-4" />
                     saheaty@gmail.com
                   </a>{' '}
-                  وسنساعدك في استعادة حسابك.
+                  {t('وسنساعدك في استعادة حسابك.')}
                 </p>
                 <Link
                   to="/login"
                   className="mt-3 inline-block font-medium text-blue-600 hover:text-blue-500"
                 >
-                  العودة إلى صفحة تسجيل الدخول
+                  {t('العودة إلى صفحة تسجيل الدخول')}
                 </Link>
               </div>
             </>

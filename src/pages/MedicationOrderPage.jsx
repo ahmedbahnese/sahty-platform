@@ -7,6 +7,7 @@
  */
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import {
   ShoppingBag, Plus, Upload, FileText, Pill, Building2,
   ChevronDown, ChevronUp, CheckCircle, Clock, XCircle, Trash2, Truck,
@@ -34,6 +35,7 @@ const authHeader = () => ({
 })
 
 export default function MedicationOrderPage() {
+  const { t } = useLanguage()
   const { user } = useAuth()
   const [orders, setOrders] = useState([])
   const [prescriptions, setPrescriptions] = useState([])
@@ -96,7 +98,7 @@ export default function MedicationOrderPage() {
 
   const findNearestPharmacy = () => {
     if (!navigator.geolocation) {
-      showToast('المتصفح لا يدعم تحديد الموقع', 'error')
+      showToast(t('المتصفح لا يدعم تحديد الموقع'), 'error')
       return
     }
     setLocationLoading(true)
@@ -112,18 +114,18 @@ export default function MedicationOrderPage() {
           // صيدلية محددة على المنصة ما لم تُختر من قائمة المنصة.
           setSelectedPharmacyId('')
           setPreferredPharmacy(nearest.name_ar)
-          showToast(`تم اختيار أقرب صيدلية: ${nearest.name_ar} — اختر صيدلية من قائمة المنصة ليصلها الطلب مباشرة`)
+          showToast(t('تم اختيار أقرب صيدلية: {name} — اختر صيدلية من قائمة المنصة ليصلها الطلب مباشرة', { name: nearest.name_ar }))
         } else {
-          showToast('لم نعثر على صيدلية قريبة', 'error')
+          showToast(t('لم نعثر على صيدلية قريبة'), 'error')
         }
       } catch {
-        showToast('تعذر البحث عن الصيدلية الأقرب', 'error')
+        showToast(t('تعذر البحث عن الصيدلية الأقرب'), 'error')
       } finally {
         setLocationLoading(false)
       }
     }, () => {
       setLocationLoading(false)
-      showToast('تعذر تحديد الموقع. تحقق من إذن الموقع.', 'error')
+      showToast(t('تعذر تحديد الموقع. تحقق من إذن الموقع.'), 'error')
     })
   }
 
@@ -162,7 +164,7 @@ export default function MedicationOrderPage() {
       })
       const data = await res.json()
       if (res.ok) {
-        showToast('تم إرسال طلب الدواء بنجاح')
+        showToast(t('تم إرسال طلب الدواء بنجاح'))
         setShowForm(false)
         setMedications([{ name: '', dosage: '', quantity: '', notes: '' }])
         setPrescriptionImage(null)
@@ -175,7 +177,7 @@ export default function MedicationOrderPage() {
         setPreferredPharmacy('')
         setOrderNotes('')
         load()
-      } else showToast(data.message || 'حدث خطأ', 'error')
+      } else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -187,15 +189,15 @@ export default function MedicationOrderPage() {
         body: JSON.stringify({}),
       })
       const data = await res.json()
-      if (res.ok) { showToast('تم التحديث بنجاح'); load() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم التحديث بنجاح')); load() }
+      else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
   const handleAssignCourier = async (orderId) => {
     const inputs = courierInputs[orderId] || {}
     if (!inputs.name?.trim() || !inputs.phone?.trim()) {
-      showToast('اسم المندوب ورقم هاتفه مطلوبان', 'error')
+      showToast(t('اسم المندوب ورقم هاتفه مطلوبان'), 'error')
       return
     }
     setBusy(true)
@@ -205,8 +207,8 @@ export default function MedicationOrderPage() {
         body: JSON.stringify({ courier_name: inputs.name.trim(), courier_phone: inputs.phone.trim(), courier_notes: inputs.notes?.trim() || '' }),
       })
       const data = await res.json()
-      if (res.ok) { showToast('تم إرسال المندوب'); setCourierInputs(c => ({ ...c, [orderId]: {} })); load() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم إرسال المندوب')); setCourierInputs(c => ({ ...c, [orderId]: {} })); load() }
+      else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -218,8 +220,8 @@ export default function MedicationOrderPage() {
         body: JSON.stringify({}),
       })
       const data = await res.json()
-      if (res.ok) { showToast('تم تأكيد التوصيل'); load() }
-      else showToast(data.message || 'حدث خطأ', 'error')
+      if (res.ok) { showToast(t('تم تأكيد التوصيل')); load() }
+      else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -228,21 +230,21 @@ export default function MedicationOrderPage() {
     // فنفتحه عبر fetch ثم blob — وإلا يرد الخادم 401 حتى للمريض.
     try {
       const res = await fetch(`/api/uploads/prescription_images/${path}`, { headers: authHeader() })
-      if (!res.ok) { showToast('تعذر فتح صورة الوصفة', 'error'); return }
+      if (!res.ok) { showToast(t('تعذر فتح صورة الوصفة'), 'error'); return }
       const blob = await res.blob()
       window.open(URL.createObjectURL(blob), '_blank')
-    } catch { showToast('تعذر فتح صورة الوصفة', 'error') }
+    } catch { showToast(t('تعذر فتح صورة الوصفة'), 'error') }
   }
 
   const handleCancel = async (orderId) => {
-    if (!confirm('هل تريد إلغاء هذا الطلب؟')) return
+    if (!confirm(t('هل تريد إلغاء هذا الطلب؟'))) return
     setBusy(true)
     try {
       const res = await fetch(`${API}/pharmacy-orders/${orderId}/cancel`, {
         method: 'PUT', headers: { ...authHeader(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason: 'إلغاء من قِبَل المريض' }),
       })
-      if (res.ok) { showToast('تم إلغاء الطلب'); load() }
+      if (res.ok) { showToast(t('تم إلغاء الطلب')); load() }
     } finally { setBusy(false) }
   }
 
@@ -256,12 +258,12 @@ export default function MedicationOrderPage() {
   ]
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-50 p-4 md:p-8">
+    <div className="min-h-screen bg-gray-50 p-4 md:p-8">
       {/* Toast */}
       {toast && (
         <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl shadow-lg text-white text-sm font-medium
           ${toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'}`}>
-          {toast.msg}
+          {t(toast.msg)}
         </div>
       )}
 
@@ -270,14 +272,14 @@ export default function MedicationOrderPage() {
         <div className="flex items-center gap-3">
           <div className="bg-emerald-600 text-white p-2.5 rounded-xl"><ShoppingBag size={22} /></div>
           <div>
-            <h1 className="text-xl font-bold text-gray-900">طلب الأدوية من الصيدلية</h1>
-            <p className="text-sm text-gray-500">أرسل وصفتك أو اطلب دواءك مباشرة</p>
+            <h1 className="text-xl font-bold text-gray-900">{t('طلب الأدوية من الصيدلية')}</h1>
+            <p className="text-sm text-gray-500">{t('أرسل وصفتك أو اطلب دواءك مباشرة')}</p>
           </div>
         </div>
         {!isPharmacy && (
           <button onClick={() => setShowForm(v => !v)}
             className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
-            <Plus size={16} /> طلب جديد
+            <Plus size={16} /> {t('طلب جديد')}
           </button>
         )}
       </div>
@@ -285,12 +287,12 @@ export default function MedicationOrderPage() {
       {/* نموذج الطلب */}
       {showForm && (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mb-6">
-          <h2 className="font-semibold text-gray-800 mb-5">طلب دواء جديد</h2>
+          <h2 className="font-semibold text-gray-800 mb-5">{t('طلب دواء جديد')}</h2>
           <form onSubmit={submitOrder} className="space-y-5">
 
             {/* نوع الطلب */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">طريقة الطلب *</label>
+              <label className="block text-sm font-medium text-gray-700 mb-2">{t('طريقة الطلب *')}</label>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {Object.entries(ORDER_TYPES).map(([val, { label, icon: Icon }]) => (
                   <label key={val}
@@ -299,7 +301,7 @@ export default function MedicationOrderPage() {
                     <input type="radio" name="order_type" value={val} checked={orderType === val}
                       onChange={() => setOrderType(val)} className="sr-only" />
                     <Icon size={18} className={orderType === val ? 'text-emerald-600' : 'text-gray-400'} />
-                    <span className={`text-sm font-medium ${orderType === val ? 'text-emerald-700' : 'text-gray-700'}`}>{label}</span>
+                    <span className={`text-sm font-medium ${orderType === val ? 'text-emerald-700' : 'text-gray-700'}`}>{t(label)}</span>
                   </label>
                 ))}
               </div>
@@ -308,30 +310,30 @@ export default function MedicationOrderPage() {
             {/* وصفة ورقية */}
             {orderType === 'paper_prescription' && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">صورة الوصفة الطبية *</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('صورة الوصفة الطبية *')}</label>
                 <input type="file" accept=".jpg,.jpeg,.png,.pdf,.webp"
                   required
                   onChange={e => setPrescriptionImage(e.target.files[0])}
                   className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" />
                 {prescriptionImage && <p className="text-xs text-emerald-600 mt-1">✓ {prescriptionImage.name}</p>}
-                <p className="text-xs text-gray-400 mt-1">ارفع صورة واضحة أو ملف PDF للروشتة لإرسالها إلى الصيدلية الأقرب.</p>
+                <p className="text-xs text-gray-400 mt-1">{t('ارفع صورة واضحة أو ملف PDF للروشتة لإرسالها إلى الصيدلية الأقرب.')}</p>
               </div>
             )}
 
             {/* وصفة المنصة */}
             {orderType === 'from_prescription' && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">اختر الوصفة *</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('اختر الوصفة *')}</label>
                 {prescriptions.length === 0 ? (
-                  <p className="text-sm text-gray-400 py-2">لا توجد وصفات متاحة</p>
+                  <p className="text-sm text-gray-400 py-2">{t('لا توجد وصفات متاحة')}</p>
                 ) : (
                   <select required={orderType === 'from_prescription'}
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                     value={selectedPrescriptionId} onChange={e => setSelectedPrescriptionId(e.target.value)}>
-                    <option value="">-- اختر وصفة --</option>
+                    <option value="">{t('-- اختر وصفة --')}</option>
                     {prescriptions.map(rx => (
                       <option key={rx.id} value={rx.id}>
-                        وصفة #{rx.id} — {rx.items?.length || '?'} دواء — {rx.created_at ? new Date(rx.created_at).toLocaleDateString('ar-SA') : ''}
+                        {t('وصفة #{id} — {count} دواء — {date}', { id: rx.id, count: rx.items?.length || '?', date: rx.created_at ? new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') : '' })}
                       </option>
                     ))}
                   </select>
@@ -344,11 +346,11 @@ export default function MedicationOrderPage() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-sm font-medium text-gray-700">
-                    {orderType === 'paper_prescription' ? 'أدوية الوصفة (اختياري — تُستخرج تلقائياً)' : 'الأدوية المطلوبة *'}
+                    {orderType === 'paper_prescription' ? t('أدوية الوصفة (اختياري — تُستخرج تلقائياً)') : t('الأدوية المطلوبة *')}
                   </label>
                   <button type="button" onClick={addMed}
                     className="text-xs text-emerald-600 hover:text-emerald-800 flex items-center gap-1">
-                    <Plus size={13}/> إضافة دواء
+                    <Plus size={13}/> {t('إضافة دواء')}
                   </button>
                 </div>
                 <div className="space-y-2">
@@ -356,14 +358,14 @@ export default function MedicationOrderPage() {
                     <div key={i} className="bg-gray-50 rounded-xl p-3 space-y-2">
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                         <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                          value={m.name} onChange={e => updateMed(i, 'name', e.target.value)} placeholder="اسم الدواء" />
+                          value={m.name} onChange={e => updateMed(i, 'name', e.target.value)} placeholder={t('اسم الدواء')} />
                         <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                          value={m.dosage} onChange={e => updateMed(i, 'dosage', e.target.value)} placeholder="الجرعة" />
+                          value={m.dosage} onChange={e => updateMed(i, 'dosage', e.target.value)} placeholder={t('الجرعة')} />
                         <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                          value={m.quantity} onChange={e => updateMed(i, 'quantity', e.target.value)} placeholder="الكمية" />
+                          value={m.quantity} onChange={e => updateMed(i, 'quantity', e.target.value)} placeholder={t('الكمية')} />
                         <div className="flex gap-1">
                           <input className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                            value={m.notes} onChange={e => updateMed(i, 'notes', e.target.value)} placeholder="ملاحظات" />
+                            value={m.notes} onChange={e => updateMed(i, 'notes', e.target.value)} placeholder={t('ملاحظات')} />
                           {i > 0 && (
                             <button type="button" onClick={() => removeMed(i)}
                               className="p-2 text-red-400 hover:text-red-600"><Trash2 size={15}/></button>
@@ -380,55 +382,55 @@ export default function MedicationOrderPage() {
             <div>
               <div className="mb-1 flex items-center justify-between gap-2">
                 <label className="flex items-center gap-1 text-sm font-medium text-gray-700">
-                <Building2 size={13}/> الصيدلية المفضّلة
+                <Building2 size={13}/> {t('الصيدلية المفضّلة')}
                 </label>
                 <button type="button" onClick={findNearestPharmacy} disabled={locationLoading}
                   className="flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-60">
-                  {locationLoading ? 'جاري البحث...' : 'اختيار الأقرب بالموقع'}
+                  {locationLoading ? t('جاري البحث...') : t('اختيار الأقرب بالموقع')}
                 </button>
               </div>
               <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                 value={selectedPharmacyId} onChange={e => { setSelectedPharmacyId(e.target.value); setPreferredPharmacy(platformPharmacies.find(p => String(p.id) === e.target.value)?.name || '') }}>
-                <option value="">-- اختر صيدلية --</option>
+                <option value="">{t('-- اختر صيدلية --')}</option>
                 {platformPharmacies.map(p => <option key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ''}</option>)}
               </select>
-              <p className="text-xs text-gray-400 mt-1">القائمة تعرض صيدليات المنصة المسجلة والمعتمدة فقط — اختيارها يوجّه الطلب إلى الصيدلية مباشرة.</p>
-              {location && <p className="mt-1 text-xs text-emerald-600">تم استخدام موقعك للعثور على أقرب صيدلية.</p>}
-              {!platformPharmacies.length && <p className="text-xs text-amber-700 mt-1">لا توجد صيدليات مسجلة على المنصة حالياً.</p>}
+              <p className="text-xs text-gray-400 mt-1">{t('القائمة تعرض صيدليات المنصة المسجلة والمعتمدة فقط — اختيارها يوجّه الطلب إلى الصيدلية مباشرة.')}</p>
+              {location && <p className="mt-1 text-xs text-emerald-600">{t('تم استخدام موقعك للعثور على أقرب صيدلية.')}</p>}
+              {!platformPharmacies.length && <p className="text-xs text-amber-700 mt-1">{t('لا توجد صيدليات مسجلة على المنصة حالياً.')}</p>}
               {preferredPharmacy && !selectedPharmacyId && (
-                <p className="text-xs text-amber-700 mt-1">اخترت «{preferredPharmacy}» من الدليل العام — لن يصل الطلب إلى صيدلية محددة على المنصة. اختر صيدلية من قائمة المنصة ليصلها طلبك مباشرة.</p>
+                <p className="text-xs text-amber-700 mt-1">{t('اخترت «{name}» من الدليل العام — لن يصل الطلب إلى صيدلية محددة على المنصة. اختر صيدلية من قائمة المنصة ليصلها طلبك مباشرة.', { name: preferredPharmacy })}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">طريقة الاستلام</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('طريقة الاستلام')}</label>
               <select value={fulfillmentMethod} onChange={e => setFulfillmentMethod(e.target.value)}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
-                <option value="pickup">استلام من الصيدلية</option>
-                <option value="delivery">توصيل إلى المنزل</option>
+                <option value="pickup">{t('استلام من الصيدلية')}</option>
+                <option value="delivery">{t('توصيل إلى المنزل')}</option>
               </select>
             </div>
             {fulfillmentMethod === 'delivery' && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">عنوان التوصيل *</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('عنوان التوصيل *')}</label>
                 <input required value={deliveryAddress} onChange={e => setDeliveryAddress(e.target.value)}
-                  placeholder="العنوان بالتفصيل"
+                  placeholder={t('العنوان بالتفصيل')}
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
               </div>
             )}
 
             {/* ملاحظات */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">ملاحظات</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملاحظات')}</label>
               <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                value={orderNotes} onChange={e => setOrderNotes(e.target.value)} placeholder="أي معلومات إضافية..." />
+                value={orderNotes} onChange={e => setOrderNotes(e.target.value)} placeholder={t('أي معلومات إضافية...')} />
             </div>
 
             <div className="flex gap-3 justify-end">
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">إلغاء</button>
+              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">{t('إلغاء')}</button>
               <button type="submit" disabled={busy}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 rounded-lg text-sm font-medium disabled:opacity-60">
-                {busy ? 'جاري الإرسال...' : 'إرسال الطلب'}
+                {busy ? t('جاري الإرسال...') : t('إرسال الطلب')}
               </button>
             </div>
           </form>
@@ -437,14 +439,14 @@ export default function MedicationOrderPage() {
 
       {/* Tabs */}
       <div className="flex gap-1 bg-white rounded-xl p-1 border border-gray-100 mb-6 overflow-x-auto">
-        {tabs.map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)}
+        {tabs.map(tabItem => (
+          <button key={tabItem.key} onClick={() => setTab(tabItem.key)}
             className={`flex-shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors
-              ${tab === t.key ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
-            {t.label}
+              ${tab === tabItem.key ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+            {t(tabItem.label)}
             <span className={`mr-1.5 text-xs px-1.5 py-0.5 rounded-full
-              ${tab === t.key ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
-              {orders.filter(o => t.key === 'all' || o.status === t.key).length}
+              ${tab === tabItem.key ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
+              {orders.filter(o => tabItem.key === 'all' || o.status === tabItem.key).length}
             </span>
           </button>
         ))}
@@ -456,7 +458,7 @@ export default function MedicationOrderPage() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <ShoppingBag size={40} className="mx-auto mb-3 opacity-40" />
-          <p>لا توجد طلبات</p>
+          <p>{t('لا توجد طلبات')}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -472,17 +474,17 @@ export default function MedicationOrderPage() {
                   <div className="flex items-center gap-3">
                     <div className="bg-emerald-50 text-emerald-600 p-2 rounded-lg"><TypeIcon size={18} /></div>
                     <div>
-                      <p className="font-semibold text-gray-800">{TypeCfg.label}</p>
+                      <p className="font-semibold text-gray-800">{t(TypeCfg.label)}</p>
                       <p className="text-xs text-gray-500">
-                        {order.medications?.length || 0} دواء
+                        {t('{count} دواء', { count: order.medications?.length || 0 })}
                         {order.preferred_pharmacy_name && <> · {order.preferred_pharmacy_name}</>}
-                        {' · '}{new Date(order.created_at).toLocaleDateString('ar-SA')}
+                        {' · '}{new Date(order.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${cfg.color}`}>
-                      <Icon size={11}/> {cfg.label}
+                      <Icon size={11}/> {t(cfg.label)}
                     </span>
                     {expanded === order.id ? <ChevronUp size={16} className="text-gray-400"/> : <ChevronDown size={16} className="text-gray-400"/>}
                   </div>
@@ -493,7 +495,7 @@ export default function MedicationOrderPage() {
                     {/* أدوية */}
                     {order.medications?.length > 0 && (
                       <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
-                        <h4 className="text-xs font-semibold text-gray-600 mb-2">الأدوية المطلوبة</h4>
+                        <h4 className="text-xs font-semibold text-gray-600 mb-2">{t('الأدوية المطلوبة')}</h4>
                         <div className="space-y-1.5">
                           {order.medications.map((m, i) => (
                             <div key={i} className="flex items-center gap-3 text-sm">
@@ -513,48 +515,48 @@ export default function MedicationOrderPage() {
                       <div className="mb-3">
                         <button type="button" onClick={() => openUpload(order.prescription_image_path)}
                           className="inline-flex items-center gap-1 text-sm text-emerald-600 hover:underline bg-emerald-50 px-3 py-1.5 rounded-lg">
-                          <Upload size={13}/> {order.prescription_image_name || 'صورة الوصفة'}
+                          <Upload size={13}/> {order.prescription_image_name || t('صورة الوصفة')}
                         </button>
                       </div>
                     )}
 
-                    {order.notes && <p className="text-sm text-gray-500 mb-3">ملاحظات: {order.notes}</p>}
+                    {order.notes && <p className="text-sm text-gray-500 mb-3">{t('ملاحظات: {notes}', { notes: order.notes })}</p>}
 
                     {/* التوصيل والمندوب */}
                     {order.fulfillment_method === 'delivery' && (
                       <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
-                        <h4 className="text-xs font-semibold text-gray-600 mb-2">التوصيل إلى المنزل</h4>
-                        <p className="text-sm text-gray-600">العنوان: {order.delivery_address || '—'}</p>
+                        <h4 className="text-xs font-semibold text-gray-600 mb-2">{t('التوصيل إلى المنزل')}</h4>
+                        <p className="text-sm text-gray-600">{t('العنوان: {address}', { address: order.delivery_address || '—' })}</p>
                         {order.courier_name && (
-                          <p className="text-sm text-gray-600 mt-1">المندوب: {order.courier_name}{order.courier_phone && <> — {order.courier_phone}</>}</p>
+                          <p className="text-sm text-gray-600 mt-1">{t('المندوب: {name}', { name: order.courier_name })}{order.courier_phone && <> — {order.courier_phone}</>}</p>
                         )}
-                        {order.courier_notes && <p className="text-sm text-gray-500 mt-1">ملاحظات المندوب: {order.courier_notes}</p>}
-                        {order.out_for_delivery_at && <p className="text-xs text-gray-400 mt-1">خرج للتوصيل في {new Date(order.out_for_delivery_at).toLocaleDateString('ar-SA')}</p>}
-                        {order.delivered_at && <p className="text-xs text-gray-400 mt-1">تم التوصيل في {new Date(order.delivered_at).toLocaleDateString('ar-SA')}</p>}
+                        {order.courier_notes && <p className="text-sm text-gray-500 mt-1">{t('ملاحظات المندوب: {notes}', { notes: order.courier_notes })}</p>}
+                        {order.out_for_delivery_at && <p className="text-xs text-gray-400 mt-1">{t('خرج للتوصيل في {date}', { date: new Date(order.out_for_delivery_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
+                        {order.delivered_at && <p className="text-xs text-gray-400 mt-1">{t('تم التوصيل في {date}', { date: new Date(order.delivered_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
                       </div>
                     )}
 
                     {/* إرسال مندوب توصيل */}
                     {isPharmacy && order.status === 'confirmed' && order.fulfillment_method === 'delivery' && (
                       <div className="bg-white rounded-xl border border-orange-100 p-3 mb-3 space-y-2">
-                        <h4 className="text-xs font-semibold text-gray-600">إرسال مندوب توصيل</h4>
+                        <h4 className="text-xs font-semibold text-gray-600">{t('إرسال مندوب توصيل')}</h4>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                           <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                             value={courierInputs[order.id]?.name || ''}
                             onChange={e => setCourierInputs(c => ({ ...c, [order.id]: { ...c[order.id], name: e.target.value } }))}
-                            placeholder="اسم المندوب *" />
+                            placeholder={t('اسم المندوب *')} />
                           <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                             value={courierInputs[order.id]?.phone || ''}
                             onChange={e => setCourierInputs(c => ({ ...c, [order.id]: { ...c[order.id], phone: e.target.value } }))}
-                            placeholder="رقم هاتف المندوب *" />
+                            placeholder={t('رقم هاتف المندوب *')} />
                         </div>
                         <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                           value={courierInputs[order.id]?.notes || ''}
                           onChange={e => setCourierInputs(c => ({ ...c, [order.id]: { ...c[order.id], notes: e.target.value } }))}
-                          placeholder="ملاحظات للمندوب (اختياري)" />
+                          placeholder={t('ملاحظات للمندوب (اختياري)')} />
                         <button onClick={() => handleAssignCourier(order.id)} disabled={busy}
                           className="flex items-center gap-1 bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                          <Truck size={13}/> إرسال المندوب
+                          <Truck size={13}/> {t('إرسال المندوب')}
                         </button>
                       </div>
                     )}
@@ -564,35 +566,35 @@ export default function MedicationOrderPage() {
                       {isPharmacy && order.status === 'pending' && (
                         <button onClick={() => handleAction(order.id, 'confirm')} disabled={busy}
                           className="flex items-center gap-1 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                          <CheckCircle size={13}/> تأكيد الطلب
+                          <CheckCircle size={13}/> {t('تأكيد الطلب')}
                         </button>
                       )}
                       {isPharmacy && ['pending', 'confirmed'].includes(order.status) && order.fulfillment_method !== 'delivery' && (
                         <button onClick={() => handleAction(order.id, 'dispense')} disabled={busy}
                           className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                          <CheckCircle size={13}/> صرف الدواء
+                          <CheckCircle size={13}/> {t('صرف الدواء')}
                         </button>
                       )}
                       {isPharmacy && order.status === 'out_for_delivery' && (
                         <button onClick={() => handleDelivered(order.id)} disabled={busy}
                           className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                          <CheckCircle size={13}/> تأكيد التوصيل
+                          <CheckCircle size={13}/> {t('تأكيد التوصيل')}
                         </button>
                       )}
                       {!isPharmacy && order.status === 'out_for_delivery' && (
                         <button onClick={() => handleDelivered(order.id)} disabled={busy}
                           className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                          <CheckCircle size={13}/> تأكيد الاستلام
+                          <CheckCircle size={13}/> {t('تأكيد الاستلام')}
                         </button>
                       )}
                       {!isPharmacy && order.status === 'pending' && (
                         <button onClick={() => handleCancel(order.id)} disabled={busy}
                           className="flex items-center gap-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                          <XCircle size={13}/> إلغاء الطلب
+                          <XCircle size={13}/> {t('إلغاء الطلب')}
                         </button>
                       )}
                       {order.dispensed_at && (
-                        <span className="text-xs text-gray-400">صُرف في {new Date(order.dispensed_at).toLocaleDateString('ar-SA')}</span>
+                        <span className="text-xs text-gray-400">{t('صُرف في {date}', { date: new Date(order.dispensed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</span>
                       )}
                     </div>
                   </div>

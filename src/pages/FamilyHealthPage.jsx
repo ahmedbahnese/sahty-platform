@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,6 +13,7 @@ const API = (path) => `/api/family${path}`
 const authHeader = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` })
 
 export default function FamilyHealthPage() {
+  const { t } = useLanguage()
   const [groups, setGroups] = useState([])
   const [activeGroup, setActiveGroup] = useState(null)
   const [members, setMembers] = useState([])
@@ -88,15 +90,15 @@ export default function FamilyHealthPage() {
       })
       const data = await res.json()
       if (data.success) {
-        setMsg({ type: 'success', text: isEdit ? 'تم تعديل بيانات الأسرة' : 'تم إنشاء مجموعة الأسرة' })
+        setMsg({ type: 'success', text: isEdit ? t('تم تعديل بيانات الأسرة') : t('تم إنشاء مجموعة الأسرة') })
         setShowGroupForm(false)
         setEditingGroupId(null)
         setGroupForm({ name: '', description: '' })
         fetchGroups()
       } else {
-        setMsg({ type: 'error', text: data.error || 'خطأ في الحفظ' })
+        setMsg({ type: 'error', text: data.error || t('خطأ في الحفظ') })
       }
-    } catch { setMsg({ type: 'error', text: 'خطأ في الإنشاء' }) }
+    } catch { setMsg({ type: 'error', text: t('خطأ في الإنشاء') }) }
   }
 
   const editGroup = (group) => {
@@ -106,13 +108,13 @@ export default function FamilyHealthPage() {
   }
 
   const deleteGroup = async (group) => {
-    if (!window.confirm(`حذف مجموعة "${group.name}"؟ سيتم حذف جميع الأفراد والسجلات والأهداف المرتبطة بها نهائياً.`)) return
+    if (!window.confirm(t('حذف مجموعة "{name}"؟ سيتم حذف جميع الأفراد والسجلات والأهداف المرتبطة بها نهائياً.', { name: group.name }))) return
     try {
       const res = await fetch(API(`/groups/${group.id}`), { method: 'DELETE', headers: authHeader() })
       const data = await res.json()
-      if (data.success) { setMsg({ type: 'success', text: 'تم حذف المجموعة' }); fetchGroups() }
-      else setMsg({ type: 'error', text: data.error || 'تعذر حذف المجموعة' })
-    } catch { setMsg({ type: 'error', text: 'تعذر حذف المجموعة' }) }
+      if (data.success) { setMsg({ type: 'success', text: t('تم حذف المجموعة') }); fetchGroups() }
+      else setMsg({ type: 'error', text: data.error || t('تعذر حذف المجموعة') })
+    } catch { setMsg({ type: 'error', text: t('تعذر حذف المجموعة') }) }
   }
 
   const addMember = async (e) => {
@@ -123,7 +125,7 @@ export default function FamilyHealthPage() {
       })
       const data = await res.json()
       if (data.success) {
-        setMsg({ type: 'success', text: editingMemberId ? 'تم تعديل بيانات الفرد' : 'تم إضافة الفرد' })
+        setMsg({ type: 'success', text: editingMemberId ? t('تم تعديل بيانات الفرد') : t('تم إضافة الفرد') })
         setShowMemberForm(false)
         setEditingMemberId(null)
         loadGroup(activeGroup)
@@ -143,7 +145,7 @@ export default function FamilyHealthPage() {
           } catch { /* ignore — emergency contact is bonus, not critical */ }
         }
       }
-    } catch { setMsg({ type: 'error', text: 'خطأ في الإضافة' }) }
+    } catch { setMsg({ type: 'error', text: t('خطأ في الإضافة') }) }
   }
 
   const editMember = (member) => {
@@ -159,11 +161,11 @@ export default function FamilyHealthPage() {
   }
 
   const deleteMember = async (member) => {
-    if (!window.confirm(`حذف ${member.full_name} من الأسرة؟`)) return
+    if (!window.confirm(t('حذف {name} من الأسرة؟', { name: member.full_name }))) return
     const res = await fetch(API(`/members/${member.id}`), { method: 'DELETE', headers: authHeader() })
     const data = await res.json()
-    if (data.success) { setMsg({ type: 'success', text: 'تم حذف الفرد' }); loadGroup(activeGroup) }
-    else setMsg({ type: 'error', text: data.error || 'تعذر حذف الفرد' })
+    if (data.success) { setMsg({ type: 'success', text: t('تم حذف الفرد') }); loadGroup(activeGroup) }
+    else setMsg({ type: 'error', text: data.error || t('تعذر حذف الفرد') })
   }
 
   const addRecord = async (e) => {
@@ -175,12 +177,12 @@ export default function FamilyHealthPage() {
       })
       const data = await res.json()
       if (data.success) {
-        setMsg({ type: 'success', text: editingRecordId ? 'تم تعديل السجل الصحي' : 'تم إضافة السجل الصحي' })
+        setMsg({ type: 'success', text: editingRecordId ? t('تم تعديل السجل الصحي') : t('تم إضافة السجل الصحي') })
         setShowRecordForm(false)
         setEditingRecordId(null)
         loadMember(activeMember)
       }
-    } catch { setMsg({ type: 'error', text: 'خطأ في الإضافة' }) }
+    } catch { setMsg({ type: 'error', text: t('خطأ في الإضافة') }) }
   }
 
   const editRecord = (record) => {
@@ -195,18 +197,18 @@ export default function FamilyHealthPage() {
   }
 
   const deleteRecord = async (record) => {
-    if (!window.confirm('حذف هذا السجل الصحي؟')) return
+    if (!window.confirm(t('حذف هذا السجل الصحي؟'))) return
     const res = await fetch(API(`/members/${activeMember.id}/records/${record.id}`), { method: 'DELETE', headers: authHeader() })
     const data = await res.json()
-    if (data.success) { setMsg({ type: 'success', text: 'تم حذف السجل' }); loadMember(activeMember) }
-    else setMsg({ type: 'error', text: data.error || 'تعذر حذف السجل' })
+    if (data.success) { setMsg({ type: 'success', text: t('تم حذف السجل') }); loadMember(activeMember) }
+    else setMsg({ type: 'error', text: data.error || t('تعذر حذف السجل') })
   }
 
   const loadMemberReport = async () => {
     const res = await fetch(API(`/members/${activeMember.id}/report`), { headers: authHeader() })
     const data = await res.json()
     if (data.success) setMemberReport(data)
-    else setMsg({ type: 'error', text: data.error || 'تعذر إنشاء التقرير' })
+    else setMsg({ type: 'error', text: data.error || t('تعذر إنشاء التقرير') })
   }
 
   const addGoal = async (e) => {
@@ -217,11 +219,11 @@ export default function FamilyHealthPage() {
       })
       const data = await res.json()
       if (data.success) {
-        setMsg({ type: 'success', text: 'تم إضافة الهدف الصحي' })
+        setMsg({ type: 'success', text: t('تم إضافة الهدف الصحي') })
         setShowGoalForm(false)
         loadGroup(activeGroup)
       }
-    } catch { setMsg({ type: 'error', text: 'خطأ في الإضافة' }) }
+    } catch { setMsg({ type: 'error', text: t('خطأ في الإضافة') }) }
   }
 
   const updateGoalProgress = async (goalId, progress, status) => {
@@ -241,8 +243,8 @@ export default function FamilyHealthPage() {
       const res = await fetch(API(`/groups/${activeGroup.id}/ai-analysis`), { headers: authHeader() })
       const data = await res.json()
       if (data.success) setAiAnalysis(data.analysis)
-      else setMsg({ type: 'error', text: data.error || 'خطأ في التحليل' })
-    } catch { setMsg({ type: 'error', text: 'خطأ في التحليل' }) }
+      else setMsg({ type: 'error', text: data.error || t('خطأ في التحليل') })
+    } catch { setMsg({ type: 'error', text: t('خطأ في التحليل') }) }
     setAiLoading(false)
   }
 
@@ -262,7 +264,7 @@ export default function FamilyHealthPage() {
   )
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8" dir="rtl">
+    <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-5xl mx-auto px-4">
 
         {/* Header */}
@@ -277,52 +279,52 @@ export default function FamilyHealthPage() {
             <div>
               <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-2">
                 <Users className="text-green-600" size={32} />
-                {view === 'groups' && 'إدارة صحة الأسرة'}
+                {view === 'groups' && t('إدارة صحة الأسرة')}
                 {view === 'members' && activeGroup?.name}
                 {view === 'member-detail' && activeMember ? `${activeMember.first_name} ${activeMember.last_name}` : ''}
-                {view === 'goals' && 'الأهداف الصحية'}
+                {view === 'goals' && t('الأهداف الصحية')}
               </h1>
-              <p className="text-gray-500 text-sm mt-1">تتبع وإدارة الصحة لجميع أفراد الأسرة</p>
+              <p className="text-gray-500 text-sm mt-1">{t('تتبع وإدارة الصحة لجميع أفراد الأسرة')}</p>
             </div>
           </div>
           {view === 'groups' && (
             <Button onClick={() => { setEditingGroupId(null); setGroupForm({ name: '', description: '' }); setShowGroupForm(!showGroupForm) }} className="bg-green-600 hover:bg-green-700">
-              <Plus size={18} className="ml-1" /> أسرة جديدة
+              <Plus size={18} className="ml-1" /> {t('أسرة جديدة')}
             </Button>
           )}
           {view === 'members' && (
             <div className="flex gap-2">
               <Button onClick={() => setView('goals')} variant="outline" className="text-purple-600 border-purple-300">
-                <Target size={16} className="ml-1" /> الأهداف
+                <Target size={16} className="ml-1" /> {t('الأهداف')}
               </Button>
               <Button onClick={runAIAnalysis} disabled={aiLoading} variant="outline" className="text-blue-600 border-blue-300">
-                {aiLoading ? '⏳' : '🤖'} تحليل ذكي
+                {aiLoading ? '⏳' : '🤖'} {t('تحليل ذكي')}
               </Button>
               <Button onClick={() => { setEditingMemberId(null); setShowMemberForm(!showMemberForm) }} className="bg-green-600 hover:bg-green-700">
-                <Plus size={18} className="ml-1" /> إضافة فرد
+                <Plus size={18} className="ml-1" /> {t('إضافة فرد')}
               </Button>
             </div>
           )}
           {view === 'member-detail' && (
             <div className="flex gap-2">
               <Button onClick={loadMemberReport} variant="outline" className="text-blue-600 border-blue-300">
-                <FileText size={16} className="ml-1" /> التقرير الشامل
+                <FileText size={16} className="ml-1" /> {t('التقرير الشامل')}
               </Button>
               <Button onClick={() => { setEditingRecordId(null); setShowRecordForm(!showRecordForm) }} className="bg-blue-600 hover:bg-blue-700">
-                <Plus size={18} className="ml-1" /> إضافة سجل
+                <Plus size={18} className="ml-1" /> {t('إضافة سجل')}
               </Button>
             </div>
           )}
           {view === 'goals' && (
             <Button onClick={() => setShowGoalForm(!showGoalForm)} className="bg-purple-600 hover:bg-purple-700">
-              <Plus size={18} className="ml-1" /> هدف جديد
+              <Plus size={18} className="ml-1" /> {t('هدف جديد')}
             </Button>
           )}
         </div>
 
         {msg && (
           <Alert className={`mb-4 ${msg.type === 'success' ? 'border-green-500 bg-green-50' : 'border-red-500 bg-red-50'}`}>
-            <AlertDescription>{msg.text}</AlertDescription>
+            <AlertDescription>{t(msg.text)}</AlertDescription>
           </Alert>
         )}
 
@@ -331,7 +333,7 @@ export default function FamilyHealthPage() {
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-5 mb-6">
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-bold text-blue-800 flex items-center gap-2">
-                <Brain size={20} /> تحليل الذكاء الاصطناعي لصحة الأسرة
+                <Brain size={20} /> {t('تحليل الذكاء الاصطناعي لصحة الأسرة')}
               </h3>
               <button onClick={() => setAiAnalysis(null)} className="text-gray-400 hover:text-gray-600"><X size={16} /></button>
             </div>
@@ -344,21 +346,21 @@ export default function FamilyHealthPage() {
           <>
             {showGroupForm && (
               <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
-                <h3 className="font-bold text-gray-800 mb-4">{editingGroupId ? 'تعديل بيانات الأسرة' : 'إنشاء مجموعة أسرة جديدة'}</h3>
+                <h3 className="font-bold text-gray-800 mb-4">{editingGroupId ? t('تعديل بيانات الأسرة') : t('إنشاء مجموعة أسرة جديدة')}</h3>
                 <form onSubmit={createGroup} className="space-y-3">
                   <div>
-                    <Label>اسم الأسرة *</Label>
+                    <Label>{t('اسم الأسرة *')}</Label>
                     <Input value={groupForm.name} onChange={e => setGroupForm(p => ({ ...p, name: e.target.value }))}
-                      placeholder="مثال: عائلة محمد" required />
+                      placeholder={t('مثال: عائلة محمد')} required />
                   </div>
                   <div>
-                    <Label>وصف</Label>
+                    <Label>{t('وصف')}</Label>
                     <Input value={groupForm.description} onChange={e => setGroupForm(p => ({ ...p, description: e.target.value }))}
-                      placeholder="وصف اختياري" />
+                      placeholder={t('وصف اختياري')} />
                   </div>
                   <div className="flex gap-2">
-                    <Button type="submit" className="bg-green-600 hover:bg-green-700">{editingGroupId ? 'حفظ التعديل' : 'إنشاء'}</Button>
-                    <Button type="button" variant="outline" onClick={() => { setShowGroupForm(false); setEditingGroupId(null) }}>إلغاء</Button>
+                    <Button type="submit" className="bg-green-600 hover:bg-green-700">{editingGroupId ? t('حفظ التعديل') : t('إنشاء')}</Button>
+                    <Button type="button" variant="outline" onClick={() => { setShowGroupForm(false); setEditingGroupId(null) }}>{t('إلغاء')}</Button>
                   </div>
                 </form>
               </div>
@@ -366,10 +368,10 @@ export default function FamilyHealthPage() {
             {groups.length === 0 ? (
               <div className="bg-white rounded-xl p-12 text-center text-gray-400">
                 <Users size={56} className="mx-auto mb-4 opacity-25" />
-                <p className="text-lg font-medium">لا توجد مجموعات أسرة بعد</p>
-                <p className="text-sm mt-2">أنشئ مجموعتك الأسرية لتتبع صحة جميع أفراد الأسرة</p>
+                <p className="text-lg font-medium">{t('لا توجد مجموعات أسرة بعد')}</p>
+                <p className="text-sm mt-2">{t('أنشئ مجموعتك الأسرية لتتبع صحة جميع أفراد الأسرة')}</p>
                 <Button onClick={() => setShowGroupForm(true)} className="mt-4 bg-green-600 hover:bg-green-700">
-                  إنشاء أول مجموعة
+                  {t('إنشاء أول مجموعة')}
                 </Button>
               </div>
             ) : (
@@ -387,20 +389,20 @@ export default function FamilyHealthPage() {
                       </div>
                       <div className="flex gap-1 shrink-0">
                         <button onClick={(e) => { e.stopPropagation(); editGroup(g) }}
-                          title="تعديل الاسم والبيانات"
+                          title={t('تعديل الاسم والبيانات')}
                           className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
                           <Pencil size={16} />
                         </button>
                         <button onClick={(e) => { e.stopPropagation(); deleteGroup(g) }}
-                          title="حذف المجموعة"
+                          title={t('حذف المجموعة')}
                           className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
                           <Trash2 size={16} />
                         </button>
                       </div>
                     </div>
                     <div className="flex items-center justify-between text-sm text-gray-400">
-                      <span><User size={14} className="inline ml-1" />{g.members_count} فرد</span>
-                      <span className="text-green-500">اضغط للعرض ←</span>
+                      <span><User size={14} className="inline ml-1" />{t('{count} فرد', { count: g.members_count })}</span>
+                      <span className="text-green-500">{t('اضغط للعرض ←')}</span>
                     </div>
                   </div>
                 ))}
@@ -414,60 +416,60 @@ export default function FamilyHealthPage() {
           <>
             {showMemberForm && (
               <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
-                <h3 className="font-bold text-gray-800 mb-4">{editingMemberId ? 'تعديل بيانات الفرد' : 'إضافة فرد جديد'}</h3>
+                <h3 className="font-bold text-gray-800 mb-4">{editingMemberId ? t('تعديل بيانات الفرد') : t('إضافة فرد جديد')}</h3>
                 <form onSubmit={addMember} className="space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <Label>الاسم الأول *</Label>
+                      <Label>{t('الاسم الأول *')}</Label>
                       <Input value={memberForm.first_name} onChange={e => setMemberForm(p => ({ ...p, first_name: e.target.value }))} required />
                     </div>
                     <div>
-                      <Label>الاسم الأخير *</Label>
+                      <Label>{t('الاسم الأخير *')}</Label>
                       <Input value={memberForm.last_name} onChange={e => setMemberForm(p => ({ ...p, last_name: e.target.value }))} required />
                     </div>
                     <div>
-                      <Label>صلة القرابة *</Label>
+                      <Label>{t('صلة القرابة *')}</Label>
                       <select value={memberForm.relationship} onChange={e => setMemberForm(p => ({ ...p, relationship: e.target.value }))}
                         className="w-full border rounded-md px-3 py-2 text-sm" required>
-                        <option value="">اختر الصلة</option>
-                        {relationships.map(r => <option key={r} value={r}>{r}</option>)}
+                        <option value="">{t('اختر الصلة')}</option>
+                        {relationships.map(r => <option key={r} value={r}>{t(r)}</option>)}
                       </select>
                     </div>
                     <div>
-                      <Label>تاريخ الميلاد</Label>
+                      <Label>{t('تاريخ الميلاد')}</Label>
                       <Input type="date" value={memberForm.date_of_birth}
                         onChange={e => setMemberForm(p => ({ ...p, date_of_birth: e.target.value }))} />
                     </div>
                     <div>
-                      <Label>الجنس</Label>
+                      <Label>{t('الجنس')}</Label>
                       <select value={memberForm.gender} onChange={e => setMemberForm(p => ({ ...p, gender: e.target.value }))}
                         className="w-full border rounded-md px-3 py-2 text-sm">
-                        <option value="">اختر</option>
-                        <option value="male">ذكر</option>
-                        <option value="female">أنثى</option>
+                        <option value="">{t('اختر')}</option>
+                        <option value="male">{t('ذكر')}</option>
+                        <option value="female">{t('أنثى')}</option>
                       </select>
                     </div>
                     <div>
-                      <Label>فصيلة الدم</Label>
+                      <Label>{t('فصيلة الدم')}</Label>
                       <select value={memberForm.blood_type} onChange={e => setMemberForm(p => ({ ...p, blood_type: e.target.value }))}
                         className="w-full border rounded-md px-3 py-2 text-sm">
-                        <option value="">غير محدد</option>
+                        <option value="">{t('غير محدد')}</option>
                         {['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(bt => <option key={bt} value={bt}>{bt}</option>)}
                       </select>
                     </div>
                     <div>
-                      <Label>رقم الهاتف</Label>
+                      <Label>{t('رقم الهاتف')}</Label>
                       <Input value={memberForm.phone} onChange={e => setMemberForm(p => ({ ...p, phone: e.target.value }))} />
                     </div>
                   </div>
                   <div>
-                    <Label>ملاحظات صحية</Label>
+                    <Label>{t('ملاحظات صحية')}</Label>
                     <Input value={memberForm.notes} onChange={e => setMemberForm(p => ({ ...p, notes: e.target.value }))}
-                      placeholder="أمراض مزمنة، حساسية، ملاحظات..." />
+                      placeholder={t('أمراض مزمنة، حساسية، ملاحظات...')} />
                   </div>
                   <div className="flex gap-2">
-                    <Button type="submit" className="bg-green-600 hover:bg-green-700">{editingMemberId ? 'حفظ التعديل' : 'إضافة'}</Button>
-                    <Button type="button" variant="outline" onClick={() => { setShowMemberForm(false); setEditingMemberId(null) }}>إلغاء</Button>
+                    <Button type="submit" className="bg-green-600 hover:bg-green-700">{editingMemberId ? t('حفظ التعديل') : t('إضافة')}</Button>
+                    <Button type="button" variant="outline" onClick={() => { setShowMemberForm(false); setEditingMemberId(null) }}>{t('إلغاء')}</Button>
                   </div>
                 </form>
               </div>
@@ -475,9 +477,9 @@ export default function FamilyHealthPage() {
             {members.length === 0 ? (
               <div className="bg-white rounded-xl p-10 text-center text-gray-400">
                 <User size={48} className="mx-auto mb-3 opacity-25" />
-                <p>لا يوجد أفراد في هذه المجموعة</p>
+                <p>{t('لا يوجد أفراد في هذه المجموعة')}</p>
                 <Button onClick={() => setShowMemberForm(true)} className="mt-3 bg-green-600 hover:bg-green-700">
-                  إضافة أول فرد
+                  {t('إضافة أول فرد')}
                 </Button>
               </div>
             ) : (
@@ -492,24 +494,24 @@ export default function FamilyHealthPage() {
                         </div>
                         <div>
                           <h3 className="font-bold text-gray-800">{m.full_name}</h3>
-                          <p className="text-sm text-gray-500">{m.relationship}{m.age ? ` — ${m.age} سنة` : ''}</p>
+                          <p className="text-sm text-gray-500">{t(m.relationship)}{m.age ? t(' — {age} سنة', { age: m.age }) : ''}</p>
                         </div>
                       </div>
                       <div className="flex gap-1">
-                        <button onClick={e => { e.stopPropagation(); editMember(m) }} className="rounded-lg p-2 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title="تعديل"><Pencil size={16} /></button>
-                        <button onClick={e => { e.stopPropagation(); deleteMember(m) }} className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title="حذف"><Trash2 size={16} /></button>
+                        <button onClick={e => { e.stopPropagation(); editMember(m) }} className="rounded-lg p-2 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title={t('تعديل')}><Pencil size={16} /></button>
+                        <button onClick={e => { e.stopPropagation(); deleteMember(m) }} className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title={t('حذف')}><Trash2 size={16} /></button>
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2 text-xs">
                       {m.blood_type && <span className="bg-red-100 text-red-600 px-2 py-1 rounded-full">{m.blood_type}</span>}
                       {m.chronic_diseases?.length > 0 && (
                         <span className="bg-orange-100 text-orange-600 px-2 py-1 rounded-full">
-                          {m.chronic_diseases.length} أمراض مزمنة
+                          {t('{count} أمراض مزمنة', { count: m.chronic_diseases.length })}
                         </span>
                       )}
                       {m.current_medications?.length > 0 && (
                         <span className="bg-purple-100 text-purple-600 px-2 py-1 rounded-full">
-                          {m.current_medications.length} دواء
+                          {t('{count} دواء', { count: m.current_medications.length })}
                         </span>
                       )}
                     </div>
@@ -525,66 +527,66 @@ export default function FamilyHealthPage() {
           <>
             <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                <div><span className="text-gray-400 block">العمر</span><span className="font-medium">{activeMember.age ? `${activeMember.age} سنة` : '—'}</span></div>
-                <div><span className="text-gray-400 block">الجنس</span><span className="font-medium">{activeMember.gender === 'male' ? 'ذكر' : activeMember.gender === 'female' ? 'أنثى' : '—'}</span></div>
-                <div><span className="text-gray-400 block">فصيلة الدم</span><span className="font-medium text-red-600">{activeMember.blood_type || '—'}</span></div>
-                <div><span className="text-gray-400 block">الهاتف</span><span className="font-medium">{activeMember.phone || '—'}</span></div>
+                <div><span className="text-gray-400 block">{t('العمر')}</span><span className="font-medium">{activeMember.age ? t('{age} سنة', { age: activeMember.age }) : '—'}</span></div>
+                <div><span className="text-gray-400 block">{t('الجنس')}</span><span className="font-medium">{activeMember.gender === 'male' ? t('ذكر') : activeMember.gender === 'female' ? t('أنثى') : '—'}</span></div>
+                <div><span className="text-gray-400 block">{t('فصيلة الدم')}</span><span className="font-medium text-red-600">{activeMember.blood_type || '—'}</span></div>
+                <div><span className="text-gray-400 block">{t('الهاتف')}</span><span className="font-medium">{activeMember.phone || '—'}</span></div>
               </div>
               {activeMember.notes && <p className="mt-3 text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">📋 {activeMember.notes}</p>}
             </div>
 
             {showRecordForm && (
               <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
-                <h3 className="font-bold text-gray-800 mb-4">{editingRecordId ? 'تعديل السجل الصحي' : 'إضافة سجل صحي'}</h3>
+                <h3 className="font-bold text-gray-800 mb-4">{editingRecordId ? t('تعديل السجل الصحي') : t('إضافة سجل صحي')}</h3>
                 <form onSubmit={addRecord} className="space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <Label>نوع السجل *</Label>
+                      <Label>{t('نوع السجل *')}</Label>
                       <select value={recordForm.record_type} onChange={e => setRecordForm(p => ({ ...p, record_type: e.target.value }))}
                         className="w-full border rounded-md px-3 py-2 text-sm">
-                        {recordTypes.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                        {recordTypes.map(r => <option key={r.value} value={r.value}>{t(r.label)}</option>)}
                       </select>
                     </div>
                     <div>
-                      <Label>العنوان *</Label>
+                      <Label>{t('العنوان *')}</Label>
                       <Input value={recordForm.title} onChange={e => setRecordForm(p => ({ ...p, title: e.target.value }))} required />
                     </div>
                     <div>
-                      <Label>التاريخ *</Label>
+                      <Label>{t('التاريخ *')}</Label>
                       <Input type="date" value={recordForm.date} onChange={e => setRecordForm(p => ({ ...p, date: e.target.value }))} required />
                     </div>
                     <div>
-                      <Label>موعد المتابعة</Label>
+                      <Label>{t('موعد المتابعة')}</Label>
                       <Input type="date" value={recordForm.next_due_date} onChange={e => setRecordForm(p => ({ ...p, next_due_date: e.target.value }))} />
                     </div>
                     <div>
-                      <Label>اسم الطبيب</Label>
+                      <Label>{t('اسم الطبيب')}</Label>
                       <Input value={recordForm.doctor_name} onChange={e => setRecordForm(p => ({ ...p, doctor_name: e.target.value }))} />
                     </div>
                     <div>
-                      <Label>المستشفى / العيادة</Label>
+                      <Label>{t('المستشفى / العيادة')}</Label>
                       <Input value={recordForm.hospital_name} onChange={e => setRecordForm(p => ({ ...p, hospital_name: e.target.value }))} />
                     </div>
                   </div>
                   <div>
-                    <Label>الوصف / النتيجة</Label>
+                    <Label>{t('الوصف / النتيجة')}</Label>
                     <Input value={recordForm.description} onChange={e => setRecordForm(p => ({ ...p, description: e.target.value }))} />
                   </div>
                   <div className="flex gap-2">
-                    <Button type="submit" className="bg-blue-600 hover:bg-blue-700">حفظ</Button>
-                    <Button type="button" variant="outline" onClick={() => { setShowRecordForm(false); setEditingRecordId(null) }}>إلغاء</Button>
+                    <Button type="submit" className="bg-blue-600 hover:bg-blue-700">{t('حفظ')}</Button>
+                    <Button type="button" variant="outline" onClick={() => { setShowRecordForm(false); setEditingRecordId(null) }}>{t('إلغاء')}</Button>
                   </div>
                 </form>
               </div>
             )}
 
             <h3 className="font-bold text-gray-700 mb-3 flex items-center gap-2">
-              <FileText size={18} /> السجلات الصحية ({memberRecords.length})
+              <FileText size={18} /> {t('السجلات الصحية ({count})', { count: memberRecords.length })}
             </h3>
             {memberRecords.length === 0 ? (
               <div className="bg-white rounded-xl p-8 text-center text-gray-400">
                 <FileText size={40} className="mx-auto mb-3 opacity-25" />
-                <p>لا توجد سجلات صحية</p>
+                <p>{t('لا توجد سجلات صحية')}</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -593,21 +595,21 @@ export default function FamilyHealthPage() {
                     <div className="flex items-center justify-between">
                       <div>
                         <span className="text-xs bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full mr-2">
-                          {recordTypes.find(t => t.value === r.record_type)?.label || r.record_type}
+                          {t(recordTypes.find(rt => rt.value === r.record_type)?.label || r.record_type)}
                         </span>
                         <span className="font-medium text-gray-800">{r.title}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-gray-400">{r.date}</span>
-                        <button onClick={() => editRecord(r)} className="rounded p-1 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title="تعديل"><Pencil size={14} /></button>
-                        <button onClick={() => deleteRecord(r)} className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600" title="حذف"><Trash2 size={14} /></button>
+                        <button onClick={() => editRecord(r)} className="rounded p-1 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title={t('تعديل')}><Pencil size={14} /></button>
+                        <button onClick={() => deleteRecord(r)} className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600" title={t('حذف')}><Trash2 size={14} /></button>
                       </div>
                     </div>
                     {r.description && <p className="text-sm text-gray-600 mt-2">{r.description}</p>}
                     <div className="flex gap-4 mt-2 text-xs text-gray-400">
                       {r.doctor_name && <span>👨‍⚕️ {r.doctor_name}</span>}
                       {r.hospital_name && <span>🏥 {r.hospital_name}</span>}
-                      {r.next_due_date && <span className="text-orange-500">📅 متابعة: {r.next_due_date}</span>}
+                      {r.next_due_date && <span className="text-orange-500">{t('📅 متابعة: {date}', { date: r.next_due_date })}</span>}
                     </div>
                   </div>
                 ))}
@@ -621,34 +623,34 @@ export default function FamilyHealthPage() {
           <>
             {showGoalForm && (
               <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
-                <h3 className="font-bold text-gray-800 mb-4">إضافة هدف صحي</h3>
+                <h3 className="font-bold text-gray-800 mb-4">{t('إضافة هدف صحي')}</h3>
                 <form onSubmit={addGoal} className="space-y-3">
                   <div>
-                    <Label>عنوان الهدف *</Label>
+                    <Label>{t('عنوان الهدف *')}</Label>
                     <Input value={goalForm.title} onChange={e => setGoalForm(p => ({ ...p, title: e.target.value }))}
-                      placeholder="مثال: المشي 30 دقيقة يومياً" required />
+                      placeholder={t('مثال: المشي 30 دقيقة يومياً')} required />
                   </div>
                   <div>
-                    <Label>الوصف</Label>
+                    <Label>{t('الوصف')}</Label>
                     <Input value={goalForm.description} onChange={e => setGoalForm(p => ({ ...p, description: e.target.value }))} />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label>تاريخ الهدف</Label>
+                      <Label>{t('تاريخ الهدف')}</Label>
                       <Input type="date" value={goalForm.target_date} onChange={e => setGoalForm(p => ({ ...p, target_date: e.target.value }))} />
                     </div>
                     <div>
-                      <Label>لفرد محدد (اختياري)</Label>
+                      <Label>{t('لفرد محدد (اختياري)')}</Label>
                       <select value={goalForm.member_id} onChange={e => setGoalForm(p => ({ ...p, member_id: e.target.value }))}
                         className="w-full border rounded-md px-3 py-2 text-sm">
-                        <option value="">للأسرة كلها</option>
+                        <option value="">{t('للأسرة كلها')}</option>
                         {members.map(m => <option key={m.id} value={m.id}>{m.full_name}</option>)}
                       </select>
                     </div>
                   </div>
                   <div className="flex gap-2">
-                    <Button type="submit" className="bg-purple-600 hover:bg-purple-700">إضافة هدف</Button>
-                    <Button type="button" variant="outline" onClick={() => setShowGoalForm(false)}>إلغاء</Button>
+                    <Button type="submit" className="bg-purple-600 hover:bg-purple-700">{t('إضافة هدف')}</Button>
+                    <Button type="button" variant="outline" onClick={() => setShowGoalForm(false)}>{t('إلغاء')}</Button>
                   </div>
                 </form>
               </div>
@@ -656,7 +658,7 @@ export default function FamilyHealthPage() {
             {goals.length === 0 ? (
               <div className="bg-white rounded-xl p-10 text-center text-gray-400">
                 <Target size={48} className="mx-auto mb-3 opacity-25" />
-                <p>لا توجد أهداف صحية بعد</p>
+                <p>{t('لا توجد أهداف صحية بعد')}</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -668,12 +670,12 @@ export default function FamilyHealthPage() {
                         {g.description && <p className="text-sm text-gray-500">{g.description}</p>}
                       </div>
                       <span className={`text-xs px-2 py-1 rounded-full ${g.status === 'completed' ? 'bg-green-100 text-green-600' : 'bg-blue-100 text-blue-600'}`}>
-                        {g.status === 'completed' ? '✓ مكتمل' : 'نشط'}
+                        {g.status === 'completed' ? t('✓ مكتمل') : t('نشط')}
                       </span>
                     </div>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-sm text-gray-500">
-                        <span>التقدم</span><span>{g.progress}%</span>
+                        <span>{t('التقدم')}</span><span>{g.progress}%</span>
                       </div>
                       <div className="w-full bg-gray-100 rounded-full h-2">
                         <div className={`h-2 rounded-full ${g.progress >= 100 ? 'bg-green-500' : 'bg-blue-500'}`}
@@ -690,7 +692,7 @@ export default function FamilyHealthPage() {
                         </div>
                       )}
                     </div>
-                    {g.target_date && <p className="text-xs text-gray-400 mt-2">📅 الهدف بتاريخ: {g.target_date}</p>}
+                    {g.target_date && <p className="text-xs text-gray-400 mt-2">{t('📅 الهدف بتاريخ: {date}', { date: g.target_date })}</p>}
                   </div>
                 ))}
               </div>
@@ -700,32 +702,32 @@ export default function FamilyHealthPage() {
 
       </div>
       {memberReport && (
-        <div className="fixed inset-0 z-[60] overflow-y-auto bg-black/50 p-4" dir="rtl">
+        <div className="fixed inset-0 z-[60] overflow-y-auto bg-black/50 p-4">
           <div className="mx-auto my-8 max-w-2xl rounded-2xl bg-white p-6 shadow-2xl">
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold">التقرير الطبي الشامل</h2>
-                <p className="text-sm text-gray-500">{memberReport.member.full_name} — {memberReport.member.relationship}</p>
+                <h2 className="text-xl font-bold">{t('التقرير الطبي الشامل')}</h2>
+                <p className="text-sm text-gray-500">{memberReport.member.full_name} — {t(memberReport.member.relationship)}</p>
               </div>
               <div className="flex gap-2">
-                <button onClick={() => window.print()} className="rounded-lg border px-3 py-2 text-sm"><Printer size={15} className="ml-1 inline" /> طباعة</button>
+                <button onClick={() => window.print()} className="rounded-lg border px-3 py-2 text-sm"><Printer size={15} className="ml-1 inline" /> {t('طباعة')}</button>
                 <button onClick={() => setMemberReport(null)}><X /></button>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3 rounded-xl bg-gray-50 p-4 text-sm md:grid-cols-4">
-              <span>العمر: {memberReport.member.age || '—'}</span>
-              <span>الهاتف: {memberReport.member.phone || '—'}</span>
-              <span>الفصيلة: {memberReport.member.blood_type || '—'}</span>
-              <span>الجنس: {memberReport.member.gender || '—'}</span>
+              <span>{t('العمر: {age}', { age: memberReport.member.age || '—' })}</span>
+              <span>{t('الهاتف: {phone}', { phone: memberReport.member.phone || '—' })}</span>
+              <span>{t('الفصيلة: {bloodType}', { bloodType: memberReport.member.blood_type || '—' })}</span>
+              <span>{t('الجنس: {gender}', { gender: memberReport.member.gender || '—' })}</span>
             </div>
             <div className="mt-5 space-y-3">
               {memberReport.records.length ? memberReport.records.map(record => (
                 <div key={record.id} className="rounded-xl border p-3 text-sm">
                   <div className="flex justify-between gap-3"><b>{record.title}</b><span className="text-gray-400">{record.date}</span></div>
                   {record.description && <p className="mt-1 text-gray-600">{record.description}</p>}
-                  {record.next_due_date && <p className="mt-1 text-xs text-orange-600">المتابعة: {record.next_due_date}</p>}
+                  {record.next_due_date && <p className="mt-1 text-xs text-orange-600">{t('المتابعة: {date}', { date: record.next_due_date })}</p>}
                 </div>
-              )) : <p className="text-center text-gray-400">لا توجد سجلات صحية</p>}
+              )) : <p className="text-center text-gray-400">{t('لا توجد سجلات صحية')}</p>}
             </div>
           </div>
         </div>

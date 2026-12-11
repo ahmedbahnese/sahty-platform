@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
+import { useLanguage } from '../contexts/LanguageContext'
 import {
   Stethoscope, Send, Upload, X, AlertTriangle, Clock, CheckCircle,
   Mic, MicOff, Plus, Image as ImageIcon, ChevronRight, AlertCircle
@@ -12,17 +13,19 @@ const URGENCY_CONFIG = {
 }
 
 function UrgencyBadge({ level }) {
+  const { t } = useLanguage()
   const cfg = URGENCY_CONFIG[level]
   if (!cfg) return null
   const Icon = cfg.icon
   return (
     <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold ${cfg.badge}`}>
-      <Icon className="w-4 h-4" /> مستوى الإلحاح: {level}
+      <Icon className="w-4 h-4" /> {t('مستوى الإلحاح: {level}', { level: t(level) })}
     </span>
   )
 }
 
 export default function SymptomCheckerPage() {
+  const { t } = useLanguage()
   const [symptoms, setSymptoms] = useState([''])
   const [image, setImage] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
@@ -55,12 +58,12 @@ export default function SymptomCheckerPage() {
 
   const handleVoice = (idx) => {
     if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-      alert('المتصفح لا يدعم التعرف على الصوت')
+      alert(t('المتصفح لا يدعم التعرف على الصوت'))
       return
     }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition
     const recognition = new SR()
-    recognition.lang = 'ar-SA'
+    recognition.lang = document.documentElement.lang === 'en' ? 'en-US' : 'ar-SA'
     recognition.onstart = () => setIsListening(true)
     recognition.onresult = (e) => {
       updateSymptom(idx, e.results[0][0].transcript)
@@ -106,7 +109,7 @@ export default function SymptomCheckerPage() {
       const data = await callAPI(valid, [], image)
       const botMsg = {
         id: Date.now() + 1, role: 'bot',
-        content: data.analysis || data.error || 'عذراً، حدث خطأ.',
+        content: data.analysis || data.error || t('عذراً، حدث خطأ.'),
         urgency: data.urgency_assessment,
         specialty: data.recommended_specialty,
       }
@@ -116,7 +119,7 @@ export default function SymptomCheckerPage() {
         { role: 'assistant', content: botMsg.content },
       ])
     } catch {
-      setMessages(prev => [...prev, { id: Date.now() + 2, role: 'bot', content: 'حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.' }])
+      setMessages(prev => [...prev, { id: Date.now() + 2, role: 'bot', content: t('حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.') }])
     } finally { setLoading(false) }
   }
 
@@ -135,14 +138,14 @@ export default function SymptomCheckerPage() {
       const data = await callAPI([userText], newHistory, null)
       const botMsg = {
         id: Date.now() + 1, role: 'bot',
-        content: data.analysis || data.error || 'عذراً، حدث خطأ.',
+        content: data.analysis || data.error || t('عذراً، حدث خطأ.'),
         urgency: data.urgency_assessment,
         specialty: data.recommended_specialty,
       }
       setMessages(prev => [...prev, botMsg])
       setHistory([...newHistory, { role: 'assistant', content: botMsg.content }])
     } catch {
-      setMessages(prev => [...prev, { id: Date.now() + 2, role: 'bot', content: 'حدث خطأ في الاتصال.' }])
+      setMessages(prev => [...prev, { id: Date.now() + 2, role: 'bot', content: t('حدث خطأ في الاتصال.') }])
     } finally { setLoading(false) }
   }
 
@@ -157,16 +160,16 @@ export default function SymptomCheckerPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 py-8" dir="rtl">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 py-8">
       <div className="max-w-3xl mx-auto px-4">
         {/* Header */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600 mb-4">
             <Stethoscope className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">فاحص الأعراض الذكي</h1>
+          <h1 className="text-3xl font-bold text-gray-900 mb-2">{t('فاحص الأعراض الذكي')}</h1>
           <p className="text-gray-500 max-w-md mx-auto">
-            صف أعراضك وسيطرح المساعد أسئلة متابعة لتقييم حالتك وتوجيهك للتخصص المناسب
+            {t('صف أعراضك وسيطرح المساعد أسئلة متابعة لتقييم حالتك وتوجيهك للتخصص المناسب')}
           </p>
         </div>
 
@@ -174,8 +177,7 @@ export default function SymptomCheckerPage() {
         <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
           <AlertCircle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
           <p className="text-sm text-amber-700">
-            <strong>تنبيه هام:</strong> هذه الأداة للتوجيه الأولي فقط ولا تُغني عن استشارة طبيب مختص.
-            في حالات الطوارئ اتصل بالإسعاف فوراً.
+            <strong>{t('تنبيه هام:')}</strong> {t('هذه الأداة للتوجيه الأولي فقط ولا تُغني عن استشارة طبيب مختص. في حالات الطوارئ اتصل بالإسعاف فوراً.')}
           </p>
         </div>
 
@@ -185,7 +187,7 @@ export default function SymptomCheckerPage() {
             {/* Symptoms */}
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">
-                ما الأعراض التي تشعر بها؟ *
+                {t('ما الأعراض التي تشعر بها؟ *')}
               </label>
               <div className="space-y-2">
                 {symptoms.map((s, i) => (
@@ -196,7 +198,7 @@ export default function SymptomCheckerPage() {
                         value={s}
                         onChange={e => updateSymptom(i, e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSymptom() } }}
-                        placeholder={`العرض ${i + 1} (مثل: صداع شديد، حمى...)`}
+                        placeholder={t('العرض {n} (مثل: صداع شديد، حمى...)', { n: i + 1 })}
                         className="flex-1 bg-transparent text-sm outline-none"
                       />
                       <button onClick={() => handleVoice(i)}
@@ -213,13 +215,13 @@ export default function SymptomCheckerPage() {
                 ))}
               </div>
               <button onClick={addSymptom} className="mt-2 flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 transition-colors">
-                <Plus className="w-4 h-4" /> إضافة عرض آخر
+                <Plus className="w-4 h-4" /> {t('إضافة عرض آخر')}
               </button>
             </div>
 
             {/* Quick symptom chips */}
             <div>
-              <p className="text-xs text-gray-500 mb-2">اضغط لإضافة بسرعة:</p>
+              <p className="text-xs text-gray-500 mb-2">{t('اضغط لإضافة بسرعة:')}</p>
               <div className="flex flex-wrap gap-2">
                 {['صداع', 'حمى', 'سعال', 'ضيق تنفس', 'آلام معدة', 'غثيان', 'دوخة', 'إرهاق', 'ألم صدر', 'طفح جلدي'].map(chip => (
                   <button key={chip} onClick={() => {
@@ -228,7 +230,7 @@ export default function SymptomCheckerPage() {
                     else setSymptoms(s => [...s, chip])
                   }}
                     className="text-xs bg-blue-50 text-blue-700 border border-blue-100 px-3 py-1.5 rounded-full hover:bg-blue-100 transition-colors">
-                    {chip}
+                    {t(chip)}
                   </button>
                 ))}
               </div>
@@ -237,7 +239,7 @@ export default function SymptomCheckerPage() {
             {/* Image upload */}
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">
-                صورة للمنطقة المصابة (اختياري)
+                {t('صورة للمنطقة المصابة (اختياري)')}
               </label>
               {imagePreview ? (
                 <div className="relative inline-block">
@@ -251,7 +253,7 @@ export default function SymptomCheckerPage() {
                 <button onClick={() => fileRef.current?.click()}
                   className="flex items-center gap-2 border-2 border-dashed border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-500 hover:border-blue-300 hover:text-blue-600 transition-colors">
                   <ImageIcon className="w-5 h-5" />
-                  رفع صورة (PNG, JPG)
+                  {t('رفع صورة (PNG, JPG)')}
                 </button>
               )}
               <input ref={fileRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
@@ -263,7 +265,7 @@ export default function SymptomCheckerPage() {
               className="w-full bg-blue-600 hover:bg-blue-700 h-12 text-base font-semibold"
             >
               <Stethoscope className="w-5 h-5 ml-2" />
-              ابدأ فحص الأعراض
+              {t('ابدأ فحص الأعراض')}
             </Button>
           </div>
         )}
@@ -286,14 +288,14 @@ export default function SymptomCheckerPage() {
                         ? 'bg-blue-600 text-white rounded-br-sm'
                         : 'bg-white text-gray-800 shadow-sm rounded-bl-sm border border-gray-100'
                     }`}>
-                      {msg.content}
+                      {msg.role === 'bot' ? t(msg.content) : msg.content}
                     </div>
                     {msg.role === 'bot' && (msg.urgency || msg.specialty) && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         {msg.urgency && <UrgencyBadge level={msg.urgency} />}
                         {msg.specialty && (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 text-sm font-medium rounded-full border border-blue-100">
-                            التخصص المقترح: {msg.specialty}
+                            {t('التخصص المقترح: {specialty}', { specialty: t(msg.specialty) })}
                           </span>
                         )}
                       </div>
@@ -325,7 +327,7 @@ export default function SymptomCheckerPage() {
                   value={followUpInput}
                   onChange={e => setFollowUpInput(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFollowUp() } }}
-                  placeholder="أجب على أسئلة الطبيب أو أضف تفاصيل..."
+                  placeholder={t('أجب على أسئلة الطبيب أو أضف تفاصيل...')}
                   className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-300 transition-all bg-gray-50"
                   disabled={loading}
                 />
@@ -334,11 +336,11 @@ export default function SymptomCheckerPage() {
                   <Send className="w-4 h-4" />
                 </Button>
                 <Button variant="outline" onClick={reset} className="rounded-xl text-gray-500">
-                  بدء جديد
+                  {t('بدء جديد')}
                 </Button>
               </div>
               <p className="text-xs text-gray-400 text-center mt-2">
-                ⚠️ هذا تقييم أولي فقط — راجع طبيبك دائماً قبل أي إجراء
+                {t('⚠️ هذا تقييم أولي فقط — راجع طبيبك دائماً قبل أي إجراء')}
               </p>
             </div>
           </div>
@@ -354,8 +356,8 @@ export default function SymptomCheckerPage() {
             ].map((c, i) => (
               <div key={i} className="bg-white rounded-xl border border-gray-100 p-4 text-center shadow-sm">
                 <div className="text-2xl mb-2">{c.icon}</div>
-                <h3 className="font-semibold text-gray-900 text-sm mb-1">{c.title}</h3>
-                <p className="text-xs text-gray-500">{c.desc}</p>
+                <h3 className="font-semibold text-gray-900 text-sm mb-1">{t(c.title)}</h3>
+                <p className="text-xs text-gray-500">{t(c.desc)}</p>
               </div>
             ))}
           </div>

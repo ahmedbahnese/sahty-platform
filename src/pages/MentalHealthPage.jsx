@@ -17,12 +17,12 @@ export default function MentalHealthPage() {
   }, [])
 
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-50 py-8">
+    <div className="min-h-screen bg-gray-50 py-8">
       <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
         {/* شريط الطوارئ — ظاهر دائماً */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/40">
           <p className="text-sm font-bold text-red-800 dark:text-red-100">
-            في حالة طارئ نفسي أو خطر فوري — اتصل بالإسعاف <span dir="ltr" className="font-black">123</span> أو بالشرطة <span dir="ltr" className="font-black">122</span>
+            {t('في حالة طارئ نفسي أو خطر فوري — اتصل بالإسعاف')} <span dir="ltr" className="font-black">123</span> {t('أو بالشرطة')} <span dir="ltr" className="font-black">122</span>
           </p>
           <a href="tel:123" dir="ltr" className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">
             <Phone size={16} /> 123
@@ -36,8 +36,7 @@ export default function MentalHealthPage() {
           </div>
           <h1 className="text-3xl font-black text-slate-900 dark:text-white sm:text-4xl">{t('الصحة النفسية')}</h1>
           <p className="mx-auto mt-3 max-w-2xl text-lg leading-8 text-slate-600 dark:text-slate-300">
-            صحتك النفسية مهمة زي صحتك الجسدية بالظبط. اختر الطريق المناسب لك: احجز مع طبيب نفسي حقيقي،
-            أو تحدّث مع الطبيب النفسي الذكي في أي وقت.
+            {t('صحتك النفسية مهمة زي صحتك الجسدية بالظبط. اختر الطريق المناسب لك: احجز مع طبيب نفسي حقيقي، أو تحدّث مع الطبيب النفسي الذكي في أي وقت.')}
           </p>
         </header>
 
@@ -49,13 +48,13 @@ export default function MentalHealthPage() {
             </div>
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">{t('احجز مع طبيب نفسي حقيقي')}</h2>
             <p className="mt-2 leading-7 text-slate-600 dark:text-slate-300">
-              تشخيص وعلاج حقيقي — حضورياً في العيادة أو عن بُعد بغرفة فيديو.
+              {t('تشخيص وعلاج حقيقي — حضورياً في العيادة أو عن بُعد بغرفة فيديو.')}
               {psychCount !== null && (
-                <> يوجد حالياً <span className="font-bold text-slate-900 dark:text-white">{psychCount}</span> {psychCount === 1 ? 'طبيب نفسي' : 'أطباء نفسيين'} في الدليل{psychCount <= 1 ? ' — ونعمل على إضافة المزيد' : ''}.</>
+                <>{' '}{t('يوجد حالياً {count} {label} في الدليل{suffix}.', { count: psychCount, label: psychCount === 1 ? t('طبيب نفسي') : t('أطباء نفسيين'), suffix: psychCount <= 1 ? t(' — ونعمل على إضافة المزيد') : '' })}</>
               )}
             </p>
             <p className="mt-4 flex items-center gap-1 text-sm font-bold text-blue-600">
-              عرض الأطباء النفسيين <ArrowLeft size={16} />
+              {t('عرض الأطباء النفسيين')} <ArrowLeft size={16} />
             </p>
           </Link>
 
@@ -65,11 +64,10 @@ export default function MentalHealthPage() {
             </div>
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">{t('تحدّث مع الطبيب النفسي الذكي')}</h2>
             <p className="mt-2 leading-7 text-slate-600 dark:text-slate-300">
-              دعم نفسي أولي في أي وقت — استماع بلا أحكام وأدوات عملية للتعامل مع الضيق،
-              وعند الحاجة يحوّلك لطبيب نفسي حقيقي.
+              {t('دعم نفسي أولي في أي وقت — استماع بلا أحكام وأدوات عملية للتعامل مع الضيق، وعند الحاجة يحوّلك لطبيب نفسي حقيقي.')}
             </p>
             <p className="mt-4 flex items-center gap-1 text-sm font-bold text-violet-600">
-              ابدأ المحادثة <ArrowLeft size={16} />
+              {t('ابدأ المحادثة')} <ArrowLeft size={16} />
             </p>
           </Link>
         </div>
@@ -79,13 +77,13 @@ export default function MentalHealthPage() {
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t('كيف يعمل؟')}</h2>
           <ol className="mt-4 grid gap-4 text-sm leading-7 text-slate-600 sm:grid-cols-3 dark:text-slate-300">
             <li className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
-              <span className="font-black text-violet-600">1 —</span> اختر المسار: حجز طبيب حقيقي أو شات الدعم الذكي.
+              <span className="font-black text-violet-600">1 —</span> {t('اختر المسار: حجز طبيب حقيقي أو شات الدعم الذكي.')}
             </li>
             <li className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
-              <span className="font-black text-violet-600">2 —</span> في الشات، احكِ ما تشعر به بحرية؛ لا تُحفظ محادثاتك على الخادم.
+              <span className="font-black text-violet-600">2 —</span> {t('في الشات، احكِ ما تشعر به بحرية؛ لا تُحفظ محادثاتك على الخادم.')}
             </li>
             <li className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
-              <span className="font-black text-violet-600">3 —</span> عند الحاجة، يحوّلك الشات لحجز موعد حضوري أو عن بُعد مع طبيب نفسي.
+              <span className="font-black text-violet-600">3 —</span> {t('عند الحاجة، يحوّلك الشات لحجز موعد حضوري أو عن بُعد مع طبيب نفسي.')}
             </li>
           </ol>
         </section>
@@ -94,14 +92,14 @@ export default function MentalHealthPage() {
         <section className="mt-6 space-y-3 text-sm leading-7 text-slate-500 dark:text-slate-400">
           <p className="flex items-start gap-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
             <ShieldCheck size={18} className="mt-1 shrink-0 text-emerald-600" />
-            سرية تامة: محادثات الدعم النفسي لا تُحفظ على الخادم ولا تُضاف إلى ملفك الطبي.
+            {t('سرية تامة: محادثات الدعم النفسي لا تُحفظ على الخادم ولا تُضاف إلى ملفك الطبي.')}
           </p>
           <p className="flex items-start gap-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
             <Video size={18} className="mt-1 shrink-0 text-blue-600" />
-            الاستشارة عن بُعد تتم بغرفة فيديو آمنة، ويؤكد الطبيب الموعد قبلها.
+            {t('الاستشارة عن بُعد تتم بغرفة فيديو آمنة، ويؤكد الطبيب الموعد قبلها.')}
           </p>
           <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
-            هذا القسم دعم أولي فقط ولا يغني عن تشخيص وعلاج طبيب نفسي حقيقي.
+            {t('هذا القسم دعم أولي فقط ولا يغني عن تشخيص وعلاج طبيب نفسي حقيقي.')}
           </p>
         </section>
       </div>
