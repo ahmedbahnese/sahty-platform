@@ -5,7 +5,9 @@ import jwt
 import datetime
 import hashlib
 import secrets
-from sqlalchemy import func
+from sqlalchemy import func, text
+import base64
+import re
 from src.models.user import db, User, UserSession
 from src.models.patient import Patient
 from src.models.doctor import Doctor
@@ -562,6 +564,50 @@ def supabase_login():
         current_app.logger.exception('Supabase login failed')
         return jsonify({'message': 'تعذر إتمام تسجيل الدخول'}), 500
 
+
+_PHONE_RE = re.compile(r'^\+?\d{8,15}$')
+
+
+def _valid_phone(value):
+    """Reasonable phone check: optional +, 8-15 digits (spaces/dashes ok)."""
+    if value is None:
+        return False
+    return bool(_PHONE_RE.match(re.sub(r'[\s-]', '', str(value).strip())))
+
+
+def _ensure_profile_image_column():
+    """Self-heal: patients.profile_image_url may not exist on older DBs.
+
+    The column is deliberately NOT on the Patient model, so no other
+    patient query can break before it exists; only profile-photo code
+    reads/writes it via raw SQL after ensuring it.
+    """
+    try:
+        db.session.execute(text(
+            "SELECT profile_image_url FROM patients LIMIT 0"))
+        return
+    except Exception:
+        db.session.rollback()
+    try:
+        db.session.execute(text(
+            "ALTER TABLE patients ADD COLUMN profile_image_url TEXT"))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
+def _get_profile_image(patient_id):
+    try:
+        row = db.session.execute(
+            text("SELECT profile_image_url FROM patients WHERE id = :pid"),
+            {'pid': patient_id}).first()
+        return row[0] if row else None
+    except Exception:
+        db.session.rollback()
+        _ensure_profile_image_column()
+        return None
+
+
 @auth_bp.route('/profile', methods=['GET', 'PUT'])
 @token_required
 def get_profile(current_user):
@@ -574,7 +620,8 @@ def get_profile(current_user):
             allowed = (
                 'phone', 'address', 'blood_type', 'height', 'weight',
                 'emergency_contact_name', 'emergency_contact_phone',
-                'first_name', 'last_name', 'date_of_birth',
+                'first_name', 'last_name', 'date_of_birth', 'gender',
+                'insurance_number', 'insurance_provider',
             )
             if 'email' in data:
                 email = str(data['email']).strip().lower()
@@ -594,6 +641,15 @@ def get_profile(current_user):
                             value = datetime.datetime.strptime(str(value), '%Y-%m-%d').date()
                         except (TypeError, ValueError):
                             return jsonify({'message': 'تاريخ الميلاد غير صالح'}), 400
+                        if value > datetime.date.today():
+                            return jsonify({'message': 'تاريخ الميلاد غير صالح'}), 400
+                    if field in ('phone', 'emergency_contact_phone') and value not in (None, ''):
+                        if not _valid_phone(value):
+                            return jsonify({'message': 'رقم الهاتف غير صالح — اكتبه أرقاماً (8 إلى 15 رقماً)'}), 400
+                        value = re.sub(r'[\s-]', '', str(value).strip())
+                    if field == 'gender' and value not in (None, ''):
+                        if value not in ('male', 'female'):
+                            return jsonify({'message': 'النوع غير صالح'}), 400
                     if field in ('height', 'weight'):
                         try:
                             value = float(value) if value not in (None, '') else None
@@ -603,13 +659,16 @@ def get_profile(current_user):
                     if field in ('first_name', 'last_name') and hasattr(current_user, field):
                         setattr(current_user, field, value)
             db.session.commit()
-            return jsonify({'message': 'تم تحديث بيانات الملف', 'profile': patient.to_dict()}), 200
+            profile = patient.to_dict()
+            profile['profile_image_url'] = _get_profile_image(patient.id)
+            return jsonify({'message': 'تم تحديث بيانات الملف', 'profile': profile}), 200
 
         profile_data = {}
         if current_user.user_type == 'patient':
             patient = Patient.query.filter_by(user_id=current_user.id).first()
             if patient:
                 profile_data = patient.to_dict()
+                profile_data['profile_image_url'] = _get_profile_image(patient.id)
         elif current_user.user_type == 'doctor':
             doctor = Doctor.query.filter_by(user_id=current_user.id).first()
             if doctor:
@@ -636,6 +695,44 @@ def get_profile(current_user):
         }), 200
     except Exception as e:
         return jsonify({'message': f'خطأ في جلب الملف الشخصي: {str(e)}'}), 500
+
+
+
+@auth_bp.route('/profile-image', methods=['POST'])
+@token_required
+def upload_profile_image(current_user):
+    """رفع صورة شخصية للمريض — تُضغط تلقائياً وتُحفظ في حسابه فقط."""
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    image = request.files.get('image')
+    if not image or not image.filename:
+        return jsonify({'message': 'الصورة مطلوبة'}), 400
+    raw = image.read()
+    if len(raw) > 8 * 1024 * 1024:
+        return jsonify({'message': 'الصورة كبيرة جداً — الحد الأقصى 8 ميجابايت'}), 400
+    from src.services.image_compress import compress_image_bytes
+    out, ext, info = compress_image_bytes(raw, kind='profile')
+    if info.get('original_dimensions') is None:
+        return jsonify({'message': 'الملف مش صورة صالحة — الامتدادات المسموحة: jpg, jpeg, png, webp'}), 400
+    mime = 'image/webp' if ext == 'webp' else (image.mimetype or 'image/jpeg')
+    if mime not in ('image/jpeg', 'image/png', 'image/webp'):
+        return jsonify({'message': 'الامتدادات المسموحة: jpg, jpeg, png, webp'}), 400
+    data_url = f"data:{mime};base64," + base64.b64encode(out).decode()
+    _ensure_profile_image_column()
+    db.session.execute(
+        text("UPDATE patients SET profile_image_url = :url WHERE id = :pid"),
+        {'url': data_url, 'pid': patient.id})
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'profile_image_url': data_url,
+        'compression': {
+            'original_size': info['original_size'],
+            'compressed_size': info['compressed_size'],
+            'compressed': info['compressed'],
+        },
+    }), 200
 
 
 @auth_bp.route('/switch-role', methods=['POST'])

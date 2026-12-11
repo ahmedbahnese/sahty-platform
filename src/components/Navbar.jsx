@@ -251,10 +251,14 @@ export default function Navbar() {
                   onClick={() => setUserMenuOpen(!userMenuOpen)}
                   className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50 border border-gray-200 transition-all"
                 >
+                  {user?.profile?.profile_image_url ? (
+                    <img src={user.profile.profile_image_url} alt={t('الصورة الشخصية')} className="w-7 h-7 rounded-lg object-cover" />
+                  ) : (
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs font-bold"
                     style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
                     {(user?.profile?.first_name || user?.email || 'U').charAt(0).toUpperCase()}
                   </div>
+                  )}
                   <span className="max-w-[120px] truncate">
                     {user?.profile?.first_name || user?.email?.split('@')[0] || t('المستخدم')}
                   </span>

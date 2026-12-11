@@ -243,6 +243,213 @@ def _load_record_summary(patient):
     }
 
 
+# ────────────────────────────────────────────────────
+# اقتراح حفظ من المحادثة — كشف حتمي على الخادم
+# المحادثة لا تكتب في الملف أبداً بنفسها: عند رصد طلب إضافة/تعديل
+# نرجع «اقتراح حفظ» منظماً، والواجهة تعرض بطاقة تأكيد، والكتابة
+# الفعلية تتم فقط بعد تأكيد المستخدم الصريح عبر نقاط الملف نفسها.
+# ────────────────────────────────────────────────────
+_SAVE_VERBS = (
+    'اضف', 'أضف', 'ضيف', 'سجل', 'سجّل', 'عدل', 'عدّل', 'غير', 'غيّر',
+    'حدث', 'حدّث', 'اكتب', 'احفظ', 'خزن', 'خزّن', 'صحح', 'صحّح',
+    'add', 'update', 'change', 'save', 'record', 'edit',
+)
+_ARABIC_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789')
+_STOP_WORDS = {'و', 'في', 'من', 'الى', 'إلى', 'عندي', 'لدي', 'هو', 'هي', 'ثم', 'بعد', 'قبل'}
+
+
+def _clean_capture(text):
+    """Trim a captured phrase: drop trailing stop words/punctuation."""
+    words = [w.strip('،,.؛:') for w in str(text or '').split()]
+    while words and words[-1] in _STOP_WORDS:
+        words.pop()
+    return ' '.join(words).strip()
+
+
+def _detect_record_proposal(message):
+    """Detect an explicit add/edit request in a chat message.
+
+    Returns None when the message is not a save/edit request, else
+    {'items': [...], 'incomplete': [str], 'photo_guidance': bool}.
+    Each item is a structured, confirmable change — nothing is written
+    here. Supported: allergy, chronic disease, medication (name +
+    dosage + frequency), and profile fields (name, age/date of birth,
+    phone, address, gender, blood type, height, weight, emergency
+    contact phone).
+    """
+    if not message or not isinstance(message, str):
+        return None
+    text = message.translate(_ARABIC_DIGITS).strip()
+    lower = text.lower()
+    if not any(verb in lower for verb in _SAVE_VERBS):
+        return None
+
+    items = []
+    incomplete = []
+    profile_fields = {}
+
+    # صورة شخصية — لا تُحفظ من المحادثة، توجيه لواجهة الرفع
+    photo_guidance = bool(re.search(r'صورت[يى]|صورة شخصية|profile (photo|picture)', lower))
+
+    # حساسية: «حساسية البنسلين» / «حساسية من الفول السوداني»
+    m = re.search(r'حساسي[ةه]\s+(?:من\s+|ضد\s+|لـ?\s*)?([^\n،,؛]+)', text)
+    if m:
+        allergen = _clean_capture(' '.join(m.group(1).split()[:2]))
+        # لا تلتقط كلمة تابعة لطلب آخر في نفس الرسالة
+        allergen = re.split(r'\s+(?:وعدل|وغي|واضف|وسجل)\b', allergen)[0].strip()
+        if allergen:
+            items.append({'kind': 'allergy', 'allergen': allergen})
+
+    # مرض مزمن: «مرض السكري» / «مصاب بالضغط»
+    m = re.search(r'(?:مرض|مصاب\s+بـ?|عندي\s+مرض)\s+([^\n،,؛]+)', text)
+    if m and 'حساسي' not in m.group(0):
+        name = _clean_capture(' '.join(m.group(1).split()[:3]))
+        name = re.split(r'\s+(?:وعدل|وغي|واضف|وسجل)\b', name)[0].strip()
+        if name:
+            items.append({'kind': 'disease', 'name': name})
+
+    # دواء: اسم + جرعة + تكرار (الثلاثة مطلوبة للحفظ)
+    m = re.search(r'دواء\s+([^\n،,؛]+)', text)
+    if m:
+        rest = m.group(1)
+        dosage_m = re.search(r'(\d+(?:\.\d+)?\s*(?:ملجم|مجم|mg|جرام|جم|مل|قرص|كبسولة))', rest, re.IGNORECASE)
+        freq_m = re.search(r'(مرة\s+(?:واحدة\s+)?(?:يومياً|يوميا|في اليوم)|مرتين\s+(?:يومياً|يوميا|في اليوم)|ثلاث\s+مرات\s+(?:يومياً|يوميا|في اليوم)|كل\s+\d+\s+ساعات?|يومياً|يوميا)', rest)
+        name = _clean_capture(re.split(r'\s+(?:جرعة|بجرعة|\d)', rest)[0])
+        name = ' '.join(name.split()[:3])
+        if name and dosage_m and freq_m:
+            items.append({'kind': 'medication', 'name': name,
+                          'dosage': dosage_m.group(1).strip(),
+                          'frequency': freq_m.group(1).strip()})
+        elif name:
+            incomplete.append(
+                f'دواء «{name}»: محتاج الجرعة والتكرار عشان يتحفظ '
+                '(مثال: دواء بانادول 500 ملجم مرتين يومياً).')
+
+    # تاريخ ميلاد صريح
+    m = re.search(r'(?:تاريخ\s+ميلادي|ميلادي)\s*(?:هو\s*)?(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4})', text)
+    if m:
+        raw = m.group(1)
+        try:
+            if '/' in raw:
+                dob = datetime.strptime(raw, '%d/%m/%Y').date()
+            else:
+                dob = datetime.strptime(raw, '%Y-%m-%d').date()
+            profile_fields['date_of_birth'] = dob.isoformat()
+        except ValueError:
+            incomplete.append('تاريخ الميلاد مش واضح — اكتبه بصيغة يوم/شهر/سنة.')
+    else:
+        # السن: «سني 40» / «عدل عمري إلى 40 سنة»
+        m = re.search(r'(?:سني|عمري|السن|العمر)\s*(?:الى|إلى|لـ|هو|=|:)?\s*(\d{1,3})\s*(?:سنة|سنوات|عام)?', text)
+        if m:
+            age = int(m.group(1))
+            if 0 < age < 130:
+                today = datetime.utcnow().date()
+                try:
+                    dob = today.replace(year=today.year - age)
+                except ValueError:  # 29 فبراير
+                    dob = today.replace(year=today.year - age, day=28)
+                profile_fields['date_of_birth'] = dob.isoformat()
+                profile_fields['_age'] = age
+            else:
+                incomplete.append('السن مش واضح — اكتبه رقماً بين 1 و129.')
+
+    # رقم التليفون
+    m = re.search(r'(?:رقم\s+(?:تليفوني|هاتفي|موبايلي)|تليفوني|هاتفي|موبايلي|رقمي)\s*(?:الى|إلى|لـ|هو|=|:)?\s*(\+?\d[\d\s-]{7,16}\d)', text)
+    if m:
+        phone = re.sub(r'[\s-]', '', m.group(1))
+        if re.fullmatch(r'\+?\d{8,15}', phone):
+            profile_fields['phone'] = phone
+        else:
+            incomplete.append('رقم التليفون مش واضح — اكتبه أرقاماً فقط (8 إلى 15 رقماً).')
+
+    # رقم جهة اتصال الطوارئ
+    m = re.search(r'رقم\s+(?:جهة\s+اتصال\s+الطوارئ|الطوارئ)\s*(?:الى|إلى|هو|=|:)?\s*(\+?\d[\d\s-]{7,16}\d)', text)
+    if m:
+        phone = re.sub(r'[\s-]', '', m.group(1))
+        if re.fullmatch(r'\+?\d{8,15}', phone):
+            profile_fields['emergency_contact_phone'] = phone
+
+    # الاسم: «اسمي أحمد علي» / «عدل اسمي إلى أحمد علي حسن»
+    m = re.search(r'(?:اسمي|الاسم)\s*(?:الى|إلى|لـ|هو|=|:)?\s+([^\n،,؛]+)', text)
+    if m:
+        name = _clean_capture(m.group(1))
+        name = re.split(r'\s+(?:وعدل|وغي|واضف|وسجل|ورقم|وسني|وعمري)\b', name)[0].strip()
+        parts = name.split()
+        if len(parts) >= 2:
+            profile_fields['first_name'] = parts[0]
+            profile_fields['last_name'] = ' '.join(parts[1:4])
+        elif len(parts) == 1 and parts[0]:
+            incomplete.append('الاسم محتاج الاسم الأول واسم العائلة معاً.')
+
+    # العنوان
+    m = re.search(r'عنواني\s*(?:الى|إلى|هو|=|:)?\s+([^\n؛]+)', text)
+    if m:
+        address = _clean_capture(m.group(1))
+        if address:
+            profile_fields['address'] = address
+
+    # فصيلة الدم / الطول / الوزن / النوع
+    m = re.search(r'فصيلة\s+دمي\s*(?:هي|=|:)?\s*(AB|A|B|O)\s*([+-])', text, re.IGNORECASE)
+    if m:
+        profile_fields['blood_type'] = m.group(1).upper() + m.group(2)
+    m = re.search(r'طولي\s*(?:الى|إلى|هو|=|:)?\s*(\d{2,3})\s*(?:سم|cm)?', text, re.IGNORECASE)
+    if m:
+        profile_fields['height'] = float(m.group(1))
+    m = re.search(r'وزني\s*(?:الى|إلى|هو|=|:)?\s*(\d{2,3}(?:\.\d+)?)\s*(?:كجم|كيلو|kg)?', text, re.IGNORECASE)
+    if m:
+        profile_fields['weight'] = float(m.group(1))
+    m = re.search(r'(?:نوعي|جنسي)\s*(?:الى|إلى|هو|=|:)?\s*(ذكر|انثى|أنثى|male|female)', lower)
+    if m:
+        profile_fields['gender'] = 'male' if m.group(1) in ('ذكر', 'male') else 'female'
+
+    if profile_fields:
+        items.append({'kind': 'profile', 'fields': profile_fields})
+
+    if not items and not incomplete and not photo_guidance:
+        return None
+    return {'items': items, 'incomplete': incomplete,
+            'photo_guidance': photo_guidance}
+
+
+def _proposal_response(current_user, proposal):
+    """Structured reply for a save/edit request — writes NOTHING.
+
+    The frontend renders a confirmation card from record_proposal and
+    performs the actual writes only after the user's explicit confirm.
+    """
+    is_patient = (current_user is not None
+                   and current_user.user_type == 'patient'
+                   and Patient.query.filter_by(user_id=current_user.id).first())
+    if not is_patient:
+        return {
+            'success': True,
+            'response': (
+                'عشان أحفظ معلومة في ملفك الطبي لازم تكون مسجل دخولك بحساب مريض. '
+                'سجّل دخولك وبعدين اطلب الإضافة تاني، أو عدّل بياناتك من صفحة '
+                'إعدادات الحساب وصفحة الملف الطبي. لسه ما اتحفظش أي حاجة.'),
+            'record_proposal': None,
+            'record_grounded': False,
+        }
+    lines = []
+    if proposal['items']:
+        lines.append('فهمت إنك عاوز تحفظ الآتي في ملفك — راجعه واضغط «تأكيد الحفظ» '
+                     'في البطاقة اللي تحت. لسه ما اتحفظش أي حاجة:')
+    for note in proposal['incomplete']:
+        lines.append(note)
+    if proposal['photo_guidance']:
+        lines.append('الصورة الشخصية بتترفع من إعدادات الحساب ← البيانات الشخصية ← '
+                     'رفع صورة شخصية، ومقدرش أرفعها من المحادثة.')
+    if not proposal['items'] and not proposal['incomplete'] and not proposal['photo_guidance']:
+        lines.append('مقدرش أحفظ المعلومة دي من المحادثة — عدّلها من صفحة الملف '
+                     'الطبي أو إعدادات الحساب. لسه ما اتحفظش أي حاجة.')
+    return {
+        'success': True,
+        'response': '\n'.join(lines),
+        'record_proposal': {'items': proposal['items']} if proposal['items'] else None,
+        'record_grounded': True,
+    }
+
+
 def _grounded_chat_response(current_user, message, history):
     """Chat grounded in the caller's OWN medical record when one exists.
 
@@ -293,6 +500,11 @@ def ai_chat(current_user):
     if not isinstance(history, list):
         history = []
 
+    # طلب إضافة/تعديل معلومة: اقتراح حفظ منظم ببطاقة تأكيد،
+    # بدون استدعاء النموذج وبدون استهلاك حصة — والحفظ لا يتم هنا أبداً.
+    proposal = _detect_record_proposal(data['message'])
+    if proposal:
+        return jsonify(_proposal_response(current_user, proposal))
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
@@ -312,6 +524,11 @@ def voice_assistant(current_user):
     history = data.get('history', [])
     if not isinstance(history, list):
         history = []
+    # طلب إضافة/تعديل معلومة: اقتراح حفظ منظم ببطاقة تأكيد،
+    # بدون استدعاء النموذج وبدون استهلاك حصة — والحفظ لا يتم هنا أبداً.
+    proposal = _detect_record_proposal(data['message'])
+    if proposal:
+        return jsonify(_proposal_response(current_user, proposal))
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
@@ -423,10 +640,19 @@ def analyze_medical_image(current_user):
                 'symptoms': request.form.get('symptoms', '')
             }
 
+    # ضغط تلقائي مع الحفاظ على وضوح النصوص والأرقام (حد طبي 2048px)
+    from src.services.image_compress import compress_image_bytes
+    file_data, _ext, _info = compress_image_bytes(file_data, kind='medical')
     quota_error = _require_quota(current_user, 'image')
     if quota_error:
         return quota_error
     result = get_ai_service().analyze_medical_image(file_data, image_type, patient_info)
+    if isinstance(result, dict):
+        result['compression'] = {
+            'original_size': _info['original_size'],
+            'compressed_size': _info['compressed_size'],
+            'compressed': _info['compressed'],
+        }
     if result.get('success'):
         _consume_quota(current_user, 'image')
     return jsonify(result)
@@ -661,7 +887,15 @@ def extract_record(current_user):
     quota_error = _require_quota(current_user, 'image')
     if quota_error:
         return quota_error
+    from src.services.image_compress import compress_image_bytes
+    file_data, _ext, _cinfo = compress_image_bytes(file_data, kind='medical')
     result = get_ai_service().extract_record_entries(file_data, doc_type, patient_info)
+    if isinstance(result, dict):
+        result['compression'] = {
+            'original_size': _cinfo['original_size'],
+            'compressed_size': _cinfo['compressed_size'],
+            'compressed': _cinfo['compressed'],
+        }
     if result.get('success'):
         _consume_quota(current_user, 'image')
         extraction = result.get('extraction') or {}

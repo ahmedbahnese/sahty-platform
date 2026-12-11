@@ -36,6 +36,18 @@ def _parse_date(value):
 # ──────────────────────────────────────────────
 # ملخص الملف الطبي الكامل
 # ──────────────────────────────────────────────
+
+def _compressed_attachment(value):
+    """ضغط تلقائي لصورة مرفقة (تحليل/أشعة/روشتة) مع الحفاظ على وضوحها."""
+    if not value:
+        return value
+    try:
+        from src.services.image_compress import compress_data_url
+        compressed, _info = compress_data_url(value, kind='medical')
+        return compressed
+    except Exception:
+        return value
+
 @medical_record_bp.route('/summary', methods=['GET'])
 @token_required
 def get_full_summary(current_user):
@@ -93,7 +105,7 @@ def add_disease(current_user):
         hospital=data.get('hospital'),
         treatment_summary=data.get('treatment_summary'),
         notes=data.get('notes'),
-        attachment_data=data.get('attachment_data'),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
     )
     db.session.add(disease)
     db.session.commit()
@@ -312,7 +324,7 @@ def add_medication(current_user):
         is_active=data.get('is_active', True),
         side_effects=data.get('side_effects'),
         warnings=data.get('warnings'),
-        attachment_data=data.get('attachment_data'),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
     )
     db.session.add(med)
     db.session.commit()
@@ -389,7 +401,7 @@ def add_vaccination(current_user):
         administration_site=data.get('administration_site'),
         reaction=data.get('reaction'),
         notes=data.get('notes'),
-        attachment_data=data.get('attachment_data'),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
     )
     db.session.add(vaccination)
     db.session.commit()
@@ -466,7 +478,7 @@ def add_lab_test(current_user):
         status=data.get('status', 'normal'),
         interpretation=data.get('interpretation'),
         notes=data.get('notes'),
-        attachment_data=data.get('attachment_data'),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
     )
     db.session.add(test)
     db.session.commit()
@@ -551,7 +563,7 @@ def add_radiology(current_user):
         impression=data.get('impression'),
         recommendation=data.get('recommendation'),
         notes=data.get('notes'),
-        attachment_data=data.get('attachment_data'),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
         report_data=data.get('report_data'),
     )
     db.session.add(scan)
@@ -662,8 +674,15 @@ def update_patient_vitals(current_user):
         patient.weight = float(data['weight'])
     if 'blood_type' in data and data['blood_type']:
         patient.blood_type = data['blood_type']
+    if 'date_of_birth' in data and data['date_of_birth']:
+        dob = _parse_date(data['date_of_birth'])
+        if not dob or dob > date.today():
+            return jsonify({'message': 'تاريخ الميلاد غير صالح'}), 400
+        patient.date_of_birth = dob
     db.session.commit()
-    return jsonify({'height': patient.height, 'weight': patient.weight, 'blood_type': patient.blood_type}), 200
+    return jsonify({'height': patient.height, 'weight': patient.weight,
+                    'blood_type': patient.blood_type,
+                    'date_of_birth': patient.date_of_birth.isoformat() if patient.date_of_birth else None}), 200
 
 
 # ──────────────────────────────────────────────
@@ -837,7 +856,7 @@ def add_blood_gas(current_user):
         k=data.get('k'),
         lactate=data.get('lactate'),
         notes=data.get('notes'),
-        attachment_data=data.get('attachment_data'),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
     )
     db.session.add(reading)
     db.session.commit()
@@ -904,7 +923,7 @@ def add_ecg(current_user):
         ordering_doctor=data.get('ordering_doctor'),
         findings=data.get('findings'),
         notes=data.get('notes'),
-        attachment_data=data.get('attachment_data'),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
     )
     db.session.add(record)
     db.session.commit()

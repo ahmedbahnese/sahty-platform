@@ -286,11 +286,24 @@ def upload_my_profile_image(current_user):
     if extension not in ALLOWED_PROFILE_EXTENSIONS:
         return jsonify({'error': 'الامتدادات المسموحة: jpg, jpeg, png, webp'}), 400
     os.makedirs(PROFILE_UPLOAD_DIR, exist_ok=True)
+    raw = image.read()
+    if len(raw) > 8 * 1024 * 1024:
+        return jsonify({'error': 'الصورة كبيرة جداً — الحد الأقصى 8 ميجابايت'}), 400
+    from src.services.image_compress import compress_image_bytes
+    out, compressed_ext, _info = compress_image_bytes(raw, kind='profile')
+    if _info.get('original_dimensions') is None:
+        return jsonify({'error': 'الملف مش صورة صالحة'}), 400
+    if compressed_ext:
+        extension = compressed_ext
     filename = f'{uuid.uuid4().hex}.{extension}'
-    image.save(os.path.join(PROFILE_UPLOAD_DIR, filename))
+    with open(os.path.join(PROFILE_UPLOAD_DIR, filename), 'wb') as fh:
+        fh.write(out)
     doctor.profile_image_url = f'/api/doctors/profile-images/{filename}'
     db.session.commit()
-    return jsonify({'success': True, 'profile_image_url': doctor.profile_image_url}), 200
+    return jsonify({'success': True, 'profile_image_url': doctor.profile_image_url,
+                    'compression': {'original_size': _info['original_size'],
+                                    'compressed_size': _info['compressed_size'],
+                                    'compressed': _info['compressed']}}), 200
 
 
 @doctor_bp.route('/profile-images/<path:filename>', methods=['GET'])

@@ -14,7 +14,28 @@ export default function AccountSettingsPage() {
   const { user, logout, switchRole } = useAuth()
   const navigate = useNavigate()
   const [phone, setPhone] = useState(user?.profile?.phone || '')
-  const [personal, setPersonal] = useState({ first_name: user?.profile?.first_name || '', last_name: user?.profile?.last_name || '', date_of_birth: user?.profile?.date_of_birth || '', address: user?.profile?.address || '', email: user?.email || user?.profile?.email || '' })
+  const [personal, setPersonal] = useState({ first_name: user?.profile?.first_name || '', last_name: user?.profile?.last_name || '', date_of_birth: user?.profile?.date_of_birth || '', address: user?.profile?.address || '', email: user?.email || user?.profile?.email || '', gender: user?.profile?.gender || '', blood_type: user?.profile?.blood_type || '', height: user?.profile?.height || '', weight: user?.profile?.weight || '', emergency_contact_name: user?.profile?.emergency_contact_name || '', emergency_contact_phone: user?.profile?.emergency_contact_phone || '', insurance_provider: user?.profile?.insurance_provider || '', insurance_number: user?.profile?.insurance_number || '' })
+  const [myPhoto, setMyPhoto] = useState(user?.profile?.profile_image_url || null)
+  const [photoNote, setPhotoNote] = useState(null)
+
+  const uploadMyPhoto = async event => {
+    const image = event.target.files?.[0]
+    if (!image) return
+    const formData = new FormData()
+    formData.append('image', image)
+    setPhotoNote(t('جارٍ الرفع والضغط...'))
+    try {
+      const response = await fetch('/api/auth/profile-image', { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, body: formData })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.message || 'تعذر رفع الصورة')
+      setMyPhoto(data.profile_image_url)
+      const c = data.compression || {}
+      setPhotoNote(c.compressed
+        ? t('اتضغطت الصورة تلقائياً من {from} إلى {to} كيلوبايت', { from: Math.round(c.original_size / 1024), to: Math.round(c.compressed_size / 1024) })
+        : t('الصورة صغيرة أصلاً، اتحفظت كما هي'))
+      setMessage({ ok: true, text: 'تم تحديث الصورة الشخصية' })
+    } catch (error) { setPhotoNote(null); setMessage({ ok: false, text: error.message }) }
+  }
   const [passwords, setPasswords] = useState({ current_password: '', new_password: '', confirmation: '' })
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -142,6 +163,22 @@ export default function AccountSettingsPage() {
               <label className="text-sm text-gray-600">{t('اسم العائلة')}<input value={personal.last_name} onChange={e => setPersonal(p => ({ ...p, last_name: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" required /></label>
               <label className="text-sm text-gray-600">{t('تاريخ الميلاد / السن')}<input type="date" value={personal.date_of_birth || ''} onChange={e => setPersonal(p => ({ ...p, date_of_birth: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" /></label>
               <label className="text-sm text-gray-600">{t('البريد الإلكتروني')}<input type="email" value={personal.email} onChange={e => setPersonal(p => ({ ...p, email: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" required /></label>
+              <div className="md:col-span-2 flex items-center gap-4">
+                {myPhoto ? <img src={myPhoto} alt={t('الصورة الشخصية')} className="h-20 w-20 rounded-full object-cover border" /> : <div className="flex h-20 w-20 items-center justify-center rounded-full bg-blue-100 text-2xl font-bold text-blue-700">{(personal.first_name || 'U').charAt(0).toUpperCase()}</div>}
+                <label className="text-sm text-gray-600">{t('الصورة الشخصية')}
+                  <input type="file" accept=".jpg,.jpeg,.png,.webp" onChange={uploadMyPhoto} className="mt-1 block w-full text-sm" />
+                  <span className="mt-1 block text-xs text-gray-400">{t('هتتضغط تلقائياً لأصغر حجم مع الحفاظ على وضوحها')}</span>
+                  {photoNote && <span className="mt-1 block text-xs text-emerald-600">{photoNote}</span>}
+                </label>
+              </div>
+              <label className="text-sm text-gray-600">{t('النوع')}<select value={personal.gender} onChange={e => setPersonal(p => ({ ...p, gender: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5"><option value="">{t('غير محدد')}</option><option value="male">{t('ذكر')}</option><option value="female">{t('أنثى')}</option></select></label>
+              <label className="text-sm text-gray-600">{t('فصيلة الدم')}<select value={personal.blood_type} onChange={e => setPersonal(p => ({ ...p, blood_type: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5"><option value="">{t('غير محدد')}</option>{['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => <option key={b} value={b}>{b}</option>)}</select></label>
+              <label className="text-sm text-gray-600">{t('الطول (سم)')}<input type="number" value={personal.height} onChange={e => setPersonal(p => ({ ...p, height: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" /></label>
+              <label className="text-sm text-gray-600">{t('الوزن (كجم)')}<input type="number" value={personal.weight} onChange={e => setPersonal(p => ({ ...p, weight: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" /></label>
+              <label className="text-sm text-gray-600">{t('اسم جهة اتصال الطوارئ')}<input value={personal.emergency_contact_name} onChange={e => setPersonal(p => ({ ...p, emergency_contact_name: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" /></label>
+              <label className="text-sm text-gray-600">{t('رقم جهة اتصال الطوارئ')}<input type="tel" value={personal.emergency_contact_phone} onChange={e => setPersonal(p => ({ ...p, emergency_contact_phone: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" /></label>
+              <label className="text-sm text-gray-600">{t('شركة التأمين')}<input value={personal.insurance_provider} onChange={e => setPersonal(p => ({ ...p, insurance_provider: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" /></label>
+              <label className="text-sm text-gray-600">{t('رقم التأمين')}<input value={personal.insurance_number} onChange={e => setPersonal(p => ({ ...p, insurance_number: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" /></label>
               <label className="text-sm text-gray-600 md:col-span-2">{t('العنوان')}<input value={personal.address} onChange={e => setPersonal(p => ({ ...p, address: e.target.value }))} className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5" /></label>
             </div>
             <button disabled={busy} className="mt-5 flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white"><Save className="h-4 w-4" /> {t('حفظ البيانات الشخصية')}</button>
