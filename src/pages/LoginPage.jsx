@@ -6,6 +6,35 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Heart, Eye, EyeOff, UserRound, Lock, Stethoscope, HeartPulse, Hospital, FlaskConical, Pill, ScanLine, Droplets } from 'lucide-react'
 import { useNotifications } from '../contexts/NotificationContext'
+import {
+  supabaseAuthConfigured,
+  startOAuthSignIn,
+  signInWithSupabaseEmail,
+  signUpWithSupabaseEmail,
+} from '../lib/supabaseAuth'
+
+// شعارات جوجل وميكروسوفت الرسمية بألوانها (SVG مضمّن، بلا صور خارجية)
+function GoogleIcon() {
+  return (
+    <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/>
+      <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.2C3.3 21.2 7.3 24 12 24z"/>
+      <path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.8C.5 8.4 0 10.1 0 12s.5 3.6 1.3 5.2l3.9-2.8z"/>
+      <path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.8 1.3 6.8l3.9 2.8c.9-2.8 3.6-4.9 6.8-4.9z"/>
+    </svg>
+  )
+}
+
+function MicrosoftIcon() {
+  return (
+    <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#F25022" d="M2 2h9.5v9.5H2z"/>
+      <path fill="#7FBA00" d="M12.5 2H22v9.5h-9.5z"/>
+      <path fill="#00A4EF" d="M2 12.5h9.5V22H2z"/>
+      <path fill="#FFB900" d="M12.5 12.5H22V22h-9.5z"/>
+    </svg>
+  )
+}
 
 export default function LoginPage() {
   const [formData, setFormData] = useState({
@@ -15,8 +44,14 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // الدخول بالبريد عبر Supabase Auth (نموذج منفصل عن نموذج صحتي العادي)
+  const [showSupabaseEmail, setShowSupabaseEmail] = useState(false)
+  const [supabaseEmailMode, setSupabaseEmailMode] = useState('signin')
+  const [supabaseForm, setSupabaseForm] = useState({ name: '', email: '', password: '' })
+  const [supabaseLoading, setSupabaseLoading] = useState(false)
+  const [supabaseNotice, setSupabaseNotice] = useState('')
   
-  const { login } = useAuth()
+  const { login, loginWithSupabase } = useAuth()
   const notifications = useNotifications()
   const navigate = useNavigate()
   const demoAccounts = [
@@ -71,6 +106,56 @@ export default function LoginPage() {
       notifications.error('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.', 'لم يتم تسجيل الدخول')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const finishSupabaseSignIn = async (accessToken) => {
+    const result = await loginWithSupabase(accessToken)
+    if (result.success) {
+      notifications.success('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.', 'تم تسجيل الدخول')
+      navigate('/dashboard')
+    } else {
+      setError(result.message)
+      notifications.error(result.message || 'تحقق من بيانات الدخول وحاول مرة أخرى.', 'لم يتم تسجيل الدخول')
+    }
+  }
+
+  const handleSupabaseEmailSubmit = async (e) => {
+    e.preventDefault()
+    setSupabaseLoading(true)
+    setError('')
+    setSupabaseNotice('')
+    try {
+      if (supabaseEmailMode === 'signup') {
+        const result = await signUpWithSupabaseEmail(
+          supabaseForm.email.trim(),
+          supabaseForm.password,
+          supabaseForm.name.trim()
+        )
+        if (!result.success) {
+          setError(result.message)
+        } else if (result.needsConfirmation) {
+          setSupabaseNotice('تم إنشاء الحساب. أرسلنا رسالة تأكيد إلى بريدك — افتحها واضغط رابط التأكيد وسيتم تسجيل دخولك تلقائيًا.')
+          setSupabaseEmailMode('signin')
+        } else {
+          await finishSupabaseSignIn(result.accessToken)
+        }
+      } else {
+        const result = await signInWithSupabaseEmail(
+          supabaseForm.email.trim(),
+          supabaseForm.password
+        )
+        if (!result.success) {
+          setError(result.message)
+        } else {
+          await finishSupabaseSignIn(result.accessToken)
+        }
+      }
+    } catch {
+      setError('حدث خطأ غير متوقع')
+      notifications.error('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.', 'لم يتم تسجيل الدخول')
+    } finally {
+      setSupabaseLoading(false)
     }
   }
 
@@ -177,6 +262,109 @@ export default function LoginPage() {
             </Button>
 
           </form>
+
+          {/* الدخول عبر Supabase Auth: جوجل / ميكروسوفت / بريد إلكتروني.
+              يظهر فقط عند ضبط متغيرات Supabase في بيئة النشر. */}
+          {supabaseAuthConfigured && (
+            <div className="mt-6">
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                  <div className="w-full border-t border-gray-200" />
+                </div>
+                <div className="relative flex justify-center">
+                  <span className="bg-white px-3 text-sm text-gray-500">أو تابع عبر</span>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => startOAuthSignIn('google')}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <GoogleIcon />
+                  الدخول بجوجل
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startOAuthSignIn('azure')}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <MicrosoftIcon />
+                  الدخول بميكروسوفت
+                </button>
+              </div>
+
+              {!showSupabaseEmail ? (
+                <button
+                  type="button"
+                  onClick={() => setShowSupabaseEmail(true)}
+                  className="mt-3 w-full text-center text-sm font-medium text-blue-600 hover:text-blue-500"
+                >
+                  الدخول بالبريد الإلكتروني عبر Supabase
+                </button>
+              ) : (
+                <form onSubmit={handleSupabaseEmailSubmit} className="mt-4 space-y-3 rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                  <p className="text-sm font-semibold text-gray-700">
+                    {supabaseEmailMode === 'signup'
+                      ? 'إنشاء حساب بالبريد الإلكتروني'
+                      : 'الدخول بالبريد الإلكتروني'}
+                  </p>
+                  {supabaseEmailMode === 'signup' && (
+                    <Input
+                      type="text"
+                      value={supabaseForm.name}
+                      onChange={(e) => setSupabaseForm({ ...supabaseForm, name: e.target.value })}
+                      placeholder="الاسم الكامل"
+                      aria-label="الاسم الكامل"
+                    />
+                  )}
+                  <Input
+                    type="email"
+                    required
+                    value={supabaseForm.email}
+                    onChange={(e) => setSupabaseForm({ ...supabaseForm, email: e.target.value })}
+                    placeholder="البريد الإلكتروني"
+                    aria-label="البريد الإلكتروني"
+                  />
+                  <Input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={supabaseForm.password}
+                    onChange={(e) => setSupabaseForm({ ...supabaseForm, password: e.target.value })}
+                    placeholder="كلمة المرور (8 أحرف على الأقل)"
+                    aria-label="كلمة المرور"
+                  />
+                  {supabaseNotice && (
+                    <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">
+                      {supabaseNotice}
+                    </p>
+                  )}
+                  <Button type="submit" className="w-full" disabled={supabaseLoading}>
+                    {supabaseLoading
+                      ? 'جارٍ التنفيذ…'
+                      : supabaseEmailMode === 'signup'
+                        ? 'إنشاء الحساب'
+                        : 'تسجيل الدخول بالبريد'}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSupabaseEmailMode(supabaseEmailMode === 'signup' ? 'signin' : 'signup')
+                      setError('')
+                      setSupabaseNotice('')
+                    }}
+                    className="w-full text-center text-sm font-medium text-blue-600 hover:text-blue-500"
+                  >
+                    {supabaseEmailMode === 'signup'
+                      ? 'لديك حساب بالفعل؟ سجّل الدخول'
+                      : 'ليس لديك حساب بريد؟ أنشئ حسابًا'}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* رابط التسجيل */}
           <div className="mt-6 text-center">

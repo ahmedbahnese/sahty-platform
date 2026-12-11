@@ -16,6 +16,9 @@ from src.models.professional import (
     Role, UserRole, ProfessionalRoleRequest, NurseProfile,
 )
 import os
+import json
+import urllib.request
+import urllib.error
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -395,6 +398,168 @@ def login():
         }), 200
     except Exception:
         current_app.logger.exception('Login failed')
+        return jsonify({'message': 'تعذر إتمام تسجيل الدخول'}), 500
+
+# ── تسجيل الدخول عبر Supabase Auth (جوجل / ميكروسوفت / بريد إلكتروني) ──────
+# الواجهة تحصل على access token من Supabase Auth ثم ترسله هنا. الخادم يتحقق
+# منه مباشرة من Supabase (/auth/v1/user) — لا حاجة لسر JWT — ثم يربطه بحساب
+# في جدول users الحالي ويصدر جلسة التطبيق المعتادة (_issue_session).
+# قواعد الربط:
+#   * بريد موجود لحساب مريض عادي  → تسجيل دخول على نفس الحساب.
+#   * بريد جديد                   → إنشاء حساب مريض جديد.
+#   * حساب مهني أو إداري (طبيب/مستشفى/صيدلية/معمل/أشعة/تمريض/بنك دم/مدير)
+#     → رفض: هذه الحسابات تدخل بكلمة المرور فقط ولا تُربط أبدًا بـ OAuth.
+SUPABASE_AUTH_PROVIDERS = {'google', 'azure', 'email'}
+
+
+def _supabase_user(access_token):
+    """Verify a Supabase access token and return its user payload, or None."""
+    supabase_url = (os.environ.get('SUPABASE_URL') or '').rstrip('/')
+    anon_key = os.environ.get('SUPABASE_ANON_KEY') or ''
+    if not supabase_url or not anon_key:
+        return None, 'not_configured'
+    req = urllib.request.Request(
+        f'{supabase_url}/auth/v1/user',
+        headers={
+            'apikey': anon_key,
+            'Authorization': f'Bearer {access_token}',
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode('utf-8')), None
+    except urllib.error.HTTPError:
+        return None, 'invalid_token'
+    except Exception:
+        current_app.logger.exception('Supabase token verification failed')
+        return None, 'unavailable'
+
+
+def _is_privileged(user):
+    """True for admin/professional accounts, which must never link via OAuth."""
+    if user.user_type != 'patient':
+        return True
+    if set(active_roles(user)) - {'patient'}:
+        return True
+    return Admin.query.filter_by(user_id=user.id).first() is not None
+
+
+@auth_bp.route('/supabase', methods=['POST'])
+def supabase_login():
+    try:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'message': 'بيانات الطلب يجب أن تكون JSON صحيحة'}), 400
+        access_token = data.get('access_token')
+        if not isinstance(access_token, str) or not access_token.strip():
+            return jsonify({'message': 'رمز الدخول مفقود'}), 400
+
+        supa_user, error = _supabase_user(access_token.strip())
+        if error == 'not_configured':
+            return jsonify({'message': 'تسجيل الدخول بجوجل وميكروسوفت غير مفعّل بعد'}), 503
+        if error == 'unavailable':
+            return jsonify({'message': 'تعذر التحقق من حسابك الآن، حاول مرة أخرى'}), 502
+        if error or not isinstance(supa_user, dict):
+            return jsonify({'message': 'انتهت صلاحية جلسة الدخول، حاول مرة أخرى'}), 401
+
+        email = (supa_user.get('email') or '').strip().lower()
+        if not email or '@' not in email:
+            return jsonify({'message': 'لم نتمكن من قراءة البريد الإلكتروني من حسابك'}), 401
+        # Google/Microsoft verify the email; Supabase email sign-ups must
+        # confirm theirs. Never link an unconfirmed address to an account.
+        if not supa_user.get('email_confirmed_at'):
+            return jsonify({
+                'message': 'أكّد بريدك الإلكتروني من الرسالة التي وصلتك أولًا، ثم سجّل الدخول'
+            }), 403
+        provider = ((supa_user.get('app_metadata') or {}).get('provider') or '').lower()
+        if provider and provider not in SUPABASE_AUTH_PROVIDERS:
+            return jsonify({'message': 'طريقة الدخول هذه غير متاحة'}), 403
+
+        user = User.query.filter(func.lower(User.email) == email).first()
+        is_new = False
+        if user is not None:
+            if _is_privileged(user):
+                return jsonify({
+                    'message': (
+                        'هذا البريد مرتبط بحساب مهني أو إداري في صحتي، '
+                        'وهذه الحسابات تسجّل الدخول بكلمة المرور فقط. '
+                        'استخدم نموذج تسجيل الدخول العادي.'
+                    )
+                }), 403
+            if not user.is_active:
+                return jsonify({'message': 'الحساب غير مفعل'}), 403
+        else:
+            metadata = supa_user.get('user_metadata') or {}
+            full_name = (
+                metadata.get('full_name') or metadata.get('name') or ''
+            ).strip()
+            name_parts = full_name.split(None, 1)
+            first_name = name_parts[0] if name_parts else email.split('@')[0]
+            last_name = name_parts[1] if len(name_parts) > 1 else ''
+            base = email.split('@')[0].strip() or 'user'
+            username = base
+            counter = 1
+            while User.query.filter_by(username=username).first():
+                username = f'{base}{counter}'
+                counter += 1
+            user = User(
+                username=username,
+                email=email,
+                # Random unusable password: this account signs in through
+                # Supabase Auth. The column is NOT NULL, so it cannot be empty.
+                password_hash=generate_password_hash(secrets.token_urlsafe(32)),
+                user_type='patient',
+                is_active=True,
+            )
+            db.session.add(user)
+            db.session.flush()
+            db.session.add(Patient(
+                user_id=user.id,
+                first_name=first_name,
+                last_name=last_name,
+                email=email,
+                phone='',
+                date_of_birth=datetime.date.today(),
+                gender='',
+                national_id=str(user.id),
+            ))
+            is_new = True
+            try:
+                db.session.add(AuditLog(
+                    user_id=user.id,
+                    user_email=user.email,
+                    user_type=user.user_type,
+                    action='supabase_registration',
+                    description=f'تسجيل جديد عبر Supabase Auth ({provider or "email"})',
+                    ip_address=request.remote_addr,
+                    user_agent=request.headers.get('User-Agent'),
+                ))
+            except Exception:
+                pass
+
+        token, _ = _issue_session(user, selected_role='patient')
+        user.last_login = datetime.datetime.utcnow()
+        user.login_count = (user.login_count or 0) + 1
+        db.session.commit()
+
+        patient = Patient.query.filter_by(user_id=user.id).first()
+        return jsonify({
+            'message': 'تم إنشاء حسابك وتسجيل الدخول بنجاح' if is_new else 'تم تسجيل الدخول بنجاح',
+            'token': token,
+            'is_new': is_new,
+            'user': {
+                'id': user.id,
+                'username': user.username,
+                'email': user.email,
+                'user_type': 'patient',
+                'active_roles': active_roles(user),
+                'is_active': user.is_active,
+                'profile': patient.to_dict() if patient else {},
+            },
+        }), 201 if is_new else 200
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Supabase login failed')
         return jsonify({'message': 'تعذر إتمام تسجيل الدخول'}), 500
 
 @auth_bp.route('/profile', methods=['GET', 'PUT'])

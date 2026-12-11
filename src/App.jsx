@@ -6,6 +6,7 @@ import Footer from './components/Footer'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
+import AuthCallbackPage from './pages/AuthCallbackPage'
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const DoctorsPage = lazy(() => import('./pages/DoctorsPage'))
 const ServicesPage = lazy(() => import('./pages/ServicesPage'))
@@ -148,6 +149,7 @@ function AppContent() {
           {/* ── المصادقة (عامة فقط) ── */}
           <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
           <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
           {/* ── صفحة انتظار الاعتماد (عامة — المهنيون لا يحصلون على token حتى الاعتماد) ── */}
           <Route path="/pending" element={<PendingApprovalPage />} />

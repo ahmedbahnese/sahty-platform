@@ -99,6 +99,30 @@ export function AuthProvider({ children }) {
     }
   }
 
+  // استبدال رمز Supabase Auth (جوجل/ميكروسوفت/بريد) بجلسة صحتي المعتادة.
+  // الخادم يتحقق من الرمز ويربطه بحساب المريض أو ينشئه، ويرفض الحسابات
+  // المهنية والإدارية — تلك تدخل بكلمة المرور فقط.
+  const loginWithSupabase = async (accessToken) => {
+    try {
+      const response = await fetch(`${API_BASE}/auth/supabase`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_token: accessToken })
+      })
+      const data = await response.json()
+      if (response.ok) {
+        tokenRef.current = data.token
+        setToken(data.token)
+        setUser(data.user)
+        localStorage.setItem('token', data.token)
+        return { success: true, user: data.user, isNew: Boolean(data.is_new) }
+      }
+      return { success: false, message: data.message }
+    } catch {
+      return { success: false, message: 'خطأ في الاتصال بالخادم' }
+    }
+  }
+
   const register = async (userData) => {
     try {
       const response = await fetch(`${API_BASE}/auth/register`, {
@@ -207,6 +231,7 @@ export function AuthProvider({ children }) {
     token,
     loading,
     login,
+    loginWithSupabase,
     register,
     switchRole,
     applyRole,
