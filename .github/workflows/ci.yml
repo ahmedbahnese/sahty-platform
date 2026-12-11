@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt pytest pytest-flask
       - name: Shell syntax checks
         run: bash -n scripts/*.sh
       - name: Compile Python sources
@@ -54,6 +54,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Docker Compose when Docker is available
         run: docker compose -f compose.yaml config
+        env:
+          CORS_ORIGINS: http://localhost
       - name: Build portable image
         run: docker build --tag sehaty-ci:${{ github.sha }} .
 
