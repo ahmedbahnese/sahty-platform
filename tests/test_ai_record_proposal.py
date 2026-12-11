@@ -186,3 +186,78 @@ def test_profile_photo_rejects_non_image(client):
                     data={'image': (io.BytesIO(b'not an image'), 'x.png')},
                     content_type='multipart/form-data')
     assert r.status_code == 400
+
+
+# ── صياغات طبيعية متنوعة (عطل الرفض 2026-12-11) ───────────
+_NATURAL_PHRASES = [
+    ('عدل سني الى 40 سنة واضف حساسية البنسلين', {'allergy', 'profile'}),
+    ('عندي حساسية من البنسلين', {'allergy'}),
+    ('أنا عندي حساسية بنسلين', {'allergy'}),
+    ('ضيفلي حساسية البنسلين', {'allergy'}),
+    ('ممكن تضيف حساسية البنسلين؟', {'allergy'}),
+    ('حط حساسية البنسلين في ملفي', {'allergy'}),
+    ('اكتب في ملفي اني عندي ربو', {'disease'}),
+    ('عندي سكر', {'disease'}),
+    ('أنا مريض ضغط', {'disease'}),
+    ('سجل عندك اني عندي سكر', {'disease'}),
+    ('سني 40 سنة', {'profile'}),
+    ('عمري ٤٠', {'profile'}),
+    ('خلي سني 40', {'profile'}),
+    ('اسمي أحمد علي', {'profile'}),
+    ('غير اسمي لأحمد علي حسن', {'profile'}),
+    ('رقمي 01012345678', {'profile'}),
+    ('رقم الطوارئ 01098765432', {'profile'}),
+    ('فصيلة دمي O+', {'profile'}),
+    ('فصيلتي O موجب', {'profile'}),
+    ('طولي 175 ووزني 80', {'profile'}),
+    ('عنواني شارع الجمهورية القاهرة', {'profile'}),
+    ('دواء بانادول 500 ملجم مرتين يوميا', {'medication'}),
+    ('باخد كونكور 5 ملجم مرة يوميا', {'medication'}),
+    ('add penicillin allergy', {'allergy'}),
+    ('I am allergic to penicillin', {'allergy'}),
+    ('my age is 40', {'profile'}),
+    ('I am 40 years old', {'profile'}),
+    ('update my phone to 01012345678', {'profile'}),
+    ('my name is Ahmed Ali', {'profile'}),
+    ('I have diabetes', {'disease'}),
+]
+
+
+def test_natural_phrases_all_produce_proposals():
+    for phrase, expected in _NATURAL_PHRASES:
+        p = _detect_record_proposal(phrase)
+        assert p and p['items'], phrase
+        kinds = {i['kind'] for i in p['items']}
+        assert expected <= kinds, (phrase, kinds)
+
+
+def test_record_questions_are_not_proposals():
+    for q in ['ايه الحساسية اللي عندي؟', 'ما هي أعراض حساسية البنسلين؟',
+              'عندي صداع، اعمل ايه؟', 'اسمي ايه؟', 'سني كام؟',
+              'what allergies do I have?']:
+        assert _detect_record_proposal(q) is None, q
+
+
+def test_confirm_endpoint_writes_for_user_without_patient_row(client):
+    """حساب بلا صف مريض (أدمن مثلاً) ينفذ فعلياً بدل الرفض."""
+    from src.models.patient import Patient
+    from src.models.user import db
+    headers = _register_patient(client)
+    # احذف صف المريض لمحاكاة حساب أدمن/طبيب بلا ملف شخصي
+    patient = Patient.query.order_by(Patient.id.desc()).first()
+    db.session.delete(patient)
+    db.session.commit()
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'عندي حساسية من البنسلين وسني 40 سنة'})
+    data = r.get_json()
+    assert data['record_proposal']['items'], data
+    assert 'لا استطيع' not in data['response']
+    confirm = client.post('/api/ai/record-proposal/confirm', headers=headers,
+                          json={'items': data['record_proposal']['items']})
+    assert confirm.status_code == 200, confirm.get_json()
+    assert confirm.get_json()['saved']
+    allergies = client.get('/api/medical-record/allergies', headers=headers).get_json()
+    rows = allergies if isinstance(allergies, list) else allergies.get('allergies', [])
+    assert any(a['allergen'] == 'البنسلين' for a in rows)
+    profile = client.get('/api/auth/profile', headers=headers).get_json()
+    assert profile['user']['profile']['date_of_birth']

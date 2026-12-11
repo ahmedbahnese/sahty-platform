@@ -189,9 +189,9 @@ function AppContent() {
           />
 
           {/* ── صفحات المريض ── */}
-          <Route path="/medical-record" element={<RoleRoute roles={['patient']}><MedicalRecordPage /></RoleRoute>} />
+          <Route path="/medical-record" element={<RoleRoute roles={['patient', 'doctor', 'nurse', 'pharmacy', 'lab', 'radiology_center', 'hospital', 'blood_bank', 'admin', 'super_admin']}><MedicalRecordPage /></RoleRoute>} />
           <Route path="/clinical-summary" element={<RoleRoute roles={['patient']}><ClinicalSummaryPage /></RoleRoute>} />
-          <Route path="/medical-record/report" element={<RoleRoute roles={['patient']}><MedicalReportPage /></RoleRoute>} />
+          <Route path="/medical-record/report" element={<RoleRoute roles={['patient', 'doctor', 'nurse', 'pharmacy', 'lab', 'radiology_center', 'hospital', 'blood_bank', 'admin', 'super_admin']}><MedicalReportPage /></RoleRoute>} />
           <Route path="/family-health" element={<RoleRoute roles={['patient']}><FamilyHealthPage /></RoleRoute>} />
           <Route path="/account-settings" element={<ProtectedRoute><AccountSettingsPage /></ProtectedRoute>} />
           <Route path="/vaccinations" element={<RoleRoute roles={['patient']}><VaccinationPage /></RoleRoute>} />

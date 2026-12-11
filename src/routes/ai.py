@@ -250,157 +250,200 @@ def _load_record_summary(patient):
 # الفعلية تتم فقط بعد تأكيد المستخدم الصريح عبر نقاط الملف نفسها.
 # ────────────────────────────────────────────────────
 _SAVE_VERBS = (
-    'اضف', 'أضف', 'ضيف', 'سجل', 'سجّل', 'عدل', 'عدّل', 'غير', 'غيّر',
-    'حدث', 'حدّث', 'اكتب', 'احفظ', 'خزن', 'خزّن', 'صحح', 'صحّح',
-    'add', 'update', 'change', 'save', 'record', 'edit',
+    'اضف', 'أضف', 'ضيف', 'ضيفلي', 'سجل', 'سجّل', 'عدل', 'عدّل', 'غير', 'غيّر',
+    'حدث', 'حدّث', 'اكتب', 'احفظ', 'خزن', 'خزّن', 'صحح', 'صحّح', 'حط', 'خلي',
+    'خليها', 'اعمل', 'ثبت', 'دخل', 'دخّل', 'زود', 'زوّد',
+    'add', 'update', 'change', 'save', 'record', 'edit', 'set',
 )
 _ARABIC_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789')
-_STOP_WORDS = {'و', 'في', 'من', 'الى', 'إلى', 'عندي', 'لدي', 'هو', 'هي', 'ثم', 'بعد', 'قبل'}
+_STOP_WORDS = {'و', 'في', 'من', 'الى', 'إلى', 'عندي', 'لدي', 'هو', 'هي', 'ثم', 'بعد', 'قبل', '؟', '?'}
+_QUESTION_STARTS = (
+    'ما ', 'ماذا', 'هل ', 'ايه', 'إيه', 'كيف', 'ازاي', 'إزاي', 'ليه', 'لماذا',
+    'متى', 'امتى', 'أين', 'فين', 'كم ', 'what', 'how', 'why', 'when', 'where',
+    'is ', 'are ', 'do ', 'does ', 'can you tell',
+)
+# أمراض مزمنة معروفة بصياغة خبرية: «عندي سكر» / «أنا مريض ضغط»
+_KNOWN_DISEASES = {
+    'سكر': 'السكري', 'سكري': 'السكري', 'السكري': 'السكري', 'diabetes': 'السكري',
+    'ضغط': 'ارتفاع ضغط الدم', 'الضغط': 'ارتفاع ضغط الدم',
+    'ربو': 'الربو', 'الربو': 'الربو', 'asthma': 'الربو',
+    'قلب': 'مرض القلب', 'كلى': 'مرض الكلى', 'الكلى': 'مرض الكلى',
+    'كبد': 'مرض الكبد', 'الكبد': 'مرض الكبد', 'غدة': 'مرض الغدة الدرقية',
+    'صرع': 'الصرع', 'الصرع': 'الصرع',
+}
 
 
 def _clean_capture(text):
     """Trim a captured phrase: drop trailing stop words/punctuation."""
-    words = [w.strip('،,.؛:') for w in str(text or '').split()]
+    words = [w.strip('،,.؛:؟?') for w in str(text or '').split()]
     while words and words[-1] in _STOP_WORDS:
         words.pop()
-    return ' '.join(words).strip()
+    return ' '.join(words).strip(' ؟?')
+
+
+def _is_question(text, lower):
+    stripped = lower.strip()
+    return stripped.startswith(_QUESTION_STARTS)
 
 
 def _detect_record_proposal(message):
-    """Detect an explicit add/edit request in a chat message.
+    """Detect an add/edit/statement of personal medical info in chat.
 
-    Returns None when the message is not a save/edit request, else
-    {'items': [...], 'incomplete': [str], 'photo_guidance': bool}.
-    Each item is a structured, confirmable change — nothing is written
-    here. Supported: allergy, chronic disease, medication (name +
-    dosage + frequency), and profile fields (name, age/date of birth,
-    phone, address, gender, blood type, height, weight, emergency
-    contact phone).
+    Covers explicit requests («اضف حساسية البنسلين») AND natural
+    statements («عندي حساسية من البنسلين», «سني 40», "I am allergic
+    to penicillin") in Arabic (fusha + Egyptian) and English.
+    Questions about the record («ايه الحساسية اللي عندي؟») are NOT
+    proposals. Returns None or {'items', 'incomplete', 'photo_guidance'}.
+    Nothing is written here — the frontend shows a confirmation card
+    and the confirm endpoint writes only after explicit confirmation.
     """
     if not message or not isinstance(message, str):
         return None
     text = message.translate(_ARABIC_DIGITS).strip()
     lower = text.lower()
-    if not any(verb in lower for verb in _SAVE_VERBS):
+    has_verb = any(verb in lower for verb in _SAVE_VERBS)
+    if _is_question(text, lower) and not has_verb:
         return None
 
     items = []
     incomplete = []
     profile_fields = {}
 
-    # صورة شخصية — لا تُحفظ من المحادثة، توجيه لواجهة الرفع
-    photo_guidance = bool(re.search(r'صورت[يى]|صورة شخصية|profile (photo|picture)', lower))
+    photo_guidance = bool(re.search(
+        r'صورت[يى]|صورة شخصية|profile (photo|picture)', lower))
 
-    # حساسية: «حساسية البنسلين» / «حساسية من الفول السوداني»
-    m = re.search(r'حساسي[ةه]\s+(?:من\s+|ضد\s+|لـ?\s*)?([^\n،,؛]+)', text)
+    # ── حساسية ──
+    allergen = None
+    m = re.search(r'حساسي[ةه]\s+(?:من\s+|ضد\s+|لـ?\s*)?([^\n،,؛؟?]+)', text)
     if m:
         allergen = _clean_capture(' '.join(m.group(1).split()[:2]))
-        # لا تلتقط كلمة تابعة لطلب آخر في نفس الرسالة
-        allergen = re.split(r'\s+(?:وعدل|وغي|واضف|وسجل)\b', allergen)[0].strip()
-        if allergen:
-            items.append({'kind': 'allergy', 'allergen': allergen})
+        allergen = re.split(r'\s+(?:وعدل|وغي|واضف|وسجل|وسني|وعمري)\b', allergen)[0].strip()
+    if not allergen:
+        m = re.search(r'(?:allergic to|allergy to|add\s+(?:an?\s+)?(.+?)\s+allergy)',
+                      lower)
+        if m:
+            allergen = _clean_capture(m.group(1) or '')
+            if not allergen:
+                m2 = re.search(r'allergic to\s+([^\n,;?]+)', lower)
+                allergen = _clean_capture(m2.group(1)) if m2 else None
+    if allergen and allergen not in ('ايه', 'إيه', 'ما', 'هل'):
+        items.append({'kind': 'allergy', 'allergen': allergen})
 
-    # مرض مزمن: «مرض السكري» / «مصاب بالضغط»
-    m = re.search(r'(?:مرض|مصاب\s+بـ?|عندي\s+مرض)\s+([^\n،,؛]+)', text)
+    # ── مرض مزمن ──
+    disease = None
+    m = re.search(r'(?:مرض|مصاب\s+بـ?|مريض\s+بـ?|عندي\s+مرض|اعاني\s+من|أعاني\s+من)\s+([^\n،,؛؟?]+)', text)
     if m and 'حساسي' not in m.group(0):
-        name = _clean_capture(' '.join(m.group(1).split()[:3]))
-        name = re.split(r'\s+(?:وعدل|وغي|واضف|وسجل)\b', name)[0].strip()
-        if name:
-            items.append({'kind': 'disease', 'name': name})
+        disease = _clean_capture(' '.join(m.group(1).split()[:3]))
+        disease = re.split(r'\s+(?:وعدل|وغي|واضف|وسجل)\b', disease)[0].strip()
+    if not disease:
+        m = re.search(r'(?:عندي|انا مريض|أنا مريض|مريض)\s+(?:مرض\s+)?(السكري|سكري|سكر|الضغط|ضغط|الربو|ربو|الصرع|صرع)\b', text)
+        if m:
+            disease = _KNOWN_DISEASES.get(m.group(1), m.group(1))
+    if not disease:
+        m = re.search(r'(?:i have|diagnosed with)\s+(diabetes|asthma|hypertension)\b', lower)
+        if m:
+            disease = {'diabetes': 'السكري', 'asthma': 'الربو',
+                       'hypertension': 'ارتفاع ضغط الدم'}[m.group(1)]
+    if disease:
+        items.append({'kind': 'disease', 'name': disease})
 
-    # دواء: اسم + جرعة + تكرار (الثلاثة مطلوبة للحفظ)
-    m = re.search(r'دواء\s+([^\n،,؛]+)', text)
+    # ── دواء ──
+    m = re.search(r'(?:دواء|علاج|باخد|بتناول|آخذ|اخذ|بستخدم)\s+([^\n،,؛؟?]+)', text)
+    if not m:
+        m = re.search(r'(?:medication|medicine|i take|taking)\s+([^\n,;?]+)', lower)
     if m:
         rest = m.group(1)
-        dosage_m = re.search(r'(\d+(?:\.\d+)?\s*(?:ملجم|مجم|mg|جرام|جم|مل|قرص|كبسولة))', rest, re.IGNORECASE)
-        freq_m = re.search(r'(مرة\s+(?:واحدة\s+)?(?:يومياً|يوميا|في اليوم)|مرتين\s+(?:يومياً|يوميا|في اليوم)|ثلاث\s+مرات\s+(?:يومياً|يوميا|في اليوم)|كل\s+\d+\s+ساعات?|يومياً|يوميا)', rest)
+        dosage_m = re.search(r'(\d+(?:\.\d+)?\s*(?:ملجم|مجم|mg|جرام|جم|مل|قرص|كبسولة|units?))', rest, re.IGNORECASE)
+        freq_m = re.search(r'(مرة\s+(?:واحدة\s+)?(?:يومياً|يوميا|في اليوم)|مرتين\s+(?:يومياً|يوميا|في اليوم)|ثلاث\s+مرات\s+(?:يومياً|يوميا|في اليوم)|كل\s+\d+\s+ساعات?|يومياً|يوميا|once daily|twice daily|daily)', rest, re.IGNORECASE)
         name = _clean_capture(re.split(r'\s+(?:جرعة|بجرعة|\d)', rest)[0])
         name = ' '.join(name.split()[:3])
         if name and dosage_m and freq_m:
             items.append({'kind': 'medication', 'name': name,
                           'dosage': dosage_m.group(1).strip(),
                           'frequency': freq_m.group(1).strip()})
-        elif name:
+        elif name and (has_verb or 'دواء' in text or 'باخد' in text):
             incomplete.append(
                 f'دواء «{name}»: محتاج الجرعة والتكرار عشان يتحفظ '
                 '(مثال: دواء بانادول 500 ملجم مرتين يومياً).')
 
-    # تاريخ ميلاد صريح
-    m = re.search(r'(?:تاريخ\s+ميلادي|ميلادي)\s*(?:هو\s*)?(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4})', text)
+    # ── تاريخ ميلاد / السن ──
+    m = re.search(r'(?:تاريخ\s+ميلادي|ميلادي|date of birth|dob)\s*(?:هو|is|=|:)?\s*(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4})', lower)
     if m:
         raw = m.group(1)
         try:
-            if '/' in raw:
-                dob = datetime.strptime(raw, '%d/%m/%Y').date()
-            else:
-                dob = datetime.strptime(raw, '%Y-%m-%d').date()
+            dob = (datetime.strptime(raw, '%d/%m/%Y') if '/' in raw
+                   else datetime.strptime(raw, '%Y-%m-%d')).date()
             profile_fields['date_of_birth'] = dob.isoformat()
         except ValueError:
             incomplete.append('تاريخ الميلاد مش واضح — اكتبه بصيغة يوم/شهر/سنة.')
     else:
-        # السن: «سني 40» / «عدل عمري إلى 40 سنة»
-        m = re.search(r'(?:سني|عمري|السن|العمر)\s*(?:الى|إلى|لـ|هو|=|:)?\s*(\d{1,3})\s*(?:سنة|سنوات|عام)?', text)
+        m = (re.search(r'(?:سني|عمري|السن|العمر)\s*(?:الى|إلى|لـ|هو|=|:)?\s*(\d{1,3})\s*(?:سنة|سنوات|عام)?', text)
+             or re.search(r'(?:my age is|age is|i am|i\'m)\s*(\d{1,3})\s*(?:years old|years|yrs)?', lower))
         if m:
             age = int(m.group(1))
             if 0 < age < 130:
                 today = datetime.utcnow().date()
                 try:
                     dob = today.replace(year=today.year - age)
-                except ValueError:  # 29 فبراير
+                except ValueError:
                     dob = today.replace(year=today.year - age, day=28)
                 profile_fields['date_of_birth'] = dob.isoformat()
                 profile_fields['_age'] = age
-            else:
+            elif has_verb:
                 incomplete.append('السن مش واضح — اكتبه رقماً بين 1 و129.')
 
-    # رقم التليفون
-    m = re.search(r'(?:رقم\s+(?:تليفوني|هاتفي|موبايلي)|تليفوني|هاتفي|موبايلي|رقمي)\s*(?:الى|إلى|لـ|هو|=|:)?\s*(\+?\d[\d\s-]{7,16}\d)', text)
-    if m:
-        phone = re.sub(r'[\s-]', '', m.group(1))
-        if re.fullmatch(r'\+?\d{8,15}', phone):
-            profile_fields['phone'] = phone
-        else:
-            incomplete.append('رقم التليفون مش واضح — اكتبه أرقاماً فقط (8 إلى 15 رقماً).')
-
-    # رقم جهة اتصال الطوارئ
-    m = re.search(r'رقم\s+(?:جهة\s+اتصال\s+الطوارئ|الطوارئ)\s*(?:الى|إلى|هو|=|:)?\s*(\+?\d[\d\s-]{7,16}\d)', text)
+    # ── رقم الطوارئ (قبل التليفون العام) ──
+    m = re.search(r'(?:رقم\s+(?:جهة\s+اتصال\s+الطوارئ|الطوارئ|طوارئ)|emergency\s+(?:contact\s+)?(?:number|phone))\s*(?:الى|إلى|هو|is|=|:)?\s*(\+?\d[\d\s-]{7,16}\d)', lower)
     if m:
         phone = re.sub(r'[\s-]', '', m.group(1))
         if re.fullmatch(r'\+?\d{8,15}', phone):
             profile_fields['emergency_contact_phone'] = phone
 
-    # الاسم: «اسمي أحمد علي» / «عدل اسمي إلى أحمد علي حسن»
-    m = re.search(r'(?:اسمي|الاسم)\s*(?:الى|إلى|لـ|هو|=|:)?\s+([^\n،,؛]+)', text)
+    # ── رقم التليفون ──
+    if 'emergency_contact_phone' not in profile_fields or 'تليفون' in text or 'phone' in lower:
+        m = re.search(r'(?:رقم\s+(?:تليفوني|هاتفي|موبايلي)|تليفوني|هاتفي|موبايلي|رقمي|my\s+(?:phone|number)\s+is|phone\s*(?:number\s*)?(?:to|is|=|:))\s*(?:الى|إلى|لـ|هو|=|:)?\s*(\+?\d[\d\s-]{7,16}\d)', lower)
+        if m:
+            phone = re.sub(r'[\s-]', '', m.group(1))
+            if re.fullmatch(r'\+?\d{8,15}', phone):
+                if phone != profile_fields.get('emergency_contact_phone'):
+                    profile_fields['phone'] = phone
+            elif has_verb:
+                incomplete.append('رقم التليفون مش واضح — اكتبه أرقاماً فقط (8 إلى 15 رقماً).')
+
+    # ── الاسم ──
+    m = re.search(r'(?:اسمي|الاسم|my name is)\s*(?:الى|إلى|لـ|هو|is|=|:)?\s+([^\n،,؛؟?]+)', lower)
     if m:
         name = _clean_capture(m.group(1))
         name = re.split(r'\s+(?:وعدل|وغي|واضف|وسجل|ورقم|وسني|وعمري)\b', name)[0].strip()
+        name = re.sub(r'^ل(?=[\u0621-\u064A])', '', name)  # «لأحمد» ← «أحمد»
         parts = name.split()
-        if len(parts) >= 2:
+        if len(parts) >= 2 and parts[0] not in ('ايه', 'إيه', 'ما'):
             profile_fields['first_name'] = parts[0]
             profile_fields['last_name'] = ' '.join(parts[1:4])
-        elif len(parts) == 1 and parts[0]:
+        elif len(parts) == 1 and has_verb:
             incomplete.append('الاسم محتاج الاسم الأول واسم العائلة معاً.')
 
-    # العنوان
-    m = re.search(r'عنواني\s*(?:الى|إلى|هو|=|:)?\s+([^\n؛]+)', text)
+    # ── العنوان ──
+    m = re.search(r'(?:عنواني|my address is)\s*(?:الى|إلى|هو|is|=|:)?\s+([^\n؛؟?]+)', lower)
     if m:
         address = _clean_capture(m.group(1))
         if address:
             profile_fields['address'] = address
 
-    # فصيلة الدم / الطول / الوزن / النوع
-    m = re.search(r'فصيلة\s+دمي\s*(?:هي|=|:)?\s*(AB|A|B|O)\s*([+-])', text, re.IGNORECASE)
+    # ── فصيلة الدم / الطول / الوزن / النوع ──
+    m = re.search(r'(?:فصيلة\s+دمي|فصيلتي|blood type)\s*(?:هي|is|=|:)?\s*(AB|A|B|O)\s*([+-]|موجب|سالب|positive|negative)', lower, re.IGNORECASE)
     if m:
-        profile_fields['blood_type'] = m.group(1).upper() + m.group(2)
-    m = re.search(r'طولي\s*(?:الى|إلى|هو|=|:)?\s*(\d{2,3})\s*(?:سم|cm)?', text, re.IGNORECASE)
+        sign = '+' if m.group(2) in ('+', 'موجب', 'positive') else '-'
+        profile_fields['blood_type'] = m.group(1).upper() + sign
+    m = re.search(r'(?:طولي|my height is)\s*(?:الى|إلى|هو|is|=|:)?\s*(\d{2,3})\s*(?:سم|cm)?', lower)
     if m:
         profile_fields['height'] = float(m.group(1))
-    m = re.search(r'وزني\s*(?:الى|إلى|هو|=|:)?\s*(\d{2,3}(?:\.\d+)?)\s*(?:كجم|كيلو|kg)?', text, re.IGNORECASE)
+    m = re.search(r'(?:وزني|my weight is)\s*(?:الى|إلى|هو|is|=|:)?\s*(\d{2,3}(?:\.\d+)?)\s*(?:كجم|كيلو|kg)?', lower)
     if m:
         profile_fields['weight'] = float(m.group(1))
-    m = re.search(r'(?:نوعي|جنسي)\s*(?:الى|إلى|هو|=|:)?\s*(ذكر|انثى|أنثى|male|female)', lower)
+    m = re.search(r'(?:نوعي|جنسي|انا|أنا)\s*(?:الى|إلى|هو|=|:)?\s*(ذكر|انثى|أنثى)\b', text)
     if m:
-        profile_fields['gender'] = 'male' if m.group(1) in ('ذكر', 'male') else 'female'
+        profile_fields['gender'] = 'male' if m.group(1) == 'ذكر' else 'female'
 
     if profile_fields:
         items.append({'kind': 'profile', 'fields': profile_fields})
@@ -417,10 +460,7 @@ def _proposal_response(current_user, proposal):
     The frontend renders a confirmation card from record_proposal and
     performs the actual writes only after the user's explicit confirm.
     """
-    is_patient = (current_user is not None
-                   and current_user.user_type == 'patient'
-                   and Patient.query.filter_by(user_id=current_user.id).first())
-    if not is_patient:
+    if current_user is None:
         return {
             'success': True,
             'response': (
@@ -459,7 +499,7 @@ def _grounded_chat_response(current_user, message, history):
     """
     record_context = None
     record_grounded = False
-    if current_user is not None and current_user.user_type == 'patient':
+    if current_user is not None:
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if patient:
             record_context = get_ai_service().build_record_context(
@@ -536,6 +576,125 @@ def voice_assistant(current_user):
     if result.get('success'):
         _consume_quota(current_user, 'chat')
     return jsonify(result)
+
+
+
+@ai_bp.route('/record-proposal/confirm', methods=['POST'])
+@token_required
+def confirm_record_proposal(current_user):
+    """Write a confirmed proposal to the caller's OWN medical record.
+
+    Any signed-in user can execute: if they have no patient row yet
+    (e.g. an admin/doctor account), a personal record row is created
+    for them on confirm so the save actually happens instead of a
+    refusal. Items are re-validated server-side; duplicates are
+    skipped. Nothing here runs without the user's explicit confirm
+    in the chat confirmation card.
+    """
+    data = request.get_json(silent=True) or {}
+    items = data.get('items')
+    if not isinstance(items, list) or not items:
+        return jsonify({'success': False, 'error': 'لا توجد عناصر للحفظ'}), 400
+
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    profile_item = next((i for i in items if isinstance(i, dict)
+                         and i.get('kind') == 'profile'), None)
+    fields = (profile_item or {}).get('fields') or {}
+    if patient is None:
+        patient = Patient(
+            user_id=current_user.id,
+            first_name=str(fields.get('first_name') or
+                           getattr(current_user, 'first_name', '') or 'مستخدم')[:100],
+            last_name=str(fields.get('last_name') or
+                          getattr(current_user, 'last_name', '') or 'صحتي')[:100],
+            date_of_birth=datetime.utcnow().date(),
+            gender=str(fields.get('gender') or ''),
+            national_id=str(current_user.id),
+            phone=str(fields.get('phone') or ''),
+            email=getattr(current_user, 'email', '') or '',
+        )
+        db.session.add(patient)
+        db.session.flush()
+
+    saved, skipped = [], []
+    allowed_profile = ('first_name', 'last_name', 'date_of_birth', 'gender',
+                       'phone', 'address', 'blood_type', 'height', 'weight',
+                       'emergency_contact_name', 'emergency_contact_phone',
+                       'insurance_number', 'insurance_provider')
+    try:
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            kind = item.get('kind')
+            if kind == 'allergy':
+                allergen = str(item.get('allergen') or '').strip()[:100]
+                if not allergen:
+                    continue
+                exists = Allergy.query.filter_by(
+                    patient_id=patient.id, allergen=allergen).first()
+                if exists:
+                    skipped.append(f'حساسية: {allergen} (موجودة أصلاً)')
+                else:
+                    db.session.add(Allergy(patient_id=patient.id,
+                                           allergen=allergen))
+                    saved.append(f'حساسية: {allergen}')
+            elif kind == 'disease':
+                name = str(item.get('name') or '').strip()[:200]
+                if not name:
+                    continue
+                exists = Disease.query.filter_by(
+                    patient_id=patient.id, name=name).first()
+                if exists:
+                    skipped.append(f'مرض مزمن: {name} (موجود أصلاً)')
+                else:
+                    db.session.add(Disease(patient_id=patient.id, name=name,
+                                           status='chronic'))
+                    saved.append(f'مرض مزمن: {name}')
+            elif kind == 'medication':
+                name = str(item.get('name') or '').strip()[:200]
+                dosage = str(item.get('dosage') or '').strip()[:100]
+                frequency = str(item.get('frequency') or '').strip()[:100]
+                if not (name and dosage and frequency):
+                    continue
+                exists = Medication.query.filter_by(
+                    patient_id=patient.id, name=name, dosage=dosage).first()
+                if exists:
+                    skipped.append(f'دواء: {name} (موجود أصلاً)')
+                else:
+                    db.session.add(Medication(
+                        patient_id=patient.id, name=name, dosage=dosage,
+                        frequency=frequency, source='ai_chat'))
+                    saved.append(f'دواء: {name} — {dosage} — {frequency}')
+            elif kind == 'profile':
+                changed = []
+                for field in allowed_profile:
+                    if field not in fields:
+                        continue
+                    value = fields[field]
+                    if field == 'date_of_birth':
+                        value = datetime.strptime(
+                            str(value), '%Y-%m-%d').date()
+                    elif field in ('height', 'weight'):
+                        value = float(value)
+                    elif field in ('phone', 'emergency_contact_phone'):
+                        value = re.sub(r'[\s-]', '', str(value))
+                        if not re.fullmatch(r'\+?\d{8,15}', value):
+                            raise ValueError('رقم هاتف غير صالح')
+                    else:
+                        value = str(value).strip()
+                    setattr(patient, field, value)
+                    if field in ('first_name', 'last_name') and hasattr(current_user, field):
+                        setattr(current_user, field, value)
+                    changed.append(field)
+                if changed:
+                    saved.append('البيانات الشخصية: ' + '، '.join(changed))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('record proposal confirm failed')
+        return jsonify({'success': False,
+                        'error': 'فشل الحفظ — حاول مرة أخرى'}), 500
+    return jsonify({'success': True, 'saved': saved, 'skipped': skipped})
 
 
 # ────────────────────────────────────────────────────

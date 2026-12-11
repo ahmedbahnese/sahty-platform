@@ -26,6 +26,7 @@ import {
   ShieldAlert,
   FileCheck
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
 import { useLanguage } from '../contexts/LanguageContext'
 
@@ -180,33 +181,25 @@ export default function AIAssistantPage() {
     const items = message.recordProposal?.items || []
     if (!items.length) return
     setProposalState(message.id, 'saving')
-    const headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${localStorage.getItem('token')}`,
-    }
-    const saved = []
-    const failed = []
-    for (const item of items) {
-      try {
-        let res
-        if (item.kind === 'allergy') {
-          res = await fetch('/api/medical-record/allergies', { method: 'POST', headers, body: JSON.stringify({ allergen: item.allergen }) })
-        } else if (item.kind === 'disease') {
-          res = await fetch('/api/medical-record/diseases', { method: 'POST', headers, body: JSON.stringify({ name: item.name, status: 'chronic' }) })
-        } else if (item.kind === 'medication') {
-          res = await fetch('/api/medical-record/medications', { method: 'POST', headers, body: JSON.stringify({ name: item.name, dosage: item.dosage, frequency: item.frequency }) })
-        } else if (item.kind === 'profile') {
-          const { _age, ...fields } = item.fields || {}
-          res = await fetch('/api/auth/profile', { method: 'PUT', headers, body: JSON.stringify(fields) })
-        }
-        if (res && res.ok) saved.push(proposalItemText(item))
-        else {
-          const data = res ? await res.json().catch(() => ({})) : {}
-          failed.push(`${proposalItemText(item)} (${data.message || data.error || res?.status || ''})`)
-        }
-      } catch {
-        failed.push(proposalItemText(item))
+    let saved = []
+    let failed = []
+    try {
+      const res = await fetch('/api/ai/record-proposal/confirm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+        },
+        body: JSON.stringify({ items }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data.success) {
+        saved = [...(data.saved || []), ...(data.skipped || [])]
+      } else {
+        failed = items.map(proposalItemText)
       }
+    } catch {
+      failed = items.map(proposalItemText)
     }
     setProposalState(message.id, failed.length ? 'failed' : 'saved')
     const lines = []
@@ -214,6 +207,7 @@ export default function AIAssistantPage() {
     if (failed.length) lines.push(`${t('فشل حفظ')}:\n• ${failed.join('\n• ')}\n${t('حاول مرة أخرى أو عدّل من صفحة الملف الطبي.')}`)
     setMessages(prev => [...prev, {
       id: Date.now() + 2, type: 'bot', content: lines.join('\n'),
+      openRecord: saved.length > 0,
       timestamp: new Date().toISOString(),
     }])
   }
@@ -656,6 +650,11 @@ export default function AIAssistantPage() {
                               {message.proposalState === 'failed' && <p className="mt-2 text-xs font-semibold text-red-600">{t('فشل الحفظ — شوف الرسالة اللي تحت')}</p>}
                               {message.proposalState === 'cancelled' && <p className="mt-2 text-xs text-gray-500">{t('اتلغى — ما اتحفظش حاجة')}</p>}
                             </div>
+                          )}
+                          {(message.openRecord || message.proposalState === 'saved' || message.recordGrounded) && (
+                            <Link to="/medical-record" className="mt-2 inline-block rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white">
+                              {t('فتح الملف الطبي')}
+                            </Link>
                           )}
                           <div className="text-xs opacity-70 mt-1">
                             {new Date(message.timestamp).toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}

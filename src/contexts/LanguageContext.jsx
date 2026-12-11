@@ -1414,6 +1414,7 @@ const EN = {
   'تعذر حفظ العلامات الحيوية': 'Could not save vital signs',
   'تعذر رفع الصورة': 'Could not upload the image',
   'تعذر فتح الملف الطبي': 'Could not open the medical record',
+  'فتح الملف الطبي': 'Open medical record',
   'تعذر فتح صورة الوصفة': 'Could not open the prescription image',
   'تعذرت الإضافة': 'Could not add it',
   'تعذّر تحديد الموقع': 'Could not detect your location',
