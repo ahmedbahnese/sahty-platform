@@ -113,9 +113,9 @@ export default function Footer() {
               {settings.footer_copyright || DEFAULT_SETTINGS.footer_copyright}
             </div>
             <div className="flex space-x-6 rtl:space-x-reverse mt-4 md:mt-0">
-              <a href="#" className="text-gray-400 hover:text-white text-sm transition-colors">
+              <Link to="/privacy" className="text-gray-400 hover:text-white text-sm transition-colors">
                 سياسة الخصوصية
-              </a>
+              </Link>
               <a href="#" className="text-gray-400 hover:text-white text-sm transition-colors">
                 شروط الاستخدام
               </a>

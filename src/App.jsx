@@ -39,6 +39,7 @@ const NursingDashboardPage = lazy(() => import('./pages/NursingDashboardPage'))
 const ConsultationsPage = lazy(() => import('./pages/ConsultationsPage'))
 const MentalHealthPage = lazy(() => import('./pages/MentalHealthPage'))
 const MentalHealthChatPage = lazy(() => import('./pages/MentalHealthChatPage'))
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
 const DoctorPatientsPage = lazy(() => import('./pages/DoctorPatientsPage'))
 import InstallPrompt from './components/InstallPrompt'
 import FloatingAIChat from './components/FloatingAIChat'
@@ -144,6 +145,7 @@ function AppContent() {
           <Route path="/pharmacies" element={<PharmaciesPage />} />
           <Route path="/labs-directory" element={<LabsDirectoryPage />} />
           <Route path="/radiology-centers" element={<RadiologyCentersPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/public-record/:token" element={<PublicMedicalRecordPage />} />
 
           {/* ── المصادقة (عامة فقط) ── */}
