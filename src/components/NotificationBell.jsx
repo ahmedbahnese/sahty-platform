@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, BellRing, Check, Calendar, Droplets, Activity, AlertCircle, X, Volume2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 
 const TYPE_ICON = {
   appointment: Calendar,
@@ -15,6 +16,7 @@ const TYPE_COLOR = {
 }
 
 export default function NotificationBell() {
+  const { t } = useLanguage()
   const { isAuthenticated, token } = useAuth()
   const [unread, setUnread]           = useState(0)
   const [notifications, setNotifs]    = useState([])
@@ -51,7 +53,7 @@ export default function NotificationBell() {
     if (!('Notification' in window)) return
     const permission = await Notification.requestPermission()
     if (permission === 'granted') {
-      new Notification('صحتي', { body: 'سيتم عرض تنبيهاتك المهمة هنا.' })
+      new Notification(t('صحتي'), { body: t('سيتم عرض تنبيهاتك المهمة هنا.') })
     }
   }
 
@@ -124,10 +126,10 @@ export default function NotificationBell() {
   const timeAgo = (iso) => {
     if (!iso) return ''
     const diff = (Date.now() - new Date(iso).getTime()) / 1000
-    if (diff < 60)   return 'الآن'
-    if (diff < 3600) return `منذ ${Math.floor(diff / 60)} د`
-    if (diff < 86400) return `منذ ${Math.floor(diff / 3600)} س`
-    return `منذ ${Math.floor(diff / 86400)} ي`
+    if (diff < 60)   return t('الآن')
+    if (diff < 3600) return t('منذ {n} د', { n: Math.floor(diff / 60) })
+    if (diff < 86400) return t('منذ {n} س', { n: Math.floor(diff / 3600) })
+    return t('منذ {n} ي', { n: Math.floor(diff / 86400) })
   }
 
   if (!isAuthenticated) return null
@@ -138,7 +140,7 @@ export default function NotificationBell() {
       <button
         onClick={openDropdown}
         className="relative p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition-colors"
-        aria-label="الإشعارات"
+        aria-label={t('الإشعارات')}
       >
         {unread > 0 ? (
           <BellRing className="h-5 w-5 text-blue-600" />
@@ -161,20 +163,20 @@ export default function NotificationBell() {
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-gray-900">الإشعارات</h3>
+              <h3 className="text-sm font-bold text-gray-900">{t('الإشعارات')}</h3>
               {'Notification' in window && Notification.permission !== 'granted' && (
                 <button onClick={enableBrowserNotifications} className="text-xs text-blue-600 hover:underline">
-                  تفعيل المتصفح
+                  {t('تفعيل المتصفح')}
                 </button>
               )}
             </div>
             <div className="flex items-center gap-2">
-              {mutedUntil > Date.now() ? <button onClick={() => toggleMute(0)} className="flex items-center gap-1 text-xs text-amber-700 hover:text-amber-900"><Volume2 className="h-3.5 w-3.5" /> إلغاء الصمت</button> : <select onChange={e => toggleMute(Number(e.target.value))} defaultValue="" className="rounded-lg border border-gray-200 bg-white px-1.5 py-1 text-[10px] text-gray-600"><option value="">صمت</option><option value="1">ساعة</option><option value="4">4 ساعات</option><option value="8">8 ساعات</option></select>}
+              {mutedUntil > Date.now() ? <button onClick={() => toggleMute(0)} className="flex items-center gap-1 text-xs text-amber-700 hover:text-amber-900"><Volume2 className="h-3.5 w-3.5" /> {t('إلغاء الصمت')}</button> : <select onChange={e => toggleMute(Number(e.target.value))} defaultValue="" className="rounded-lg border border-gray-200 bg-white px-1.5 py-1 text-[10px] text-gray-600"><option value="">{t('صمت')}</option><option value="1">{t('ساعة')}</option><option value="4">{t('4 ساعات')}</option><option value="8">{t('8 ساعات')}</option></select>}
               {unread > 0 && (
               <button onClick={markAllRead}
                 className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 transition-colors">
                 <Check className="h-3.5 w-3.5" />
-                تعيين الكل كمقروء
+                {t('تعيين الكل كمقروء')}
               </button>
               )}
             </div>
@@ -189,7 +191,7 @@ export default function NotificationBell() {
             ) : notifications.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-gray-400 gap-2">
                 <Bell className="h-8 w-8 opacity-30" />
-                <p className="text-sm">لا توجد إشعارات</p>
+                <p className="text-sm">{t('لا توجد إشعارات')}</p>
               </div>
             ) : (
               notifications.map(n => {
@@ -208,10 +210,10 @@ export default function NotificationBell() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className={`text-xs font-semibold leading-tight truncate ${!n.is_read ? 'text-gray-900' : 'text-gray-700'}`}>
-                        {n.title}
+                        {t(n.title)}
                       </p>
                       <p className="text-xs text-gray-500 mt-0.5 line-clamp-2 leading-relaxed">
-                        {n.message}
+                        {t(n.message)}
                       </p>
                       <p className="text-[10px] text-gray-400 mt-1">{timeAgo(n.created_at)}</p>
                     </div>
@@ -222,7 +224,7 @@ export default function NotificationBell() {
                       <button
                         onClick={(e) => deleteNotif(e, n.id)}
                         className="rounded p-0.5 text-gray-300 transition-colors hover:text-red-500"
-                        aria-label="حذف الإشعار"
+                        aria-label={t('حذف الإشعار')}
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -239,7 +241,7 @@ export default function NotificationBell() {
               <Link to="/dashboard"
                 className="text-xs text-blue-600 hover:text-blue-800 font-medium"
                 onClick={() => setOpen(false)}>
-                عرض جميع الإشعارات
+                {t('عرض جميع الإشعارات')}
               </Link>
             </div>
           )}

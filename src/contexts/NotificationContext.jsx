@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, CircleAlert, Info, LoaderCircle, X } from 'lucide-react'
+import { translateText, useLanguage } from './LanguageContext'
 
 const NotificationContext = createContext(null)
 
@@ -35,6 +36,7 @@ const styles = {
 }
 
 function NotificationItem({ notification, onDismiss }) {
+  const { lang, t } = useLanguage()
   const appearance = styles[notification.type] || styles.info
   const Icon = appearance.icon
 
@@ -42,19 +44,19 @@ function NotificationItem({ notification, onDismiss }) {
     <div
       role={notification.type === 'error' ? 'alert' : 'status'}
       className={`relative w-[calc(100vw-2rem)] max-w-sm overflow-hidden rounded-2xl border p-4 shadow-lg backdrop-blur-sm ${appearance.container}`}
-      dir="rtl"
+      dir={lang === 'en' ? 'ltr' : 'rtl'}
     >
       <div className="flex items-start gap-3">
         <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${appearance.iconClass} ${notification.type === 'loading' ? 'animate-spin' : ''}`} aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold">{notification.title || appearance.label}</p>
-          {notification.message && <p className="mt-1 text-xs leading-5 opacity-80">{notification.message}</p>}
+          <p className="text-sm font-bold">{t(notification.title || appearance.label)}</p>
+          {notification.message && <p className="mt-1 text-xs leading-5 opacity-80">{t(notification.message)}</p>}
         </div>
         <button
           type="button"
           onClick={() => onDismiss(notification.id)}
           className="rounded-lg p-1 opacity-60 transition-opacity hover:opacity-100"
-          aria-label="إغلاق الإشعار"
+          aria-label={t('إغلاق الإشعار')}
         >
           <X className="h-4 w-4" />
         </button>
@@ -102,10 +104,10 @@ export function NotificationProvider({ children }) {
 
   const value = useMemo(() => ({
     notify,
-    success: (message, title = 'تم التنفيذ') => notify({ type: 'success', title, message }),
-    error: (message, title = 'تعذر التنفيذ') => notify({ type: 'error', title, message, duration: 7000 }),
-    info: (message, title = 'تنبيه') => notify({ type: 'info', title, message }),
-    loading: (message, title = 'جارٍ التنفيذ') => notify({ type: 'loading', title, message, duration: 0 }),
+    success: (message, title = translateText('تم التنفيذ')) => notify({ type: 'success', title, message }),
+    error: (message, title = translateText('تعذر التنفيذ')) => notify({ type: 'error', title, message, duration: 7000 }),
+    info: (message, title = translateText('تنبيه')) => notify({ type: 'info', title, message }),
+    loading: (message, title = translateText('جارٍ التنفيذ')) => notify({ type: 'loading', title, message, duration: 0 }),
     dismiss, mute, isMuted, mutedUntil,
   }), [dismiss, isMuted, mute, mutedUntil, notify])
 

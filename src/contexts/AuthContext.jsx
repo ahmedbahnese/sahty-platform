@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
+import { translateText } from './LanguageContext'
 
 const AuthContext = createContext()
 
@@ -95,7 +96,7 @@ export function AuthProvider({ children }) {
         }
       }
     } catch {
-      return { success: false, message: 'خطأ في الاتصال بالخادم' }
+      return { success: false, message: translateText('خطأ في الاتصال بالخادم') }
     }
   }
 
@@ -119,7 +120,7 @@ export function AuthProvider({ children }) {
       }
       return { success: false, message: data.message }
     } catch {
-      return { success: false, message: 'خطأ في الاتصال بالخادم' }
+      return { success: false, message: translateText('خطأ في الاتصال بالخادم') }
     }
   }
 
@@ -144,7 +145,7 @@ export function AuthProvider({ children }) {
         return { success: false, message: data.message }
       }
     } catch {
-      return { success: false, message: 'خطأ في الاتصال بالخادم' }
+      return { success: false, message: translateText('خطأ في الاتصال بالخادم') }
     }
   }
 
@@ -166,7 +167,7 @@ export function AuthProvider({ children }) {
       localStorage.setItem('token', data.token)
       return { success: true, user: data.user }
     } catch {
-      return { success: false, message: 'خطأ في الاتصال بالخادم' }
+      return { success: false, message: translateText('خطأ في الاتصال بالخادم') }
     }
   }
 
@@ -185,7 +186,7 @@ export function AuthProvider({ children }) {
         ? { success: true, message: data.message, request: data.request }
         : { success: false, message: data.message }
     } catch {
-      return { success: false, message: 'خطأ في الاتصال بالخادم' }
+      return { success: false, message: translateText('خطأ في الاتصال بالخادم') }
     }
   }
 
@@ -222,7 +223,7 @@ export function AuthProvider({ children }) {
         ? { success: true, message: data.message }
         : { success: false, message: data.message }
     } catch {
-      return { success: false, message: 'خطأ في الاتصال بالخادم' }
+      return { success: false, message: translateText('خطأ في الاتصال بالخادم') }
     }
   }
 
@@ -244,16 +245,16 @@ export function AuthProvider({ children }) {
     isPatient: user?.user_type === 'patient',
     isProvider: ['pharmacy', 'lab', 'radiology_center', 'hospital', 'nurse'].includes(user?.user_type),
     roleLabel: {
-      patient: 'مستخدم',
-      doctor: 'طبيب',
-      pharmacy: 'صيدلية',
-      lab: 'معمل',
-      radiology_center: 'مركز أشعة',
-      hospital: 'مستشفى',
-      nurse: 'ممرض',
-      admin: 'مدير',
-      super_admin: 'مدير النظام',
-    }[user?.user_type] || 'حساب'
+      patient: translateText('مستخدم'),
+      doctor: translateText('طبيب'),
+      pharmacy: translateText('صيدلية'),
+      lab: translateText('معمل'),
+      radiology_center: translateText('مركز أشعة'),
+      hospital: translateText('مستشفى'),
+      nurse: translateText('ممرض'),
+      admin: translateText('مدير'),
+      super_admin: translateText('مدير النظام'),
+    }[user?.user_type] || translateText('حساب')
   }
 
   return (

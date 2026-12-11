@@ -1,4 +1,5 @@
 // Shared PWA / Web Push helpers for Sahty.
+import { translateText } from '../contexts/LanguageContext'
 
 // VAPID public key (public by design — it is sent to every browser that
 // subscribes). The matching private key lives ONLY in the Vercel env var
@@ -43,13 +44,13 @@ export async function getServiceWorkerRegistration() {
 // subscription on the server. Returns { ok, reason }.
 export async function subscribeEmergencyPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-    return { ok: false, reason: 'المتصفح لا يدعم إشعارات الدفع' }
+    return { ok: false, reason: translateText('المتصفح لا يدعم إشعارات الدفع') }
   }
   if (Notification.permission !== 'granted') {
-    return { ok: false, reason: 'لم يتم منح إذن الإشعارات' }
+    return { ok: false, reason: translateText('لم يتم منح إذن الإشعارات') }
   }
   const registration = await getServiceWorkerRegistration()
-  if (!registration) return { ok: false, reason: 'تعذر تسجيل خدمة التطبيق' }
+  if (!registration) return { ok: false, reason: translateText('تعذر تسجيل خدمة التطبيق') }
   try {
     let subscription = await registration.pushManager.getSubscription()
     if (!subscription) {
@@ -67,10 +68,10 @@ export async function subscribeEmergencyPush() {
       },
       body: JSON.stringify({ subscription }),
     })
-    if (!response.ok) return { ok: false, reason: 'تعذر حفظ الاشتراك على الخادم' }
+    if (!response.ok) return { ok: false, reason: translateText('تعذر حفظ الاشتراك على الخادم') }
     return { ok: true }
   } catch (error) {
-    return { ok: false, reason: 'تعذر تفعيل إشعارات الدفع على هذا الجهاز' }
+    return { ok: false, reason: translateText('تعذر تفعيل إشعارات الدفع على هذا الجهاز') }
   }
 }
 
@@ -80,17 +81,17 @@ export async function subscribeEmergencyPush() {
 // الرئيسية وفتح التطبيق من الأيقونة.
 export async function enableNotifications() {
   if (!('Notification' in window)) {
-    return { ok: false, reason: 'هذا المتصفح لا يدعم الإشعارات' }
+    return { ok: false, reason: translateText('هذا المتصفح لا يدعم الإشعارات') }
   }
   if (isIOS() && !isStandalone()) {
-    return { ok: false, reason: 'على الآيفون: ثبّت التطبيق على الشاشة الرئيسية أولًا ثم افتحه من الأيقونة لتفعيل الإشعارات' }
+    return { ok: false, reason: translateText('على الآيفون: ثبّت التطبيق على الشاشة الرئيسية أولًا ثم افتحه من الأيقونة لتفعيل الإشعارات') }
   }
   let permission = Notification.permission
   if (permission === 'default') {
     permission = await Notification.requestPermission().catch(() => 'denied')
   }
   if (permission !== 'granted') {
-    return { ok: false, reason: 'لم يتم منح إذن الإشعارات — يمكنك تفعيله من إعدادات المتصفح' }
+    return { ok: false, reason: translateText('لم يتم منح إذن الإشعارات — يمكنك تفعيله من إعدادات المتصفح') }
   }
   return subscribeEmergencyPush()
 }

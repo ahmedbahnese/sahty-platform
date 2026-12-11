@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Heart } from 'lucide-react'
+import { useLanguage } from '../contexts/LanguageContext'
 
 export default function SplashScreen({ onDone }) {
+  const { t } = useLanguage()
   const [phase, setPhase] = useState('in') // in | hold | out
 
   useEffect(() => {
@@ -41,9 +43,9 @@ export default function SplashScreen({ onDone }) {
           textShadow: '0 2px 20px rgba(0,0,0,0.3)'
         }}
       >
-        صحتي
+        {t('صحتي')}
       </h1>
-      <p className="text-blue-200 text-sm mt-2 tracking-widest font-medium">منصة طبية شاملة</p>
+      <p className="text-blue-200 text-sm mt-2 tracking-widest font-medium">{t('منصة طبية شاملة')}</p>
 
       {/* Loading dots */}
       <div className="flex gap-1.5 mt-8">

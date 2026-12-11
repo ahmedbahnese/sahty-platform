@@ -27,8 +27,10 @@ import {
   FileCheck
 } from 'lucide-react'
 import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
+import { useLanguage } from '../contexts/LanguageContext'
 
 export default function AIAssistantPage() {
+  const { t } = useLanguage()
   const [activeTab, setActiveTab] = useState('chat')
   const [messages, setMessages] = useState([])
   const [inputMessage, setInputMessage] = useState('')
@@ -56,13 +58,13 @@ export default function AIAssistantPage() {
     {
       id: 1,
       type: 'bot',
-      content: 'مرحباً بك في المساعد الطبي الذكي! أنا هنا لمساعدتك في الاستشارات الطبية الأولية.',
+      content: t('مرحباً بك في المساعد الطبي الذكي! أنا هنا لمساعدتك في الاستشارات الطبية الأولية.'),
       timestamp: new Date().toISOString()
     },
     {
       id: 2,
       type: 'bot',
-      content: 'يمكنني مساعدتك في:\n• الإجابة على الأسئلة الطبية\n• تحليل الأعراض\n• فحص الصور الطبية\n• تقديم نصائح صحية\n• فحص تفاعل الأدوية\n• قراءة تقاريرك الطبية وحفظها في ملفك بعد تأكيدك',
+      content: t('يمكنني مساعدتك في:\n• الإجابة على الأسئلة الطبية\n• تحليل الأعراض\n• فحص الصور الطبية\n• تقديم نصائح صحية\n• فحص تفاعل الأدوية\n• قراءة تقاريرك الطبية وحفظها في ملفك بعد تأكيدك'),
       timestamp: new Date().toISOString()
     }
   ]
@@ -123,7 +125,7 @@ export default function AIAssistantPage() {
       const botMessage = {
         id: Date.now() + 1,
         type: 'bot',
-        content: data.code === 'ai_daily_limit' ? data.error : (data.response || 'عذراً، لم أتمكن من فهم سؤالك. يرجى المحاولة مرة أخرى.'),
+        content: data.code === 'ai_daily_limit' ? data.error : (data.response || t('عذراً، لم أتمكن من فهم سؤالك. يرجى المحاولة مرة أخرى.')),
         urgency: data.urgency_level,
         specialty: data.recommended_specialty,
         recordGrounded: data.record_grounded === true,
@@ -136,7 +138,7 @@ export default function AIAssistantPage() {
       const errorMessage = {
         id: Date.now() + 1,
         type: 'bot',
-        content: 'عذراً، حدث خطأ في النظام. يرجى المحاولة مرة أخرى.',
+        content: t('عذراً، حدث خطأ في النظام. يرجى المحاولة مرة أخرى.'),
         timestamp: new Date().toISOString()
       }
       setMessages(prev => [...prev, errorMessage])
@@ -154,12 +156,12 @@ export default function AIAssistantPage() {
 
   const handleVoiceInput = () => {
     if (!('webkitSpeechRecognition' in window)) {
-      alert('المتصفح لا يدعم التعرف على الصوت')
+      alert(t('المتصفح لا يدعم التعرف على الصوت'))
       return
     }
 
     const recognition = new window.webkitSpeechRecognition()
-    recognition.lang = 'ar-SA'
+    recognition.lang = document.documentElement.lang === 'en' ? 'en-US' : 'ar-SA'
     recognition.continuous = false
     recognition.interimResults = false
 
@@ -175,7 +177,7 @@ export default function AIAssistantPage() {
 
     recognition.onerror = () => {
       setIsListening(false)
-      alert('حدث خطأ في التعرف على الصوت')
+      alert(t('حدث خطأ في التعرف على الصوت'))
     }
 
     recognition.onend = () => {
@@ -286,9 +288,9 @@ export default function AIAssistantPage() {
   const extractionEntryText = (key, entry) => {
     switch (key) {
       case 'lab_tests':
-        return `${entry.test_name}: ${entry.value ?? '—'}${entry.unit ? ` ${entry.unit}` : ''}${entry.reference_range ? ` (المعدل: ${entry.reference_range})` : ''}${entry.test_date ? ` — ${entry.test_date}` : ''}${entry.abnormal ? ' ⚠ خارج المعدل' : ''}`
+        return `${entry.test_name}: ${entry.value ?? '—'}${entry.unit ? ` ${entry.unit}` : ''}${entry.reference_range ? ` (${t('المعدل:')} ${entry.reference_range})` : ''}${entry.test_date ? ` — ${entry.test_date}` : ''}${entry.abnormal ? ` ⚠ ${t('خارج المعدل')}` : ''}`
       case 'medications':
-        return `${entry.name} — ${entry.dosage ?? '—'} — ${entry.frequency ?? '—'}${entry.start_date ? ` — من ${entry.start_date}` : ''}`
+        return `${entry.name} — ${entry.dosage ?? '—'} — ${entry.frequency ?? '—'}${entry.start_date ? ` — ${t('من')} ${entry.start_date}` : ''}`
       case 'diseases':
         return `${entry.name}${entry.status ? ` (${entry.status})` : ''}${entry.diagnosis_date ? ` — ${entry.diagnosis_date}` : ''}`
       case 'vaccinations':
@@ -331,11 +333,11 @@ export default function AIAssistantPage() {
         setDocPatientName(data.patient_name_on_document ?? null)
         setAccountName(data.account_name ?? null)
       } else {
-        setExtractionError(data.error || 'تعذر استخراج البيانات من المستند')
+        setExtractionError(data.error || t('تعذر استخراج البيانات من المستند'))
       }
     } catch (error) {
       console.error('خطأ في استخراج البيانات:', error)
-      setExtractionError('حدث خطأ في استخراج البيانات')
+      setExtractionError(t('حدث خطأ في استخراج البيانات'))
     } finally {
       setIsExtracting(false)
     }
@@ -400,7 +402,7 @@ export default function AIAssistantPage() {
       }
     } catch (error) {
       console.error('خطأ في تحليل الصورة:', error)
-      alert('حدث خطأ في تحليل الصورة')
+      alert(t('حدث خطأ في تحليل الصورة'))
     } finally {
       setIsLoading(false)
     }
@@ -445,7 +447,7 @@ export default function AIAssistantPage() {
       setAnalysisResult(data)
     } catch (error) {
       console.error('خطأ في فحص الأعراض:', error)
-      alert('حدث خطأ في فحص الأعراض')
+      alert(t('حدث خطأ في فحص الأعراض'))
     } finally {
       setIsLoading(false)
     }
@@ -470,10 +472,10 @@ export default function AIAssistantPage() {
             </div>
           </div>
           <h1 className="text-4xl font-bold text-gray-900 mb-4">
-            المساعد الطبي الذكي
+            {t('المساعد الطبي الذكي')}
           </h1>
           <p className="text-xl text-gray-600 max-w-3xl mx-auto">
-            مساعد ذكي متطور لتقديم الاستشارات الطبية الأولية وتحليل الصور الطبية
+            {t('مساعد ذكي متطور لتقديم الاستشارات الطبية الأولية وتحليل الصور الطبية')}
           </p>
         </div>
 
@@ -492,7 +494,7 @@ export default function AIAssistantPage() {
                 }`}
               >
                 <Bot className="h-4 w-4 inline ml-2" />
-                المحادثة الذكية
+                {t('المحادثة الذكية')}
               </button>
               <button
                 onClick={() => setActiveTab('image')}
@@ -503,7 +505,7 @@ export default function AIAssistantPage() {
                 }`}
               >
                 <ImageIcon className="h-4 w-4 inline ml-2" />
-                تحليل الصور
+                {t('تحليل الصور')}
               </button>
               <button
                 onClick={() => setActiveTab('symptoms')}
@@ -514,7 +516,7 @@ export default function AIAssistantPage() {
                 }`}
               >
                 <Stethoscope className="h-4 w-4 inline ml-2" />
-                فحص الأعراض
+                {t('فحص الأعراض')}
               </button>
             </nav>
           </div>
@@ -538,24 +540,24 @@ export default function AIAssistantPage() {
                               : 'bg-white text-gray-800 border border-gray-200'
                           }`}
                         >
-                          <div className="whitespace-pre-wrap">{message.content}</div>
+                          <div className="whitespace-pre-wrap">{message.type === 'bot' ? t(message.content) : message.content}</div>
                           {message.urgency && (
                             <div className={`mt-2 px-2 py-1 text-xs rounded-full inline-block ${getUrgencyColor(message.urgency)}`}>
-                              {message.urgency}
+                              {t(message.urgency)}
                             </div>
                           )}
                           {message.specialty && (
                             <div className="mt-1 text-xs text-gray-500">
-                              التخصص المقترح: {message.specialty}
+                              {t('التخصص المقترح: {specialty}', { specialty: t(message.specialty) })}
                             </div>
                           )}
                           {message.recordGrounded && (
                             <div className="mt-1 text-xs text-emerald-600 font-medium">
-                              ✓ الإجابات مبنية على ملفك الطبي
+                              {t('✓ الإجابات مبنية على ملفك الطبي')}
                             </div>
                           )}
                           <div className="text-xs opacity-70 mt-1">
-                            {new Date(message.timestamp).toLocaleTimeString('ar-SA')}
+                            {new Date(message.timestamp).toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
                           </div>
                         </div>
                       </div>
@@ -565,7 +567,7 @@ export default function AIAssistantPage() {
                         <div className="bg-white text-gray-800 border border-gray-200 px-4 py-2 rounded-lg">
                           <div className="flex items-center space-x-2 rtl:space-x-reverse">
                             <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
-                            <span>جاري الكتابة...</span>
+                            <span>{t('جاري الكتابة...')}</span>
                           </div>
                         </div>
                       </div>
@@ -581,7 +583,7 @@ export default function AIAssistantPage() {
                       value={inputMessage}
                       onChange={(e) => setInputMessage(e.target.value)}
                       onKeyPress={handleKeyPress}
-                      placeholder="اكتب سؤالك الطبي هنا..."
+                      placeholder={t('اكتب سؤالك الطبي هنا...')}
                       disabled={isLoading}
                     />
                   </div>
@@ -615,7 +617,7 @@ export default function AIAssistantPage() {
                       onClick={() => setInputMessage(tip)}
                       className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg transition-colors"
                     >
-                      {tip}
+                      {t(tip)}
                     </button>
                   ))}
                 </div>
@@ -627,10 +629,10 @@ export default function AIAssistantPage() {
               <div className="space-y-6">
                 <div className="text-center">
                   <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                    تحليل الصور الطبية بالذكاء الاصطناعي
+                    {t('تحليل الصور الطبية بالذكاء الاصطناعي')}
                   </h3>
                   <p className="text-gray-600 mb-6">
-                    ارفع صورة طبية (أشعة، تحاليل، إلخ) للحصول على تحليل أولي
+                    {t('ارفع صورة طبية (أشعة، تحاليل، إلخ) للحصول على تحليل أولي')}
                   </p>
                 </div>
 
@@ -640,20 +642,20 @@ export default function AIAssistantPage() {
                     <div className="space-y-4">
                       <img
                         src={imagePreview}
-                        alt="معاينة الصورة"
+                        alt={t('معاينة الصورة')}
                         className="max-w-full max-h-64 mx-auto rounded-lg"
                       />
                       <div className="flex justify-center items-center gap-2">
-                        <label className="text-sm text-gray-600">نوع المستند:</label>
+                        <label className="text-sm text-gray-600">{t('نوع المستند:')}</label>
                         <select
                           value={docType}
                           onChange={(e) => setDocType(e.target.value)}
                           className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm bg-white"
                         >
-                          <option value="general">مستند عام</option>
-                          <option value="lab">نتيجة تحاليل</option>
-                          <option value="radiology">تقرير أشعة</option>
-                          <option value="prescription">وصفة / روشتة</option>
+                          <option value="general">{t('مستند عام')}</option>
+                          <option value="lab">{t('نتيجة تحاليل')}</option>
+                          <option value="radiology">{t('تقرير أشعة')}</option>
+                          <option value="prescription">{t('وصفة / روشتة')}</option>
                         </select>
                       </div>
                       <div className="flex justify-center space-x-2 rtl:space-x-reverse">
@@ -662,7 +664,7 @@ export default function AIAssistantPage() {
                           disabled={isLoading}
                           className="bg-blue-600 hover:bg-blue-700"
                         >
-                          {isLoading ? 'جاري التحليل...' : 'تحليل الصورة'}
+                          {isLoading ? t('جاري التحليل...') : t('تحليل الصورة')}
                         </Button>
                         <Button
                           onClick={() => {
@@ -678,7 +680,7 @@ export default function AIAssistantPage() {
                           variant="outline"
                         >
                           <X className="h-4 w-4 ml-1" />
-                          إزالة
+                          {t('إزالة')}
                         </Button>
                       </div>
                     </div>
@@ -691,7 +693,7 @@ export default function AIAssistantPage() {
                           className="bg-blue-600 hover:bg-blue-700"
                         >
                           <Upload className="h-4 w-4 ml-2" />
-                          اختر صورة
+                          {t('اختر صورة')}
                         </Button>
                         <input
                           ref={fileInputRef}
@@ -702,7 +704,7 @@ export default function AIAssistantPage() {
                         />
                       </div>
                       <p className="text-sm text-gray-500">
-                        PNG, JPG, GIF حتى 16MB
+                        {t('PNG, JPG, GIF حتى 16MB')}
                       </p>
                     </div>
                   )}
@@ -713,25 +715,25 @@ export default function AIAssistantPage() {
                   <div className="bg-blue-50 border border-blue-200 rounded-lg p-6">
                     <h4 className="font-semibold text-blue-800 mb-4 flex items-center">
                       <Brain className="h-5 w-5 ml-2" />
-                      نتائج التحليل
+                      {t('نتائج التحليل')}
                     </h4>
                     <div className="space-y-4">
                       {analysisResult.success ? (
                         <>
                           <div className="bg-white p-4 rounded-lg">
-                            <h5 className="font-medium mb-2">التحليل:</h5>
+                            <h5 className="font-medium mb-2">{t('التحليل:')}</h5>
                             <p className="text-gray-700 whitespace-pre-wrap">
                               {analysisResult.analysis}
                             </p>
                           </div>
                           {analysisResult.urgency_level && (
                             <div className={`px-3 py-2 rounded-lg ${getUrgencyColor(analysisResult.urgency_level)}`}>
-                              مستوى الإلحاح: {analysisResult.urgency_level}
+                              {t('مستوى الإلحاح: {level}', { level: t(analysisResult.urgency_level) })}
                             </div>
                           )}
                           {analysisResult.recommendations && (
                             <div className="bg-white p-4 rounded-lg">
-                              <h5 className="font-medium mb-2">التوصيات:</h5>
+                              <h5 className="font-medium mb-2">{t('التوصيات:')}</h5>
                               <ul className="list-disc list-inside space-y-1">
                                 {analysisResult.recommendations.map((rec, index) => (
                                   <li key={index} className="text-gray-700">{rec}</li>
@@ -742,7 +744,7 @@ export default function AIAssistantPage() {
                         </>
                       ) : (
                         <div className="text-red-600">
-                          خطأ في التحليل: {analysisResult.error}
+                          {t('خطأ في التحليل:')} {t(analysisResult.error)}
                         </div>
                       )}
                     </div>
@@ -753,19 +755,19 @@ export default function AIAssistantPage() {
                 {isExtracting && (
                   <div className="bg-white border border-gray-200 rounded-lg p-4 flex items-center">
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600 ml-2"></div>
-                    <span className="text-gray-700">جاري استخراج البيانات من المستند...</span>
+                    <span className="text-gray-700">{t('جاري استخراج البيانات من المستند...')}</span>
                   </div>
                 )}
 
                 {extractionError && (
                   <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">
-                    تعذر استخراج البيانات: {extractionError}
+                    {t('تعذر استخراج البيانات:')} {t(extractionError)}
                   </div>
                 )}
 
                 {extraction && extractionEntries.length === 0 && (
                   <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-gray-700">
-                    لم أجد بيانات قابلة للحفظ في هذا المستند.
+                    {t('لم أجد بيانات قابلة للحفظ في هذا المستند.')}
                   </div>
                 )}
 
@@ -773,26 +775,26 @@ export default function AIAssistantPage() {
                   <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-6">
                     <h4 className="font-semibold text-emerald-800 mb-2 flex items-center">
                       <FileCheck className="h-5 w-5 ml-2" />
-                      بيانات مستخرجة من المستند — للمراجعة قبل الحفظ
+                      {t('بيانات مستخرجة من المستند — للمراجعة قبل الحفظ')}
                     </h4>
-                    <p className="font-bold text-gray-900 mb-1">تحب تضيف البيانات دي لملفك الطبي؟</p>
+                    <p className="font-bold text-gray-900 mb-1">{t('تحب تضيف البيانات دي لملفك الطبي؟')}</p>
                     <p className="text-sm text-gray-600 mb-4">
-                      لن يُحفظ أي شيء إلا بعد تأكيدك — راجع البيانات أولاً.
+                      {t('لن يُحفظ أي شيء إلا بعد تأكيدك — راجع البيانات أولاً.')}
                     </p>
 
                     {nameMatch === true && (
                       <div className="bg-green-100 border border-green-200 rounded-lg px-3 py-2 text-sm text-green-800 mb-4">
-                        ✓ الاسم على التقرير يطابق اسمك في الملف{accountName ? ` (${accountName})` : ''}
+                        {t('✓ الاسم على التقرير يطابق اسمك في الملف{name}', { name: accountName ? ` (${accountName})` : '' })}
                       </div>
                     )}
                     {nameMatch === false && (
                       <div className="bg-red-50 border border-red-300 rounded-lg p-4 mb-4">
                         <p className="font-bold text-red-800 flex items-center">
                           <ShieldAlert className="h-5 w-5 ml-2" />
-                          تنبيه: الاسم على التقرير مختلف عن اسمك في الملف
+                          {t('تنبيه: الاسم على التقرير مختلف عن اسمك في الملف')}
                         </p>
                         <p className="text-sm text-red-700 mt-1">
-                          الاسم على التقرير: {docPatientName} — اسمك في الملف: {accountName}
+                          {t('الاسم على التقرير: {docName} — اسمك في الملف: {accountName}', { docName: docPatientName, accountName })}
                         </p>
                         <label className="flex items-center gap-2 mt-3 text-sm font-medium text-gray-800 cursor-pointer">
                           <input
@@ -800,14 +802,14 @@ export default function AIAssistantPage() {
                             checked={nameAck}
                             onChange={(e) => setNameAck(e.target.checked)}
                           />
-                          التقرير ده بتاعي رغم اختلاف الاسم
+                          {t('التقرير ده بتاعي رغم اختلاف الاسم')}
                         </label>
                       </div>
                     )}
                     {nameMatch === null && (
                       <div className="bg-yellow-50 border border-yellow-300 rounded-lg p-4 mb-4">
                         <p className="font-bold text-yellow-800">
-                          مفيش اسم على التقرير — تأكد إنه بتاعك قبل الحفظ
+                          {t('مفيش اسم على التقرير — تأكد إنه بتاعك قبل الحفظ')}
                         </p>
                         <label className="flex items-center gap-2 mt-3 text-sm font-medium text-gray-800 cursor-pointer">
                           <input
@@ -815,7 +817,7 @@ export default function AIAssistantPage() {
                             checked={nameAck}
                             onChange={(e) => setNameAck(e.target.checked)}
                           />
-                          أأكد إن التقرير ده بتاعي
+                          {t('أأكد إن التقرير ده بتاعي')}
                         </label>
                       </div>
                     )}
@@ -826,7 +828,7 @@ export default function AIAssistantPage() {
                         if (items.length === 0) return null
                         return (
                           <div key={section.key} className="bg-white p-4 rounded-lg">
-                            <h5 className="font-medium mb-2">{section.title} ({items.length})</h5>
+                            <h5 className="font-medium mb-2">{t(section.title)} ({items.length})</h5>
                             <ul className="list-disc list-inside space-y-1">
                               {items.map((entry, index) => {
                                 const complete = section.required.every((f) => entry[f])
@@ -834,7 +836,7 @@ export default function AIAssistantPage() {
                                   <li key={index} className={complete ? 'text-gray-700' : 'text-gray-400'}>
                                     {extractionEntryText(section.key, entry)}
                                     {!complete && (
-                                      <span className="text-red-600 text-xs"> — بيانات ناقصة، لن تُحفظ</span>
+                                      <span className="text-red-600 text-xs">{t(' — بيانات ناقصة، لن تُحفظ')}</span>
                                     )}
                                   </li>
                                 )
@@ -851,11 +853,11 @@ export default function AIAssistantPage() {
                       className="bg-emerald-600 hover:bg-emerald-700 w-full"
                     >
                       <Save className="h-4 w-4 ml-2" />
-                      {isSavingRecord ? 'جاري الحفظ...' : 'تأكيد وحفظ في ملفي الطبي'}
+                      {isSavingRecord ? t('جاري الحفظ...') : t('تأكيد وحفظ في ملفي الطبي')}
                     </Button>
                     {nameCheckNeedsAck && !nameAck && (
                       <p className="text-xs text-red-600 mt-2">
-                        أكّد أولاً أن التقرير بتاعك عشان زر الحفظ يشتغل.
+                        {t('أكّد أولاً أن التقرير بتاعك عشان زر الحفظ يشتغل.')}
                       </p>
                     )}
                   </div>
@@ -865,19 +867,19 @@ export default function AIAssistantPage() {
                   <div className="bg-green-50 border border-green-200 rounded-lg p-6">
                     <h4 className="font-semibold text-green-800 mb-2 flex items-center">
                       <CheckCircle className="h-5 w-5 ml-2" />
-                      تم حفظ {saveResult.saved} عنصر في ملفك الطبي
+                      {t('تم حفظ {saved} عنصر في ملفك الطبي', { saved: saveResult.saved })}
                     </h4>
                     {saveResult.skipped > 0 && (
-                      <p className="text-sm text-gray-600">— {saveResult.skipped} عنصر ناقص البيانات لم يُحفظ.</p>
+                      <p className="text-sm text-gray-600">{t('— {count} عنصر ناقص البيانات لم يُحفظ.', { count: saveResult.skipped })}</p>
                     )}
                     {saveResult.failed > 0 && (
-                      <p className="text-sm text-red-600">— {saveResult.failed} عنصر فشل حفظه، حاول مرة أخرى.</p>
+                      <p className="text-sm text-red-600">{t('— {count} عنصر فشل حفظه، حاول مرة أخرى.', { count: saveResult.failed })}</p>
                     )}
                     <a
                       href="/medical-record"
                       className="inline-block mt-3 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"
                     >
-                      عرض ملفي الطبي
+                      {t('عرض ملفي الطبي')}
                     </a>
                   </div>
                 )}
@@ -885,7 +887,7 @@ export default function AIAssistantPage() {
                 <Alert className="border-yellow-200 bg-yellow-50">
                   <AlertCircle className="h-4 w-4" />
                   <AlertDescription className="text-yellow-700">
-                    هذا التحليل للمساعدة فقط ولا يغني عن استشارة طبيب مختص.
+                    {t('هذا التحليل للمساعدة فقط ولا يغني عن استشارة طبيب مختص.')}
                   </AlertDescription>
                 </Alert>
               </div>
@@ -896,22 +898,22 @@ export default function AIAssistantPage() {
               <div className="space-y-6">
                 <div className="text-center">
                   <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                    فحص الأعراض الذكي
+                    {t('فحص الأعراض الذكي')}
                   </h3>
                   <p className="text-gray-600 mb-6">
-                    أدخل الأعراض التي تشعر بها للحصول على تقييم أولي
+                    {t('أدخل الأعراض التي تشعر بها للحصول على تقييم أولي')}
                   </p>
                 </div>
 
                 {/* إدخال الأعراض */}
                 <div className="space-y-4">
-                  <Label>الأعراض:</Label>
+                  <Label>{t('الأعراض:')}</Label>
                   {symptoms.map((symptom, index) => (
                     <div key={index} className="flex space-x-2 rtl:space-x-reverse">
                       <Input
                         value={symptom}
                         onChange={(e) => handleSymptomChange(index, e.target.value)}
-                        placeholder={`العرض ${index + 1}`}
+                        placeholder={t('العرض {n}', { n: index + 1 })}
                         className="flex-1"
                       />
                       {symptoms.length > 1 && (
@@ -928,14 +930,14 @@ export default function AIAssistantPage() {
                   
                   <div className="flex space-x-2 rtl:space-x-reverse">
                     <Button onClick={addSymptom} variant="outline">
-                      إضافة عرض
+                      {t('إضافة عرض')}
                     </Button>
                     <Button
                       onClick={handleSymptomCheck}
                       disabled={isLoading || symptoms.every(s => !s.trim())}
                       className="bg-blue-600 hover:bg-blue-700"
                     >
-                      {isLoading ? 'جاري الفحص...' : 'فحص الأعراض'}
+                      {isLoading ? t('جاري الفحص...') : t('فحص الأعراض')}
                     </Button>
                   </div>
                 </div>
@@ -945,26 +947,26 @@ export default function AIAssistantPage() {
                   <div className="bg-green-50 border border-green-200 rounded-lg p-6">
                     <h4 className="font-semibold text-green-800 mb-4 flex items-center">
                       <Activity className="h-5 w-5 ml-2" />
-                      نتائج فحص الأعراض
+                      {t('نتائج فحص الأعراض')}
                     </h4>
                     <div className="space-y-4">
                       {analysisResult.success ? (
                         <>
                           <div className="bg-white p-4 rounded-lg">
-                            <h5 className="font-medium mb-2">التحليل:</h5>
+                            <h5 className="font-medium mb-2">{t('التحليل:')}</h5>
                             <p className="text-gray-700 whitespace-pre-wrap">
                               {analysisResult.analysis}
                             </p>
                           </div>
                           {analysisResult.urgency_assessment && (
                             <div className={`px-3 py-2 rounded-lg ${getUrgencyColor(analysisResult.urgency_assessment)}`}>
-                              تقييم الإلحاح: {analysisResult.urgency_assessment}
+                              {t('تقييم الإلحاح: {level}', { level: t(analysisResult.urgency_assessment) })}
                             </div>
                           )}
                         </>
                       ) : (
                         <div className="text-red-600">
-                          خطأ في الفحص: {analysisResult.error}
+                          {t('خطأ في الفحص:')} {t(analysisResult.error)}
                         </div>
                       )}
                     </div>
@@ -974,7 +976,7 @@ export default function AIAssistantPage() {
                 <Alert className="border-blue-200 bg-blue-50">
                   <AlertCircle className="h-4 w-4" />
                   <AlertDescription className="text-blue-700">
-                    هذا الفحص للتوجيه الأولي فقط. في حالة الأعراض الشديدة، يرجى مراجعة الطبيب فوراً.
+                    {t('هذا الفحص للتوجيه الأولي فقط. في حالة الأعراض الشديدة، يرجى مراجعة الطبيب فوراً.')}
                   </AlertDescription>
                 </Alert>
               </div>
@@ -987,39 +989,39 @@ export default function AIAssistantPage() {
           <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
             <div className="flex items-center mb-4">
               <Heart className="h-8 w-8 text-red-500 ml-3" />
-              <h3 className="text-lg font-semibold">نصائح صحية</h3>
+              <h3 className="text-lg font-semibold">{t('نصائح صحية')}</h3>
             </div>
             <p className="text-gray-600 mb-4">
-              احصل على نصائح صحية مخصصة بناءً على حالتك الصحية
+              {t('احصل على نصائح صحية مخصصة بناءً على حالتك الصحية')}
             </p>
             <Button variant="outline" className="w-full">
-              احصل على نصائح
+              {t('احصل على نصائح')}
             </Button>
           </div>
 
           <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
             <div className="flex items-center mb-4">
               <Pill className="h-8 w-8 text-blue-500 ml-3" />
-              <h3 className="text-lg font-semibold">فحص الأدوية</h3>
+              <h3 className="text-lg font-semibold">{t('فحص الأدوية')}</h3>
             </div>
             <p className="text-gray-600 mb-4">
-              تحقق من التفاعلات بين الأدوية والآثار الجانبية
+              {t('تحقق من التفاعلات بين الأدوية والآثار الجانبية')}
             </p>
             <Button variant="outline" className="w-full">
-              فحص الأدوية
+              {t('فحص الأدوية')}
             </Button>
           </div>
 
           <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
             <div className="flex items-center mb-4">
               <FileText className="h-8 w-8 text-green-500 ml-3" />
-              <h3 className="text-lg font-semibold">تقارير طبية</h3>
+              <h3 className="text-lg font-semibold">{t('تقارير طبية')}</h3>
             </div>
             <p className="text-gray-600 mb-4">
-              إنتاج تقارير طبية شاملة بناءً على الفحوصات
+              {t('إنتاج تقارير طبية شاملة بناءً على الفحوصات')}
             </p>
             <Button variant="outline" className="w-full">
-              إنشاء تقرير
+              {t('إنشاء تقرير')}
             </Button>
           </div>
         </div>

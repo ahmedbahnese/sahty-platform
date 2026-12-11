@@ -16,6 +16,7 @@ import {
 import FloatingWindow from '../components/FloatingWindow'
 import AdminSettingsPanel from '../components/AdminSettingsPanel'
 import AdminDoctorsEditor from '../components/AdminDoctorsEditor'
+import { useLanguage, translateText } from '../contexts/LanguageContext'
 
 // ─── constants ────────────────────────────────────────────────────────────────
 const PROVIDER_META = {
@@ -42,6 +43,7 @@ const NAV = [
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 function Badge({ status }) {
+  const { t } = useLanguage()
   const color = STATUS_COLORS[status] || 'gray'
   const cls = {
     amber:   'bg-amber-50 text-amber-700 border-amber-200',
@@ -52,12 +54,13 @@ function Badge({ status }) {
   }
   return (
     <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cls[color]}`}>
-      {STATUS_LABELS[status] || status}
+      {t(STATUS_LABELS[status] || status)}
     </span>
   )
 }
 
 function StatCard({ label, value, icon: Icon, tone = 'blue', sub, onClick }) {
+  const { t } = useLanguage()
   const tones = {
     blue:   'bg-blue-50 text-blue-600',
     green:  'bg-emerald-50 text-emerald-600',
@@ -77,18 +80,19 @@ function StatCard({ label, value, icon: Icon, tone = 'blue', sub, onClick }) {
       <div className="flex items-start gap-4">
         <div className={`rounded-xl p-3 ${tones[tone]}`}><Icon className="h-6 w-6" /></div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm text-gray-500 truncate">{label}</p>
+          <p className="text-sm text-gray-500 truncate">{t(label)}</p>
           <p className="mt-1 text-3xl font-bold text-gray-900">{value ?? '—'}</p>
-          {sub && <p className="mt-0.5 text-xs text-gray-400">{sub}</p>}
+          {sub && <p className="mt-0.5 text-xs text-gray-400">{t(sub)}</p>}
         </div>
         {onClick && <Eye className="h-4 w-4 shrink-0 text-gray-300" />}
       </div>
-      {onClick && <p className="mt-3 text-xs font-medium text-blue-600/80">اضغط لعرض التفاصيل ←</p>}
+      {onClick && <p className="mt-3 text-xs font-medium text-blue-600/80">{t('اضغط لعرض التفاصيل ←')}</p>}
     </div>
   )
 }
 
 function Alert({ message, type = 'info', onClose }) {
+  const { t } = useLanguage()
   if (!message) return null
   const styles = {
     info:    'bg-blue-50 border-blue-200 text-blue-800',
@@ -97,7 +101,7 @@ function Alert({ message, type = 'info', onClose }) {
   }
   return (
     <div className={`flex items-center justify-between rounded-xl border p-4 ${styles[type]}`}>
-      <span className="text-sm font-medium">{message}</span>
+      <span className="text-sm font-medium">{t(message)}</span>
       {onClose && <button onClick={onClose} className="ml-3 text-current opacity-60 hover:opacity-100">✕</button>}
     </div>
   )
@@ -122,27 +126,28 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS)
 }
 
 function loadErrorMessage(base, res, err) {
-  if (err?.name === 'AbortError') return `${base} (انتهت مهلة الاتصال — حاول مرة أخرى)`
-  if (res?.status === 429) return `${base} (429 — تجاوزت حد الطلبات، حاول بعد دقيقة)`
-  if (res?.status) return `${base} (${res.status})`
-  return base
+  if (err?.name === 'AbortError') return translateText('{base} (انتهت مهلة الاتصال — حاول مرة أخرى)', { base: translateText(base) })
+  if (res?.status === 429) return translateText('{base} (429 — تجاوزت حد الطلبات، حاول بعد دقيقة)', { base: translateText(base) })
+  if (res?.status) return `${translateText(base)} (${res.status})`
+  return translateText(base)
 }
 
 // ─── Overview Section ─────────────────────────────────────────────────────────
 function OverviewSection({ stats, loading }) {
+  const { t } = useLanguage()
   // النافذة العائمة المفتوحة: 'users' | 'active' | 'pending' | 'approved' | `provider:<key>`
   const [openWindow, setOpenWindow] = useState(null)
 
   if (loading) return <Skeleton />
 
   const roleData = Object.entries(stats?.users_by_role || {}).map(([k, v]) => ({
-    name: { patient:'مريض', doctor:'طبيب', pharmacy:'صيدلية', lab:'معمل',
-            radiology_center:'أشعة', hospital:'مستشفى', admin:'مدير', super_admin:'مدير عام' }[k] || k,
+    name: t({ patient:'مريض', doctor:'طبيب', pharmacy:'صيدلية', lab:'معمل',
+            radiology_center:'أشعة', hospital:'مستشفى', admin:'مدير', super_admin:'مدير عام' }[k] || k),
     value: v,
   })).filter(d => d.value > 0)
 
   const providerData = Object.entries(stats?.providers || {}).map(([k, v]) => ({
-    name: PROVIDER_META[k]?.label || k,
+    name: t(PROVIDER_META[k]?.label || k),
     pending: v.pending,
     approved: v.approved,
     rejected: v.rejected,
@@ -156,10 +161,10 @@ function OverviewSection({ stats, loading }) {
     if (!openWindow) return null
     if (openWindow === 'users') {
       return (
-        <FloatingWindow title="توزيع المستخدمين حسب الدور" icon={Users} onClose={() => setOpenWindow(null)}>
+        <FloatingWindow title={t('توزيع المستخدمين حسب الدور')} icon={Users} onClose={() => setOpenWindow(null)}>
           <div className="space-y-2">
-            <p className="text-sm text-gray-500">إجمالي المستخدمين: <span className="font-bold text-gray-900">{stats?.total_users ?? '—'}</span></p>
-            {roleData.length === 0 && <p className="text-sm text-gray-400">لا توجد بيانات بعد.</p>}
+            <p className="text-sm text-gray-500">{t('إجمالي المستخدمين:')} <span className="font-bold text-gray-900">{stats?.total_users ?? '—'}</span></p>
+            {roleData.length === 0 && <p className="text-sm text-gray-400">{t('لا توجد بيانات بعد.')}</p>}
             {roleData.map(d => (
               <div key={d.name} className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-2.5">
                 <span className="text-sm font-medium text-gray-700">{d.name}</span>
@@ -172,51 +177,51 @@ function OverviewSection({ stats, loading }) {
     }
     if (openWindow === 'active') {
       return (
-        <FloatingWindow title="الحسابات النشطة" icon={UserCheck} onClose={() => setOpenWindow(null)}>
+        <FloatingWindow title={t('الحسابات النشطة')} icon={UserCheck} onClose={() => setOpenWindow(null)}>
           <div className="space-y-3">
             <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3">
-              <span className="text-sm font-medium text-emerald-800">حسابات نشطة</span>
+              <span className="text-sm font-medium text-emerald-800">{t('حسابات نشطة')}</span>
               <span className="text-xl font-bold text-emerald-700">{stats?.active_users ?? '—'}</span>
             </div>
             <div className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3">
-              <span className="text-sm font-medium text-gray-700">من إجمالي</span>
-              <span className="text-sm font-bold text-gray-900">{stats?.total_users ?? '—'} ({activePct}٪)</span>
+              <span className="text-sm font-medium text-gray-700">{t('من إجمالي')}</span>
+              <span className="text-sm font-bold text-gray-900">{t('{total} ({pct}٪)', { total: stats?.total_users ?? '—', pct: activePct })}</span>
             </div>
-            <p className="text-xs text-gray-400">الحسابات غير النشطة هي الفرق بين الإجمالي والنشط، وتشمل الحسابات المعطلة من تبويب المستخدمين.</p>
+            <p className="text-xs text-gray-400">{t('الحسابات غير النشطة هي الفرق بين الإجمالي والنشط، وتشمل الحسابات المعطلة من تبويب المستخدمين.')}</p>
           </div>
         </FloatingWindow>
       )
     }
     if (openWindow === 'pending') {
       return (
-        <FloatingWindow title="طلبات بانتظار الاعتماد" icon={Clock3} onClose={() => setOpenWindow(null)}>
+        <FloatingWindow title={t('طلبات بانتظار الاعتماد')} icon={Clock3} onClose={() => setOpenWindow(null)}>
           <div className="space-y-2">
-            <p className="text-sm text-gray-500">الإجمالي بانتظار الاعتماد: <span className="font-bold text-amber-600">{stats?.pending_approvals ?? '—'}</span></p>
+            <p className="text-sm text-gray-500">{t('الإجمالي بانتظار الاعتماد:')} <span className="font-bold text-amber-600">{stats?.pending_approvals ?? '—'}</span></p>
             {providerData.map(d => (
               <div key={d.name} className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-2.5">
                 <span className="text-sm font-medium text-gray-700">{d.name}</span>
                 <span className="text-sm font-bold text-amber-600">{d.pending ?? 0}</span>
               </div>
             ))}
-            <p className="text-xs text-gray-400">لمراجعة الطلبات انتقل إلى تبويب «اعتماد الجهات».</p>
+            <p className="text-xs text-gray-400">{t('لمراجعة الطلبات انتقل إلى تبويب «اعتماد الجهات».')}</p>
           </div>
         </FloatingWindow>
       )
     }
     if (openWindow === 'approved') {
       return (
-        <FloatingWindow title="الجهات المعتمدة" icon={ShieldCheck} onClose={() => setOpenWindow(null)}>
+        <FloatingWindow title={t('الجهات المعتمدة')} icon={ShieldCheck} onClose={() => setOpenWindow(null)}>
           <div className="space-y-2">
-            <p className="text-sm text-gray-500">إجمالي الجهات المعتمدة: <span className="font-bold text-emerald-600">{totalApproved}</span></p>
+            <p className="text-sm text-gray-500">{t('إجمالي الجهات المعتمدة:')} <span className="font-bold text-emerald-600">{totalApproved}</span></p>
             {providerData.map(d => (
               <div key={d.name} className="rounded-xl bg-gray-50 px-4 py-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-gray-700">{d.name}</span>
-                  <span className="text-sm font-bold text-emerald-600">{d.approved ?? 0} معتمد</span>
+                  <span className="text-sm font-bold text-emerald-600">{t('{count} معتمد', { count: d.approved ?? 0 })}</span>
                 </div>
                 <div className="mt-1 flex gap-4 text-xs text-gray-400">
-                  <span>بانتظار: {d.pending ?? 0}</span>
-                  <span>مرفوض: {d.rejected ?? 0}</span>
+                  <span>{t('بانتظار: {count}', { count: d.pending ?? 0 })}</span>
+                  <span>{t('مرفوض: {count}', { count: d.rejected ?? 0 })}</span>
                 </div>
               </div>
             ))}
@@ -229,18 +234,18 @@ function OverviewSection({ stats, loading }) {
       const meta = PROVIDER_META[key] || {}
       const p = stats?.providers?.[key] || {}
       return (
-        <FloatingWindow title={meta.label || key} icon={meta.icon || Building2} onClose={() => setOpenWindow(null)}>
+        <FloatingWindow title={t(meta.label || key)} icon={meta.icon || Building2} onClose={() => setOpenWindow(null)}>
           <div className="space-y-2">
             <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3">
-              <span className="text-sm font-medium text-emerald-800">معتمد</span>
+              <span className="text-sm font-medium text-emerald-800">{t('معتمد')}</span>
               <span className="text-xl font-bold text-emerald-700">{p.approved ?? 0}</span>
             </div>
             <div className="flex items-center justify-between rounded-xl bg-amber-50 px-4 py-3">
-              <span className="text-sm font-medium text-amber-800">بانتظار الاعتماد</span>
+              <span className="text-sm font-medium text-amber-800">{t('بانتظار الاعتماد')}</span>
               <span className="text-xl font-bold text-amber-700">{p.pending ?? 0}</span>
             </div>
             <div className="flex items-center justify-between rounded-xl bg-red-50 px-4 py-3">
-              <span className="text-sm font-medium text-red-800">مرفوض</span>
+              <span className="text-sm font-medium text-red-800">{t('مرفوض')}</span>
               <span className="text-xl font-bold text-red-700">{p.rejected ?? 0}</span>
             </div>
           </div>
@@ -256,16 +261,16 @@ function OverviewSection({ stats, loading }) {
       <div className="rounded-2xl bg-gradient-to-l from-blue-700 to-indigo-600 p-6 text-white shadow-md sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-sm font-semibold text-blue-100">لوحة تحكم الإدارة</p>
-            <h2 className="mt-1 text-2xl font-bold">نظرة عامة على حالة المنصة</h2>
-            <p className="mt-1 text-sm text-blue-100">تابع المستخدمين والجهات وطلبات الاعتماد لحظة بلحظة — اضغط أي بطاقة لعرض تفاصيلها.</p>
+            <p className="text-sm font-semibold text-blue-100">{t('لوحة تحكم الإدارة')}</p>
+            <h2 className="mt-1 text-2xl font-bold">{t('نظرة عامة على حالة المنصة')}</h2>
+            <p className="mt-1 text-sm text-blue-100">{t('تابع المستخدمين والجهات وطلبات الاعتماد لحظة بلحظة — اضغط أي بطاقة لعرض تفاصيلها.')}</p>
           </div>
           <div className="flex gap-2">
             <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold backdrop-blur">
-              {stats?.total_users ?? '—'} مستخدم
+              {t('{count} مستخدم', { count: stats?.total_users ?? '—' })}
             </span>
             <span className="rounded-full bg-amber-400/90 px-3 py-1.5 text-xs font-bold text-amber-950">
-              {stats?.pending_approvals ?? 0} بانتظار الاعتماد
+              {t('{count} بانتظار الاعتماد', { count: stats?.pending_approvals ?? 0 })}
             </span>
           </div>
         </div>
@@ -299,13 +304,13 @@ function OverviewSection({ stats, loading }) {
                 <div className={`rounded-lg p-2 bg-${meta.color}-50`}>
                   <Icon className={`h-4 w-4 text-${meta.color}-600`} />
                 </div>
-                <span className="text-sm font-semibold text-gray-700">{meta.label}</span>
+                <span className="text-sm font-semibold text-gray-700">{t(meta.label)}</span>
                 <Eye className="mr-auto h-4 w-4 text-gray-300" />
               </div>
               <div className="space-y-1 text-sm">
-                <div className="flex justify-between"><span className="text-gray-500">معتمد</span><span className="font-bold text-emerald-600">{p.approved ?? 0}</span></div>
-                <div className="flex justify-between"><span className="text-gray-500">بانتظار</span><span className="font-bold text-amber-600">{p.pending ?? 0}</span></div>
-                <div className="flex justify-between"><span className="text-gray-500">مرفوض</span><span className="font-bold text-red-500">{p.rejected ?? 0}</span></div>
+                <div className="flex justify-between"><span className="text-gray-500">{t('معتمد')}</span><span className="font-bold text-emerald-600">{p.approved ?? 0}</span></div>
+                <div className="flex justify-between"><span className="text-gray-500">{t('بانتظار')}</span><span className="font-bold text-amber-600">{p.pending ?? 0}</span></div>
+                <div className="flex justify-between"><span className="text-gray-500">{t('مرفوض')}</span><span className="font-bold text-red-500">{p.rejected ?? 0}</span></div>
               </div>
             </div>
           )
@@ -315,7 +320,7 @@ function OverviewSection({ stats, loading }) {
       {/* Charts */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="sehaty-interactive rounded-2xl border border-gray-100 bg-white p-6 shadow-sm hover:shadow-md">
-          <h3 className="mb-4 text-base font-bold text-gray-900">توزيع المستخدمين حسب الدور</h3>
+          <h3 className="mb-4 text-base font-bold text-gray-900">{t('توزيع المستخدمين حسب الدور')}</h3>
           <ResponsiveContainer width="100%" height={220}>
             <PieChart>
               <Pie data={roleData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={({name,value})=>`${name}: ${value}`}>
@@ -327,7 +332,7 @@ function OverviewSection({ stats, loading }) {
         </div>
 
         <div className="sehaty-interactive rounded-2xl border border-gray-100 bg-white p-6 shadow-sm hover:shadow-md">
-          <h3 className="mb-4 text-base font-bold text-gray-900">حالة طلبات الجهات الطبية</h3>
+          <h3 className="mb-4 text-base font-bold text-gray-900">{t('حالة طلبات الجهات الطبية')}</h3>
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={providerData} margin={{top:0,right:0,left:-20,bottom:0}}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
@@ -335,9 +340,9 @@ function OverviewSection({ stats, loading }) {
               <YAxis tick={{fontSize:11}} allowDecimals={false} />
               <Tooltip />
               <Legend wrapperStyle={{fontSize:12}} />
-              <Bar dataKey="approved" name="معتمد"   fill="#10B981" radius={[4,4,0,0]} />
-              <Bar dataKey="pending"  name="بانتظار" fill="#F59E0B" radius={[4,4,0,0]} />
-              <Bar dataKey="rejected" name="مرفوض"  fill="#EF4444" radius={[4,4,0,0]} />
+              <Bar dataKey="approved" name={t('معتمد')}   fill="#10B981" radius={[4,4,0,0]} />
+              <Bar dataKey="pending"  name={t('بانتظار')} fill="#F59E0B" radius={[4,4,0,0]} />
+              <Bar dataKey="rejected" name={t('مرفوض')}  fill="#EF4444" radius={[4,4,0,0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -350,6 +355,7 @@ function OverviewSection({ stats, loading }) {
 
 // ─── Approvals Section ────────────────────────────────────────────────────────
 function ApprovalsSection({ headers, onMessage }) {
+  const { t } = useLanguage()
   const [typeFilter, setTypeFilter]     = useState('all')
   const [statusFilter, setStatusFilter] = useState('pending')
   const [providers, setProviders]       = useState([])
@@ -388,7 +394,7 @@ function ApprovalsSection({ headers, onMessage }) {
     })
     const data = await res.json()
     if (!res.ok) { onMessage(data.message || 'تعذر تحديث الطلب', 'error'); return }
-    onMessage(status === 'approved' ? '✅ تم اعتماد الجهة وتفعيل حسابها' : '❌ تم رفض الطلب', status === 'approved' ? 'success' : 'info')
+    onMessage(status === 'approved' ? t('✅ تم اعتماد الجهة وتفعيل حسابها') : t('❌ تم رفض الطلب'), status === 'approved' ? 'success' : 'info')
     load()
   }
 
@@ -406,14 +412,14 @@ function ApprovalsSection({ headers, onMessage }) {
             <button
               onClick={() => setTypeFilter('all')}
               className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${typeFilter==='all' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
-            >الكل</button>
+            >{t('الكل')}</button>
             {Object.entries(PROVIDER_META).map(([key, meta]) => (
               <button
                 key={key}
                 onClick={() => setTypeFilter(key)}
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${typeFilter===key ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
               >
-                <meta.icon className="h-3.5 w-3.5" />{meta.label}
+                <meta.icon className="h-3.5 w-3.5" />{t(meta.label)}
               </button>
             ))}
           </div>
@@ -426,7 +432,7 @@ function ApprovalsSection({ headers, onMessage }) {
               <button key={s}
                 onClick={() => setStatusFilter(s)}
                 className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${statusFilter===s ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
-              >{STATUS_LABELS[s]}</button>
+              >{t(STATUS_LABELS[s])}</button>
             ))}
           </div>
 
@@ -435,7 +441,7 @@ function ApprovalsSection({ headers, onMessage }) {
             <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
               value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="بحث بالاسم أو الترخيص..."
+              placeholder={t('بحث بالاسم أو الترخيص...')}
               className="rounded-lg border border-gray-200 py-1.5 pr-9 pl-3 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 w-52"
             />
           </div>
@@ -447,16 +453,16 @@ function ApprovalsSection({ headers, onMessage }) {
         {loading && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-blue-600" /></div>}
         {!loading && loadError && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
-            <p className="text-sm font-medium text-red-700">{loadError}</p>
+            <p className="text-sm font-medium text-red-700">{t(loadError)}</p>
             <Button size="sm" variant="outline" onClick={load} className="mt-3 gap-2">
-              <RefreshCw className="h-4 w-4" /> إعادة المحاولة
+              <RefreshCw className="h-4 w-4" /> {t('إعادة المحاولة')}
             </Button>
           </div>
         )}
         {!loading && filtered.length === 0 && (
           <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-12 text-center text-gray-400">
             <CheckCircle2 className="mx-auto h-10 w-10 mb-3 opacity-30" />
-            <p className="font-medium">لا توجد طلبات في هذه القائمة</p>
+            <p className="font-medium">{t('لا توجد طلبات في هذه القائمة')}</p>
           </div>
         )}
         {!loading && filtered.map(provider => {
@@ -481,7 +487,7 @@ function ApprovalsSection({ headers, onMessage }) {
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-base font-bold text-gray-900">{provider.legal_name}</h3>
                       <Badge status={provider.status} />
-                      <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{meta.label}</span>
+                      <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{t(meta.label)}</span>
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
                       <span>📋 {provider.license_number}</span>
@@ -491,12 +497,12 @@ function ApprovalsSection({ headers, onMessage }) {
                     </div>
                     {provider.review_note && (
                       <p className="mt-2 text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2">
-                        <span className="font-medium">ملاحظة الاعتماد:</span> {provider.review_note}
+                        <span className="font-medium">{t('ملاحظة الاعتماد:')}</span> {provider.review_note}
                       </p>
                     )}
                     {provider.reviewed_at && (
                       <p className="mt-1 text-xs text-gray-400">
-                        تمت المراجعة: {new Date(provider.reviewed_at).toLocaleDateString('ar-EG')}
+                        {t('تمت المراجعة: {date}', { date: new Date(provider.reviewed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') })}
                       </p>
                     )}
                   </div>
@@ -507,21 +513,21 @@ function ApprovalsSection({ headers, onMessage }) {
                   <div className="flex flex-col gap-2 shrink-0 md:w-64">
                     <textarea
                       rows={2}
-                      placeholder="ملاحظة للجهة (اختياري)..."
+                      placeholder={t('ملاحظة للجهة (اختياري)...')}
                       value={reviewNote[provider.id] || ''}
                       onChange={e => setReviewNote(prev => ({...prev, [provider.id]: e.target.value}))}
                       className="w-full rounded-lg border border-gray-200 p-2 text-sm resize-none outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                     />
                     <div className="flex gap-2">
                       <Button className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" size="sm" onClick={() => review(provider.id, 'approved')}>
-                        <CheckCircle2 className="ml-1 h-4 w-4" /> اعتماد
+                        <CheckCircle2 className="ml-1 h-4 w-4" /> {t('اعتماد')}
                       </Button>
                       <Button className="flex-1" variant="outline" size="sm" onClick={() => review(provider.id, 'rejected')}>
-                        <XCircle className="ml-1 h-4 w-4 text-red-500" /> رفض
+                        <XCircle className="ml-1 h-4 w-4 text-red-500" /> {t('رفض')}
                       </Button>
                     </div>
                     <Button variant="outline" size="sm" onClick={() => review(provider.id, 'more_information')}>
-                      طلب استكمال المعلومات
+                      {t('طلب استكمال المعلومات')}
                     </Button>
                   </div>
                 )}
@@ -545,20 +551,20 @@ function ApprovalsSection({ headers, onMessage }) {
               <div className="space-y-2">
                 <textarea
                   rows={2}
-                  placeholder="ملاحظة للجهة (اختياري)..."
+                  placeholder={t('ملاحظة للجهة (اختياري)...')}
                   value={reviewNote[detailProvider.id] || ''}
                   onChange={e => setReviewNote(prev => ({ ...prev, [detailProvider.id]: e.target.value }))}
                   className="w-full rounded-lg border border-gray-200 p-2 text-sm resize-none outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                 />
                 <div className="flex gap-2">
                   <Button className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" size="sm" onClick={() => { review(detailProvider.id, 'approved'); setDetailProvider(null) }}>
-                    <CheckCircle2 className="ml-1 h-4 w-4" /> اعتماد
+                    <CheckCircle2 className="ml-1 h-4 w-4" /> {t('اعتماد')}
                   </Button>
                   <Button className="flex-1" variant="outline" size="sm" onClick={() => { review(detailProvider.id, 'rejected'); setDetailProvider(null) }}>
-                    <XCircle className="ml-1 h-4 w-4 text-red-500" /> رفض
+                    <XCircle className="ml-1 h-4 w-4 text-red-500" /> {t('رفض')}
                   </Button>
                   <Button variant="outline" size="sm" onClick={() => { review(detailProvider.id, 'more_information'); setDetailProvider(null) }}>
-                    استكمال المعلومات
+                    {t('استكمال المعلومات')}
                   </Button>
                 </div>
               </div>
@@ -567,18 +573,18 @@ function ApprovalsSection({ headers, onMessage }) {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge status={detailProvider.status} />
-                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{meta.label}</span>
+                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{t(meta.label)}</span>
               </div>
               <dl className="space-y-2 text-sm">
-                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">رقم الترخيص</dt><dd className="font-semibold text-gray-900">{detailProvider.license_number || '—'}</dd></div>
-                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المدينة</dt><dd className="font-semibold text-gray-900">{detailProvider.city || '—'}</dd></div>
-                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">البريد الإلكتروني</dt><dd className="font-semibold text-gray-900 break-all">{detailProvider.user?.email || '—'}</dd></div>
-                {detailProvider.phone && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الهاتف</dt><dd className="font-semibold text-gray-900" dir="ltr">{detailProvider.phone}</dd></div>}
-                {detailProvider.reviewed_at && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">تمت المراجعة</dt><dd className="font-semibold text-gray-900">{new Date(detailProvider.reviewed_at).toLocaleDateString('ar-EG')}</dd></div>}
+                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('رقم الترخيص')}</dt><dd className="font-semibold text-gray-900">{detailProvider.license_number || '—'}</dd></div>
+                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المدينة')}</dt><dd className="font-semibold text-gray-900">{detailProvider.city || '—'}</dd></div>
+                <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('البريد الإلكتروني')}</dt><dd className="font-semibold text-gray-900 break-all">{detailProvider.user?.email || '—'}</dd></div>
+                {detailProvider.phone && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الهاتف')}</dt><dd className="font-semibold text-gray-900" dir="ltr">{detailProvider.phone}</dd></div>}
+                {detailProvider.reviewed_at && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('تمت المراجعة')}</dt><dd className="font-semibold text-gray-900">{new Date(detailProvider.reviewed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG')}</dd></div>}
               </dl>
               {detailProvider.review_note && (
                 <p className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
-                  <span className="font-medium">ملاحظة الاعتماد:</span> {detailProvider.review_note}
+                  <span className="font-medium">{t('ملاحظة الاعتماد:')}</span> {detailProvider.review_note}
                 </p>
               )}
             </div>
@@ -591,6 +597,7 @@ function ApprovalsSection({ headers, onMessage }) {
 
 // ─── Users Section ────────────────────────────────────────────────────────────
 function UsersSection({ headers, onMessage }) {
+  const { t } = useLanguage()
   const [users, setUsers]     = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch]   = useState('')
@@ -623,7 +630,7 @@ function UsersSection({ headers, onMessage }) {
       body: JSON.stringify({ is_active: !user.is_active }),
     })
     if (res.ok) {
-      onMessage(user.is_active ? 'تم تعطيل الحساب' : 'تم تفعيل الحساب', 'success')
+      onMessage(user.is_active ? t('تم تعطيل الحساب') : t('تم تفعيل الحساب'), 'success')
       load()
     } else {
       const d = await res.json()
@@ -652,14 +659,14 @@ function UsersSection({ headers, onMessage }) {
               <button key={r}
                 onClick={() => setRole(r)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${roleFilter===r ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
-              >{r === 'all' ? 'الكل' : ROLE_LABELS_MAP[r]}</button>
+              >{t(r === 'all' ? 'الكل' : ROLE_LABELS_MAP[r])}</button>
             ))}
           </div>
           <div className="flex-1" />
           <div className="relative">
             <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="بحث بالبريد أو الاسم..."
+              placeholder={t('بحث بالبريد أو الاسم...')}
               className="rounded-lg border border-gray-200 py-1.5 pr-9 pl-3 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 w-52"
             />
           </div>
@@ -669,9 +676,9 @@ function UsersSection({ headers, onMessage }) {
       {/* Load error + retry */}
       {!loading && loadError && (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
-          <p className="text-sm font-medium text-red-700">{loadError}</p>
+          <p className="text-sm font-medium text-red-700">{t(loadError)}</p>
           <Button size="sm" variant="outline" onClick={load} className="mt-3 gap-2">
-            <RefreshCw className="h-4 w-4" /> إعادة المحاولة
+            <RefreshCw className="h-4 w-4" /> {t('إعادة المحاولة')}
           </Button>
         </div>
       )}
@@ -685,16 +692,16 @@ function UsersSection({ headers, onMessage }) {
             <table className="w-full text-sm text-right">
               <thead className="border-b border-gray-100 bg-gray-50">
                 <tr>
-                  <th className="px-5 py-3 font-semibold text-gray-600">المستخدم</th>
-                  <th className="px-5 py-3 font-semibold text-gray-600">الدور</th>
-                  <th className="px-5 py-3 font-semibold text-gray-600">الحالة</th>
-                  <th className="px-5 py-3 font-semibold text-gray-600">آخر دخول</th>
-                  <th className="px-5 py-3 font-semibold text-gray-600">إجراء</th>
+                  <th className="px-5 py-3 font-semibold text-gray-600">{t('المستخدم')}</th>
+                  <th className="px-5 py-3 font-semibold text-gray-600">{t('الدور')}</th>
+                  <th className="px-5 py-3 font-semibold text-gray-600">{t('الحالة')}</th>
+                  <th className="px-5 py-3 font-semibold text-gray-600">{t('آخر دخول')}</th>
+                  <th className="px-5 py-3 font-semibold text-gray-600">{t('إجراء')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {filtered.length === 0 && (
-                  <tr><td colSpan={5} className="py-12 text-center text-gray-400">لا توجد نتائج</td></tr>
+                  <tr><td colSpan={5} className="py-12 text-center text-gray-400">{t('لا توجد نتائج')}</td></tr>
                 )}
                 {filtered.map(u => (
                   <tr key={u.id} className="hover:bg-gray-50/50 transition-colors">
@@ -704,16 +711,16 @@ function UsersSection({ headers, onMessage }) {
                     </td>
                     <td className="px-5 py-3">
                       <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700">
-                        {ROLE_LABELS_MAP[u.user_type] || u.user_type}
+                        {t(ROLE_LABELS_MAP[u.user_type] || u.user_type)}
                       </span>
                     </td>
                     <td className="px-5 py-3">
                       <span className={`inline-flex items-center gap-1 text-xs font-semibold ${u.is_active ? 'text-emerald-600' : 'text-red-500'}`}>
-                        {u.is_active ? <><UserCheck className="h-3.5 w-3.5" />نشط</> : <><UserX className="h-3.5 w-3.5" />معطل</>}
+                        {u.is_active ? <><UserCheck className="h-3.5 w-3.5" />{t('نشط')}</> : <><UserX className="h-3.5 w-3.5" />{t('معطل')}</>}
                       </span>
                     </td>
                     <td className="px-5 py-3 text-xs text-gray-500">
-                      {u.last_login ? new Date(u.last_login).toLocaleDateString('ar-EG') : '—'}
+                      {u.last_login ? new Date(u.last_login).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : '—'}
                     </td>
                     <td className="px-5 py-3">
                       <Button
@@ -722,7 +729,7 @@ function UsersSection({ headers, onMessage }) {
                         onClick={() => toggle(u)}
                         className={u.is_active ? 'text-red-600 hover:bg-red-50 border-red-200' : 'text-emerald-600 hover:bg-emerald-50 border-emerald-200'}
                       >
-                        {u.is_active ? 'تعطيل' : 'تفعيل'}
+                        {t(u.is_active ? 'تعطيل' : 'تفعيل')}
                       </Button>
                     </td>
                   </tr>
@@ -732,7 +739,7 @@ function UsersSection({ headers, onMessage }) {
           </div>
         )}
         <div className="border-t border-gray-100 px-5 py-3 text-xs text-gray-400">
-          {filtered.length} مستخدم من أصل {users.length}
+          {t('{shown} مستخدم من أصل {total}', { shown: filtered.length, total: users.length })}
         </div>
       </div>
     </div>
@@ -741,6 +748,7 @@ function UsersSection({ headers, onMessage }) {
 
 // ─── Audit Log Section ────────────────────────────────────────────────────────
 function AuditSection({ headers }) {
+  const { t } = useLanguage()
   const [logs, setLogs]       = useState([])
   const [loading, setLoading] = useState(true)
   const [detailLog, setDetailLog] = useState(null)
@@ -768,15 +776,15 @@ function AuditSection({ headers }) {
   return (
     <div className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
       <div className="border-b border-gray-100 px-6 py-4">
-        <h2 className="text-base font-bold text-gray-900">سجل نشاط الإدارة</h2>
-        <p className="text-sm text-gray-500">جميع الإجراءات الإدارية مسجلة ومؤرشفة</p>
+        <h2 className="text-base font-bold text-gray-900">{t('سجل نشاط الإدارة')}</h2>
+        <p className="text-sm text-gray-500">{t('جميع الإجراءات الإدارية مسجلة ومؤرشفة')}</p>
       </div>
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-blue-600" /></div>
       ) : logs.length === 0 ? (
         <div className="py-16 text-center text-gray-400">
           <FileText className="mx-auto h-10 w-10 mb-3 opacity-30" />
-          <p>لا يوجد سجل نشاط بعد</p>
+          <p>{t('لا يوجد سجل نشاط بعد')}</p>
         </div>
       ) : (
         <div className="divide-y divide-gray-50">
@@ -791,33 +799,33 @@ function AuditSection({ headers }) {
             >
               <span className="text-xl shrink-0 mt-0.5">{ACTION_ICON[log.action] || '📌'}</span>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-gray-900">{log.description}</p>
+                <p className="text-sm font-medium text-gray-900">{t(log.description)}</p>
                 <p className="mt-0.5 text-xs text-gray-500">{log.user_email} · {log.action}</p>
               </div>
               <time className="text-xs text-gray-400 shrink-0">
-                {log.created_at ? new Date(log.created_at).toLocaleString('ar-EG') : '—'}
+                {log.created_at ? new Date(log.created_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : '—'}
               </time>
             </div>
           ))}
         </div>
       )}
       {detailLog && (
-        <FloatingWindow title="تفاصيل الإجراء" icon={FileText} onClose={() => setDetailLog(null)}>
+        <FloatingWindow title={t('تفاصيل الإجراء')} icon={FileText} onClose={() => setDetailLog(null)}>
           <div className="space-y-3">
-            <p className="text-sm font-medium text-gray-900">{detailLog.description}</p>
+            <p className="text-sm font-medium text-gray-900">{t(detailLog.description)}</p>
             <dl className="space-y-2 text-sm">
-              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الإجراء</dt><dd className="font-semibold text-gray-900">{detailLog.action}</dd></div>
-              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المستخدم</dt><dd className="font-semibold text-gray-900 break-all">{detailLog.user_email || '—'}</dd></div>
-              {detailLog.resource && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">المورد</dt><dd className="font-semibold text-gray-900">{detailLog.resource}{detailLog.resource_id ? ` #${detailLog.resource_id}` : ''}</dd></div>}
-              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">الوقت</dt><dd className="font-semibold text-gray-900">{detailLog.created_at ? new Date(detailLog.created_at).toLocaleString('ar-EG') : '—'}</dd></div>
-              {detailLog.ip_address && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">عنوان IP</dt><dd className="font-semibold text-gray-900" dir="ltr">{detailLog.ip_address}</dd></div>}
-              {typeof detailLog.success === 'boolean' && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">النتيجة</dt><dd className={`font-semibold ${detailLog.success ? 'text-emerald-600' : 'text-red-600'}`}>{detailLog.success ? 'ناجح' : 'فاشل'}</dd></div>}
-              {detailLog.error_message && <div className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{detailLog.error_message}</div>}
+              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الإجراء')}</dt><dd className="font-semibold text-gray-900">{detailLog.action}</dd></div>
+              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المستخدم')}</dt><dd className="font-semibold text-gray-900 break-all">{detailLog.user_email || '—'}</dd></div>
+              {detailLog.resource && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المورد')}</dt><dd className="font-semibold text-gray-900">{detailLog.resource}{detailLog.resource_id ? ` #${detailLog.resource_id}` : ''}</dd></div>}
+              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الوقت')}</dt><dd className="font-semibold text-gray-900">{detailLog.created_at ? new Date(detailLog.created_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : '—'}</dd></div>
+              {detailLog.ip_address && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('عنوان IP')}</dt><dd className="font-semibold text-gray-900" dir="ltr">{detailLog.ip_address}</dd></div>}
+              {typeof detailLog.success === 'boolean' && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('النتيجة')}</dt><dd className={`font-semibold ${detailLog.success ? 'text-emerald-600' : 'text-red-600'}`}>{t(detailLog.success ? 'ناجح' : 'فاشل')}</dd></div>}
+              {detailLog.error_message && <div className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{t(detailLog.error_message)}</div>}
             </dl>
             {(detailLog.old_values || detailLog.new_values) && (
               <div className="space-y-2">
-                {detailLog.old_values && <div><p className="mb-1 text-xs font-semibold text-gray-500">القيم السابقة</p><pre className="max-h-32 overflow-auto rounded-xl bg-gray-50 p-3 text-xs text-gray-700" dir="ltr">{JSON.stringify(detailLog.old_values, null, 2)}</pre></div>}
-                {detailLog.new_values && <div><p className="mb-1 text-xs font-semibold text-gray-500">القيم الجديدة</p><pre className="max-h-32 overflow-auto rounded-xl bg-gray-50 p-3 text-xs text-gray-700" dir="ltr">{JSON.stringify(detailLog.new_values, null, 2)}</pre></div>}
+                {detailLog.old_values && <div><p className="mb-1 text-xs font-semibold text-gray-500">{t('القيم السابقة')}</p><pre className="max-h-32 overflow-auto rounded-xl bg-gray-50 p-3 text-xs text-gray-700" dir="ltr">{JSON.stringify(detailLog.old_values, null, 2)}</pre></div>}
+                {detailLog.new_values && <div><p className="mb-1 text-xs font-semibold text-gray-500">{t('القيم الجديدة')}</p><pre className="max-h-32 overflow-auto rounded-xl bg-gray-50 p-3 text-xs text-gray-700" dir="ltr">{JSON.stringify(detailLog.new_values, null, 2)}</pre></div>}
               </div>
             )}
           </div>
@@ -840,6 +848,7 @@ function Skeleton() {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function AdminDashboardPage() {
+  const { t } = useLanguage()
   const { user, token, isAdmin, logout } = useAuth()
   const [section, setSection]   = useState('overview')
   const [stats, setStats]       = useState(null)
@@ -877,7 +886,7 @@ export default function AdminDashboardPage() {
     : user?.email
 
   return (
-    <div className="min-h-screen bg-gray-50 flex" dir="rtl">
+    <div className="min-h-screen bg-gray-50 flex">
       {/* ── Sidebar ── */}
       <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-64 shrink-0 flex-col self-start border-l border-gray-200 bg-white md:flex">
         {/* Logo */}
@@ -886,17 +895,17 @@ export default function AdminDashboardPage() {
             <ShieldCheck className="h-5 w-5 text-white" />
           </div>
           <div>
-            <p className="text-sm font-bold text-gray-900">لوحة الإدارة</p>
-            <p className="text-xs text-gray-500">صحتك في أمان</p>
+            <p className="text-sm font-bold text-gray-900">{t('لوحة الإدارة')}</p>
+            <p className="text-xs text-gray-500">{t('صحتك في أمان')}</p>
           </div>
         </div>
 
         {/* Admin info */}
         <div className="border-b border-gray-100 px-5 py-4">
-          <p className="text-xs text-gray-400 mb-1">مرحباً،</p>
+          <p className="text-xs text-gray-400 mb-1">{t('مرحباً،')}</p>
           <p className="text-sm font-semibold text-gray-900 truncate">{adminName}</p>
           <span className="mt-1 inline-block rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
-            {user?.user_type === 'super_admin' ? 'مدير عام' : 'مدير'}
+            {t(user?.user_type === 'super_admin' ? 'مدير عام' : 'مدير')}
           </span>
         </div>
 
@@ -911,7 +920,7 @@ export default function AdminDashboardPage() {
                   : 'text-gray-600 hover:bg-gray-100'}`}
             >
               <item.icon className="h-4 w-4 shrink-0" />
-              {item.label}
+              {t(item.label)}
               {item.id === 'approvals' && stats?.pending_approvals > 0 && (
                 <span className={`mr-auto rounded-full px-1.5 py-0.5 text-xs font-bold ${section===item.id ? 'bg-white text-blue-700' : 'bg-amber-100 text-amber-700'}`}>
                   {stats.pending_approvals}
@@ -924,10 +933,10 @@ export default function AdminDashboardPage() {
         {/* Bottom actions */}
         <div className="border-t border-gray-100 p-3 space-y-1">
           <button onClick={loadStats} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-gray-500 hover:bg-gray-100 transition-colors">
-            <RefreshCw className="h-4 w-4" /> تحديث البيانات
+            <RefreshCw className="h-4 w-4" /> {t('تحديث البيانات')}
           </button>
           <button onClick={logout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-red-500 hover:bg-red-50 transition-colors">
-            <LogOut className="h-4 w-4" /> تسجيل الخروج
+            <LogOut className="h-4 w-4" /> {t('تسجيل الخروج')}
           </button>
         </div>
       </aside>
@@ -940,7 +949,7 @@ export default function AdminDashboardPage() {
               ${section === item.id ? 'text-blue-600' : 'text-gray-500'}`}
           >
             <item.icon className="h-5 w-5" />
-            {item.label}
+            {t(item.label)}
           </button>
         ))}
       </div>
@@ -952,20 +961,20 @@ export default function AdminDashboardPage() {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-xl font-bold text-gray-900">
-                {NAV.find(n => n.id === section)?.label}
+                {t(NAV.find(n => n.id === section)?.label)}
               </h1>
               <p className="text-sm text-gray-500">
-                {section === 'overview'  && 'نظرة عامة على حالة المنصة'}
-                {section === 'approvals' && 'مراجعة واعتماد الجهات الطبية'}
-                {section === 'users'     && 'إدارة حسابات المستخدمين'}
-                {section === 'doctors'   && 'سعر الكشف وأيام التوفر لأطباء الدليل'}
-                {section === 'audit'     && 'سجل الإجراءات الإدارية'}
-                {section === 'settings'  && 'إعدادات الموقع والتحكم في المنصة'}
+                {section === 'overview'  && t('نظرة عامة على حالة المنصة')}
+                {section === 'approvals' && t('مراجعة واعتماد الجهات الطبية')}
+                {section === 'users'     && t('إدارة حسابات المستخدمين')}
+                {section === 'doctors'   && t('سعر الكشف وأيام التوفر لأطباء الدليل')}
+                {section === 'audit'     && t('سجل الإجراءات الإدارية')}
+                {section === 'settings'  && t('إعدادات الموقع والتحكم في المنصة')}
               </p>
             </div>
             {section === 'overview' && (
               <Button size="sm" variant="outline" onClick={loadStats} className="hidden md:flex gap-2">
-                <RefreshCw className="h-4 w-4" /> تحديث
+                <RefreshCw className="h-4 w-4" /> {t('تحديث')}
               </Button>
             )}
           </div>

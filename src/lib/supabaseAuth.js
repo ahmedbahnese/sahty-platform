@@ -10,6 +10,8 @@
 //   VITE_SUPABASE_URL       مثال: https://chxftftteydrkdosyyyv.supabase.co
 //   VITE_SUPABASE_ANON_KEY  المفتاح العلني (anon / publishable)
 
+import { translateText } from '../contexts/LanguageContext'
+
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '')
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
 
@@ -60,7 +62,7 @@ export async function signInWithSupabaseEmail(email, password) {
   if (!ok || !data.access_token) {
     return {
       success: false,
-      message: 'بيانات الدخول غير صحيحة، أو لم تؤكّد بريدك الإلكتروني بعد',
+      message: translateText('بيانات الدخول غير صحيحة، أو لم تؤكّد بريدك الإلكتروني بعد'),
     }
   }
   return { success: true, accessToken: data.access_token }
@@ -82,12 +84,12 @@ export async function signUpWithSupabaseEmail(email, password, fullName) {
   if (!ok) {
     const raw = `${data.msg || data.message || data.error_description || ''}`.toLowerCase()
     if (raw.includes('already') || raw.includes('registered') || raw.includes('exists')) {
-      return { success: false, message: 'هذا البريد مسجّل بالفعل، سجّل الدخول بدلًا من إنشاء حساب' }
+      return { success: false, message: translateText('هذا البريد مسجّل بالفعل، سجّل الدخول بدلًا من إنشاء حساب') }
     }
     if (raw.includes('password')) {
-      return { success: false, message: 'كلمة المرور ضعيفة، اختر كلمة مرور أطول' }
+      return { success: false, message: translateText('كلمة المرور ضعيفة، اختر كلمة مرور أطول') }
     }
-    return { success: false, message: 'تعذر إنشاء الحساب، تحقق من البريد وحاول مرة أخرى' }
+    return { success: false, message: translateText('تعذر إنشاء الحساب، تحقق من البريد وحاول مرة أخرى') }
   }
   // إن كان تأكيد البريد معطّلًا في Supabase تأتي جلسة فورًا
   if (data.access_token) {
@@ -124,11 +126,11 @@ export async function updateSupabasePassword(accessToken, password) {
   const data = await response.json().catch(() => ({}))
   const raw = `${data.msg || data.message || data.error_description || ''}`.toLowerCase()
   if (raw.includes('password')) {
-    return { success: false, message: 'كلمة المرور ضعيفة، اختر كلمة مرور أطول' }
+    return { success: false, message: translateText('كلمة المرور ضعيفة، اختر كلمة مرور أطول') }
   }
   return {
     success: false,
-    message: 'تعذر تعيين كلمة المرور، قد يكون رابط الاسترجاع منتهيًا. اطلب رابطًا جديدًا',
+    message: translateText('تعذر تعيين كلمة المرور، قد يكون رابط الاسترجاع منتهيًا. اطلب رابطًا جديدًا'),
   }
 }
 

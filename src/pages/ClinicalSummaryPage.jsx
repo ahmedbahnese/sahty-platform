@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -33,14 +34,14 @@ function calcAge(dob) {
 function fmtDate(iso) {
   if (!iso) return '—'
   try {
-    return new Date(iso).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric', calendar: 'gregory' })
+    return new Date(iso).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { year: 'numeric', month: 'long', day: 'numeric', calendar: 'gregory' })
   } catch { return iso }
 }
 
 function fmtDateTime(iso) {
   if (!iso) return '—'
   try {
-    return new Date(iso).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', calendar: 'gregory' })
+    return new Date(iso).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', calendar: 'gregory' })
   } catch { return iso }
 }
 
@@ -85,6 +86,7 @@ const SECTIONS = [
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function SectionCard({ id, icon: Icon, title, count, children, className = '' }) {
+  const { t } = useLanguage()
   return (
     <section id={id} className={`scroll-mt-20 ${className}`}>
       <Card className="shadow-sm border-0 ring-1 ring-gray-200">
@@ -93,7 +95,7 @@ function SectionCard({ id, icon: Icon, title, count, children, className = '' })
             <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center flex-shrink-0">
               <Icon size={16} className="text-white" />
             </div>
-            <span>{title}</span>
+            <span>{t(title)}</span>
             {count !== undefined && (
               <Badge variant="secondary" className="mr-auto text-xs">{count}</Badge>
             )}
@@ -119,10 +121,11 @@ function InfoGrid({ items }) {
 }
 
 function EmptyState({ message }) {
+  const { t } = useLanguage()
   return (
     <div className="text-center py-8 text-gray-400">
       <ClipboardList size={32} className="mx-auto mb-2 opacity-40" />
-      <p className="text-sm">{message}</p>
+      <p className="text-sm">{t(message)}</p>
     </div>
   )
 }
@@ -130,6 +133,7 @@ function EmptyState({ message }) {
 // ── Encounter Modal ───────────────────────────────────────────────────────────
 
 function EncounterModal({ appointmentId, token, open, onClose }) {
+  const { t } = useLanguage()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -149,11 +153,11 @@ function EncounterModal({ appointmentId, token, open, onClose }) {
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader className="border-b pb-3">
           <DialogTitle className="flex items-center gap-2 text-base">
             <Stethoscope size={18} className="text-blue-600" />
-            تفاصيل الزيارة الطبية
+            {t('تفاصيل الزيارة الطبية')}
           </DialogTitle>
         </DialogHeader>
 
@@ -168,15 +172,15 @@ function EncounterModal({ appointmentId, token, open, onClose }) {
             {/* Doctor + Date */}
             <div className="grid grid-cols-2 gap-4 p-4 bg-blue-50 rounded-xl">
               <div>
-                <p className="text-xs text-gray-500">الطبيب</p>
+                <p className="text-xs text-gray-500">{t('الطبيب')}</p>
                 <p className="font-semibold text-gray-800">{doc?.name || '—'}</p>
                 <p className="text-sm text-gray-500">{doc?.specialization || ''}</p>
                 {doc?.sub_specialization && <p className="text-xs text-gray-400">{doc.sub_specialization}</p>}
               </div>
               <div>
-                <p className="text-xs text-gray-500">تاريخ الزيارة</p>
+                <p className="text-xs text-gray-500">{t('تاريخ الزيارة')}</p>
                 <p className="font-semibold text-gray-800">{fmtDateTime(data.appointment_date)}</p>
-                <p className="text-sm text-gray-500">{APPT_TYPE[data.appointment_type] || data.appointment_type}</p>
+                <p className="text-sm text-gray-500">{t(APPT_TYPE[data.appointment_type] || data.appointment_type)}</p>
                 {doc?.clinic_name && <p className="text-xs text-gray-400">{doc.clinic_name}</p>}
               </div>
             </div>
@@ -250,16 +254,16 @@ function EncounterModal({ appointmentId, token, open, onClose }) {
             {doc && (
               <div className="border-t pt-4 flex items-start justify-between">
                 <div>
-                  <p className="text-xs text-gray-500">التوقيع الإلكتروني</p>
+                  <p className="text-xs text-gray-500">{t('التوقيع الإلكتروني')}</p>
                   <p className="font-semibold text-gray-800 mt-1">{doc.name}</p>
                   <p className="text-xs text-gray-500">{doc.specialization}</p>
                   {doc.license_number && (
-                    <p className="text-xs text-gray-400">رقم الترخيص: {doc.license_number}</p>
+                    <p className="text-xs text-gray-400">{t('رقم الترخيص: {number}', { number: doc.license_number })}</p>
                   )}
                 </div>
                 <div className="text-left text-xs text-gray-400">
                   <Shield size={14} className="inline ml-1" />
-                  موثّق إلكترونياً
+                  {t('موثّق إلكترونياً')}
                 </div>
               </div>
             )}
@@ -271,11 +275,12 @@ function EncounterModal({ appointmentId, token, open, onClose }) {
 }
 
 function EncounterSection({ title, icon, children }) {
+  const { t } = useLanguage()
   return (
     <div className="border border-gray-100 rounded-lg overflow-hidden">
       <div className="bg-gray-50 px-4 py-2 flex items-center gap-2 text-gray-700 text-sm font-medium">
         {icon}
-        {title}
+        {t(title)}
       </div>
       <div className="p-4">{children}</div>
     </div>
@@ -284,12 +289,12 @@ function EncounterSection({ title, icon, children }) {
 
 // ── Print Styles ──────────────────────────────────────────────────────────────
 
-const printStyles = `
+const printStyles = (t) => `
 @page {
   size: A4;
   margin: 18mm 15mm 20mm 15mm;
   @bottom-center {
-    content: "صفحة " counter(page) " من " counter(pages);
+    content: "${t('صفحة')} " counter(page) " ${t('من')} " counter(pages);
     font-size: 10px;
     color: #666;
     font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
@@ -313,6 +318,7 @@ const printStyles = `
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function ClinicalSummaryPage() {
+  const { t } = useLanguage()
   const { token } = useAuth()
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -343,10 +349,10 @@ export default function ClinicalSummaryPage() {
   // ── Loading ──
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen" dir="rtl">
+      <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
           <Loader2 className="animate-spin text-blue-600 mx-auto mb-3" size={40} />
-          <p className="text-gray-500">جاري تحميل التقرير الطبي الشامل...</p>
+          <p className="text-gray-500">{t('جاري تحميل التقرير الطبي الشامل...')}</p>
         </div>
       </div>
     )
@@ -355,10 +361,10 @@ export default function ClinicalSummaryPage() {
   // ── Error ──
   if (error) {
     return (
-      <div className="flex items-center justify-center min-h-screen" dir="rtl">
+      <div className="flex items-center justify-center min-h-screen">
         <div className="text-center text-red-500">
           <XCircle size={40} className="mx-auto mb-3" />
-          <p>{error}</p>
+          <p>{t(error)}</p>
         </div>
       </div>
     )
@@ -372,8 +378,8 @@ export default function ClinicalSummaryPage() {
   const age = patient.age ?? calcAge(patient.date_of_birth)
 
   return (
-    <div className="min-h-screen bg-gray-50" dir="rtl">
-      <style>{printStyles}</style>
+    <div className="min-h-screen bg-gray-50">
+      <style>{printStyles(t)}</style>
 
       {/* ── Sticky header ── */}
       <div className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm no-print">
@@ -383,13 +389,13 @@ export default function ClinicalSummaryPage() {
               <ClipboardList size={18} className="text-white" />
             </div>
             <div>
-              <h1 className="text-base font-bold text-gray-900">التقرير الطبي الشامل</h1>
+              <h1 className="text-base font-bold text-gray-900">{t('التقرير الطبي الشامل')}</h1>
               <p className="text-xs text-gray-500">Comprehensive Medical Report</p>
             </div>
           </div>
           <Button onClick={handlePrint} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-sm">
             <Printer size={15} />
-            طباعة التقرير
+            {t('طباعة التقرير')}
           </Button>
         </div>
       </div>
@@ -399,7 +405,7 @@ export default function ClinicalSummaryPage() {
         {/* ── Sidebar nav ── */}
         <aside className="no-print hidden lg:block w-52 flex-shrink-0">
           <div className="sticky top-24 space-y-1">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide px-2 mb-3">الأقسام</p>
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide px-2 mb-3">{t('الأقسام')}</p>
             {SECTIONS.map(({ id, label, icon: Icon }) => (
               <a
                 key={id}
@@ -407,7 +413,7 @@ export default function ClinicalSummaryPage() {
                 className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-blue-50 hover:text-blue-700 transition-colors"
               >
                 <Icon size={14} />
-                {label}
+                {t(label)}
               </a>
             ))}
           </div>
@@ -427,20 +433,20 @@ export default function ClinicalSummaryPage() {
                   {patient.first_name} {patient.last_name}
                 </h2>
                 <p className="text-gray-500 text-sm">
-                  {GENDER[patient.gender] || patient.gender}
-                  {age ? ` · ${age} سنة` : ''}
+                  {t(GENDER[patient.gender] || patient.gender)}
+                  {age ? t(' · {age} سنة', { age }) : ''}
                 </p>
               </div>
             </div>
             <InfoGrid items={[
-              { label: 'رقم الملف (MRN)', value: patient.national_id },
-              { label: 'تاريخ الميلاد', value: fmtDate(patient.date_of_birth) },
-              { label: 'العمر', value: age ? `${age} سنة` : null },
-              { label: 'الجنس', value: GENDER[patient.gender] || patient.gender },
-              { label: 'فصيلة الدم', value: patient.blood_type },
-              { label: 'رقم الجوال', value: patient.phone },
-              { label: 'البريد الإلكتروني', value: patient.email },
-              { label: 'التأمين الصحي', value: patient.insurance_provider },
+              { label: t('رقم الملف (MRN)'), value: patient.national_id },
+              { label: t('تاريخ الميلاد'), value: fmtDate(patient.date_of_birth) },
+              { label: t('العمر'), value: age ? t('{age} سنة', { age }) : null },
+              { label: t('الجنس'), value: t(GENDER[patient.gender] || patient.gender) },
+              { label: t('فصيلة الدم'), value: patient.blood_type },
+              { label: t('رقم الجوال'), value: patient.phone },
+              { label: t('البريد الإلكتروني'), value: patient.email },
+              { label: t('التأمين الصحي'), value: patient.insurance_provider },
             ]} />
           </SectionCard>
 
@@ -453,11 +459,11 @@ export default function ClinicalSummaryPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 text-gray-500 text-xs">
-                      <th className="text-right py-2 font-medium">المرض</th>
-                      <th className="text-right py-2 font-medium">تاريخ التشخيص</th>
-                      <th className="text-right py-2 font-medium">الحالة</th>
-                      <th className="text-right py-2 font-medium">الطبيب المعالج</th>
-                      <th className="text-right py-2 font-medium">ملاحظات</th>
+                      <th className="text-right py-2 font-medium">{t('المرض')}</th>
+                      <th className="text-right py-2 font-medium">{t('تاريخ التشخيص')}</th>
+                      <th className="text-right py-2 font-medium">{t('الحالة')}</th>
+                      <th className="text-right py-2 font-medium">{t('الطبيب المعالج')}</th>
+                      <th className="text-right py-2 font-medium">{t('ملاحظات')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50">
@@ -470,7 +476,7 @@ export default function ClinicalSummaryPage() {
                         <td className="py-3 text-gray-600">{fmtDate(d.diagnosis_date)}</td>
                         <td className="py-3">
                           <Badge className={`text-xs ${DISEASE_STATUS_COLOR[d.status] || 'bg-gray-100 text-gray-600'}`}>
-                            {DISEASE_STATUS[d.status] || d.status}
+                            {t(DISEASE_STATUS[d.status] || d.status)}
                           </Badge>
                         </td>
                         <td className="py-3 text-gray-600">{d.treating_doctor || '—'}</td>
@@ -501,27 +507,27 @@ export default function ClinicalSummaryPage() {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
                       {s.hospital && (
                         <div>
-                          <p className="text-xs text-gray-400">المستشفى</p>
+                          <p className="text-xs text-gray-400">{t('المستشفى')}</p>
                           <p className="text-gray-700">{s.hospital}</p>
                         </div>
                       )}
                       {s.surgeon && (
                         <div>
-                          <p className="text-xs text-gray-400">الجراح</p>
+                          <p className="text-xs text-gray-400">{t('الجراح')}</p>
                           <p className="text-gray-700">{s.surgeon}</p>
                         </div>
                       )}
                       {s.outcome && (
                         <div>
-                          <p className="text-xs text-gray-400">النتيجة</p>
+                          <p className="text-xs text-gray-400">{t('النتيجة')}</p>
                           <p className="text-gray-700">{s.outcome}</p>
                         </div>
                       )}
                     </div>
                     {(s.post_op_notes || s.complications) && (
                       <div className="mt-3 pt-3 border-t border-gray-100 text-sm text-gray-600">
-                        {s.complications && <p><span className="font-medium">المضاعفات:</span> {s.complications}</p>}
-                        {s.post_op_notes && <p><span className="font-medium">ملاحظات ما بعد العملية:</span> {s.post_op_notes}</p>}
+                        {s.complications && <p><span className="font-medium">{t('المضاعفات:')}</span> {s.complications}</p>}
+                        {s.post_op_notes && <p><span className="font-medium">{t('ملاحظات ما بعد العملية:')}</span> {s.post_op_notes}</p>}
                       </div>
                     )}
                   </div>
@@ -542,11 +548,11 @@ export default function ClinicalSummaryPage() {
                       <span className="font-semibold text-gray-800">{a.allergen}</span>
                       {a.severity && (
                         <Badge className={`text-xs ${SEVERITY_COLOR[a.severity] || 'bg-gray-100 text-gray-600'}`}>
-                          {SEVERITY[a.severity] || a.severity}
+                          {t(SEVERITY[a.severity] || a.severity)}
                         </Badge>
                       )}
                     </div>
-                    {a.reaction && <p className="text-sm text-gray-600"><span className="font-medium">التفاعل:</span> {a.reaction}</p>}
+                    {a.reaction && <p className="text-sm text-gray-600"><span className="font-medium">{t('التفاعل:')}</span> {a.reaction}</p>}
                     {a.notes && <p className="text-xs text-gray-500 mt-1">{a.notes}</p>}
                   </div>
                 ))}
@@ -563,12 +569,12 @@ export default function ClinicalSummaryPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 text-gray-500 text-xs">
-                      <th className="text-right py-2 font-medium">الدواء</th>
-                      <th className="text-right py-2 font-medium">الجرعة</th>
-                      <th className="text-right py-2 font-medium">التكرار</th>
-                      <th className="text-right py-2 font-medium">تاريخ البداية</th>
-                      <th className="text-right py-2 font-medium">تاريخ النهاية</th>
-                      <th className="text-right py-2 font-medium">الطبيب الواصف</th>
+                      <th className="text-right py-2 font-medium">{t('الدواء')}</th>
+                      <th className="text-right py-2 font-medium">{t('الجرعة')}</th>
+                      <th className="text-right py-2 font-medium">{t('التكرار')}</th>
+                      <th className="text-right py-2 font-medium">{t('تاريخ البداية')}</th>
+                      <th className="text-right py-2 font-medium">{t('تاريخ النهاية')}</th>
+                      <th className="text-right py-2 font-medium">{t('الطبيب الواصف')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50">
@@ -600,12 +606,12 @@ export default function ClinicalSummaryPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 text-gray-500 text-xs">
-                      <th className="text-right py-2 font-medium">اسم التحليل</th>
-                      <th className="text-right py-2 font-medium">التاريخ</th>
-                      <th className="text-right py-2 font-medium">النتيجة</th>
-                      <th className="text-right py-2 font-medium">المرجع</th>
-                      <th className="text-right py-2 font-medium">الحالة</th>
-                      <th className="text-right py-2 font-medium">الطبيب الطالب</th>
+                      <th className="text-right py-2 font-medium">{t('اسم التحليل')}</th>
+                      <th className="text-right py-2 font-medium">{t('التاريخ')}</th>
+                      <th className="text-right py-2 font-medium">{t('النتيجة')}</th>
+                      <th className="text-right py-2 font-medium">{t('المرجع')}</th>
+                      <th className="text-right py-2 font-medium">{t('الحالة')}</th>
+                      <th className="text-right py-2 font-medium">{t('الطبيب الطالب')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50">
@@ -622,7 +628,7 @@ export default function ClinicalSummaryPage() {
                         <td className="py-3 text-gray-500">{l.reference_range || '—'}</td>
                         <td className="py-3">
                           <Badge className={`text-xs ${LAB_STATUS_COLOR[l.status] || 'bg-gray-100 text-gray-600'}`}>
-                            {LAB_STATUS[l.status] || l.status}
+                            {t(LAB_STATUS[l.status] || l.status)}
                           </Badge>
                         </td>
                         <td className="py-3 text-gray-600">{l.ordering_doctor || '—'}</td>
@@ -646,7 +652,7 @@ export default function ClinicalSummaryPage() {
                       <div>
                         <div className="flex items-center gap-2 mb-1">
                           <Badge variant="outline" className="text-xs">
-                            {SCAN_TYPE[r.scan_type] || r.scan_type}
+                            {t(SCAN_TYPE[r.scan_type] || r.scan_type)}
                           </Badge>
                           {r.body_part && (
                             <span className="text-sm text-gray-600">{r.body_part}</span>
@@ -659,32 +665,32 @@ export default function ClinicalSummaryPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                       {r.radiologist && (
                         <div>
-                          <p className="text-xs text-gray-400">الأخصائي</p>
+                          <p className="text-xs text-gray-400">{t('الأخصائي')}</p>
                           <p className="text-gray-700">{r.radiologist}</p>
                         </div>
                       )}
                       {r.ordering_doctor && (
                         <div>
-                          <p className="text-xs text-gray-400">الطبيب الطالب</p>
+                          <p className="text-xs text-gray-400">{t('الطبيب الطالب')}</p>
                           <p className="text-gray-700">{r.ordering_doctor}</p>
                         </div>
                       )}
                     </div>
                     {r.findings && (
                       <div className="mt-3 pt-3 border-t border-gray-100">
-                        <p className="text-xs text-gray-400 mb-1">النتائج</p>
+                        <p className="text-xs text-gray-400 mb-1">{t('النتائج')}</p>
                         <p className="text-sm text-gray-700 leading-relaxed">{r.findings}</p>
                       </div>
                     )}
                     {r.impression && (
                       <div className="mt-2">
-                        <p className="text-xs text-gray-400 mb-1">الانطباع</p>
+                        <p className="text-xs text-gray-400 mb-1">{t('الانطباع')}</p>
                         <p className="text-sm text-gray-700 leading-relaxed">{r.impression}</p>
                       </div>
                     )}
                     {r.recommendation && (
                       <div className="mt-2">
-                        <p className="text-xs text-gray-400 mb-1">التوصية</p>
+                        <p className="text-xs text-gray-400 mb-1">{t('التوصية')}</p>
                         <p className="text-sm text-gray-700">{r.recommendation}</p>
                       </div>
                     )}
@@ -692,7 +698,7 @@ export default function ClinicalSummaryPage() {
                       <div className="mt-3">
                         <img
                           src={r.attachment_data}
-                          alt="صورة الأشعة"
+                          alt={t('صورة الأشعة')}
                           className="max-h-48 rounded-lg object-contain border border-gray-200"
                         />
                       </div>
@@ -722,12 +728,12 @@ export default function ClinicalSummaryPage() {
                         </div>
                         <div>
                           <p className="font-semibold text-gray-800 group-hover:text-blue-700">
-                            {v.doctor?.name || 'طبيب'}
+                            {v.doctor?.name || t('طبيب')}
                           </p>
                           <p className="text-sm text-gray-500">{v.doctor?.specialization || ''}</p>
                           <div className="flex items-center gap-2 mt-1">
                             <Badge variant="outline" className="text-xs">
-                              {APPT_TYPE[v.appointment_type] || v.appointment_type}
+                              {t(APPT_TYPE[v.appointment_type] || v.appointment_type)}
                             </Badge>
                             {v.reason && (
                               <span className="text-xs text-gray-400 truncate max-w-xs">{v.reason}</span>
@@ -753,18 +759,18 @@ export default function ClinicalSummaryPage() {
           <div className="hidden print:block border-t-2 border-gray-300 pt-4 mt-8">
             <div className="flex items-start justify-between gap-4">
               <div className="text-xs text-gray-500">
-                <p className="font-semibold text-gray-700 mb-1">التقرير الطبي الشامل — منصة صحتي</p>
-                <p>تاريخ الطباعة: {new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
-                <p className="mt-1 text-gray-400">هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية</p>
+                <p className="font-semibold text-gray-700 mb-1">{t('التقرير الطبي الشامل — منصة صحتي')}</p>
+                <p>{t('تاريخ الطباعة: {date}', { date: new Date().toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { year: 'numeric', month: 'long', day: 'numeric' }) })}</p>
+                <p className="mt-1 text-gray-400">{t('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية')}</p>
               </div>
               {/* QR code pointing to the clinical summary page */}
               <div className="flex flex-col items-center gap-1">
                 <img
                   src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(window.location.origin + '/clinical-summary')}&bgcolor=ffffff&color=0f2444&margin=4`}
-                  alt="QR التقرير الطبي"
+                  alt={t('QR التقرير الطبي')}
                   className="w-24 h-24 border border-gray-200 rounded"
                 />
-                <p className="text-xs text-gray-400">افتح التقرير الرقمي</p>
+                <p className="text-xs text-gray-400">{t('افتح التقرير الرقمي')}</p>
               </div>
             </div>
           </div>

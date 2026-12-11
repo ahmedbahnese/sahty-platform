@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { useLanguage } from '../contexts/LanguageContext'
 
 // بطاقة خدمة واحدة في لوحة المريض: أيقونة + عنوان + وصف قصير، نقرة واحدة
 // تفتح الصفحة الحقيقية للخدمة. بلا أسعار، بلا عدّادات حصة.
@@ -14,6 +15,7 @@ const TONES = {
 }
 
 export default function PatientHubCard({ label, desc, icon: Icon, color = 'blue', to }) {
+  const { t } = useLanguage()
   return (
     <Link
       to={to}
@@ -22,8 +24,8 @@ export default function PatientHubCard({ label, desc, icon: Icon, color = 'blue'
       <div className={`mb-3 flex h-11 w-11 items-center justify-center rounded-xl ${TONES[color] || TONES.blue} transition-transform group-hover:scale-110`}>
         <Icon className="h-5 w-5 text-white" />
       </div>
-      <h3 className="font-bold text-gray-900">{label}</h3>
-      {desc && <p className="mt-1 text-sm text-gray-500">{desc}</p>}
+      <h3 className="font-bold text-gray-900">{t(label)}</h3>
+      {desc && <p className="mt-1 text-sm text-gray-500">{t(desc)}</p>}
     </Link>
   )
 }

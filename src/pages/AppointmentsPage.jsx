@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -24,17 +25,20 @@ const TYPE_LABELS = {
 }
 
 function StatusBadge({ status }) {
+  const { t } = useLanguage()
   const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.scheduled
   const Icon = cfg.icon
   return (
     <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${cfg.color}`}>
       <Icon className="w-3 h-3" />
-      {cfg.label}
+      {t(cfg.label)}
     </span>
   )
 }
 
 function AppointmentCard({ appt, onAction, userType }) {
+  const { t, lang } = useLanguage()
+  const locale = lang === 'en' ? 'en-GB' : 'ar-EG'
   const [expanded, setExpanded] = useState(false)
   const dateObj = new Date(appt.appointment_date)
   const isUpcoming = dateObj > new Date() && ['scheduled', 'confirmed'].includes(appt.status)
@@ -49,26 +53,26 @@ function AppointmentCard({ appt, onAction, userType }) {
             </div>
             <div>
               {userType === 'patient' ? (
-                <p className="font-semibold text-gray-900">{appt.doctor?.name || 'طبيب'}</p>
+                <p className="font-semibold text-gray-900">{appt.doctor?.name || t('طبيب')}</p>
               ) : (
-                <p className="font-semibold text-gray-900">{appt.patient?.name || 'مريض'}</p>
+                <p className="font-semibold text-gray-900">{appt.patient?.name || t('مريض')}</p>
               )}
               {appt.for_member_name && (
                 <span className="inline-flex items-center gap-1 text-xs bg-purple-50 text-purple-700 border border-purple-100 px-2 py-0.5 rounded-full mt-0.5">
-                  👨‍👩‍👧 لصالح: {appt.for_member_name}
+                  👨‍👩‍👧 {t('لصالح: {name}', { name: appt.for_member_name })}
                 </span>
               )}
               <p className="text-sm text-gray-500">{appt.doctor?.specialization || ''}</p>
               <div className="flex flex-wrap items-center gap-3 mt-1.5 text-sm text-gray-600">
                 <span className="flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5" />
-                  {dateObj.toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                  {dateObj.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                 </span>
                 <span className="flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5" />
-                  {dateObj.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
+                  {dateObj.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                 </span>
-                <span className="bg-gray-100 px-2 py-0.5 rounded-md text-xs">{TYPE_LABELS[appt.appointment_type] || appt.appointment_type}</span>
+                <span className="bg-gray-100 px-2 py-0.5 rounded-md text-xs">{t(TYPE_LABELS[appt.appointment_type] || appt.appointment_type)}</span>
               </div>
             </div>
           </div>
@@ -82,10 +86,10 @@ function AppointmentCard({ appt, onAction, userType }) {
 
         {expanded && (
           <div className="mt-4 pt-4 border-t border-gray-50 space-y-3">
-            {appt.reason && <p className="text-sm text-gray-600"><span className="font-medium">السبب:</span> {appt.reason}</p>}
-            {appt.symptoms && <p className="text-sm text-gray-600"><span className="font-medium">الأعراض:</span> {appt.symptoms}</p>}
-            {appt.notes && <p className="text-sm text-gray-600"><span className="font-medium">ملاحظات:</span> {appt.notes}</p>}
-            {appt.fee && <p className="text-sm text-gray-600"><span className="font-medium">رسوم الكشف:</span> {appt.fee} ج.م</p>}
+            {appt.reason && <p className="text-sm text-gray-600"><span className="font-medium">{t('السبب:')}</span> {appt.reason}</p>}
+            {appt.symptoms && <p className="text-sm text-gray-600"><span className="font-medium">{t('الأعراض:')}</span> {appt.symptoms}</p>}
+            {appt.notes && <p className="text-sm text-gray-600"><span className="font-medium">{t('ملاحظات:')}</span> {appt.notes}</p>}
+            {appt.fee && <p className="text-sm text-gray-600"><span className="font-medium">{t('رسوم الكشف:')}</span> {appt.fee} {t('ج.م')}</p>}
             {appt.doctor?.clinic_name && <p className="text-sm text-gray-600 flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{appt.doctor.clinic_name}</p>}
           </div>
         )}
@@ -95,22 +99,22 @@ function AppointmentCard({ appt, onAction, userType }) {
           {userType === 'patient' && ['scheduled', 'confirmed'].includes(appt.status) && (
             <>
               <Button size="sm" variant="outline" className="text-amber-600 border-amber-200 hover:bg-amber-50"
-                onClick={() => onAction('reschedule', appt)}>تعديل الموعد</Button>
+                onClick={() => onAction('reschedule', appt)}>{t('تعديل الموعد')}</Button>
               <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50"
-                onClick={() => onAction('cancel', appt)}>إلغاء</Button>
+                onClick={() => onAction('cancel', appt)}>{t('إلغاء')}</Button>
             </>
           )}
           {userType === 'doctor' && appt.status === 'scheduled' && (
             <>
               <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white"
-                onClick={() => onAction('confirm', appt)}>تأكيد الموعد ✓</Button>
+                onClick={() => onAction('confirm', appt)}>{t('تأكيد الموعد ✓')}</Button>
               <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50"
-                onClick={() => onAction('cancel', appt)}>رفض</Button>
+                onClick={() => onAction('cancel', appt)}>{t('رفض')}</Button>
             </>
           )}
           {userType === 'doctor' && appt.status === 'confirmed' && (
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white"
-              onClick={() => onAction('complete', appt)}>تم الكشف ✓</Button>
+              onClick={() => onAction('complete', appt)}>{t('تم الكشف ✓')}</Button>
           )}
         </div>
       </div>
@@ -119,6 +123,7 @@ function AppointmentCard({ appt, onAction, userType }) {
 }
 
 function BookingModal({ onClose, onBooked, token }) {
+  const { t } = useLanguage()
   const [doctors, setDoctors] = useState([])
   const [familyMembers, setFamilyMembers] = useState([])
   const [form, setForm] = useState({
@@ -202,20 +207,20 @@ function BookingModal({ onClose, onBooked, token }) {
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <div className="p-6 border-b">
-          <h2 className="text-xl font-bold text-gray-900">حجز موعد جديد</h2>
+          <h2 className="text-xl font-bold text-gray-900">{t('حجز موعد جديد')}</h2>
         </div>
         <div className="p-6 space-y-4">
-          {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{error}</div>}
+          {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{t(error)}</div>}
 
           {/* Book for whom */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">الحجز لـ *</label>
+            <label className="block text-sm font-medium text-gray-700 mb-2">{t('الحجز لـ *')}</label>
             <div className="space-y-2">
               <label className={`flex items-center gap-3 border rounded-xl p-3 cursor-pointer transition-colors ${form.for_whom === 'self' ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:bg-gray-50'}`}>
                 <input type="radio" className="text-blue-600" checked={form.for_whom === 'self'} onChange={() => handleForWhom('self')} />
-                <span className="text-sm font-medium text-gray-700">🧑 أنا شخصياً</span>
+                <span className="text-sm font-medium text-gray-700">{t('🧑 أنا شخصياً')}</span>
               </label>
               {familyMembers.map(m => (
                 <label key={m.id} className={`flex items-center gap-3 border rounded-xl p-3 cursor-pointer transition-colors ${form.for_whom === String(m.id) ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:bg-gray-50'}`}>
@@ -227,61 +232,61 @@ function BookingModal({ onClose, onBooked, token }) {
               ))}
               <label className={`flex items-center gap-3 border rounded-xl p-3 cursor-pointer transition-colors ${form.for_whom === 'manual' ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:bg-gray-50'}`}>
                 <input type="radio" className="text-blue-600" checked={form.for_whom === 'manual'} onChange={() => handleForWhom('manual')} />
-                <span className="text-sm font-medium text-gray-700">✏️ فرد آخر (أدخل الاسم)</span>
+                <span className="text-sm font-medium text-gray-700">{t('✏️ فرد آخر (أدخل الاسم)')}</span>
               </label>
               {form.for_whom === 'manual' && (
                 <Input value={form.for_member_name} onChange={e => set('for_member_name', e.target.value)}
-                  placeholder="اسم الفرد كاملاً" className="mr-6" />
+                  placeholder={t('اسم الفرد كاملاً')} className="mr-6" />
               )}
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">الطبيب *</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('الطبيب *')}</label>
             <select value={form.doctor_id} onChange={e => set('doctor_id', e.target.value)}
               className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="">اختر طبيباً…</option>
+              <option value="">{t('اختر طبيباً…')}</option>
               {doctors.map(d => (
                 <option key={d.id} value={d.id}>
-                  د. {d.first_name} {d.last_name} — {d.specialization}
-                  {d.consultation_fee ? ` (${d.consultation_fee} ج.م)` : ''}
+                  {t('د.')} {d.first_name} {d.last_name} — {d.specialization}
+                  {d.consultation_fee ? ` (${d.consultation_fee} ${t('ج.م')})` : ''}
                 </option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">تاريخ ووقت الموعد *</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('تاريخ ووقت الموعد *')}</label>
             <input type="datetime-local" value={form.appointment_date}
               onChange={e => set('appointment_date', e.target.value)}
               min={new Date().toISOString().slice(0, 16)}
               className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">نوع الموعد *</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('نوع الموعد *')}</label>
             <div className="flex gap-3">
               {[['in_person', 'حضوري'], ['telemedicine', 'عن بُعد']].map(([v, l]) => (
                 <label key={v} className={`flex-1 flex items-center justify-center gap-2 border rounded-xl p-3 cursor-pointer text-sm font-medium transition-colors ${form.appointment_type === v ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 hover:bg-gray-50'}`}>
                   <input type="radio" className="hidden" value={v} checked={form.appointment_type === v} onChange={() => set('appointment_type', v)} />
-                  {l}
+                  {t(l)}
                 </label>
               ))}
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">سبب الزيارة</label>
-            <Input value={form.reason} onChange={e => set('reason', e.target.value)} placeholder="اكتب سبب الزيارة…" />
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('سبب الزيارة')}</label>
+            <Input value={form.reason} onChange={e => set('reason', e.target.value)} placeholder={t('اكتب سبب الزيارة…')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">الأعراض</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('الأعراض')}</label>
             <textarea value={form.symptoms} onChange={e => set('symptoms', e.target.value)}
               className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-              rows={3} placeholder="صف أعراضك…" />
+              rows={3} placeholder={t('صف أعراضك…')} />
           </div>
         </div>
         <div className="p-6 border-t flex gap-3 justify-end">
-          <Button variant="outline" onClick={onClose}>إلغاء</Button>
+          <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
           <Button onClick={submit} disabled={loading} className="bg-blue-600 hover:bg-blue-700 text-white">
-            {loading ? 'جاري الحجز…' : 'تأكيد الحجز'}
+            {loading ? t('جاري الحجز…') : t('تأكيد الحجز')}
           </Button>
         </div>
       </div>
@@ -290,6 +295,7 @@ function BookingModal({ onClose, onBooked, token }) {
 }
 
 function RescheduleModal({ appt, onClose, onSaved, token }) {
+  const { t } = useLanguage()
   const [date, setDate] = useState(appt.appointment_date ? appt.appointment_date.slice(0, 16) : '')
   const [type, setType] = useState(appt.appointment_type)
   const [loading, setLoading] = useState(false)
@@ -313,34 +319,34 @@ function RescheduleModal({ appt, onClose, onSaved, token }) {
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md" dir="rtl">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
         <div className="p-6 border-b">
-          <h2 className="text-xl font-bold text-gray-900">تعديل الموعد</h2>
+          <h2 className="text-xl font-bold text-gray-900">{t('تعديل الموعد')}</h2>
         </div>
         <div className="p-6 space-y-4">
-          {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{error}</div>}
+          {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{t(error)}</div>}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">تاريخ ووقت الموعد الجديد</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('تاريخ ووقت الموعد الجديد')}</label>
             <input type="datetime-local" value={date} onChange={e => setDate(e.target.value)}
               min={new Date().toISOString().slice(0, 16)}
               className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">نوع الموعد</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t('نوع الموعد')}</label>
             <div className="flex gap-3">
               {[['in_person', 'حضوري'], ['telemedicine', 'عن بُعد']].map(([v, l]) => (
                 <label key={v} className={`flex-1 flex items-center justify-center gap-2 border rounded-xl p-3 cursor-pointer text-sm font-medium transition-colors ${type === v ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 hover:bg-gray-50'}`}>
                   <input type="radio" className="hidden" value={v} checked={type === v} onChange={() => setType(v)} />
-                  {l}
+                  {t(l)}
                 </label>
               ))}
             </div>
           </div>
         </div>
         <div className="p-6 border-t flex gap-3 justify-end">
-          <Button variant="outline" onClick={onClose}>إلغاء</Button>
+          <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
           <Button onClick={submit} disabled={loading} className="bg-blue-600 hover:bg-blue-700 text-white">
-            {loading ? 'جاري الحفظ…' : 'حفظ التعديل'}
+            {loading ? t('جاري الحفظ…') : t('حفظ التعديل')}
           </Button>
         </div>
       </div>
@@ -349,6 +355,7 @@ function RescheduleModal({ appt, onClose, onSaved, token }) {
 }
 
 function CancelModal({ appt, onClose, onCancelled, token }) {
+  const { t } = useLanguage()
   const [reason, setReason] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -367,21 +374,21 @@ function CancelModal({ appt, onClose, onCancelled, token }) {
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm" dir="rtl">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm">
         <div className="p-6">
           <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <XCircle className="w-6 h-6 text-red-600" />
           </div>
-          <h2 className="text-xl font-bold text-gray-900 text-center mb-2">إلغاء الموعد</h2>
-          <p className="text-sm text-gray-500 text-center mb-4">هل أنت متأكد من إلغاء هذا الموعد؟</p>
+          <h2 className="text-xl font-bold text-gray-900 text-center mb-2">{t('إلغاء الموعد')}</h2>
+          <p className="text-sm text-gray-500 text-center mb-4">{t('هل أنت متأكد من إلغاء هذا الموعد؟')}</p>
           <textarea value={reason} onChange={e => setReason(e.target.value)}
             className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400 resize-none"
-            rows={2} placeholder="سبب الإلغاء (اختياري)" />
+            rows={2} placeholder={t('سبب الإلغاء (اختياري)')} />
         </div>
         <div className="p-6 border-t flex gap-3 justify-end">
-          <Button variant="outline" onClick={onClose}>تراجع</Button>
+          <Button variant="outline" onClick={onClose}>{t('تراجع')}</Button>
           <Button onClick={submit} disabled={loading} className="bg-red-600 hover:bg-red-700 text-white">
-            {loading ? 'جاري الإلغاء…' : 'تأكيد الإلغاء'}
+            {loading ? t('جاري الإلغاء…') : t('تأكيد الإلغاء')}
           </Button>
         </div>
       </div>
@@ -390,6 +397,8 @@ function CancelModal({ appt, onClose, onCancelled, token }) {
 }
 
 export default function AppointmentsPage() {
+  const { t, lang } = useLanguage()
+  const locale = lang === 'en' ? 'en-GB' : 'ar-EG'
   const { token, isPatient, isDoctor } = useAuth()
   const [appointments, setAppointments]   = useState([])
   const [stats, setStats]                 = useState({})
@@ -465,21 +474,21 @@ export default function AppointmentsPage() {
   }
 
   const tabs = isDoctor
-    ? [{ key: 'pending', label: `طلبات جديدة (${filtered.pending.length})` }, { key: 'upcoming', label: 'القادمة' }, { key: 'past', label: 'السابقة' }]
-    : [{ key: 'upcoming', label: 'القادمة' }, { key: 'past', label: 'السابقة' }, { key: 'all', label: 'جميع المواعيد' }]
+    ? [{ key: 'pending', label: t('طلبات جديدة ({count})', { count: filtered.pending.length }) }, { key: 'upcoming', label: t('القادمة') }, { key: 'past', label: t('السابقة') }]
+    : [{ key: 'upcoming', label: t('القادمة') }, { key: 'past', label: t('السابقة') }, { key: 'all', label: t('جميع المواعيد') }]
 
   const userType = isDoctor ? 'doctor' : 'patient'
 
   return (
-    <div className="min-h-screen bg-gray-50" dir="rtl">
+    <div className="min-h-screen bg-gray-50">
       {/* هيدر */}
       <div className="bg-gradient-to-l from-blue-700 to-indigo-600 text-white">
         <div className="max-w-4xl mx-auto px-4 py-8">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold">المواعيد</h1>
+              <h1 className="text-2xl font-bold">{t('المواعيد')}</h1>
               <p className="text-blue-100 mt-1 text-sm">
-                {isDoctor ? 'إدارة مواعيد مرضاك' : 'مواعيدك الطبية'}
+                {isDoctor ? t('إدارة مواعيد مرضاك') : t('مواعيدك الطبية')}
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -495,15 +504,15 @@ export default function AppointmentsPage() {
                 </button>
                 {showNotifs && (
                   <div className="absolute left-0 top-12 w-80 bg-white rounded-2xl shadow-xl border border-gray-100 z-50 overflow-hidden">
-                    <div className="px-4 py-3 border-b font-semibold text-gray-900 text-sm">الإشعارات</div>
+                    <div className="px-4 py-3 border-b font-semibold text-gray-900 text-sm">{t('الإشعارات')}</div>
                     <div className="max-h-72 overflow-y-auto">
                       {notifications.length === 0 ? (
-                        <p className="text-center text-gray-400 text-sm py-8">لا توجد إشعارات</p>
+                        <p className="text-center text-gray-400 text-sm py-8">{t('لا توجد إشعارات')}</p>
                       ) : notifications.map(n => (
                         <div key={n.id} className={`px-4 py-3 border-b last:border-0 ${!n.is_read ? 'bg-blue-50' : ''}`}>
-                          <p className="text-sm font-medium text-gray-900">{n.title}</p>
-                          <p className="text-xs text-gray-500 mt-0.5">{n.message}</p>
-                          <p className="text-xs text-gray-400 mt-1">{new Date(n.created_at).toLocaleString('ar-EG')}</p>
+                          <p className="text-sm font-medium text-gray-900">{t(n.title)}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">{t(n.message)}</p>
+                          <p className="text-xs text-gray-400 mt-1">{new Date(n.created_at).toLocaleString(locale)}</p>
                         </div>
                       ))}
                     </div>
@@ -512,7 +521,7 @@ export default function AppointmentsPage() {
               </div>
               {isPatient && (
                 <Button onClick={() => setShowBooking(true)} className="bg-white text-blue-700 hover:bg-blue-50 font-semibold flex items-center gap-2">
-                  <Plus className="w-4 h-4" /> حجز موعد
+                  <Plus className="w-4 h-4" /> {t('حجز موعد')}
                 </Button>
               )}
             </div>
@@ -531,7 +540,7 @@ export default function AppointmentsPage() {
             ]).map(s => (
               <div key={s.label} className="bg-white/10 rounded-xl p-3 text-center">
                 <p className="text-2xl font-bold text-white">{s.value}</p>
-                <p className="text-xs mt-0.5 text-blue-200">{s.label}</p>
+                <p className="text-xs mt-0.5 text-blue-200">{t(s.label)}</p>
               </div>
             ))}
           </div>
@@ -557,10 +566,10 @@ export default function AppointmentsPage() {
         ) : filtered[activeTab]?.length === 0 ? (
           <div className="text-center py-20">
             <Calendar className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500 font-medium">لا توجد مواعيد</p>
+            <p className="text-gray-500 font-medium">{t('لا توجد مواعيد')}</p>
             {isPatient && activeTab === 'upcoming' && (
               <Button onClick={() => setShowBooking(true)} className="mt-4 bg-blue-600 hover:bg-blue-700 text-white">
-                احجز موعداً الآن
+                {t('احجز موعداً الآن')}
               </Button>
             )}
           </div>
@@ -590,7 +599,7 @@ export default function AppointmentsPage() {
       {/* Toast */}
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-gray-900 text-white px-6 py-3 rounded-xl shadow-xl text-sm font-medium z-50 animate-in fade-in slide-in-from-bottom-4">
-          {toast}
+          {t(toast)}
         </div>
       )}
     </div>

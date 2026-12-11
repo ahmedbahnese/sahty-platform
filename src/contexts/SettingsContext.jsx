@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS = {
 export const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS)
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { translateText } from './LanguageContext'
 
 const SettingsContext = createContext(null)
 
@@ -81,14 +82,14 @@ function applyTheme(settings) {
 // تتغير معاينات الروابط بهذا التحديث وحده (يلزم تغيير index.html نفسه).
 function applySeo(settings) {
   if (typeof document === 'undefined') return
-  if (settings.seo_title) document.title = settings.seo_title
+  if (settings.seo_title) document.title = translateText(settings.seo_title)
   let meta = document.querySelector('meta[name="description"]')
   if (!meta) {
     meta = document.createElement('meta')
     meta.setAttribute('name', 'description')
     document.head.appendChild(meta)
   }
-  if (settings.seo_description) meta.setAttribute('content', settings.seo_description)
+  if (settings.seo_description) meta.setAttribute('content', translateText(settings.seo_description))
 }
 
 // تطبيق المظهر الافتراضي للإدارة عند أول تحميل فقط:

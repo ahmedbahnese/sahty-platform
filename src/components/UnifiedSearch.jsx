@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Building2, FlaskConical, Pill, Radio, Search, ShieldCheck, Stethoscope } from 'lucide-react'
 import { facilityTypeLabelAr } from '../pages/HealthcareDirectoryPage'
+import { useLanguage } from '../contexts/LanguageContext'
 
 const TYPE_ICONS = {
   hospital: Building2,
@@ -15,6 +16,7 @@ const TYPE_ICONS = {
 // بحث موحد في الرئيسية: خانة واحدة تبحث في الأطباء والمنشآت،
 // والنتائج مصنفة — الأطباء لوحدهم وكل فئة منشآت في قسمها، بلا خلط.
 export default function UnifiedSearch() {
+  const { t } = useLanguage()
   const [query, setQuery] = useState('')
   const [doctors, setDoctors] = useState([])
   const [groups, setGroups] = useState([])
@@ -65,41 +67,41 @@ export default function UnifiedSearch() {
           value={query}
           onChange={e => setQuery(e.target.value)}
           onFocus={() => hasResults && setOpen(true)}
-          placeholder="ابحث عن طبيب أو تخصص أو مستشفى أو صيدلية أو معمل…"
-          aria-label="بحث موحد في الأطباء والمنشآت"
+          placeholder={t('ابحث عن طبيب أو تخصص أو مستشفى أو صيدلية أو معمل…')}
+          aria-label={t('بحث موحد في الأطباء والمنشآت')}
           className="w-full rounded-xl bg-slate-50 py-3.5 pr-12 pl-3 text-sm outline-none transition focus:bg-blue-50"
         />
       </div>
 
       {open && query.trim().length >= 2 && (
         <div className="absolute inset-x-0 top-full z-40 mt-2 max-h-[70vh] overflow-y-auto rounded-2xl border border-slate-100 bg-white p-3 shadow-2xl">
-          {loading && <p className="py-4 text-center text-sm text-slate-500">جارٍ البحث…</p>}
+          {loading && <p className="py-4 text-center text-sm text-slate-500">{t('جارٍ البحث…')}</p>}
           {!loading && !hasResults && (
             <div className="py-4 text-center text-sm text-slate-600">
-              <p className="font-bold">لا توجد نتائج عن «{query.trim()}»</p>
-              <p className="mt-1 text-xs text-slate-500">جرّب اسم تخصص مثل: قلب، أطفال، عيون — أو تصفح:</p>
+              <p className="font-bold">{t('لا توجد نتائج عن «{query}»', { query: query.trim() })}</p>
+              <p className="mt-1 text-xs text-slate-500">{t('جرّب اسم تخصص مثل: قلب، أطفال، عيون — أو تصفح:')}</p>
               <div className="mt-3 flex flex-wrap justify-center gap-2">
-                <Link to="/doctors" className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">الأطباء</Link>
-                <Link to="/directory" className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">الدليل الطبي</Link>
-                <Link to="/blood-bank" className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">بنك الدم</Link>
+                <Link to="/doctors" className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">{t('الأطباء')}</Link>
+                <Link to="/directory" className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">{t('الدليل الطبي')}</Link>
+                <Link to="/blood-bank" className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">{t('بنك الدم')}</Link>
               </div>
             </div>
           )}
           {!loading && doctors.length > 0 && (
             <div className="mb-2">
               <p className="flex items-center gap-1.5 px-2 py-1.5 text-xs font-black text-slate-500">
-                <Stethoscope className="h-4 w-4 text-blue-600" /> الأطباء
+                <Stethoscope className="h-4 w-4 text-blue-600" /> {t('الأطباء')}
               </p>
               {doctors.map(d => (
                 <Link key={d.id} to={`/doctors/${d.id}`} onClick={() => setOpen(false)}
                   className="block rounded-xl px-3 py-2.5 hover:bg-blue-50">
-                  <span className="block text-sm font-bold text-slate-900">د. {d.first_name} {d.last_name}</span>
-                  <span className="block text-xs text-slate-500">{d.specialization}</span>
+                  <span className="block text-sm font-bold text-slate-900">{t('د.')} {d.first_name} {d.last_name}</span>
+                  <span className="block text-xs text-slate-500">{t(d.specialization)}</span>
                 </Link>
               ))}
               <Link to={`/doctors?specialization=${encodeURIComponent(query.trim())}`}
                 className="block px-3 py-1.5 text-xs font-bold text-blue-700 hover:underline">
-                كل الأطباء في «{query.trim()}» ←
+                {t('كل الأطباء في «{query}» ←', { query: query.trim() })}
               </Link>
             </div>
           )}
@@ -108,7 +110,7 @@ export default function UnifiedSearch() {
             return (
               <div key={type} className="mb-2 border-t border-slate-100 pt-2">
                 <p className="flex items-center gap-1.5 px-2 py-1.5 text-xs font-black text-slate-500">
-                  <Icon className="h-4 w-4 text-blue-600" /> {facilityTypeLabelAr(type)}
+                  <Icon className="h-4 w-4 text-blue-600" /> {t(facilityTypeLabelAr(type))}
                 </p>
                 {items.map(f => (
                   <Link key={f.id} to="/directory" onClick={() => setOpen(false)}

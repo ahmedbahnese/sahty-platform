@@ -78,7 +78,7 @@ export default function Navbar() {
 
   const handleLogout = async () => {
     await logout()
-    notifications.success('تم إنهاء الجلسة وحذف بيانات الدخول من هذا الجهاز.', 'تم تسجيل الخروج')
+    notifications.success(t('تم إنهاء الجلسة وحذف بيانات الدخول من هذا الجهاز.'), t('تم تسجيل الخروج'))
     setUserMenuOpen(false)
   }
 
@@ -87,9 +87,9 @@ export default function Navbar() {
     const result = await applyRole(roleForm.role, roleForm)
     setRoleMessage({ type: result.success ? 'success' : 'error', text: result.message })
     if (result.success) {
-      notifications.success(result.message || 'تم إرسال الطلب للمراجعة.', 'تم إرسال الطلب')
+      notifications.success(t(result.message || 'تم إرسال الطلب للمراجعة.'), t('تم إرسال الطلب'))
     } else {
-      notifications.error(result.message || 'تعذر إرسال الطلب. راجع البيانات وحاول مرة أخرى.', 'لم يتم إرسال الطلب')
+      notifications.error(t(result.message || 'تعذر إرسال الطلب. راجع البيانات وحاول مرة أخرى.'), t('لم يتم إرسال الطلب'))
     }
     if (result.success) setRoleFormOpen(false)
   }
@@ -230,15 +230,15 @@ export default function Navbar() {
             <LanguageSwitcher />
             {/* Install as app — always available, opens the install modal */}
             <button type="button" onClick={() => setInstallOpen(true)}
-              aria-label={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
-              title={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
+              aria-label={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
+              title={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
               className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold transition-colors ${pwaInstalled ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
               {pwaInstalled ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
               <span>{pwaInstalled ? t('مثبّت') : t('تثبيت التطبيق')}</span>
             </button>
             <button type="button" onClick={() => setDarkMode(value => !value)}
-              aria-label={darkMode ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'}
-              title={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
+              aria-label={darkMode ? t('تفعيل الوضع الفاتح') : t('تفعيل الوضع الداكن')}
+              title={darkMode ? t('الوضع الفاتح') : t('الوضع الداكن')}
               className="rounded-xl p-2 text-gray-600 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800">
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -256,7 +256,7 @@ export default function Navbar() {
                     {(user?.profile?.first_name || user?.email || 'U').charAt(0).toUpperCase()}
                   </div>
                   <span className="max-w-[120px] truncate">
-                    {user?.profile?.first_name || user?.email?.split('@')[0] || 'المستخدم'}
+                    {user?.profile?.first_name || user?.email?.split('@')[0] || t('المستخدم')}
                   </span>
                   <ChevronDown className={`h-4 w-4 text-gray-400 transition-transform ${userMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
@@ -270,7 +270,7 @@ export default function Navbar() {
                           {user?.profile?.first_name} {user?.profile?.last_name}
                         </p>
                         <p className="text-xs text-gray-400 truncate">{user?.email}</p>
-                        <p className="mt-1 text-xs font-semibold text-blue-600">{roleLabel}</p>
+                        <p className="mt-1 text-xs font-semibold text-blue-600">{t(roleLabel)}</p>
                       </div>
                       <div className="max-h-[calc(100vh-9rem)] overflow-y-auto py-1">
                          {user?.active_roles?.length > 1 && (
@@ -283,15 +283,15 @@ export default function Navbar() {
                                   onClick={async () => {
                                     const result = await switchRole(role)
                                     if (result.success) {
-                                      notifications.success('تم تبديل الدور وتحديث الصلاحيات.', 'تم تبديل الدور')
+                                      notifications.success(t('تم تبديل الدور وتحديث الصلاحيات.'), t('تم تبديل الدور'))
                                       setUserMenuOpen(false)
                                     } else {
-                                      notifications.error(result.message || 'تعذر تبديل الدور.', 'لم يتم تبديل الدور')
+                                      notifications.error(t(result.message || 'تعذر تبديل الدور.'), t('لم يتم تبديل الدور'))
                                     }
                                   }}
                                   className={`rounded-lg px-2 py-1 text-xs ${user.user_type === role ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-blue-50'}`}
                                 >
-                                  {{ patient: 'مستخدم', doctor: 'طبيب', nurse: 'ممرض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'أشعة', hospital: 'مستشفى' }[role] || role}
+                                  {t({ patient: 'مستخدم', doctor: 'طبيب', nurse: 'ممرض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'أشعة', hospital: 'مستشفى' }[role] || role)}
                                 </button>
                               ))}
                             </div>
@@ -321,7 +321,7 @@ export default function Navbar() {
                               onClick={() => setUserMenuOpen(false)}
                             >
                               <Icon className="h-4 w-4 text-gray-400" />
-                              {item.label}
+                              {t(item.label)}
                             </Link>
                           )
                         })}
@@ -379,8 +379,8 @@ export default function Navbar() {
           <div className="flex items-center gap-1 lg:hidden">
             <LanguageSwitcher compact />
             <button type="button" onClick={() => setInstallOpen(true)}
-              aria-label={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
-              title={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
+              aria-label={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
+              title={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
               className={`flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-bold transition-colors ${pwaInstalled ? 'text-emerald-600 hover:bg-emerald-50' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
               {pwaInstalled ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
               <span>{pwaInstalled ? t('مثبّت') : t('تثبيت')}</span>
@@ -390,7 +390,7 @@ export default function Navbar() {
                 type="button"
                 className="p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition-colors"
                 onClick={() => setIsOpen(!isOpen)}
-                aria-label={isOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
+                aria-label={isOpen ? t('إغلاق القائمة') : t('فتح القائمة')}
                 aria-expanded={isOpen}
               >
                 {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -454,39 +454,39 @@ export default function Navbar() {
        )}
 
       {roleFormOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4" dir="rtl">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4">
           <form onSubmit={submitRoleApplication} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-lg font-bold text-gray-900">التقديم لدور مهني</h2>
-                <p className="mt-1 text-xs text-gray-500">سيظل حساب المريض متاحاً حتى اعتماد الطلب.</p>
+                <h2 className="text-lg font-bold text-gray-900">{t('التقديم لدور مهني')}</h2>
+                <p className="mt-1 text-xs text-gray-500">{t('سيظل حساب المريض متاحاً حتى اعتماد الطلب.')}</p>
               </div>
               <button type="button" onClick={() => setRoleFormOpen(false)} className="text-gray-400 hover:text-gray-700"><X className="h-5 w-5" /></button>
             </div>
-            {roleMessage && <div className={`mb-4 rounded-lg p-3 text-sm ${roleMessage.type === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{roleMessage.text}</div>}
+            {roleMessage && <div className={`mb-4 rounded-lg p-3 text-sm ${roleMessage.type === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{t(roleMessage.text)}</div>}
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm text-gray-700 sm:col-span-2">الدور المطلوب
+              <label className="text-sm text-gray-700 sm:col-span-2">{t('الدور المطلوب')}
                 <select value={roleForm.role} onChange={e => setRoleForm(f => ({ ...f, role: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2">
-                  <option value="doctor">طبيب</option>
-                  <option value="nurse">تمريض</option>
+                  <option value="doctor">{t('طبيب')}</option>
+                  <option value="nurse">{t('تمريض')}</option>
                 </select>
               </label>
-              <label className="text-sm text-gray-700 sm:col-span-2">الاسم المهني
+              <label className="text-sm text-gray-700 sm:col-span-2">{t('الاسم المهني')}
                 <input required value={roleForm.full_name} onChange={e => setRoleForm(f => ({ ...f, full_name: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" />
               </label>
-              <label className="text-sm text-gray-700">رقم الترخيص
+              <label className="text-sm text-gray-700">{t('رقم الترخيص')}
                 <input required value={roleForm.license_number} onChange={e => setRoleForm(f => ({ ...f, license_number: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" />
               </label>
-              <label className="text-sm text-gray-700">المؤهل
+              <label className="text-sm text-gray-700">{t('المؤهل')}
                 <input required value={roleForm.qualification} onChange={e => setRoleForm(f => ({ ...f, qualification: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" />
               </label>
-              {roleForm.role === 'doctor' && <label className="text-sm text-gray-700 sm:col-span-2">التخصص
+              {roleForm.role === 'doctor' && <label className="text-sm text-gray-700 sm:col-span-2">{t('التخصص')}
                 <input value={roleForm.specialization} onChange={e => setRoleForm(f => ({ ...f, specialization: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" />
               </label>}
             </div>
             <div className="mt-6 flex justify-end gap-2">
-              <button type="button" onClick={() => setRoleFormOpen(false)} className="rounded-lg px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">إلغاء</button>
-              <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">إرسال الطلب</button>
+              <button type="button" onClick={() => setRoleFormOpen(false)} className="rounded-lg px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{t('إلغاء')}</button>
+              <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">{t('إرسال الطلب')}</button>
             </div>
           </form>
         </div>

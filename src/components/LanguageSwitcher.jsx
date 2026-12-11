@@ -37,24 +37,24 @@ function UsaFlag() {
 
 // مبدّل اللغة: علم مصر للعربي وعلم أمريكا للإنجليزي
 export default function LanguageSwitcher({ compact = false }) {
-  const { lang, setLang } = useLanguage()
+  const { lang, setLang, t } = useLanguage()
   const base =
     'flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold transition'
   return (
     <div
       className="flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800"
       role="group"
-      aria-label="اللغة / Language"
+      aria-label={t('اللغة / Language')}
     >
       <button
         type="button"
         onClick={() => setLang('ar')}
         aria-pressed={lang === 'ar'}
-        title="العربية"
+        title={t('العربية')}
         className={`${base} ${lang === 'ar' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'}`}
       >
         <EgyptFlag />
-        {!compact && <span>عربي</span>}
+        {!compact && <span>{t('عربي')}</span>}
       </button>
       <button
         type="button"

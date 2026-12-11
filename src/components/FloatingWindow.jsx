@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GripVertical, Minus, Maximize2, X } from 'lucide-react'
+import { useLanguage } from '../contexts/LanguageContext'
 
 // نافذة عائمة قابلة للسحب — نفس نمط FloatingAIChat (سحب من الرأس، تصغير،
 // إغلاق بـ Escape)، بدون خلفية معتمة حتى تبقى لوحة التحكم ظاهرة خلفها.
 // لا تستخدم Radix Dialog: نمط واحد ثابت لكل النوافذ العائمة في الموقع.
 export default function FloatingWindow({ title, icon: Icon, onClose, children, footer, wide }) {
+  const { t } = useLanguage()
   const [isMinimized, setIsMinimized] = useState(false)
   const [position, setPosition] = useState(null) // {x, y} بالبكسل؛ null = في المنتصف أعلى الصفحة
   const [dragging, setDragging] = useState(false)
@@ -117,7 +119,7 @@ export default function FloatingWindow({ title, icon: Icon, onClose, children, f
       style={style}
       role="dialog"
       aria-modal="false"
-      aria-label={title}
+      aria-label={t(title)}
       className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl"
     >
       {/* الرأس — منطقة السحب */}
@@ -130,15 +132,15 @@ export default function FloatingWindow({ title, icon: Icon, onClose, children, f
         <div className="flex min-w-0 items-center gap-2">
           <GripVertical className="h-4 w-4 shrink-0 text-white/50" />
           {Icon && <Icon className="h-4 w-4 shrink-0 text-white" />}
-          <p className="truncate text-sm font-bold text-white">{title}</p>
+          <p className="truncate text-sm font-bold text-white">{t(title)}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setIsMinimized(v => !v)}
             className="rounded-lg p-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-            title={isMinimized ? 'تكبير' : 'تصغير'}
-            aria-label={isMinimized ? 'تكبير النافذة' : 'تصغير النافذة'}
+            title={isMinimized ? t('تكبير') : t('تصغير')}
+            aria-label={isMinimized ? t('تكبير النافذة') : t('تصغير النافذة')}
           >
             {isMinimized ? <Maximize2 className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
           </button>
@@ -146,8 +148,8 @@ export default function FloatingWindow({ title, icon: Icon, onClose, children, f
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-            title="إغلاق"
-            aria-label="إغلاق النافذة"
+            title={t('إغلاق')}
+            aria-label={t('إغلاق النافذة')}
           >
             <X className="h-4 w-4" />
           </button>

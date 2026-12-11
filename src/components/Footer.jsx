@@ -20,10 +20,10 @@ export default function Footer() {
           <div className="space-y-4">
             <div className="flex items-center space-x-2 rtl:space-x-reverse">
               <Heart className="h-8 w-8 text-blue-400" />
-              <span className="text-xl font-bold">{siteName}</span>
+              <span className="text-xl font-bold">{t(siteName)}</span>
             </div>
             <p className="text-gray-300 text-sm leading-relaxed">
-              {settings.footer_about || DEFAULT_SETTINGS.footer_about}
+              {t(settings.footer_about || DEFAULT_SETTINGS.footer_about)}
             </p>
             <div className="flex space-x-4 rtl:space-x-reverse">
               <a 
@@ -96,7 +96,7 @@ export default function Footer() {
               </div>
               <div className="flex items-center space-x-3 rtl:space-x-reverse">
                 <MapPin className="h-5 w-5 text-blue-400" />
-                <span className="text-gray-300">{settings.footer_address || DEFAULT_SETTINGS.footer_address}</span>
+                <span className="text-gray-300">{t(settings.footer_address || DEFAULT_SETTINGS.footer_address)}</span>
               </div>
             </div>
           </div>
@@ -106,7 +106,7 @@ export default function Footer() {
         <div className="border-t border-gray-800 mt-8 pt-8">
           <div className="flex flex-col md:flex-row justify-between items-center">
             <div className="text-gray-400 text-sm">
-              {settings.footer_copyright || DEFAULT_SETTINGS.footer_copyright}
+              {t(settings.footer_copyright || DEFAULT_SETTINGS.footer_copyright)}
             </div>
             <div className="flex space-x-6 rtl:space-x-reverse mt-4 md:mt-0">
               <Link to="/privacy" className="text-gray-400 hover:text-white text-sm transition-colors">
@@ -121,14 +121,14 @@ export default function Footer() {
           {/* معلومات المطور */}
           <div className="text-center mt-4 pt-4 border-t border-gray-800">
             <p className="text-gray-500 text-xs">
-              {developerName} | 
+              {t(developerName)} | 
               <a 
                 href={facebookUrl} 
                 target="_blank" 
                 rel="noopener noreferrer"
                 className="text-blue-400 hover:text-blue-300 mr-1"
               >
-                {developerLinkText}
+                {t(developerLinkText)}
               </a>
             </p>
           </div>

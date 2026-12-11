@@ -125,15 +125,15 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
   const role = user?.user_type || 'patient'
   const links = NAVIGATION[role] || NAVIGATION.patient
   const filteredLinks = useMemo(
-    () => links.filter(([, , label]) => label.includes(query.trim())),
-    [links, query],
+    () => links.filter(([, , label]) => label.includes(query.trim()) || t(label).toLowerCase().includes(query.trim().toLowerCase())),
+    [links, query, t],
   )
   // أهم 6 عناصر ظاهرة (الدليل الطبي ثاني عنصر دائمًا) والباقي تحت «المزيد».
   // البحث يظهر كل النتائج، ولا تُحذف أي صفحة أو رابط.
   const visibleLinks = (query.trim() || showMore || collapsed) ? filteredLinks : filteredLinks.slice(0, 6)
 
   const isActive = path => location.pathname === path || (path === '/admin' && location.pathname.startsWith('/admin/'))
-  const name = [user?.profile?.first_name, user?.profile?.last_name].filter(Boolean).join(' ') || user?.email?.split('@')[0] || 'المستخدم'
+  const name = [user?.profile?.first_name, user?.profile?.last_name].filter(Boolean).join(' ') || user?.email?.split('@')[0] || t('المستخدم')
   const initial = name.charAt(0).toUpperCase()
 
   return (
@@ -151,12 +151,12 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
           </Link>
         )}
         {mobile && (
-          <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label="إغلاق القائمة">
+          <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label={t('إغلاق القائمة')}>
             <X className="h-5 w-5" />
           </button>
         )}
         {!mobile && (
-          <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label={collapsed ? 'توسيع القائمة' : 'تصغير القائمة'}>
+          <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label={collapsed ? t('توسيع القائمة') : t('تصغير القائمة')}>
             <ChevronLeft className={`h-4 w-4 transition-transform ${collapsed ? 'rotate-180' : ''}`} />
           </button>
         )}
@@ -170,14 +170,14 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
               value={query}
               onChange={event => setQuery(event.target.value)}
               placeholder={t('بحث في القائمة')}
-              aria-label="بحث في القائمة"
+              aria-label={t('بحث في القائمة')}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-9 pl-3 text-sm outline-none transition focus:border-blue-400 focus:bg-white"
             />
           </label>
         </div>
       )}
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="التنقل الرئيسي">
+      <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label={t('التنقل الرئيسي')}>
         {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{t(ROLE_LABELS[role] || roleLabel)}</p>}
         <div className="space-y-1">
           {visibleLinks.map(([key, path, label, Icon]) => (
@@ -205,7 +205,7 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
               aria-expanded={showMore}
               className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 px-3 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50"
             >
-              {showMore ? 'عرض أقل' : `المزيد (${filteredLinks.length - 6})`}
+              {showMore ? t('عرض أقل') : t('المزيد ({count})', { count: filteredLinks.length - 6 })}
             </button>
           )}
         </div>
@@ -217,7 +217,7 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0f2444] to-[#2563eb] text-sm font-bold text-white">{initial}</span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-bold text-slate-800">{name}</span>
-              <span className="block truncate text-xs text-slate-400">{roleLabel}</span>
+              <span className="block truncate text-xs text-slate-400">{t(roleLabel)}</span>
             </span>
           </Link>
         </div>
@@ -235,7 +235,7 @@ function MobileBottomNavigation() {
   const isActive = path => location.pathname === path || (path === '/admin' && location.pathname.startsWith('/admin/'))
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_rgba(15,36,68,0.08)] backdrop-blur lg:hidden" aria-label="التنقل السريع">
+    <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_rgba(15,36,68,0.08)] backdrop-blur lg:hidden" aria-label={t('التنقل السريع')}>
       <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
         {links.map(([key, path, label, Icon]) => (
           <Link
@@ -254,6 +254,7 @@ function MobileBottomNavigation() {
 }
 
 export default function RoleSidebar({ open, onClose }) {
+  const { t } = useLanguage()
   const [collapsed, setCollapsed] = useState(false)
 
   return (
@@ -263,7 +264,7 @@ export default function RoleSidebar({ open, onClose }) {
       </aside>
       {open && (
         <div className="fixed inset-0 top-16 z-[60] lg:hidden">
-          <button type="button" className="absolute inset-0 bg-slate-950/40" aria-label="إغلاق القائمة" onClick={onClose} />
+          <button type="button" className="absolute inset-0 bg-slate-950/40" aria-label={t('إغلاق القائمة')} onClick={onClose} />
           <aside className="relative h-full w-[min(86vw,21rem)] border-r border-slate-200 shadow-2xl">
             <SidebarContent onClose={onClose} mobile />
           </aside>

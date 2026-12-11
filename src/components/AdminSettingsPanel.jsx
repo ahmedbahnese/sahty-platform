@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Loader2, Save, RotateCcw, Palette, FileText, Search, Wrench, Megaphone } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useSettings, DEFAULT_SETTINGS, SETTINGS_KEYS } from '../contexts/SettingsContext'
+import { useLanguage } from '../contexts/LanguageContext'
 
 // حقول النموذج: كل مفتاح في عقد الإعدادات المشترك.
 const TEXT_FIELDS_B2 = [
@@ -33,21 +34,23 @@ const TEXT_FIELDS_B3 = [
 ]
 
 function Field({ label, children, hint }) {
+  const { t } = useLanguage()
   return (
     <label className="block">
-      <span className="mb-1 block text-sm font-medium text-gray-700">{label}</span>
+      <span className="mb-1 block text-sm font-medium text-gray-700">{t(label)}</span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-gray-400">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-gray-400">{t(hint)}</span>}
     </label>
   )
 }
 
 function TextInput({ field, value, onChange }) {
+  const { t } = useLanguage()
   const common = {
     value: value ?? '',
     onChange: (e) => onChange(field.key, e.target.value),
     dir: field.dir || undefined,
-    placeholder: field.placeholder || '',
+    placeholder: field.placeholder ? t(field.placeholder) : '',
     className: 'w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100',
   }
   return (
@@ -83,6 +86,7 @@ function ColorField({ label, value, onChange, fieldKey, hint }) {
 }
 
 function Toggle({ label, checked, onChange, hint }) {
+  const { t } = useLanguage()
   return (
     <label className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 cursor-pointer">
       <input
@@ -92,14 +96,15 @@ function Toggle({ label, checked, onChange, hint }) {
         className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
       />
       <span>
-        <span className="block text-sm font-medium text-gray-700">{label}</span>
-        {hint && <span className="block text-xs text-gray-400">{hint}</span>}
+        <span className="block text-sm font-medium text-gray-700">{t(label)}</span>
+        {hint && <span className="block text-xs text-gray-400">{t(hint)}</span>}
       </span>
     </label>
   )
 }
 
 function Section({ icon: Icon, title, subtitle, children }) {
+  const { t } = useLanguage()
   return (
     <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-center gap-3">
@@ -107,8 +112,8 @@ function Section({ icon: Icon, title, subtitle, children }) {
           <Icon className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="text-base font-bold text-gray-900">{title}</h2>
-          {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}
+          <h2 className="text-base font-bold text-gray-900">{t(title)}</h2>
+          {subtitle && <p className="text-xs text-gray-500">{t(subtitle)}</p>}
         </div>
       </div>
       <div className="space-y-4">{children}</div>
@@ -117,6 +122,7 @@ function Section({ icon: Icon, title, subtitle, children }) {
 }
 
 export default function AdminSettingsPanel() {
+  const { t } = useLanguage()
   const { settings, loading, refresh } = useSettings()
   const { token } = useAuth()
   const [form, setForm] = useState(null)
@@ -176,7 +182,7 @@ export default function AdminSettingsPanel() {
   if (loading || !form) {
     return (
       <div className="flex items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white p-10 text-sm text-gray-500">
-        <Loader2 className="h-5 w-5 animate-spin" /> جارٍ تحميل الإعدادات…
+        <Loader2 className="h-5 w-5 animate-spin" /> {t('جارٍ تحميل الإعدادات…')}
       </div>
     )
   }
@@ -194,7 +200,7 @@ export default function AdminSettingsPanel() {
                 : 'border-blue-200 bg-blue-50 text-blue-800'
           }`}
         >
-          {message.text}
+          {t(message.text)}
         </div>
       )}
 
@@ -206,14 +212,14 @@ export default function AdminSettingsPanel() {
             fieldKey="theme_primary"
             value={form.theme_primary}
             onChange={update}
-            hint={`الافتراضي: ${DEFAULT_SETTINGS.theme_primary}`}
+            hint={t('الافتراضي: {value}', { value: DEFAULT_SETTINGS.theme_primary })}
           />
           <ColorField
             label="اللون الأساسي — الوضع الداكن"
             fieldKey="theme_primary_dark"
             value={form.theme_primary_dark}
             onChange={update}
-            hint={`الافتراضي: ${DEFAULT_SETTINGS.theme_primary_dark} — احتفظ بقيمة فاتحة هنا حتى لا تختفي الأزرار في الوضع الداكن`}
+            hint={t('الافتراضي: {value} — احتفظ بقيمة فاتحة هنا حتى لا تختفي الأزرار في الوضع الداكن', { value: DEFAULT_SETTINGS.theme_primary_dark })}
           />
         </div>
         <Field label="المظهر الافتراضي" hint="يُطبَّق على الزوار الجدد فقط — من حفظ تفضيلاً من قبل يبقى تفضيله كما هو">
@@ -222,8 +228,8 @@ export default function AdminSettingsPanel() {
             onChange={(e) => update('default_theme', e.target.value)}
             className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           >
-            <option value="light">فاتح</option>
-            <option value="dark">داكن</option>
+            <option value="light">{t('فاتح')}</option>
+            <option value="dark">{t('داكن')}</option>
           </select>
         </Field>
       </Section>
@@ -235,7 +241,7 @@ export default function AdminSettingsPanel() {
         ))}
         <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-bold text-gray-800">
-            <Megaphone className="h-4 w-4 text-blue-600" /> شريط الإعلانات
+            <Megaphone className="h-4 w-4 text-blue-600" /> {t('شريط الإعلانات')}
           </div>
           <div className="space-y-3">
             <Toggle
@@ -266,7 +272,7 @@ export default function AdminSettingsPanel() {
         ))}
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-bold text-gray-800">
-            <Wrench className="h-4 w-4 text-amber-600" /> وضع الصيانة
+            <Wrench className="h-4 w-4 text-amber-600" /> {t('وضع الصيانة')}
           </div>
           <div className="space-y-3">
             <Toggle
@@ -293,7 +299,7 @@ export default function AdminSettingsPanel() {
           className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          {saving ? 'جارٍ الحفظ…' : 'حفظ الإعدادات'}
+          {saving ? t('جارٍ الحفظ…') : t('حفظ الإعدادات')}
         </button>
         <button
           type="button"
@@ -301,10 +307,10 @@ export default function AdminSettingsPanel() {
           disabled={saving || changedKeys.length === 0}
           className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <RotateCcw className="h-4 w-4" /> إلغاء التغييرات
+          <RotateCcw className="h-4 w-4" /> {t('إلغاء التغييرات')}
         </button>
         <span className="mr-auto text-xs text-gray-400">
-          {changedKeys.length > 0 ? `${changedKeys.length} ${changedKeys.length === 1 ? 'حقل متغيّر' : 'حقول متغيّرة'}` : 'لا توجد تغييرات'}
+          {changedKeys.length > 0 ? t(changedKeys.length === 1 ? '{count} حقل متغيّر' : '{count} حقول متغيّرة', { count: changedKeys.length }) : t('لا توجد تغييرات')}
         </span>
       </div>
     </div>

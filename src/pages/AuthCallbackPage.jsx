@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Heart } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 import { useNotifications } from '../contexts/NotificationContext'
 import { readAuthCallback, updateSupabasePassword } from '../lib/supabaseAuth'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ import { Label } from '@/components/ui/label'
 // إلى لوحة التحكم. وعند العودة من رابط استرجاع كلمة المرور
 // (type=recovery) تعرض نموذج تعيين كلمة مرور جديدة بدل الدخول.
 export default function AuthCallbackPage() {
+  const { t } = useLanguage()
   const { loginWithSupabase } = useAuth()
   const notifications = useNotifications()
   const navigate = useNavigate()
@@ -47,9 +49,9 @@ export default function AuthCallbackPage() {
       if (result.success) {
         notifications.success(
           result.isNew
-            ? 'تم إنشاء حسابك في صحتي، أهلًا بك.'
-            : 'تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.',
-          'تم تسجيل الدخول'
+            ? t('تم إنشاء حسابك في صحتي، أهلًا بك.')
+            : t('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.'),
+          t('تم تسجيل الدخول')
         )
         navigate('/dashboard', { replace: true })
       } else {
@@ -96,23 +98,23 @@ export default function AuthCallbackPage() {
           </div>
           {passwordSaved ? (
             <>
-              <h2 className="text-2xl font-bold text-gray-900">تم تعيين كلمة المرور</h2>
+              <h2 className="text-2xl font-bold text-gray-900">{t('تم تعيين كلمة المرور')}</h2>
               <p className="mt-3 text-gray-600">
-                يمكنك الآن تسجيل الدخول ببريدك وكلمة المرور الجديدة.
+                {t('يمكنك الآن تسجيل الدخول ببريدك وكلمة المرور الجديدة.')}
               </p>
               <Link
                 to="/login"
                 className="mt-6 inline-block font-medium text-blue-600 hover:text-blue-500"
               >
-                الذهاب إلى صفحة تسجيل الدخول
+                {t('الذهاب إلى صفحة تسجيل الدخول')}
               </Link>
             </>
           ) : recoveryToken ? (
             <>
-              <h2 className="text-2xl font-bold text-gray-900">تعيين كلمة مرور جديدة</h2>
+              <h2 className="text-2xl font-bold text-gray-900">{t('تعيين كلمة مرور جديدة')}</h2>
               <form onSubmit={handleSetPassword} className="mt-6 space-y-4 text-right">
                 <div>
-                  <Label htmlFor="new-password">كلمة المرور الجديدة</Label>
+                  <Label htmlFor="new-password">{t('كلمة المرور الجديدة')}</Label>
                   <Input
                     id="new-password"
                     type="password"
@@ -123,7 +125,7 @@ export default function AuthCallbackPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="confirm-password">تأكيد كلمة المرور</Label>
+                  <Label htmlFor="confirm-password">{t('تأكيد كلمة المرور')}</Label>
                   <Input
                     id="confirm-password"
                     type="password"
@@ -134,28 +136,28 @@ export default function AuthCallbackPage() {
                   />
                 </div>
                 {error && (
-                  <p className="text-sm text-red-600" role="alert">{error}</p>
+                  <p className="text-sm text-red-600" role="alert">{t(error)}</p>
                 )}
                 <Button type="submit" className="w-full" disabled={saving}>
-                  {saving ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور'}
+                  {saving ? t('جارٍ الحفظ...') : t('حفظ كلمة المرور')}
                 </Button>
               </form>
             </>
           ) : error ? (
             <>
-              <h2 className="text-2xl font-bold text-gray-900">لم يتم تسجيل الدخول</h2>
-              <p className="mt-3 text-gray-600" role="alert">{error}</p>
+              <h2 className="text-2xl font-bold text-gray-900">{t('لم يتم تسجيل الدخول')}</h2>
+              <p className="mt-3 text-gray-600" role="alert">{t(error)}</p>
               <Link
                 to="/login"
                 className="mt-6 inline-block font-medium text-blue-600 hover:text-blue-500"
               >
-                العودة إلى صفحة تسجيل الدخول
+                {t('العودة إلى صفحة تسجيل الدخول')}
               </Link>
             </>
           ) : (
             <>
-              <h2 className="text-2xl font-bold text-gray-900">جارٍ تسجيل الدخول…</h2>
-              <p className="mt-3 text-gray-600">لحظات ونفتح لك لوحة التحكم</p>
+              <h2 className="text-2xl font-bold text-gray-900">{t('جارٍ تسجيل الدخول…')}</h2>
+              <p className="mt-3 text-gray-600">{t('لحظات ونفتح لك لوحة التحكم')}</p>
             </>
           )}
         </div>

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 
 // قسم إدارة أطباء الدليل للأدمن: سعر الكشف وأيام التوفر لكل طبيب.
 // تفعيل الحقول فقط — لا قيم افتراضية، الأدمن/الطبيب يملؤها.
 const DAYS_AR = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد']
 
 function DoctorRow({ doctor, headers, onMessage }) {
+  const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const [fee, setFee] = useState(
     doctor.consultation_fee === null || doctor.consultation_fee === undefined
@@ -40,9 +42,9 @@ function DoctorRow({ doctor, headers, onMessage }) {
         }),
       })
       if (!availRes.ok) throw new Error('availability')
-      onMessage(`تم حفظ بيانات د. ${doctor.name}`, 'success')
+      onMessage(t('تم حفظ بيانات د. {name}', { name: doctor.name }), 'success')
     } catch {
-      onMessage('تعذر الحفظ، حاول مرة أخرى', 'error')
+      onMessage(t('تعذر الحفظ، حاول مرة أخرى'), 'error')
     } finally {
       setSaving(false)
     }
@@ -54,25 +56,25 @@ function DoctorRow({ doctor, headers, onMessage }) {
       <button type="button" onClick={() => setOpen(v => !v)}
         className="flex w-full flex-wrap items-center justify-between gap-2 text-right">
         <span>
-          <span className="block font-bold text-gray-900">د. {doctor.name}</span>
+          <span className="block font-bold text-gray-900">{t('د. {name}', { name: doctor.name })}</span>
           <span className="block text-xs text-gray-500">{doctor.specialization || ''}</span>
         </span>
         <span className="flex items-center gap-2 text-xs">
           <span className={`rounded-full px-2 py-1 font-semibold ${fee !== '' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
-            {fee !== '' ? `الكشف ${fee} جنيه` : 'بدون سعر كشف'}
+            {fee !== '' ? t('الكشف {fee} جنيه', { fee }) : t('بدون سعر كشف')}
           </span>
           <span className={`rounded-full px-2 py-1 font-semibold ${daysCount ? 'bg-blue-50 text-blue-700' : 'bg-gray-100 text-gray-500'}`}>
-            {daysCount ? `${daysCount} أيام توفر` : 'بدون أيام توفر'}
+            {daysCount ? t('{count} أيام توفر', { count: daysCount }) : t('بدون أيام توفر')}
           </span>
-          <span className="text-blue-600 font-bold">{open ? 'إغلاق' : 'تعديل'}</span>
+          <span className="text-blue-600 font-bold">{open ? t('إغلاق') : t('تعديل')}</span>
         </span>
       </button>
       {open && (
         <div className="mt-4 space-y-4 border-t border-gray-100 pt-4">
           <div className="flex flex-wrap items-center gap-3">
-            <label className="text-sm font-semibold text-gray-800" htmlFor={`fee-${doctor.id}`}>سعر الكشف (جنيه)</label>
+            <label className="text-sm font-semibold text-gray-800" htmlFor={`fee-${doctor.id}`}>{t('سعر الكشف (جنيه)')}</label>
             <input id={`fee-${doctor.id}`} type="number" min="0" step="any" value={fee}
-              onChange={e => setFee(e.target.value)} placeholder="اتركه فارغًا للإخفاء"
+              onChange={e => setFee(e.target.value)} placeholder={t('اتركه فارغًا للإخفاء')}
               className="w-44 rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-400" />
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -81,12 +83,12 @@ function DoctorRow({ doctor, headers, onMessage }) {
                 <label className="flex w-24 items-center gap-2 text-sm font-semibold text-gray-900">
                   <input type="checkbox" checked={row.is_available}
                     onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, is_available: e.target.checked } : r))} />
-                  {DAYS_AR[row.day_of_week]}
+                  {t(DAYS_AR[row.day_of_week])}
                 </label>
                 <input type="time" value={row.start_time} disabled={!row.is_available}
                   onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, start_time: e.target.value } : r))}
                   className="rounded-lg border px-2 py-1 text-sm disabled:opacity-40" />
-                <span className="text-xs text-gray-400">إلى</span>
+                <span className="text-xs text-gray-400">{t('إلى')}</span>
                 <input type="time" value={row.end_time} disabled={!row.is_available}
                   onChange={e => setRows(rs => rs.map((r, j) => j === i ? { ...r, end_time: e.target.value } : r))}
                   className="rounded-lg border px-2 py-1 text-sm disabled:opacity-40" />
@@ -95,7 +97,7 @@ function DoctorRow({ doctor, headers, onMessage }) {
           </div>
           <button type="button" onClick={save} disabled={saving}
             className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">
-            {saving ? 'جارٍ الحفظ...' : 'حفظ'}
+            {saving ? t('جارٍ الحفظ...') : t('حفظ')}
           </button>
         </div>
       )}
@@ -104,6 +106,7 @@ function DoctorRow({ doctor, headers, onMessage }) {
 }
 
 export default function AdminDoctorsEditor({ headers, onMessage }) {
+  const { t } = useLanguage()
   const [doctors, setDoctors] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -116,11 +119,11 @@ export default function AdminDoctorsEditor({ headers, onMessage }) {
       const data = await res.json()
       setDoctors(data.doctors || [])
     } catch {
-      onMessage('تعذر تحميل قائمة الأطباء', 'error')
+      onMessage(t('تعذر تحميل قائمة الأطباء'), 'error')
     } finally {
       setLoading(false)
     }
-  }, [headers, onMessage])
+  }, [headers, onMessage, t])
 
   useEffect(() => { load() }, [load])
 
@@ -131,20 +134,19 @@ export default function AdminDoctorsEditor({ headers, onMessage }) {
     <div className="space-y-4">
       <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
         <p className="text-sm text-gray-600">
-          سعر الكشف وأيام التوفر لكل طبيب في الدليل. الطبيب الذي له أيام توفر
-          يظهر للمرضى «متاح للحجز»، وغيره «تواصل مع العيادة».
+          {t('سعر الكشف وأيام التوفر لكل طبيب في الدليل. الطبيب الذي له أيام توفر يظهر للمرضى «متاح للحجز»، وغيره «تواصل مع العيادة».')}
         </p>
         <input value={search} onChange={e => setSearch(e.target.value)}
-          placeholder="ابحث باسم الطبيب أو التخصص" aria-label="بحث في الأطباء"
+          placeholder={t('ابحث باسم الطبيب أو التخصص')} aria-label={t('بحث في الأطباء')}
           className="mt-3 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-blue-400" />
       </div>
       {loading
-        ? <p className="py-8 text-center text-sm text-gray-500">جارٍ التحميل...</p>
+        ? <p className="py-8 text-center text-sm text-gray-500">{t('جارٍ التحميل...')}</p>
         : filtered.map(doctor => (
             <DoctorRow key={doctor.id} doctor={doctor} headers={headers} onMessage={onMessage} />
           ))}
       {!loading && filtered.length === 0 && (
-        <p className="py-8 text-center text-sm text-gray-500">لا توجد نتائج مطابقة</p>
+        <p className="py-8 text-center text-sm text-gray-500">{t('لا توجد نتائج مطابقة')}</p>
       )}
     </div>
   )

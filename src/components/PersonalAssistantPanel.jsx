@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useLanguage } from '../contexts/LanguageContext'
 import {
   Bell, CalendarPlus, FileText, FlaskConical, HeartPulse, MessageCircleQuestion, Pill,
 } from 'lucide-react'
@@ -7,6 +8,7 @@ import {
 // لوحة المساعد الشخصي: ملخص من بيانات المستخدم نفسه + أفعال بتأكيد صريح
 // قبل أي تغيير (حجز موعد، تذكير دواء) + تلخيص تحاليل وأسئلة للطبيب عبر الشات.
 export default function PersonalAssistantPanel({ onAsk }) {
+  const { t, lang } = useLanguage()
   const token = localStorage.getItem('token')
   const [summary, setSummary] = useState(null)
   const [action, setAction] = useState(null) // 'book' | 'med'
@@ -33,13 +35,12 @@ export default function PersonalAssistantPanel({ onAsk }) {
     return (
       <div className="mb-8 rounded-2xl border border-blue-100 bg-white p-5 text-center shadow-sm">
         <HeartPulse className="mx-auto h-8 w-8 text-blue-600" />
-        <h2 className="mt-2 text-lg font-bold text-gray-900">مساعدك الطبي الشخصي</h2>
+        <h2 className="mt-2 text-lg font-bold text-gray-900">{t('مساعدك الطبي الشخصي')}</h2>
         <p className="mt-1 text-sm text-gray-600">
-          سجّل دخولك ليقرأ المساعد ملفك الطبي وأدويتك ومواعيدك، ويحجز لك ويذكّرك بأدويتك
-          ويضيف تقاريرك لملفك بعد تأكيدك.
+          {t('سجّل دخولك ليقرأ المساعد ملفك الطبي وأدويتك ومواعيدك، ويحجز لك ويذكّرك بأدويتك ويضيف تقاريرك لملفك بعد تأكيدك.')}
         </p>
         <Link to="/login" className="mt-4 inline-block rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700">
-          تسجيل الدخول
+          {t('تسجيل الدخول')}
         </Link>
       </div>
     )
@@ -63,7 +64,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
   const confirmBooking = async () => {
     const doctor = doctors.find(d => String(d.id) === String(doctorId))
     if (!doctor || !slot) return
-    if (!window.confirm(`تأكيد حجز موعد مع د. ${doctor.first_name} ${doctor.last_name} في ${new Date(slot).toLocaleString('ar-EG')}؟`)) return
+    if (!window.confirm(t('تأكيد حجز موعد مع د. {name} في {date}؟', { name: `${doctor.first_name} ${doctor.last_name}`, date: new Date(slot).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') }))) return
     setBusy(true)
     try {
       const res = await fetch('/api/appointments', {
@@ -71,14 +72,14 @@ export default function PersonalAssistantPanel({ onAsk }) {
         body: JSON.stringify({ doctor_id: doctor.id, appointment_date: slot, appointment_type: 'in_person', reason: 'حجز عبر المساعد الشخصي' }),
       })
       const data = await res.json().catch(() => ({}))
-      setMessage(res.ok ? 'تم حجز الموعد — ستجده في صفحة مواعيدي بانتظار تأكيد الطبيب' : (data.message || 'تعذر الحجز'))
+      setMessage(res.ok ? t('تم حجز الموعد — ستجده في صفحة مواعيدي بانتظار تأكيد الطبيب') : (data.message || t('تعذر الحجز')))
       if (res.ok) setAction(null)
     } finally { setBusy(false) }
   }
 
   const confirmMedication = async () => {
-    if (!med.name.trim() || !med.dosage.trim()) { setMessage('اكتب اسم الدواء والجرعة'); return }
-    if (!window.confirm(`تأكيد إضافة ${med.name} (${med.dosage}، ${med.frequency}) مع تذكير يومي الساعة ${med.time}؟`)) return
+    if (!med.name.trim() || !med.dosage.trim()) { setMessage(t('اكتب اسم الدواء والجرعة')); return }
+    if (!window.confirm(t('تأكيد إضافة {name} ({dosage}، {frequency}) مع تذكير يومي الساعة {time}؟', { name: med.name, dosage: med.dosage, frequency: t(med.frequency), time: med.time }))) return
     setBusy(true)
     try {
       const res = await fetch('/api/medications/', {
@@ -90,7 +91,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
         }),
       })
       const data = await res.json().catch(() => ({}))
-      setMessage(res.ok ? 'تمت إضافة الدواء وضبط التذكير اليومي' : (data.error || 'تعذرت الإضافة'))
+      setMessage(res.ok ? t('تمت إضافة الدواء وضبط التذكير اليومي') : (data.error || t('تعذرت الإضافة')))
       if (res.ok) setAction(null)
     } finally { setBusy(false) }
   }
@@ -100,71 +101,71 @@ export default function PersonalAssistantPanel({ onAsk }) {
   return (
     <div className="mb-8 rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
       <h2 className="flex items-center gap-2 text-lg font-black text-gray-900">
-        <HeartPulse className="h-6 w-6 text-blue-600" /> مساعدك الطبي الشخصي
+        <HeartPulse className="h-6 w-6 text-blue-600" /> {t('مساعدك الطبي الشخصي')}
       </h2>
       {summary ? (
         <div className="mt-3 grid gap-3 text-sm text-gray-700 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl bg-blue-50 p-3">
-            <p className="font-bold text-blue-900">موعدك القادم</p>
-            <p className="mt-1">{next ? `${next.doctor_name} — ${new Date(next.appointment_date).toLocaleString('ar-EG')}` : 'لا مواعيد قادمة'}</p>
+            <p className="font-bold text-blue-900">{t('موعدك القادم')}</p>
+            <p className="mt-1">{next ? `${next.doctor_name} — ${new Date(next.appointment_date).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG')}` : t('لا مواعيد قادمة')}</p>
           </div>
           <div className="rounded-xl bg-emerald-50 p-3">
-            <p className="font-bold text-emerald-900">أدويتك الحالية</p>
-            <p className="mt-1">{summary.medications?.length ? summary.medications.map(m => m.name).join('، ') : 'لا أدوية مسجلة'}</p>
+            <p className="font-bold text-emerald-900">{t('أدويتك الحالية')}</p>
+            <p className="mt-1">{summary.medications?.length ? summary.medications.map(m => m.name).join(lang === 'en' ? ', ' : '، ') : t('لا أدوية مسجلة')}</p>
           </div>
           <div className="rounded-xl bg-amber-50 p-3">
-            <p className="font-bold text-amber-900">حالاتك وحساسيتك</p>
+            <p className="font-bold text-amber-900">{t('حالاتك وحساسيتك')}</p>
             <p className="mt-1">
-              {[...(summary.chronic_diseases || []), ...(summary.allergies || []).map(a => `حساسية: ${a}`)].join('، ') || 'لا شيء مسجل'}
+              {[...(summary.chronic_diseases || []), ...(summary.allergies || []).map(a => t('حساسية: {allergen}', { allergen: a }))].join(lang === 'en' ? ', ' : '، ') || t('لا شيء مسجل')}
             </p>
           </div>
           <div className="rounded-xl bg-purple-50 p-3">
-            <p className="font-bold text-purple-900">أحدث تحاليلك</p>
-            <p className="mt-1">{summary.latest_lab_tests?.length ? summary.latest_lab_tests.map(t => t.test_name).join('، ') : 'لا تحاليل مسجلة'}</p>
+            <p className="font-bold text-purple-900">{t('أحدث تحاليلك')}</p>
+            <p className="mt-1">{summary.latest_lab_tests?.length ? summary.latest_lab_tests.map(test => test.test_name).join(lang === 'en' ? ', ' : '، ') : t('لا تحاليل مسجلة')}</p>
           </div>
         </div>
       ) : (
-        <p className="mt-2 text-sm text-gray-500">المساعد يقرأ ملفك الطبي وأدويتك ومواعيدك قبل كل رد.</p>
+        <p className="mt-2 text-sm text-gray-500">{t('المساعد يقرأ ملفك الطبي وأدويتك ومواعيدك قبل كل رد.')}</p>
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" onClick={openBooking}
           className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700">
-          <CalendarPlus className="h-4 w-4" /> احجز موعدًا
+          <CalendarPlus className="h-4 w-4" /> {t('احجز موعدًا')}
         </button>
         <button type="button" onClick={() => { setAction('med'); setMessage('') }}
           className="flex items-center gap-2 rounded-xl border border-blue-200 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50">
-          <Bell className="h-4 w-4" /> تذكير دواء
+          <Bell className="h-4 w-4" /> {t('تذكير دواء')}
         </button>
         <button type="button" onClick={() => onAsk('لخص لي أحدث تحاليلي المسجلة في ملفي الطبي بلغة بسيطة، واذكر أي قيمة خارج المعدل الطبيعي إن وُجدت.')}
           className="flex items-center gap-2 rounded-xl border border-blue-200 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50">
-          <FlaskConical className="h-4 w-4" /> لخّص تحاليلي
+          <FlaskConical className="h-4 w-4" /> {t('لخّص تحاليلي')}
         </button>
         <button type="button" onClick={() => onAsk('جهّز لي أسئلة مهمة أسألها لطبيبي في زيارتي القادمة بناءً على ملفي الطبي وأدويتي ومواعيدي.')}
           className="flex items-center gap-2 rounded-xl border border-blue-200 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50">
-          <MessageCircleQuestion className="h-4 w-4" /> أسئلة لطبيبي
+          <MessageCircleQuestion className="h-4 w-4" /> {t('أسئلة لطبيبي')}
         </button>
         <span className="flex items-center gap-2 rounded-xl bg-gray-50 px-4 py-2.5 text-sm text-gray-600">
-          <FileText className="h-4 w-4" /> لإضافة تقرير لملفك: ارفع صورته في تبويب تحليل الصور — سيتحقق المساعد من الاسم ويطلب تأكيدك قبل الحفظ الفعلي.
+          <FileText className="h-4 w-4" /> {t('لإضافة تقرير لملفك: ارفع صورته في تبويب تحليل الصور — سيتحقق المساعد من الاسم ويطلب تأكيدك قبل الحفظ الفعلي.')}
         </span>
       </div>
 
-      {message && <p className="mt-3 text-sm font-bold text-emerald-700">{message}</p>}
+      {message && <p className="mt-3 text-sm font-bold text-emerald-700">{t(message)}</p>}
 
       {action === 'book' && (
         <div className="mt-4 space-y-3 rounded-xl bg-gray-50 p-4">
-          <p className="text-sm font-bold text-gray-800">حجز موعد — لن يتم أي حجز إلا بعد تأكيدك الصريح</p>
+          <p className="text-sm font-bold text-gray-800">{t('حجز موعد — لن يتم أي حجز إلا بعد تأكيدك الصريح')}</p>
           {doctors.length === 0 ? (
             <p className="text-sm text-gray-600">
-              لا أطباء بأيام توفر منشورة حاليًا — تصفح <Link to="/doctors" className="font-bold text-blue-700 hover:underline">صفحة الأطباء</Link> للتواصل مع العيادات.
+              {t('لا أطباء بأيام توفر منشورة حاليًا — تصفح')} <Link to="/doctors" className="font-bold text-blue-700 hover:underline">{t('صفحة الأطباء')}</Link> {t('للتواصل مع العيادات.')}
             </p>
           ) : (
             <>
               <select value={doctorId} onChange={e => pickDoctor(e.target.value)}
                 className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
-                <option value="">اختر الطبيب</option>
+                <option value="">{t('اختر الطبيب')}</option>
                 {doctors.map(d => (
-                  <option key={d.id} value={d.id}>د. {d.first_name} {d.last_name} — {d.specialization}</option>
+                  <option key={d.id} value={d.id}>{t('د. {name} — {specialization}', { name: `${d.first_name} ${d.last_name}`, specialization: t(d.specialization) })}</option>
                 ))}
               </select>
               {doctorId && (
@@ -173,15 +174,15 @@ export default function PersonalAssistantPanel({ onAsk }) {
                     {slots.map(s => (
                       <button key={s.datetime} type="button" onClick={() => setSlot(s.datetime)}
                         className={`rounded-lg border px-3 py-2 text-xs font-bold ${slot === s.datetime ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-blue-300'}`}>
-                        {new Date(s.datetime).toLocaleString('ar-EG', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        {new Date(s.datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </button>
                     ))}
                   </div>
-                ) : <p className="text-sm text-gray-500">لا أوقات متاحة لهذا الطبيب خلال أسبوعين.</p>
+                ) : <p className="text-sm text-gray-500">{t('لا أوقات متاحة لهذا الطبيب خلال أسبوعين.')}</p>
               )}
               <button type="button" onClick={confirmBooking} disabled={!slot || busy}
                 className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">
-                تأكيد الحجز
+                {t('تأكيد الحجز')}
               </button>
             </>
           )}
@@ -191,23 +192,23 @@ export default function PersonalAssistantPanel({ onAsk }) {
       {action === 'med' && (
         <div className="mt-4 space-y-3 rounded-xl bg-gray-50 p-4">
           <p className="flex items-center gap-2 text-sm font-bold text-gray-800">
-            <Pill className="h-4 w-4" /> تذكير دواء — لن يُضاف شيء إلا بعد تأكيدك الصريح
+            <Pill className="h-4 w-4" /> {t('تذكير دواء — لن يُضاف شيء إلا بعد تأكيدك الصريح')}
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <input value={med.name} onChange={e => setMed(m => ({ ...m, name: e.target.value }))}
-              placeholder="اسم الدواء" className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm" />
+              placeholder={t('اسم الدواء')} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm" />
             <input value={med.dosage} onChange={e => setMed(m => ({ ...m, dosage: e.target.value }))}
-              placeholder="الجرعة (مثال: قرص 500 مجم)" className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm" />
+              placeholder={t('الجرعة (مثال: قرص 500 مجم)')} className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm" />
             <select value={med.frequency} onChange={e => setMed(m => ({ ...m, frequency: e.target.value }))}
               className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
-              {['مرة يوميًا', 'مرتين يوميًا', '3 مرات يوميًا', 'عند الحاجة'].map(f => <option key={f}>{f}</option>)}
+              {['مرة يوميًا', 'مرتين يوميًا', '3 مرات يوميًا', 'عند الحاجة'].map(f => <option key={f} value={f}>{t(f)}</option>)}
             </select>
             <input type="time" value={med.time} onChange={e => setMed(m => ({ ...m, time: e.target.value }))}
-              className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm" aria-label="وقت التذكير" />
+              className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm" aria-label={t('وقت التذكير')} />
           </div>
           <button type="button" onClick={confirmMedication} disabled={busy}
             className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">
-            تأكيد الإضافة والتذكير
+            {t('تأكيد الإضافة والتذكير')}
           </button>
         </div>
       )}

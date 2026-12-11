@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Bot, Send, X, Minus, Maximize2, Mic, MicOff, Paperclip, FileText, Image as ImageIcon, FlaskConical, Stethoscope } from 'lucide-react'
+import { useLanguage } from '../contexts/LanguageContext'
 
 const DOC_TYPES = [
   { value: 'lab', label: 'تحليل مخبري', icon: FlaskConical },
@@ -9,14 +10,15 @@ const DOC_TYPES = [
 ]
 
 export default function FloatingAIChat() {
+  const { t } = useLanguage()
   const [isOpen, setIsOpen] = useState(false)
   const [isMinimized, setIsMinimized] = useState(false)
   const [messages, setMessages] = useState([
     {
       id: 1,
       type: 'bot',
-      content: 'مرحباً! أنا مساعدك الطبي الذكي 🩺\nكيف يمكنني مساعدتك اليوم؟\n\nيمكنني أيضاً تحليل التقارير الطبية والتحاليل.',
-      time: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+      content: t('مرحباً! أنا مساعدك الطبي الذكي 🩺\nكيف يمكنني مساعدتك اليوم؟\n\nيمكنني أيضاً تحليل التقارير الطبية والتحاليل.'),
+      time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
     }
   ])
   const [input, setInput] = useState('')
@@ -171,7 +173,7 @@ export default function FloatingAIChat() {
     if (!input.trim() || loading) return
     const userMsg = {
       id: Date.now(), type: 'user', content: input.trim(),
-      time: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+      time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
     }
     setMessages(prev => [...prev, userMsg])
     const userInput = input.trim()
@@ -193,15 +195,15 @@ export default function FloatingAIChat() {
       const data = await response.json()
       setMessages(prev => [...prev, {
         id: Date.now() + 1, type: 'bot',
-        content: data.response || 'عذراً، لم أتمكن من معالجة طلبك.',
+        content: data.response || t('عذراً، لم أتمكن من معالجة طلبك.'),
         urgency: data.urgency_level,
-        time: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+        time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
       }])
     } catch {
       setMessages(prev => [...prev, {
         id: Date.now() + 1, type: 'bot',
-        content: 'عذراً، حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.',
-        time: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+        content: t('عذراً، حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.'),
+        time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
       }])
     } finally { setLoading(false) }
   }
@@ -212,12 +214,12 @@ export default function FloatingAIChat() {
 
   const handleVoice = () => {
     if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-      alert('المتصفح لا يدعم التعرف على الصوت')
+      alert(t('المتصفح لا يدعم التعرف على الصوت'))
       return
     }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition
     const recognition = new SR()
-    recognition.lang = 'ar-SA'
+    recognition.lang = document.documentElement.lang === 'en' ? 'en-US' : 'ar-SA'
     recognition.onstart = () => setIsListening(true)
     recognition.onresult = (e) => { setInput(e.results[0][0].transcript); setIsListening(false) }
     recognition.onerror = recognition.onend = () => setIsListening(false)
@@ -236,11 +238,11 @@ export default function FloatingAIChat() {
     if (!file) return
     e.target.value = ''
 
-    const docTypeLabel = DOC_TYPES.find(d => d.value === pendingDocType.current)?.label || 'مستند'
+    const docTypeLabel = DOC_TYPES.find(d => d.value === pendingDocType.current)?.label || t('مستند')
     setMessages(prev => [...prev, {
       id: Date.now(), type: 'user',
-      content: `📎 رفع ${docTypeLabel}: ${file.name}`,
-      time: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+      content: t('📎 رفع {label}: {fileName}', { label: t(docTypeLabel), fileName: file.name }),
+      time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
     }])
     setUploadingDoc(true)
     setLoading(true)
@@ -261,16 +263,16 @@ export default function FloatingAIChat() {
       setMessages(prev => [...prev, {
         id: Date.now() + 1, type: 'bot',
         content: data.success
-          ? `📋 **تحليل ${docTypeLabel}**\n\n${data.analysis}`
-          : `عذراً، لم أتمكن من تحليل الملف: ${data.error || 'خطأ غير معروف'}`,
+          ? `${t('📋 **تحليل {label}**', { label: t(docTypeLabel) })}\n\n${data.analysis}`
+          : t('عذراً، لم أتمكن من تحليل الملف: {error}', { error: t(data.error || t('خطأ غير معروف')) }),
         urgency: data.urgency_level,
-        time: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+        time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
       }])
     } catch {
       setMessages(prev => [...prev, {
         id: Date.now() + 1, type: 'bot',
-        content: 'عذراً، حدث خطأ أثناء رفع الملف.',
-        time: new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+        content: t('عذراً، حدث خطأ أثناء رفع الملف.'),
+        time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
       }])
     } finally { setLoading(false); setUploadingDoc(false) }
   }
@@ -300,10 +302,10 @@ export default function FloatingAIChat() {
           onClick={() => { if (dragDist.current < 8) setIsOpen(true) }}
           className="group flex items-center gap-2 text-white rounded-full shadow-2xl transition-all duration-300 hover:scale-105 px-4 py-3 relative"
           style={{ background: 'linear-gradient(135deg, #1e3a5f 0%, #2563eb 100%)', cursor: 'pointer' }}
-          title="المساعد الطبي الذكي"
+          title={t('المساعد الطبي الذكي')}
         >
           <Bot className="h-6 w-6" />
-          <span className="text-sm font-medium hidden sm:block">المساعد الذكي</span>
+          <span className="text-sm font-medium hidden sm:block">{t('المساعد الذكي')}</span>
           <span className="absolute -top-1 -right-1 w-3 h-3 bg-green-400 rounded-full animate-ping" />
           <span className="absolute -top-1 -right-1 w-3 h-3 bg-green-500 rounded-full" />
         </button>
@@ -332,18 +334,18 @@ export default function FloatingAIChat() {
               <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-400 rounded-full border-2 border-white" />
             </div>
             <div>
-              <p className="text-white font-semibold text-sm">المساعد الطبي الذكي</p>
-              <p className="text-blue-200 text-xs">متاح دائماً · يحلل التقارير</p>
+              <p className="text-white font-semibold text-sm">{t('المساعد الطبي الذكي')}</p>
+              <p className="text-blue-200 text-xs">{t('متاح دائماً · يحلل التقارير')}</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
             <button onClick={() => setIsMinimized(!isMinimized)}
               className="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors"
-              title={isMinimized ? 'تكبير' : 'تصغير'}>
+              title={isMinimized ? t('تكبير') : t('تصغير')}>
               {isMinimized ? <Maximize2 className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
             </button>
             <button onClick={() => setIsOpen(false)}
-              className="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors" title="إغلاق">
+              className="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors" title={t('إغلاق')}>
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -366,7 +368,7 @@ export default function FloatingAIChat() {
                         ? 'bg-blue-600 text-white rounded-br-sm'
                         : `bg-white text-gray-800 shadow-sm rounded-bl-sm ${urgencyColor(msg.urgency)}`
                     }`}>
-                      {msg.content}
+                      {msg.type === 'bot' ? t(msg.content) : msg.content}
                     </div>
                     <p className={`text-xs text-gray-400 mt-1 ${msg.type === 'user' ? 'text-right' : 'text-left'}`}>
                       {msg.time}
@@ -408,7 +410,7 @@ export default function FloatingAIChat() {
                     }
                   }}
                     className="text-xs bg-blue-50 text-blue-700 px-3 py-1.5 rounded-full whitespace-nowrap hover:bg-blue-100 transition-colors border border-blue-100 flex-shrink-0">
-                    {s}
+                    {t(s)}
                   </button>
                 ))}
               </div>
@@ -417,13 +419,13 @@ export default function FloatingAIChat() {
             {/* Doc type dropdown */}
             {showDocMenu && (
               <div className="mx-3 mb-1 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden z-10">
-                <p className="text-xs text-gray-500 px-3 pt-2 pb-1 font-medium">نوع المستند:</p>
+                <p className="text-xs text-gray-500 px-3 pt-2 pb-1 font-medium">{t('نوع المستند:')}</p>
                 {DOC_TYPES.map(dt => {
                   const Icon = dt.icon
                   return (
                     <button key={dt.value} onClick={() => openDocUpload(dt.value)}
                       className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors">
-                      <Icon className="w-4 h-4" /> {dt.label}
+                      <Icon className="w-4 h-4" /> {t(dt.label)}
                     </button>
                   )
                 })}
@@ -438,7 +440,7 @@ export default function FloatingAIChat() {
                   onClick={() => setShowDocMenu(m => !m)}
                   disabled={loading}
                   className={`p-2 rounded-xl transition-colors flex-shrink-0 ${showDocMenu ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}
-                  title="رفع مستند طبي"
+                  title={t('رفع مستند طبي')}
                 >
                   <Paperclip className="h-4 w-4" />
                 </button>
@@ -448,7 +450,7 @@ export default function FloatingAIChat() {
                   className={`p-2 rounded-xl transition-colors flex-shrink-0 ${
                     isListening ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
                   }`}
-                  title="إدخال صوتي"
+                  title={t('إدخال صوتي')}
                 >
                   {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                 </button>
@@ -458,7 +460,7 @@ export default function FloatingAIChat() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="اكتب سؤالك الطبي..."
+                  placeholder={t('اكتب سؤالك الطبي...')}
                   className="flex-1 resize-none border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 transition-all bg-gray-50"
                   rows={1}
                   style={{ maxHeight: '80px', direction: 'rtl' }}
@@ -473,13 +475,13 @@ export default function FloatingAIChat() {
                   disabled={!input.trim() || loading}
                   className="p-2 rounded-xl text-white transition-all flex-shrink-0 disabled:opacity-40"
                   style={{ background: 'linear-gradient(135deg, #1e3a5f 0%, #2563eb 100%)' }}
-                  title="إرسال"
+                  title={t('إرسال')}
                 >
                   <Send className="h-4 w-4" />
                 </button>
               </div>
               <p className="text-xs text-gray-400 text-center mt-2">
-                ⚠️ للاستشارة الأولية فقط — راجع طبيبك دائماً
+                {t('⚠️ للاستشارة الأولية فقط — راجع طبيبك دائماً')}
               </p>
             </div>
 
