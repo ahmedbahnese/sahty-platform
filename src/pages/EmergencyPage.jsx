@@ -7,6 +7,7 @@ import {
   Clock, Activity, Bell, X, ChevronDown, ChevronUp, Download
 } from 'lucide-react'
 import { subscribeEmergencyPush } from '../lib/push'
+import EmergencyCard from '../components/EmergencyCard'
 
 const API = '/api'
 
@@ -402,6 +403,7 @@ export default function EmergencyPage() {
         {/* ════════════ SOS ════════════ */}
         {tab === 'sos' && (
           <div className="space-y-4 pb-10">
+            <EmergencyCard />
             {!isAuthenticated && (
               <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 text-sm text-yellow-800 text-center">
                 سجّل دخولك لتفعيل SOS وإشعار العائلة
