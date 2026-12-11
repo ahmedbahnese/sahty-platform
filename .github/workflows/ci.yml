@@ -56,6 +56,8 @@ jobs:
         run: docker compose -f compose.yaml config
         env:
           CORS_ORIGINS: http://localhost
+          SESSION_SECRET: ci-only-not-a-real-secret
+          POSTGRES_PASSWORD: ci-only-not-a-real-password
       - name: Build portable image
         run: docker build --tag sehaty-ci:${{ github.sha }} .
 
