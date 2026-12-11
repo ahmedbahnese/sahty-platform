@@ -8,6 +8,7 @@ import { Heart, Eye, EyeOff, UserRound, Lock, Stethoscope, HeartPulse, Hospital,
 import { useNotifications } from '../contexts/NotificationContext'
 import {
   supabaseAuthConfigured,
+  supabaseAzureEnabled,
   startOAuthSignIn,
   signInWithSupabaseEmail,
   signUpWithSupabaseEmail,
@@ -276,7 +277,7 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className={`mt-4 grid grid-cols-1 gap-3 ${supabaseAzureEnabled ? 'sm:grid-cols-2' : ''}`}>
                 <button
                   type="button"
                   onClick={() => startOAuthSignIn('google')}
@@ -285,14 +286,16 @@ export default function LoginPage() {
                   <GoogleIcon />
                   الدخول بجوجل
                 </button>
-                <button
-                  type="button"
-                  onClick={() => startOAuthSignIn('azure')}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <MicrosoftIcon />
-                  الدخول بميكروسوفت
-                </button>
+                {supabaseAzureEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => startOAuthSignIn('azure')}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <MicrosoftIcon />
+                    الدخول بميكروسوفت
+                  </button>
+                )}
               </div>
 
               {!showSupabaseEmail ? (

@@ -15,6 +15,11 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
 
 export const supabaseAuthConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY)
 
+// زر ميكروسوفت يظهر فقط بعد تفعيل مزوّد Azure في Supabase وضبط هذا العلم
+// على "true" في Vercel (مؤجل حاليًا؛ جوجل والبريد لا يتأثران به).
+export const supabaseAzureEnabled =
+  import.meta.env.VITE_SUPABASE_AZURE_ENABLED === 'true'
+
 export const AUTH_CALLBACK_PATH = '/auth/callback'
 
 function callbackUrl() {
