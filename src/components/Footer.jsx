@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Heart, Phone, Mail, MapPin, Facebook, Twitter, Instagram } from 'lucide-react'
+import { Heart, Phone, Mail, MapPin, Facebook } from 'lucide-react'
 import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
 
 export default function Footer() {
@@ -31,12 +31,6 @@ export default function Footer() {
                 className="text-gray-400 hover:text-blue-400 transition-colors"
               >
                 <Facebook className="h-5 w-5" />
-              </a>
-              <a href="#" className="text-gray-400 hover:text-blue-400 transition-colors">
-                <Twitter className="h-5 w-5" />
-              </a>
-              <a href="#" className="text-gray-400 hover:text-blue-400 transition-colors">
-                <Instagram className="h-5 w-5" />
               </a>
             </div>
           </div>
@@ -116,12 +110,9 @@ export default function Footer() {
               <Link to="/privacy" className="text-gray-400 hover:text-white text-sm transition-colors">
                 سياسة الخصوصية
               </Link>
-              <a href="#" className="text-gray-400 hover:text-white text-sm transition-colors">
+              <Link to="/terms" className="text-gray-400 hover:text-white text-sm transition-colors">
                 شروط الاستخدام
-              </a>
-              <a href="#" className="text-gray-400 hover:text-white text-sm transition-colors">
-                اتفاقية الخدمة
-              </a>
+              </Link>
             </div>
           </div>
           

@@ -96,6 +96,42 @@ export async function signUpWithSupabaseEmail(email, password, fullName) {
   return { success: true, accessToken: null, needsConfirmation: true }
 }
 
+// طلب رابط استرجاع كلمة المرور لحساب بريد مسجّل عبر Supabase Auth.
+// الرابط في الرسالة يعود إلى /auth/callback (المسار المسموح في إعدادات
+// Supabase) ومعه type=recovery، وهناك يُعيَّن كلمة مرور جديدة.
+export async function requestPasswordReset(email) {
+  const { ok } = await supabaseAuthRequest(
+    `recover?redirect_to=${encodeURIComponent(callbackUrl())}`,
+    { email }
+  )
+  // Supabase يرد بنجاح حتى لو كان البريد غير مسجّل (منعًا لتسريب الحسابات)،
+  // فنعرض دائمًا نفس الرسالة المحايدة.
+  return { success: ok }
+}
+
+// تعيين كلمة مرور جديدة باستخدام رمز الاسترجاع القادم في رابط الرسالة.
+export async function updateSupabasePassword(accessToken, password) {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    method: 'PUT',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ password }),
+  })
+  if (response.ok) return { success: true }
+  const data = await response.json().catch(() => ({}))
+  const raw = `${data.msg || data.message || data.error_description || ''}`.toLowerCase()
+  if (raw.includes('password')) {
+    return { success: false, message: 'كلمة المرور ضعيفة، اختر كلمة مرور أطول' }
+  }
+  return {
+    success: false,
+    message: 'تعذر تعيين كلمة المرور، قد يكون رابط الاسترجاع منتهيًا. اطلب رابطًا جديدًا',
+  }
+}
+
 // قراءة نتيجة العودة من Supabase في صفحة الاستقبال: الرمز أو الخطأ يأتيان
 // في جزء الرابط بعد #. نمسح الجزء من شريط العنوان فورًا حتى لا يبقى الرمز
 // في سجل المتصفح.
@@ -107,6 +143,8 @@ export function readAuthCallback() {
   const query = new URLSearchParams(window.location.search)
   const result = {
     accessToken: params.get('access_token'),
+    // نوع العودة: recovery عند الضغط على رابط استرجاع كلمة المرور
+    type: params.get('type') || query.get('type'),
     error:
       params.get('error_description') ||
       query.get('error_description') ||

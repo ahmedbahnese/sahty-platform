@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://sahty-platform.vercel.app/</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/doctors</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/directory</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/hospitals</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/pharmacies</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/labs-directory</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/radiology-centers</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/blood-bank</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/emergency</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/services</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/ai-assistant</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/symptom-checker</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/mental-health</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/login</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/register</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/privacy</loc></url>
+  <url><loc>https://sahty-platform.vercel.app/terms</loc></url>
+</urlset>

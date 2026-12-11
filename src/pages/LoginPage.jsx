@@ -248,9 +248,9 @@ export default function LoginPage() {
               </div>
 
               <div className="text-sm">
-                <a href="#" className="font-medium text-blue-600 hover:text-blue-500">
+                <Link to="/forgot-password" className="font-medium text-blue-600 hover:text-blue-500">
                   نسيت كلمة المرور؟
-                </a>
+                </Link>
               </div>
             </div>
 

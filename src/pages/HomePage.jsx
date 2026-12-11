@@ -245,11 +245,11 @@ export default function HomePage() {
         <div className="mt-4 grid grid-cols-4 gap-3 sm:grid-cols-7">
           {[
             { label: 'عام', icon: Stethoscope, tone: 'bg-indigo-600 text-white', link: '/doctors' },
-            { label: 'قلب', icon: Heart, tone: 'bg-rose-50 text-rose-500', link: '/doctors?specialization=طب القلب' },
-            { label: 'أطفال', icon: Users, tone: 'bg-emerald-50 text-emerald-600', link: '/doctors?specialization=طب الأطفال' },
-            { label: 'عيون', icon: Activity, tone: 'bg-amber-50 text-amber-600', link: '/doctors?specialization=طب العيون' },
-            { label: 'عظام', icon: Stethoscope, tone: 'bg-sky-50 text-sky-600', link: '/doctors?specialization=طب العظام' },
-            { label: 'جلدية', icon: Shield, tone: 'bg-purple-50 text-purple-600', link: '/doctors?specialization=الأمراض الجلدية' },
+            { label: 'قلب', icon: Heart, tone: 'bg-rose-50 text-rose-500', link: '/doctors?specialization=قلب' },
+            { label: 'أطفال', icon: Users, tone: 'bg-emerald-50 text-emerald-600', link: '/doctors?specialization=أطفال' },
+            { label: 'عيون', icon: Activity, tone: 'bg-amber-50 text-amber-600', link: '/doctors?specialization=عيون' },
+            { label: 'عظام', icon: Stethoscope, tone: 'bg-sky-50 text-sky-600', link: '/doctors?specialization=عظام' },
+            { label: 'جلدية', icon: Shield, tone: 'bg-purple-50 text-purple-600', link: '/doctors?specialization=جلدية' },
             { label: 'أخرى', icon: ArrowRight, tone: 'bg-slate-100 text-slate-500', link: '/doctors' },
           ].map(({ label, icon: Icon, tone, link }) => <Link key={label} to={link} className="group flex min-w-0 flex-col items-center gap-2"><span className={`flex h-14 w-14 items-center justify-center rounded-2xl shadow-sm transition group-hover:-translate-y-1 ${tone}`}><Icon className="h-6 w-6" /></span><span className="truncate text-[11px] font-bold text-slate-600">{label}</span></Link>)}
         </div>

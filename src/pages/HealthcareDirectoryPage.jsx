@@ -4,6 +4,23 @@ import {
   Phone, Pill, Radio, Search, ShieldCheck, X,
 } from 'lucide-react'
 
+// أسماء أنواع المنشآت بالعربي للمريض — الـ API يرجع القيمة الخام
+// (hospital / pharmacy / laboratory / radiology_center / blood_bank / ambulance)
+const TYPE_LABELS_AR = {
+  hospital: 'مستشفى',
+  pharmacy: 'صيدلية',
+  laboratory: 'معمل تحاليل',
+  radiology_center: 'مركز أشعة',
+  blood_bank: 'بنك دم',
+  ambulance: 'إسعاف',
+}
+
+export function facilityTypeLabelAr(value) {
+  if (!value) return 'غير متاح'
+  const key = String(value).trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return TYPE_LABELS_AR[key] || value
+}
+
 const TYPES = [
   { value: 'Hospital', label: 'المستشفيات', icon: Building2, color: 'blue' },
   { value: 'Pharmacy', label: 'الصيدليات', icon: Pill, color: 'emerald' },
@@ -13,7 +30,7 @@ const TYPES = [
 ]
 
 function DirectoryCard({ item, onDetails }) {
-  const TypeIcon = TYPES.find(type => type.value === item.facility_type)?.icon || Building2
+  const TypeIcon = TYPES.find(type => type.value.toLowerCase().replace(/[\s-]+/g, '_') === String(item.facility_type || '').toLowerCase())?.icon || Building2
   const maps = item.google_maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${item.name_en} ${item.full_address || ''}`)}`
   return (
     <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
@@ -153,7 +170,7 @@ export default function HealthcareDirectoryPage() {
         {!loading && !error && items.length === 0 && <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-20 text-center text-gray-500"><ShieldCheck className="mx-auto mb-3 h-10 w-10 text-gray-300" /><p>لا توجد نتائج مطابقة للفلاتر الحالية</p></div>}
         {!loading && !error && items.length > 0 && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map(item => <DirectoryCard key={item.id} item={item} onDetails={setSelected} />)}</div>}
       </div>
-      {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={event => event.target === event.currentTarget && setSelected(null)}><div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-xl font-bold">{selected.name_ar}</h2><p className="text-sm text-gray-500">{selected.name_en}</p></div><button onClick={() => setSelected(null)}><X className="h-5 w-5 text-gray-500" /></button></div><div className="space-y-3 text-sm text-gray-700"><p><b>النوع:</b> {selected.facility_type}</p><p><b>العنوان:</b> {selected.full_address || `${selected.city}، ${selected.governorate}`}</p><p><b>الهاتف:</b> {selected.phone_numbers || 'غير متاح'}</p><p><b>الخدمات:</b> {selected.services || 'غير متاحة'}</p></div></div></div>}
+      {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={event => event.target === event.currentTarget && setSelected(null)}><div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-xl font-bold">{selected.name_ar}</h2><p className="text-sm text-gray-500">{selected.name_en}</p></div><button onClick={() => setSelected(null)}><X className="h-5 w-5 text-gray-500" /></button></div><div className="space-y-3 text-sm text-gray-700"><p><b>النوع:</b> {facilityTypeLabelAr(selected.facility_type)}</p><p><b>العنوان:</b> {selected.full_address || `${selected.city}، ${selected.governorate}`}</p><p><b>الهاتف:</b> {selected.phone_numbers || 'غير متاح'}</p><p><b>الخدمات:</b> {selected.services || 'غير متاحة'}</p></div></div></div>}
     </div>
   )
 }
