@@ -24,7 +24,14 @@ def test_api_health_endpoint_reports_database(client):
     assert payload['database'] == 'ok'
 
 
-def test_spa_root_is_served_after_frontend_build(client):
+def test_spa_root_is_served_after_frontend_build(app, client, tmp_path, monkeypatch):
+    # Arrange the built-frontend precondition explicitly: the backend CI job
+    # does not build the web bundle, so dist/index.html may not exist.
+    (tmp_path / 'index.html').write_text(
+        '<!doctype html><html><body>Sahty</body></html>', encoding='utf-8'
+    )
+    monkeypatch.setattr(app, 'static_folder', str(tmp_path))
+
     response = client.get('/')
 
     assert response.status_code == 200
