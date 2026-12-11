@@ -15,6 +15,7 @@ import {
 } from 'recharts'
 import FloatingWindow from '../components/FloatingWindow'
 import AdminSettingsPanel from '../components/AdminSettingsPanel'
+import AdminDoctorsEditor from '../components/AdminDoctorsEditor'
 
 // ─── constants ────────────────────────────────────────────────────────────────
 const PROVIDER_META = {
@@ -34,6 +35,7 @@ const NAV = [
   { id: 'overview',   label: 'الرئيسية',        icon: BarChart3    },
   { id: 'approvals',  label: 'اعتماد الجهات',   icon: CheckCircle2 },
   { id: 'users',      label: 'المستخدمون',      icon: Users        },
+  { id: 'doctors',    label: 'أطباء الدليل',    icon: Stethoscope  },
   { id: 'audit',      label: 'سجل النشاط',      icon: FileText     },
   { id: 'settings',   label: 'إعدادات الموقع',  icon: Settings    },
 ]
@@ -956,6 +958,7 @@ export default function AdminDashboardPage() {
                 {section === 'overview'  && 'نظرة عامة على حالة المنصة'}
                 {section === 'approvals' && 'مراجعة واعتماد الجهات الطبية'}
                 {section === 'users'     && 'إدارة حسابات المستخدمين'}
+                {section === 'doctors'   && 'سعر الكشف وأيام التوفر لأطباء الدليل'}
                 {section === 'audit'     && 'سجل الإجراءات الإدارية'}
                 {section === 'settings'  && 'إعدادات الموقع والتحكم في المنصة'}
               </p>
@@ -976,6 +979,7 @@ export default function AdminDashboardPage() {
           {section === 'overview'  && <OverviewSection  stats={stats} loading={statsLoading} />}
           {section === 'approvals' && <ApprovalsSection headers={headers} onMessage={showAlert} />}
           {section === 'users'     && <UsersSection     headers={headers} onMessage={showAlert} />}
+          {section === 'doctors'   && <AdminDoctorsEditor headers={headers} onMessage={showAlert} />}
           {section === 'audit'     && <AuditSection     headers={headers} />}
           {section === 'settings'  && <AdminSettingsPanel />}
         </div>

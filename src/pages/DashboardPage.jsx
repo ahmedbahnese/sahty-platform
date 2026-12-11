@@ -146,6 +146,53 @@ function AvailabilityEditor({ token }) {
   )
 }
 
+function ConsultationFeeEditor({ token }) {
+  const [fee, setFee] = useState('')
+  const [loaded, setLoaded] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/doctors/me', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (cancelled || !data) return
+        const value = (data.doctor || data).consultation_fee
+        setFee(value === null || value === undefined ? '' : String(value))
+        setLoaded(true)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [token])
+  const save = async () => {
+    setSaving(true); setMessage('')
+    try {
+      const res = await fetch('/api/doctors/me', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ consultation_fee: fee === '' ? null : Number(fee) }),
+      })
+      const data = await res.json().catch(() => ({}))
+      setMessage(res.ok ? 'تم حفظ سعر الكشف — سيظهر للمرضى في ملفك' : (data.error || 'تعذر الحفظ'))
+    } catch { setMessage('خطأ في الاتصال بالخادم') } finally { setSaving(false) }
+  }
+  if (!loaded) return null
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+      <h3 className="text-lg font-bold text-gray-900">سعر الكشف</h3>
+      <p className="mt-1 text-sm text-gray-500">حدد سعر الكشف بالجنيه كما تريده أن يظهر للمرضى. اتركه فارغًا إن لم ترد إظهاره.</p>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <input type="number" min="0" step="any" value={fee} onChange={e => setFee(e.target.value)}
+          placeholder="مثال: 300" aria-label="سعر الكشف بالجنيه"
+          className="w-40 rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-blue-400" />
+        <span className="text-sm text-gray-500">جنيه</span>
+        <button onClick={save} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? 'جارٍ الحفظ...' : 'حفظ سعر الكشف'}</button>
+      </div>
+      {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
+    </div>
+  )
+}
+
 function ProviderDashboard({ user, token }) {
   const [stats, setStats] = useState(null)
   // النافذة العائمة المفتوحة: 'pending' | 'upcoming' | 'completed' | 'accreditation'
@@ -211,7 +258,7 @@ function ProviderDashboard({ user, token }) {
         <p className="mt-3 text-xs font-medium text-blue-600/80">اضغط لعرض التفاصيل ←</p>
       </div>
 
-      {user.user_type === 'doctor' && <AvailabilityEditor token={token} />}
+      {user.user_type === 'doctor' && <><AvailabilityEditor token={token} /><ConsultationFeeEditor token={token} /></>}
 
       {/* نوافذ عائمة — من البيانات المحملة بالفعل، بدون جلب جديد */}
       {openWindow === 'pending' && (
@@ -716,6 +763,7 @@ function DoctorHub({ user, token }) {
       </PatientHubSection>
 
       <AvailabilityEditor token={token} />
+      <ConsultationFeeEditor token={token} />
 
       <ProviderAccreditation
         user={user} status={doctorStatus} canEdit

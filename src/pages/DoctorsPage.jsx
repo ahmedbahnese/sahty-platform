@@ -405,7 +405,7 @@ function DoctorCard({ doctor, onClick }) {
             style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}
             onClick={e => { e.stopPropagation(); onClick() }}>
             <Calendar className="h-4 w-4 inline ml-1.5" />
-            {doctor.is_verified ? 'احجز موعداً' : 'تواصل مع العيادة'}
+            {doctor.availability_days?.length > 0 ? 'احجز موعداً' : 'تواصل مع العيادة'}
           </button>
         </div>
       </div>

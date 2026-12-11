@@ -1,12 +1,12 @@
 import json
 import os
-from datetime import datetime
+from datetime import datetime, time as dt_time
 from functools import wraps
 
 from flask import Blueprint, jsonify, request
 
 from src.models.admin import AuditLog
-from src.models.doctor import Doctor
+from src.models.doctor import Doctor, DoctorAvailability
 from src.models.patient import Patient
 from src.models.provider import PROVIDER_ROLES, ProviderRegistration
 from src.models.user import User, db
@@ -340,3 +340,92 @@ def emergency_broadcast(current_user):
                  f'أرسل تنبيه طوارئ إلى {sent} جهاز (حذف {removed} اشتراك منتهي)')
     return jsonify({'success': True, 'sent': sent, 'removed_expired': removed,
                     'total': len(subs)}), 200
+
+
+# ────────────────────────────────────────────
+# إدارة أطباء الدليل: سعر الكشف وأيام التوفر
+# (تفعيل الحقول فقط — القيم يملؤها الطبيب أو الأدمن، لا قيم افتراضية)
+# ────────────────────────────────────────────
+
+@admin_bp.route('/doctors', methods=['GET'])
+@admin_only
+def list_admin_doctors(current_user):
+    """قائمة أطباء الدليل مع سعر الكشف وأيام التوفر الحالية."""
+    doctors = Doctor.query.order_by(Doctor.id).all()
+    result = []
+    for doctor in doctors:
+        availability = DoctorAvailability.query.filter_by(
+            doctor_id=doctor.id, is_available=True).all()
+        result.append({
+            'id': doctor.id,
+            'name': f'{doctor.first_name} {doctor.last_name}'.strip(),
+            'specialization': doctor.specialization,
+            'consultation_fee': doctor.consultation_fee,
+            'is_verified': doctor.is_verified,
+            'availability': [
+                {'day_of_week': a.day_of_week,
+                 'start_time': a.start_time.strftime('%H:%M') if a.start_time else None,
+                 'end_time': a.end_time.strftime('%H:%M') if a.end_time else None}
+                for a in availability
+            ],
+        })
+    return jsonify({'doctors': result}), 200
+
+
+@admin_bp.route('/doctors/<int:doctor_id>', methods=['PATCH'])
+@admin_only
+def update_admin_doctor(current_user, doctor_id):
+    """تعديل سعر كشف طبيب (أو مسحه بإرسال null)."""
+    doctor = Doctor.query.get(doctor_id)
+    if not doctor:
+        return jsonify({'message': 'الطبيب غير موجود'}), 404
+    data = request.get_json() or {}
+    if 'consultation_fee' in data:
+        fee = data['consultation_fee']
+        if fee is not None:
+            try:
+                fee = float(fee)
+            except (TypeError, ValueError):
+                return jsonify({'message': 'سعر الكشف يجب أن يكون رقمًا'}), 400
+            if fee < 0:
+                return jsonify({'message': 'سعر الكشف لا يمكن أن يكون سالبًا'}), 400
+        doctor.consultation_fee = fee
+    db.session.commit()
+    _write_audit(current_user, 'doctor_fee_update',
+                 f'عدّل سعر كشف الطبيب #{doctor.id}', resource_id=doctor.id)
+    return jsonify({'success': True, 'id': doctor.id,
+                    'consultation_fee': doctor.consultation_fee}), 200
+
+
+@admin_bp.route('/doctors/<int:doctor_id>/availability', methods=['POST'])
+@admin_only
+def set_admin_doctor_availability(current_user, doctor_id):
+    """استبدال أيام توفر طبيب بالكامل: [{day_of_week, start_time, end_time}]."""
+    doctor = Doctor.query.get(doctor_id)
+    if not doctor:
+        return jsonify({'message': 'الطبيب غير موجود'}), 404
+    data = request.get_json() or {}
+    slots = data.get('availability', [])
+    if not isinstance(slots, list):
+        return jsonify({'message': 'يجب إرسال قائمة بأيام التوفر'}), 400
+    parsed = []
+    for slot in slots:
+        try:
+            day = int(slot['day_of_week'])
+            start = dt_time.fromisoformat(slot['start_time'])
+            end = dt_time.fromisoformat(slot['end_time'])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({'message': 'صيغة يوم أو وقت غير صحيحة'}), 400
+        if day < 0 or day > 6 or end <= start:
+            return jsonify({'message': 'يوم أو وقت غير صالح'}), 400
+        parsed.append((day, start, end))
+    DoctorAvailability.query.filter_by(doctor_id=doctor.id).delete()
+    for day, start, end in parsed:
+        db.session.add(DoctorAvailability(
+            doctor_id=doctor.id, day_of_week=day,
+            start_time=start, end_time=end, is_available=True))
+    db.session.commit()
+    _write_audit(current_user, 'doctor_availability_update',
+                 f'عدّل أيام توفر الطبيب #{doctor.id}', resource_id=doctor.id)
+    return jsonify({'success': True, 'id': doctor.id,
+                    'availability_count': len(parsed)}), 200

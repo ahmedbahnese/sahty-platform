@@ -406,7 +406,7 @@ export default function DoctorProfilePage() {
 
             {/* Book CTA */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-              {!doctor.is_verified ? (
+              {!(doctor.availability?.length > 0) ? (
                 <>
                   <h3 className="text-sm font-bold text-gray-900 mb-3">تواصل مع العيادة</h3>
                   <p className="text-sm text-gray-500">
