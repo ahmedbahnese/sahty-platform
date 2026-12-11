@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Link } from 'react-router-dom'
 import { Brain, Calendar, Video, Heart, Phone, ShieldCheck, ArrowLeft } from 'lucide-react'
 
 export default function MentalHealthPage() {
+  const { t } = useLanguage()
   const [psychCount, setPsychCount] = useState(null)
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export default function MentalHealthPage() {
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-violet-100 dark:bg-violet-950">
             <Brain className="h-8 w-8 text-violet-600 dark:text-violet-300" />
           </div>
-          <h1 className="text-3xl font-black text-slate-900 dark:text-white sm:text-4xl">الصحة النفسية</h1>
+          <h1 className="text-3xl font-black text-slate-900 dark:text-white sm:text-4xl">{t('الصحة النفسية')}</h1>
           <p className="mx-auto mt-3 max-w-2xl text-lg leading-8 text-slate-600 dark:text-slate-300">
             صحتك النفسية مهمة زي صحتك الجسدية بالظبط. اختر الطريق المناسب لك: احجز مع طبيب نفسي حقيقي،
             أو تحدّث مع الطبيب النفسي الذكي في أي وقت.
@@ -45,7 +47,7 @@ export default function MentalHealthPage() {
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600 text-white transition group-hover:scale-110">
               <Calendar className="h-6 w-6" />
             </div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">احجز مع طبيب نفسي حقيقي</h2>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">{t('احجز مع طبيب نفسي حقيقي')}</h2>
             <p className="mt-2 leading-7 text-slate-600 dark:text-slate-300">
               تشخيص وعلاج حقيقي — حضورياً في العيادة أو عن بُعد بغرفة فيديو.
               {psychCount !== null && (
@@ -61,7 +63,7 @@ export default function MentalHealthPage() {
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-violet-600 text-white transition group-hover:scale-110">
               <Heart className="h-6 w-6" />
             </div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">تحدّث مع الطبيب النفسي الذكي</h2>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">{t('تحدّث مع الطبيب النفسي الذكي')}</h2>
             <p className="mt-2 leading-7 text-slate-600 dark:text-slate-300">
               دعم نفسي أولي في أي وقت — استماع بلا أحكام وأدوات عملية للتعامل مع الضيق،
               وعند الحاجة يحوّلك لطبيب نفسي حقيقي.
@@ -74,7 +76,7 @@ export default function MentalHealthPage() {
 
         {/* كيف يعمل */}
         <section className="mt-10 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">كيف يعمل؟</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t('كيف يعمل؟')}</h2>
           <ol className="mt-4 grid gap-4 text-sm leading-7 text-slate-600 sm:grid-cols-3 dark:text-slate-300">
             <li className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
               <span className="font-black text-violet-600">1 —</span> اختر المسار: حجز طبيب حقيقي أو شات الدعم الذكي.

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { useNavigate } from 'react-router-dom'
 import {
   Search, Star, MapPin, Clock, Calendar, Filter, Phone,
@@ -58,6 +59,7 @@ const SPECIALIZATIONS = [
 const CITIES = ['القاهرة', 'الإسكندرية', 'الجيزة', 'الشرقية', 'البحيرة', 'المنوفية']
 
 export default function DoctorsPage() {
+  const { t } = useLanguage()
   const navigate = useNavigate()
   const [doctors, setDoctors]                 = useState([])
   const [loading, setLoading]                 = useState(true)
@@ -123,7 +125,7 @@ export default function DoctorsPage() {
 
         {/* Header */}
         <div className="text-center mb-10">
-          <h1 className="text-4xl font-bold text-gray-900 mb-3">أطباؤنا المعتمدون</h1>
+          <h1 className="text-4xl font-bold text-gray-900 mb-3">{t('أطباؤنا المعتمدون')}</h1>
           <p className="text-lg text-gray-500 max-w-2xl mx-auto">
             اختر من بين أفضل الأطباء المعتمدين في مختلف التخصصات
           </p>
@@ -190,7 +192,7 @@ export default function DoctorsPage() {
               <Search className="h-4 w-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="ابحث عن طبيب أو تخصص..."
+                placeholder={t('ابحث عن طبيب أو تخصص...')}
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
                 className="w-full border border-gray-200 rounded-xl px-4 py-2.5 pr-10 text-sm focus:outline-none focus:border-blue-400"

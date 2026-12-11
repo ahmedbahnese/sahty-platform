@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import {
   Building2, Clock3, FlaskConical, Home, Loader2, MapPin, Navigation,
   Phone, Pill, Radio, Search, ShieldCheck, X,
@@ -30,6 +31,7 @@ const TYPES = [
 ]
 
 function DirectoryCard({ item, onDetails }) {
+  const { t } = useLanguage()
   const TypeIcon = TYPES.find(type => type.value.toLowerCase().replace(/[\s-]+/g, '_') === String(item.facility_type || '').toLowerCase())?.icon || Building2
   const maps = item.google_maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${item.name_en} ${item.full_address || ''}`)}`
   return (
@@ -54,15 +56,16 @@ function DirectoryCard({ item, onDetails }) {
       </div>
       {item.specialty && <p className="mt-3 line-clamp-2 text-xs text-gray-500">الخدمات/التخصصات: {item.specialty}</p>}
       <div className="mt-4 flex gap-2">
-        {item.phone_numbers && <a href={`tel:${item.phone_numbers}`} className="flex-1 rounded-xl bg-blue-600 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-blue-700"><Phone className="mr-1 inline h-3.5 w-3.5" />اتصال</a>}
-        <a href={maps} target="_blank" rel="noreferrer" className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"><Navigation className="mr-1 inline h-3.5 w-3.5" />الاتجاهات</a>
-        <button onClick={() => onDetails(item)} className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50">التفاصيل</button>
+        {item.phone_numbers && <a href={`tel:${item.phone_numbers}`} className="flex-1 rounded-xl bg-blue-600 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-blue-700"><Phone className="mr-1 inline h-3.5 w-3.5" />{t('اتصال')}</a>}
+        <a href={maps} target="_blank" rel="noreferrer" className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"><Navigation className="mr-1 inline h-3.5 w-3.5" />{t('الاتجاهات')}</a>
+        <button onClick={() => onDetails(item)} className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50">{t('التفاصيل')}</button>
       </div>
     </article>
   )
 }
 
 export default function HealthcareDirectoryPage() {
+  const { t } = useLanguage()
   const [type, setType] = useState('Hospital')
   const [items, setItems] = useState([])
   const [metadata, setMetadata] = useState({ governorates: [], cities: [] })
@@ -143,7 +146,7 @@ export default function HealthcareDirectoryPage() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <header className="mb-6 rounded-3xl bg-gradient-to-l from-[#0f2444] to-blue-600 p-6 text-white shadow-lg">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-            <div><p className="mb-2 text-sm text-blue-100">صحتك في أمان</p><h1 className="text-3xl font-bold">الدليل الطبي</h1><p className="mt-2 text-sm text-blue-100">ابحث في قاعدة بيانات المنشآت الصحية المصرية المرفقة</p></div>
+            <div><p className="mb-2 text-sm text-blue-100">صحتك في أمان</p><h1 className="text-3xl font-bold">{t('الدليل الطبي')}</h1><p className="mt-2 text-sm text-blue-100">ابحث في قاعدة بيانات المنشآت الصحية المصرية المرفقة</p></div>
             <button onClick={requestLocation} className="rounded-xl border border-white/30 bg-white/10 px-4 py-3 text-sm hover:bg-white/20"><Navigation className="ml-2 inline h-4 w-4" />الأقرب لموقعي</button>
           </div>
         </header>
@@ -155,11 +158,11 @@ export default function HealthcareDirectoryPage() {
             <label className="relative lg:col-span-2"><Search className="absolute right-3 top-3 h-4 w-4 text-gray-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder={`ابحث في ${selectedType?.label || 'الدليل'}...`} className="w-full rounded-xl border border-gray-200 py-2.5 pr-10 pl-3 text-sm outline-none focus:border-blue-400" /></label>
             <select value={governorate} onChange={event => { setGovernorate(event.target.value); setCity('') }} className="rounded-xl border border-gray-200 px-3 py-2 text-sm"><option value="">كل المحافظات</option>{metadata.governorates.map(value => <option key={value}>{value}</option>)}</select>
             <select value={city} onChange={event => setCity(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2 text-sm"><option value="">كل المدن</option>{cities.map(value => <option key={value}>{value}</option>)}</select>
-            <input value={specialty} onChange={event => setSpecialty(event.target.value)} placeholder="التخصص / الخدمة" className="rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none" />
+            <input value={specialty} onChange={event => setSpecialty(event.target.value)} placeholder={t('التخصص / الخدمة')} className="rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none" />
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-gray-600">
             {type === 'Hospital' && <label><input type="checkbox" className="ml-2 accent-blue-600" checked={openNow} onChange={event => setOpenNow(event.target.checked)} />طوارئ / مفتوح الآن</label>}
-            {type !== 'Hospital' && <label><input type="checkbox" className="ml-2 accent-blue-600" checked={openNow} onChange={event => setOpenNow(event.target.checked)} />مفتوح الآن</label>}
+            {type !== 'Hospital' && <label><input type="checkbox" className="ml-2 accent-blue-600" checked={openNow} onChange={event => setOpenNow(event.target.checked)} />{t('مفتوح الآن')}</label>}
             <label><input type="checkbox" className="ml-2 accent-blue-600" checked={nearest} onChange={event => event.target.checked ? requestLocation() : setNearest(false)} />الأقرب لموقعي</label>
             {locationMessage && <span className="text-xs text-blue-600">{locationMessage}</span>}
             <span className="mr-auto text-gray-400">{items.length} نتيجة</span>
@@ -170,7 +173,7 @@ export default function HealthcareDirectoryPage() {
         {!loading && !error && items.length === 0 && <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-20 text-center text-gray-500"><ShieldCheck className="mx-auto mb-3 h-10 w-10 text-gray-300" /><p>لا توجد نتائج مطابقة للفلاتر الحالية</p></div>}
         {!loading && !error && items.length > 0 && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map(item => <DirectoryCard key={item.id} item={item} onDetails={setSelected} />)}</div>}
       </div>
-      {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={event => event.target === event.currentTarget && setSelected(null)}><div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-xl font-bold">{selected.name_ar}</h2><p className="text-sm text-gray-500">{selected.name_en}</p></div><button onClick={() => setSelected(null)}><X className="h-5 w-5 text-gray-500" /></button></div><div className="space-y-3 text-sm text-gray-700"><p><b>النوع:</b> {facilityTypeLabelAr(selected.facility_type)}</p><p><b>العنوان:</b> {selected.full_address || `${selected.city}، ${selected.governorate}`}</p><p><b>الهاتف:</b> {selected.phone_numbers || 'غير متاح'}</p><p><b>الخدمات:</b> {selected.services || 'غير متاحة'}</p></div></div></div>}
+      {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={event => event.target === event.currentTarget && setSelected(null)}><div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-xl font-bold">{selected.name_ar}</h2><p className="text-sm text-gray-500">{selected.name_en}</p></div><button onClick={() => setSelected(null)}><X className="h-5 w-5 text-gray-500" /></button></div><div className="space-y-3 text-sm text-gray-700"><p><b>النوع:</b> {t(facilityTypeLabelAr(selected.facility_type))}</p><p><b>العنوان:</b> {selected.full_address || `${selected.city}، ${selected.governorate}`}</p><p><b>الهاتف:</b> {selected.phone_numbers || 'غير متاح'}</p><p><b>الخدمات:</b> {selected.services || 'غير متاحة'}</p></div></div></div>}
     </div>
   )
 }

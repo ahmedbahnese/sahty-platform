@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Building2,
   Beaker,
   Bot,
   CalendarDays,
@@ -22,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { useLanguage } from '../contexts/LanguageContext'
 
 const ROLE_LABELS = {
   patient: 'حساب المريض',
@@ -38,6 +40,7 @@ const ROLE_LABELS = {
 const NAVIGATION = {
   patient: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['doctors', '/doctors', 'الأطباء', Stethoscope],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['medical-record', '/medical-record', 'الملف الطبي', ClipboardList],
@@ -55,6 +58,7 @@ const NAVIGATION = {
   ],
   doctor: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['appointments', '/appointments', 'مواعيد المرضى', CalendarDays],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
     ['ai-assistant', '/ai-assistant', 'المساعد الذكي', Bot],
@@ -62,30 +66,35 @@ const NAVIGATION = {
   ],
   nurse: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['nursing', '/nursing', 'خدمات التمريض', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   pharmacy: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
     ['medications', '/medications', 'متابعة الأدوية', Activity],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   lab: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   radiology_center: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['radiology', '/radiology', 'طلبات الأشعة', Activity],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   hospital: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
     ['radiology', '/radiology', 'طلبات الأشعة', Activity],
@@ -93,12 +102,14 @@ const NAVIGATION = {
   ],
   admin: [
     ['dashboard', '/admin', 'لوحة الإدارة', LayoutDashboard],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['users', '/admin', 'إدارة المستخدمين', Users],
     ['reports', '/admin', 'التقارير', BarChart3],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   super_admin: [
     ['dashboard', '/admin', 'لوحة الإدارة', LayoutDashboard],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['users', '/admin', 'إدارة المستخدمين', Users],
     ['reports', '/admin', 'التقارير', BarChart3],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
@@ -107,6 +118,7 @@ const NAVIGATION = {
 
 function SidebarContent({ collapsed, onClose, mobile = false }) {
   const { user, roleLabel } = useAuth()
+  const { t } = useLanguage()
   const location = useLocation()
   const [query, setQuery] = useState('')
   const role = user?.user_type || 'patient'
@@ -121,7 +133,7 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
   const initial = name.charAt(0).toUpperCase()
 
   return (
-    <div className="flex h-full flex-col bg-white text-slate-700" dir="rtl">
+    <div className="flex h-full flex-col bg-white text-slate-700">
       <div className={`flex items-center border-b border-slate-100 px-4 py-4 ${collapsed ? 'justify-center' : 'justify-between'}`}>
         {!collapsed && (
           <Link to="/" onClick={onClose} className="flex items-center gap-2.5">
@@ -129,8 +141,8 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
               <Heart className="h-5 w-5 fill-current" />
             </span>
             <span>
-              <span className="block text-base font-extrabold text-[#0f2444]">صحتي</span>
-              <span className="block text-[10px] font-medium text-slate-400">رعايتك تبدأ هنا</span>
+              <span className="block text-base font-extrabold text-[#0f2444]">{t('صحتي')}</span>
+              <span className="block text-[10px] font-medium text-slate-400">{t('رعايتك تبدأ هنا')}</span>
             </span>
           </Link>
         )}
@@ -153,7 +165,7 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
             <input
               value={query}
               onChange={event => setQuery(event.target.value)}
-              placeholder="بحث في القائمة"
+              placeholder={t('بحث في القائمة')}
               aria-label="بحث في القائمة"
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-9 pl-3 text-sm outline-none transition focus:border-blue-400 focus:bg-white"
             />
@@ -162,14 +174,14 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
       )}
 
       <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="التنقل الرئيسي">
-        {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{ROLE_LABELS[role] || roleLabel}</p>}
+        {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{t(ROLE_LABELS[role] || roleLabel)}</p>}
         <div className="space-y-1">
           {filteredLinks.map(([key, path, label, Icon]) => (
             <Link
               key={key}
               to={path}
               onClick={onClose}
-              title={collapsed ? label : undefined}
+              title={collapsed ? t(label) : undefined}
               className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                 isActive(path)
                   ? 'bg-blue-50 text-blue-700 shadow-sm'
@@ -178,10 +190,10 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
               aria-current={isActive(path) ? 'page' : undefined}
             >
               <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive(path) ? 'text-blue-600' : 'text-slate-400'}`} />
-              {!collapsed && <span>{label}</span>}
+              {!collapsed && <span>{t(label)}</span>}
             </Link>
           ))}
-          {filteredLinks.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-400">لا توجد نتائج</p>}
+          {filteredLinks.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-400">{t('لا توجد نتائج')}</p>}
         </div>
       </nav>
 
@@ -202,6 +214,7 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
 
 function MobileBottomNavigation() {
   const { user } = useAuth()
+  const { t } = useLanguage()
   const location = useLocation()
   const role = user?.user_type || 'patient'
   const links = (NAVIGATION[role] || NAVIGATION.patient).slice(0, 5)
@@ -218,7 +231,7 @@ function MobileBottomNavigation() {
             aria-current={isActive(path) ? 'page' : undefined}
           >
             <Icon className={`h-5 w-5 ${isActive(path) ? 'text-blue-600' : 'text-slate-400'}`} />
-            <span className="max-w-full truncate">{label}</span>
+            <span className="max-w-full truncate">{t(label)}</span>
           </Link>
         ))}
       </div>

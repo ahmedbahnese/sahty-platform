@@ -49,6 +49,7 @@ import ConnectivityBanner from './components/ConnectivityBanner'
 import SplashScreen from './components/SplashScreen'
 import { NotificationProvider } from './contexts/NotificationContext'
 import { SettingsProvider, useSettings } from './contexts/SettingsContext'
+import { LanguageProvider } from './contexts/LanguageContext'
 import MaintenancePage from './pages/MaintenancePage'
 import './App.css'
 
@@ -289,6 +290,7 @@ export default function App() {
 
   return (
     <Router>
+      <LanguageProvider>
       <NotificationProvider>
         <AuthProvider>
           <SettingsProvider>
@@ -296,6 +298,7 @@ export default function App() {
           </SettingsProvider>
         </AuthProvider>
       </NotificationProvider>
+      </LanguageProvider>
     </Router>
   )
 }

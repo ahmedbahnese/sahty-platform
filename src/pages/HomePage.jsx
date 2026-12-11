@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react'
 
 export default function HomePage() {
+  const { t } = useLanguage()
   const { isAuthenticated } = useAuth()
   const { settings } = useSettings()
   const [featuredDoctors, setFeaturedDoctors] = useState([])
@@ -239,8 +241,8 @@ export default function HomePage() {
           <Link to="/doctors" className="block rounded-xl bg-slate-50 py-3.5 pr-12 text-sm text-slate-400 transition hover:bg-blue-50">ابحث عن طبيب أو تخصص أو خدمة</Link>
         </div>
         <div className="mt-7 flex items-center justify-between">
-          <h2 className="text-lg font-extrabold text-slate-900">ابحث حسب التخصص</h2>
-          <Link to="/doctors" className="text-xs font-bold text-indigo-600">عرض الكل</Link>
+          <h2 className="text-lg font-extrabold text-slate-900">{t('ابحث حسب التخصص')}</h2>
+          <Link to="/doctors" className="text-xs font-bold text-indigo-600">{t('عرض الكل')}</Link>
         </div>
         <div className="mt-4 grid grid-cols-4 gap-3 sm:grid-cols-7">
           {[
@@ -263,7 +265,7 @@ export default function HomePage() {
               <CheckCircle className="h-4 w-4" />
               <span>ميزاتنا المتميزة</span>
             </div>
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">لماذا تختار صحتي؟</h2>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('لماذا تختار صحتي؟')}</h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">
               نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية
             </p>
@@ -297,7 +299,7 @@ export default function HomePage() {
       <section className="py-24" style={{ background: '#f8fafc' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">خدماتنا الطبية</h2>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('خدماتنا الطبية')}</h2>
             <p className="text-lg text-gray-500">كل ما تحتاجه في مكان واحد</p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -322,8 +324,8 @@ export default function HomePage() {
       {/* Featured doctors */}
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-20">
         <div className="mb-5 flex items-center justify-between">
-          <div><p className="text-xs font-bold uppercase tracking-wider text-indigo-500">رعاية موثوقة</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">أفضل الأطباء</h2></div>
-          <Link to="/doctors" className="flex items-center gap-1 text-xs font-bold text-indigo-600">عرض الكل <ChevronLeft className="h-4 w-4" /></Link>
+          <div><p className="text-xs font-bold uppercase tracking-wider text-indigo-500">رعاية موثوقة</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">{t('أفضل الأطباء')}</h2></div>
+          <Link to="/doctors" className="flex items-center gap-1 text-xs font-bold text-indigo-600">{t('عرض الكل')} <ChevronLeft className="h-4 w-4" /></Link>
         </div>
         {featuredDoctors.length > 0 ? <div className="grid gap-4 md:grid-cols-3">{featuredDoctors.map(doctor => {
           const doctorName = doctor.full_name || doctor.name || [doctor.first_name, doctor.last_name].filter(Boolean).join(' ') || 'طبيب معتمد'
@@ -340,7 +342,7 @@ export default function HomePage() {
               <MessageSquare className="h-4 w-4" />
               <span>تواصل معنا</span>
             </div>
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">خدمة العملاء والشكاوى والاقتراحات</h2>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('خدمة العملاء والشكاوى والاقتراحات')}</h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">
               رأيك يهمنا — نتابع جميع الرسائل ونرد عليها في أقرب وقت
             </p>
@@ -485,7 +487,7 @@ export default function HomePage() {
           <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center mx-auto mb-6">
             <Heart className="h-8 w-8 text-white" />
           </div>
-          <h2 className="text-4xl font-bold text-white mb-4">ابدأ رحلتك الصحية اليوم</h2>
+          <h2 className="text-4xl font-bold text-white mb-4">{t('ابدأ رحلتك الصحية اليوم')}</h2>
           <p className="text-xl text-blue-200 mb-10 max-w-2xl mx-auto leading-relaxed">
             انضم إلى آلاف المرضى والأطباء الذين يثقون في منصة صحتي
           </p>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -449,6 +450,7 @@ const FORMS = {
 const PROFESSIONAL_TYPES = new Set(['doctor', 'pharmacy', 'lab', 'radiology_center', 'hospital', 'nurse'])
 
 export default function RegisterPage() {
+  const { t } = useLanguage()
   const [step, setStep] = useState(1) // 1 = اختر نوع الحساب, 2 = ملء البيانات
   const [selectedRole, setSelectedRole] = useState(null)
   const [formData, setFormData] = useState({

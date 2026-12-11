@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom'
 import { Heart, Phone, Mail, MapPin, Facebook } from 'lucide-react'
 import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
+import { useLanguage } from '../contexts/LanguageContext'
 
 export default function Footer() {
   const { settings } = useSettings()
+  const { t } = useLanguage()
   const siteName = settings.site_name || DEFAULT_SETTINGS.site_name
   const facebookUrl = settings.social_facebook || DEFAULT_SETTINGS.social_facebook
   // سطر المطوّر بصيغة «النص | نص الرابط» — نفصل نص الرابط عن بقية السطر.
@@ -37,31 +39,31 @@ export default function Footer() {
 
           {/* روابط سريعة */}
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold">روابط سريعة</h3>
+            <h3 className="text-lg font-semibold">{t('روابط سريعة')}</h3>
             <ul className="space-y-2">
               <li>
                 <Link to="/" className="text-gray-300 hover:text-white transition-colors">
-                  الرئيسية
+                  {t('الرئيسية')}
                 </Link>
               </li>
               <li>
                 <Link to="/doctors" className="text-gray-300 hover:text-white transition-colors">
-                  الأطباء
+                  {t('الأطباء')}
                 </Link>
               </li>
               <li>
                 <Link to="/services" className="text-gray-300 hover:text-white transition-colors">
-                  الخدمات
+                  {t('الخدمات')}
                 </Link>
               </li>
               <li>
                 <Link to="/blood-bank" className="text-gray-300 hover:text-white transition-colors">
-                  بنك الدم
+                  {t('بنك الدم')}
                 </Link>
               </li>
               <li>
                 <Link to="/emergency" className="text-gray-300 hover:text-white transition-colors">
-                  الطوارئ
+                  {t('الطوارئ')}
                 </Link>
               </li>
             </ul>
@@ -69,20 +71,20 @@ export default function Footer() {
 
           {/* الخدمات */}
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold">خدماتنا</h3>
+            <h3 className="text-lg font-semibold">{t('خدماتنا')}</h3>
             <ul className="space-y-2 text-gray-300">
-              <li>حجز المواعيد الطبية</li>
-              <li>الاستشارات الطبية عن بُعد</li>
-              <li>إدارة الأدوية والتذكيرات</li>
-              <li>بنك الدم الرقمي</li>
-              <li>خدمات الطوارئ</li>
-              <li>المتابعة المنزلية</li>
+              <li>{t('حجز المواعيد الطبية')}</li>
+              <li>{t('الاستشارات الطبية عن بُعد')}</li>
+              <li>{t('إدارة الأدوية والتذكيرات')}</li>
+              <li>{t('بنك الدم الرقمي')}</li>
+              <li>{t('خدمات الطوارئ')}</li>
+              <li>{t('المتابعة المنزلية')}</li>
             </ul>
           </div>
 
           {/* معلومات الاتصال */}
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold">تواصل معنا</h3>
+            <h3 className="text-lg font-semibold">{t('تواصل معنا')}</h3>
             <div className="space-y-3">
               <div className="flex items-center space-x-3 rtl:space-x-reverse">
                 <Phone className="h-5 w-5 text-blue-400" />
@@ -108,10 +110,10 @@ export default function Footer() {
             </div>
             <div className="flex space-x-6 rtl:space-x-reverse mt-4 md:mt-0">
               <Link to="/privacy" className="text-gray-400 hover:text-white text-sm transition-colors">
-                سياسة الخصوصية
+                {t('سياسة الخصوصية')}
               </Link>
               <Link to="/terms" className="text-gray-400 hover:text-white text-sm transition-colors">
-                شروط الاستخدام
+                {t('شروط الاستخدام')}
               </Link>
             </div>
           </div>

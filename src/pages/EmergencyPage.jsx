@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { useAuth } from '../contexts/AuthContext'
 import {
   AlertTriangle, Ambulance, Phone, MapPin, Navigation, Heart,
@@ -66,6 +67,7 @@ const RELATIONSHIPS = ['أب','أم','زوج/زوجة','ابن/ابنة','أخ/�
 
 /* ──────────────── component ──────────────── */
 export default function EmergencyPage() {
+  const { t } = useLanguage()
   const { token, isAuthenticated } = useAuth()
   const [tab, setTab]     = useState('sos')
   const [toast, setToast] = useState(null)
@@ -350,7 +352,7 @@ export default function EmergencyPage() {
           <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3">
             <AlertTriangle size={30} />
           </div>
-          <h1 className="text-2xl font-bold mb-1">خدمات الطوارئ الطبية</h1>
+          <h1 className="text-2xl font-bold mb-1">{t('خدمات الطوارئ الطبية')}</h1>
           <p className="text-red-100 text-sm">متاح 24/7 للحالات الطارئة</p>
 
           {/* أرقام سريعة */}

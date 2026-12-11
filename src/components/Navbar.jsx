@@ -4,6 +4,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
 import NotificationBell from './NotificationBell'
 import RoleSidebar from './RoleSidebar'
+import LanguageSwitcher from './LanguageSwitcher'
+import { useLanguage } from '../contexts/LanguageContext'
 import PwaInstallModal from './PwaInstallModal'
 import { usePwaInstall } from '../lib/pwaInstall'
 import { 
@@ -49,6 +51,7 @@ export default function Navbar() {
   const [roleForm, setRoleForm] = useState({ role: 'doctor', full_name: '', license_number: '', qualification: '', specialization: '' })
   const [roleMessage, setRoleMessage] = useState(null)
   const location = useLocation()
+  const { t } = useLanguage()
 
   // صفحة الإدارة لها شريطها الجانبي وشريطها السفلي الخاصان بها —
   // إخفاء الشريط العام هنا يمنع ازدواج الشريطين على /admin.
@@ -177,7 +180,7 @@ export default function Navbar() {
               style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
               <Heart className="h-5 w-5 text-white" />
             </div>
-            <span className="text-lg font-bold" style={{ color: '#0f2444' }}>صحتي</span>
+            <span className="text-lg font-bold" style={{ color: '#0f2444' }}>{t('صحتي')}</span>
           </Link>
 
           {/* Shared desktop top navigation. Authenticated users receive role-aware links. */}
@@ -196,7 +199,7 @@ export default function Navbar() {
                   style={isActive(link.path) ? { background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' } : {}}
                 >
                   <Icon className="h-4 w-4" />
-                  <span>{link.label}</span>
+                  <span>{t(link.label)}</span>
                 </Link>
               )
             })}
@@ -206,7 +209,7 @@ export default function Navbar() {
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-200 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-slate-800"
                 aria-expanded={shortcutsOpen}
               >
-                <ClipboardList className="h-4 w-4" /> الخدمات الطبية
+                <ClipboardList className="h-4 w-4" /> {t('الخدمات الطبية')}
                 <ChevronDown className="h-3.5 w-3.5" />
               </button>
               {shortcutsOpen && (
@@ -214,7 +217,7 @@ export default function Navbar() {
                   {serviceShortcuts.map(({ path, label, icon: Icon }) => (
                     <Link key={path} to={path} onClick={() => setShortcutsOpen(false)}
                       className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-blue-50 dark:hover:bg-slate-800">
-                      <Icon className="h-4 w-4 text-blue-600" /> {label}
+                      <Icon className="h-4 w-4 text-blue-600" /> {t(label)}
                     </Link>
                   ))}
                 </div>
@@ -224,6 +227,7 @@ export default function Navbar() {
 
           {/* Desktop User */}
           <div className="hidden lg:flex items-center gap-2">
+            <LanguageSwitcher />
             {/* Install as app — always available, opens the install modal */}
             <button type="button" onClick={() => setInstallOpen(true)}
               aria-label={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
@@ -270,7 +274,7 @@ export default function Navbar() {
                       <div className="max-h-[calc(100vh-9rem)] overflow-y-auto py-1">
                          {user?.active_roles?.length > 1 && (
                           <div className="border-b border-gray-100 px-4 py-2">
-                            <p className="mb-2 text-xs font-semibold text-gray-400">تبديل الدور</p>
+                            <p className="mb-2 text-xs font-semibold text-gray-400">{t('تبديل الدور')}</p>
                             <div className="flex flex-wrap gap-1">
                               {user.active_roles.map(role => (
                                 <button
@@ -297,7 +301,7 @@ export default function Navbar() {
                             onClick={() => { setRoleFormOpen(true); setUserMenuOpen(false); setRoleMessage(null) }}
                             className="mx-3 mb-2 w-[calc(100%-1.5rem)] rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-right text-xs font-semibold text-blue-700 hover:bg-blue-100"
                           >
-                            تقديم كطبيب أو تمريض
+                            {t('تقديم كطبيب أو تمريض')}
                           </button>
                         )}
                          {[
@@ -327,7 +331,7 @@ export default function Navbar() {
                             onClick={() => setUserMenuOpen(false)}
                           >
                             <Settings className="h-4 w-4" />
-                            لوحة الإدارة
+                            {t('لوحة الإدارة')}
                           </Link>
                         )}
                         <Link
@@ -337,7 +341,7 @@ export default function Navbar() {
                           onClick={() => setUserMenuOpen(false)}
                         >
                           <Bot className="h-4 w-4" />
-                          المساعد الذكي
+                          {t('المساعد الذكي')}
                         </Link>
                       </div>
                       <div className="border-t border-gray-100 pt-1">
@@ -346,7 +350,7 @@ export default function Navbar() {
                           className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors"
                         >
                           <LogOut className="h-4 w-4" />
-                          تسجيل الخروج
+                          {t('تسجيل الخروج')}
                         </button>
                       </div>
                     </div>
@@ -357,13 +361,13 @@ export default function Navbar() {
               <div className="flex items-center gap-2">
                 <Link to="/login">
                   <button className="px-4 py-2 text-sm font-medium text-gray-700 hover:text-blue-700 hover:bg-blue-50 rounded-xl transition-all">
-                    تسجيل الدخول
+                    {t('تسجيل الدخول')}
                   </button>
                 </Link>
                 <Link to="/register">
                   <button className="px-5 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90 shadow-sm"
                     style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
-                    إنشاء حساب
+                    {t('إنشاء حساب')}
                   </button>
                 </Link>
               </div>
@@ -372,6 +376,7 @@ export default function Navbar() {
 
           {/* Mobile install + menu toggle */}
           <div className="flex items-center gap-1 lg:hidden">
+            <LanguageSwitcher compact />
             <button type="button" onClick={() => setInstallOpen(true)}
               aria-label={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
               title={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
@@ -411,17 +416,17 @@ export default function Navbar() {
                    }`}
                  >
                    <Icon className="h-5 w-5" />
-                   {link.label}
+                   {t(link.label)}
                  </Link>
                )
              })}
            </div>
            <div className="mt-3 grid gap-2 border-t border-gray-100 pt-3">
              <Link to="/login" onClick={() => setIsOpen(false)} className="rounded-xl border border-slate-200 px-4 py-3 text-center text-sm font-semibold text-slate-700">
-               تسجيل الدخول
+               {t('تسجيل الدخول')}
              </Link>
              <Link to="/register" onClick={() => setIsOpen(false)} className="rounded-xl bg-blue-700 px-4 py-3 text-center text-sm font-semibold text-white">
-               إنشاء حساب جديد
+               {t('إنشاء حساب جديد')}
              </Link>
            </div>
          </div>
@@ -441,7 +446,7 @@ export default function Navbar() {
              { path: '/doctors', label: 'الأطباء', icon: Stethoscope },
              { path: '/services', label: 'الخدمات', icon: Shield },
              { path: '/login', label: 'دخول', icon: User },
-           ]).map(({ path, label, icon: Icon }) => <Link key={path} to={path} className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition ${isActive(path) || (path === '/dashboard' && location.pathname === '/') ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300' : 'text-slate-400 hover:bg-slate-50 dark:text-slate-500 dark:hover:bg-slate-900'}`}><Icon className="h-5 w-5" /><span>{label}</span></Link>)}
+           ]).map(({ path, label, icon: Icon }) => <Link key={path} to={path} className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition ${isActive(path) || (path === '/dashboard' && location.pathname === '/') ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300' : 'text-slate-400 hover:bg-slate-50 dark:text-slate-500 dark:hover:bg-slate-900'}`}><Icon className="h-5 w-5" /><span>{t(label)}</span></Link>)}
          </div>
        </div>
        )}

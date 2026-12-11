@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { 
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react'
 
 export default function ServicesPage() {
+  const { t } = useLanguage()
   const [selectedCategory, setSelectedCategory] = useState('all')
   const navigate = useNavigate()
 
@@ -288,7 +290,7 @@ export default function ServicesPage() {
                     )}
                     {service.comingSoon && (
                       <span className="bg-amber-100 text-amber-800 text-xs font-medium px-2 py-1 rounded-full">
-                        قريباً
+                        {t('قريباً')}
                       </span>
                     )}
                   </div>

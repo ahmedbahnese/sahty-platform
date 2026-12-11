@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -38,6 +39,7 @@ function MicrosoftIcon() {
 }
 
 export default function LoginPage() {
+  const { t } = useLanguage()
   const [formData, setFormData] = useState({
     identifier: '',
     password: ''
@@ -243,13 +245,13 @@ export default function LoginPage() {
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
                 />
                 <label htmlFor="remember-me" className="mr-2 block text-sm text-gray-700">
-                  تذكرني
+                  {t('تذكرني')}
                 </label>
               </div>
 
               <div className="text-sm">
                 <Link to="/forgot-password" className="font-medium text-blue-600 hover:text-blue-500">
-                  نسيت كلمة المرور؟
+                  {t('نسيت كلمة المرور؟')}
                 </Link>
               </div>
             </div>
