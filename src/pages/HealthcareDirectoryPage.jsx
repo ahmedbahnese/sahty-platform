@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   Building2, Clock3, FlaskConical, Home, Loader2, MapPin, Navigation,
-  Phone, Pill, Radio, Search, ShieldCheck, X,
+  MessageCircle, Phone, Pill, Radio, Search, ShieldCheck, X,
 } from 'lucide-react'
 
 // أسماء أنواع المنشآت بالعربي للمريض — الـ API يرجع القيمة الخام
@@ -56,7 +56,8 @@ function DirectoryCard({ item, onDetails }) {
       </div>
       {item.specialty && <p className="mt-3 line-clamp-2 text-xs text-gray-500">الخدمات/التخصصات: {item.specialty}</p>}
       <div className="mt-4 flex gap-2">
-        {item.phone_numbers && <a href={`tel:${item.phone_numbers}`} className="flex-1 rounded-xl bg-blue-600 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-blue-700"><Phone className="mr-1 inline h-3.5 w-3.5" />{t('اتصال')}</a>}
+        {item.phone_numbers && <a href={`tel:${String(item.phone_numbers).split(/[,/]/)[0].trim()}`} className="flex-1 rounded-xl bg-blue-600 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-blue-700"><Phone className="mr-1 inline h-3.5 w-3.5" />{t('اتصال')}</a>}
+        {item.phone_numbers && <a href={`https://wa.me/${String(item.phone_numbers).split(/[,/]/)[0].replace(/\D/g, '').replace(/^0/, '20')}`} target="_blank" rel="noopener noreferrer" aria-label="واتساب" title="واتساب" className="rounded-xl border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"><MessageCircle className="h-3.5 w-3.5" /></a>}
         <a href={maps} target="_blank" rel="noreferrer" className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"><Navigation className="mr-1 inline h-3.5 w-3.5" />{t('الاتجاهات')}</a>
         <button onClick={() => onDetails(item)} className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50">{t('التفاصيل')}</button>
       </div>
@@ -170,7 +171,25 @@ export default function HealthcareDirectoryPage() {
         </section>
         {loading && <div className="flex justify-center py-20"><Loader2 className="h-10 w-10 animate-spin text-blue-600" /></div>}
         {!loading && error && <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700">{error}</div>}
-        {!loading && !error && items.length === 0 && <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-20 text-center text-gray-500"><ShieldCheck className="mx-auto mb-3 h-10 w-10 text-gray-300" /><p>لا توجد نتائج مطابقة للفلاتر الحالية</p></div>}
+        {!loading && !error && items.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-16 text-center text-gray-500">
+            <ShieldCheck className="mx-auto mb-3 h-10 w-10 text-gray-300" />
+            <p className="font-semibold">لا توجد نتائج مطابقة للفلاتر الحالية</p>
+            <p className="mt-1 text-sm text-gray-400">جرّب فئة أخرى موجودة في الدليل، أو امسح الفلاتر:</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {TYPES.filter(c => c.value !== type).map(c => (
+                <button key={c.value} onClick={() => setType(c.value)}
+                  className="rounded-full bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100">
+                  {c.label}
+                </button>
+              ))}
+              <button onClick={() => { setSearch(''); setGovernorate(''); setCity(''); setSpecialty(''); setOpenNow(false); setNearest(false) }}
+                className="rounded-full border border-gray-200 px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50">
+                مسح الفلاتر
+              </button>
+            </div>
+          </div>
+        )}
         {!loading && !error && items.length > 0 && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map(item => <DirectoryCard key={item.id} item={item} onDetails={setSelected} />)}</div>}
       </div>
       {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={event => event.target === event.currentTarget && setSelected(null)}><div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-xl font-bold">{selected.name_ar}</h2><p className="text-sm text-gray-500">{selected.name_en}</p></div><button onClick={() => setSelected(null)}><X className="h-5 w-5 text-gray-500" /></button></div><div className="space-y-3 text-sm text-gray-700"><p><b>النوع:</b> {t(facilityTypeLabelAr(selected.facility_type))}</p><p><b>العنوان:</b> {selected.full_address || `${selected.city}، ${selected.governorate}`}</p><p><b>الهاتف:</b> {selected.phone_numbers || 'غير متاح'}</p><p><b>الخدمات:</b> {selected.services || 'غير متاحة'}</p></div></div></div>}

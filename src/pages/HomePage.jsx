@@ -3,6 +3,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
+import UnifiedSearch from '../components/UnifiedSearch'
 import { 
   Heart, 
   Stethoscope, 
@@ -236,10 +237,7 @@ export default function HomePage() {
 
       {/* Mobile-style search and specialties */}
       <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
-        <div className="relative rounded-2xl border border-slate-100 bg-white p-2 shadow-[0_10px_35px_rgba(26,39,74,.08)]">
-          <Search className="absolute right-5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-          <Link to="/doctors" className="block rounded-xl bg-slate-50 py-3.5 pr-12 text-sm text-slate-400 transition hover:bg-blue-50">ابحث عن طبيب أو تخصص أو خدمة</Link>
-        </div>
+        <UnifiedSearch />
         <div className="mt-7 flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-slate-900">{t('ابحث حسب التخصص')}</h2>
           <Link to="/doctors" className="text-xs font-bold text-indigo-600">{t('عرض الكل')}</Link>

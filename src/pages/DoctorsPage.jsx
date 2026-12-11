@@ -4,24 +4,24 @@ import { useNavigate } from 'react-router-dom'
 import {
   Search, Star, MapPin, Clock, Calendar, Filter, Phone,
   Stethoscope, Heart, Brain, Eye, Bone, Baby,
-  Sparkles, X, ChevronDown, CheckCircle, Video, Loader2
+  Sparkles, X, ChevronDown, CheckCircle, Video, Loader2, MessageCircle, Navigation
 } from 'lucide-react'
 
 // خريطة الأعراض → التخصصات
 const SYMPTOM_MAP = [
-  { keywords: ['ألم صدر', 'ضغط', 'قلب', 'نبض', 'ذبحة', 'خفقان', 'ضيق تنفس'], specialty: 'طب القلب' },
-  { keywords: ['صداع', 'دوار', 'دوخة', 'صرع', 'تنميل', 'شلل', 'أعصاب', 'رعشة'], specialty: 'طب الأعصاب' },
-  { keywords: ['كحة', 'سعال', 'رئة', 'ربو', 'تنفس', 'بلغم', 'التهاب حلق'], specialty: 'طب الصدر والجهاز التنفسي' },
-  { keywords: ['بطن', 'معدة', 'إسهال', 'إمساك', 'قولون', 'كبد', 'غثيان', 'قيء', 'حرقة'], specialty: 'طب الجهاز الهضمي' },
-  { keywords: ['مفصل', 'عظم', 'كسر', 'ظهر', 'خصر', 'ركبة', 'كتف', 'فقرات', 'روماتيزم'], specialty: 'طب العظام' },
-  { keywords: ['عين', 'نظر', 'بصر', 'نظارة', 'التهاب عين', 'إبصار'], specialty: 'طب العيون' },
-  { keywords: ['طفل', 'رضيع', 'مولود', 'نمو', 'تطعيم', 'أطفال'], specialty: 'طب الأطفال' },
-  { keywords: ['جلد', 'حبوب', 'بشرة', 'طفح', 'أكزيما', 'صدفية', 'شعر'], specialty: 'الأمراض الجلدية' },
-  { keywords: ['ولادة', 'حمل', 'دورة', 'رحم', 'مبيض', 'نساء', 'أمومة'], specialty: 'طب النساء والتوليد' },
-  { keywords: ['كلى', 'بول', 'مثانة', 'تبول', 'حصوة'], specialty: 'طب المسالك البولية' },
-  { keywords: ['سكر', 'سكري', 'غدة', 'هرمون', 'درقية', 'إنسولين', 'وزن'], specialty: 'الغدد الصماء والسكري' },
-  { keywords: ['نفس', 'اكتئاب', 'قلق', 'توتر', 'وسواس', 'نفسي'], specialty: 'طب نفسي' },
-  { keywords: ['أسنان', 'ضرس', 'لثة', 'تسوس', 'فم'], specialty: 'طب الأسنان' },
+  { keywords: ['ألم صدر', 'ضغط', 'قلب', 'نبض', 'ذبحة', 'خفقان', 'ضيق تنفس'], specialty: 'قلب' },
+  { keywords: ['صداع', 'دوار', 'دوخة', 'صرع', 'تنميل', 'شلل', 'أعصاب', 'رعشة'], specialty: 'أعصاب' },
+  { keywords: ['كحة', 'سعال', 'رئة', 'ربو', 'تنفس', 'بلغم', 'التهاب حلق'], specialty: 'صدر' },
+  { keywords: ['بطن', 'معدة', 'إسهال', 'إمساك', 'قولون', 'كبد', 'غثيان', 'قيء', 'حرقة'], specialty: 'جهاز هضمي' },
+  { keywords: ['مفصل', 'عظم', 'كسر', 'ظهر', 'خصر', 'ركبة', 'كتف', 'فقرات', 'روماتيزم'], specialty: 'عظام' },
+  { keywords: ['عين', 'نظر', 'بصر', 'نظارة', 'التهاب عين', 'إبصار'], specialty: 'عيون' },
+  { keywords: ['طفل', 'رضيع', 'مولود', 'نمو', 'تطعيم', 'أطفال'], specialty: 'أطفال' },
+  { keywords: ['جلد', 'حبوب', 'بشرة', 'طفح', 'أكزيما', 'صدفية', 'شعر'], specialty: 'جلدية' },
+  { keywords: ['ولادة', 'حمل', 'دورة', 'رحم', 'مبيض', 'نساء', 'أمومة'], specialty: 'نساء' },
+  { keywords: ['كلى', 'بول', 'مثانة', 'تبول', 'حصوة'], specialty: 'مسالك' },
+  { keywords: ['سكر', 'سكري', 'غدة', 'هرمون', 'درقية', 'إنسولين', 'وزن'], specialty: 'غدد' },
+  { keywords: ['نفس', 'اكتئاب', 'قلق', 'توتر', 'وسواس', 'نفسي'], specialty: 'نفسي' },
+  { keywords: ['أسنان', 'ضرس', 'لثة', 'تسوس', 'فم'], specialty: 'أسنان' },
   { keywords: ['أنف', 'أذن', 'حلق', 'سمع', 'صوت', 'لوزتين', 'جيوب أنفية'], specialty: 'أنف وأذن وحنجرة' },
 ]
 
@@ -73,6 +73,31 @@ export default function DoctorsPage() {
   const [detectedSpec, setDetectedSpec]       = useState(null)
   const [showSymptomBox, setShowSymptomBox]   = useState(false)
   const [apiError, setApiError]               = useState(false)
+  const [nearestMsg, setNearestMsg]           = useState('')
+
+  // «الأقرب لي»: موقع المتصفح بإذن المستخدم، ثم تصفية بمدينة أقرب منشأة
+  // (بيانات الأطباء بلا إحداثيات، فالمدينة هي أقرب تقريب صادق).
+  const findNearest = () => {
+    if (!navigator.geolocation) { setNearestMsg('المتصفح لا يدعم تحديد الموقع — اختر المدينة يدويًا'); return }
+    setNearestMsg('جارٍ تحديد موقعك…')
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await fetch(`/api/facilities?nearest=1&lat=${pos.coords.latitude}&lng=${pos.coords.longitude}&per_page=1`)
+          const data = res.ok ? await res.json() : null
+          const city = data?.facilities?.[0]?.city
+          if (city) {
+            setSelectedCity(city)
+            setNearestMsg(`يعرض أطباء ${city} — الأقرب لموقعك`)
+          } else {
+            setNearestMsg('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا')
+          }
+        } catch { setNearestMsg('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا') }
+      },
+      () => setNearestMsg('رفضت إذن الموقع — اختر المدينة يدويًا من الفلاتر'),
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
+  }
 
   const PER_PAGE = 18
 
@@ -269,6 +294,14 @@ export default function DoctorsPage() {
           </div>
         </div>
 
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <button onClick={findNearest}
+            className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-100">
+            <MapPin className="h-4 w-4" /> الأقرب لي
+          </button>
+          {nearestMsg && <span className="text-xs text-gray-500">{nearestMsg}</span>}
+        </div>
+
         {/* Results count */}
         <div className="flex items-center justify-between mb-4">
           <p className="text-sm text-gray-500">
@@ -306,7 +339,16 @@ export default function DoctorsPage() {
           <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
             <Stethoscope className="h-12 w-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500 font-medium">لا توجد أطباء بهذه المعايير</p>
-            <button onClick={clearAll} className="mt-4 text-sm text-blue-600 hover:underline">
+            <p className="mt-2 text-sm text-gray-400">جرّب تخصصًا موجودًا فعلًا في الدليل:</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              {['قلب', 'أطفال', 'عيون', 'عظام', 'جلدية', 'باطنة'].map(spec => (
+                <button key={spec} onClick={() => { clearAll(); setSelectedSpec(spec) }}
+                  className="rounded-full bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100">
+                  {spec}
+                </button>
+              ))}
+            </div>
+            <button onClick={clearAll} className="mt-4 block mx-auto text-sm text-blue-600 hover:underline">
               عرض جميع الأطباء
             </button>
           </div>
@@ -400,13 +442,35 @@ function DoctorCard({ doctor, onClick }) {
               <span className="text-sm text-gray-400">السعر عند الحجز</span>
             )}
           </div>
-          <button
-            className="px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90"
-            style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}
-            onClick={e => { e.stopPropagation(); onClick() }}>
-            <Calendar className="h-4 w-4 inline ml-1.5" />
-            {doctor.availability_days?.length > 0 ? 'احجز موعداً' : 'تواصل مع العيادة'}
-          </button>
+          <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+            {doctor.phone && (
+              <>
+                <a href={`tel:${doctor.phone}`} aria-label="اتصال بالعيادة" title="اتصال"
+                  className="rounded-xl border border-gray-200 p-2 text-blue-700 hover:bg-blue-50">
+                  <Phone className="h-4 w-4" />
+                </a>
+                <a href={`https://wa.me/${String(doctor.phone).replace(/\D/g, '').replace(/^0/, '20')}`}
+                  target="_blank" rel="noopener noreferrer" aria-label="واتساب العيادة" title="واتساب"
+                  className="rounded-xl border border-gray-200 p-2 text-emerald-700 hover:bg-emerald-50">
+                  <MessageCircle className="h-4 w-4" />
+                </a>
+              </>
+            )}
+            {(doctor.clinic_address || doctor.clinic_name) && (
+              <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(doctor.clinic_address || doctor.clinic_name)}`}
+                target="_blank" rel="noopener noreferrer" aria-label="الاتجاهات للعيادة" title="الاتجاهات"
+                className="rounded-xl border border-gray-200 p-2 text-gray-600 hover:bg-gray-50">
+                <Navigation className="h-4 w-4" />
+              </a>
+            )}
+            <button
+              className="px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90"
+              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}
+              onClick={onClick}>
+              <Calendar className="h-4 w-4 inline ml-1.5" />
+              {doctor.availability_days?.length > 0 ? 'احجز موعداً' : 'تواصل مع العيادة'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
