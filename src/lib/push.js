@@ -73,3 +73,28 @@ export async function subscribeEmergencyPush() {
     return { ok: false, reason: 'تعذر تفعيل إشعارات الدفع على هذا الجهاز' }
   }
 }
+
+// تفعيل الإشعارات بضغطة مستخدم: طلب الإذن ثم الاشتراك في push.
+// يجب أن تُستدعى من تفاعل مستخدم مباشر (زر) — المتصفحات ترفض الطلب
+// التلقائي، وعلى آيفون لا تعمل الإشعارات إلا بعد التثبيت على الشاشة
+// الرئيسية وفتح التطبيق من الأيقونة.
+export async function enableNotifications() {
+  if (!('Notification' in window)) {
+    return { ok: false, reason: 'هذا المتصفح لا يدعم الإشعارات' }
+  }
+  if (isIOS() && !isStandalone()) {
+    return { ok: false, reason: 'على الآيفون: ثبّت التطبيق على الشاشة الرئيسية أولًا ثم افتحه من الأيقونة لتفعيل الإشعارات' }
+  }
+  let permission = Notification.permission
+  if (permission === 'default') {
+    permission = await Notification.requestPermission().catch(() => 'denied')
+  }
+  if (permission !== 'granted') {
+    return { ok: false, reason: 'لم يتم منح إذن الإشعارات — يمكنك تفعيله من إعدادات المتصفح' }
+  }
+  return subscribeEmergencyPush()
+}
+
+export function notificationPermission() {
+  return 'Notification' in window ? Notification.permission : 'unsupported'
+}

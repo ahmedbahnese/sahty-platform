@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { X, Download, Check, Share } from 'lucide-react'
+import { X, Download, Check, Share, Bell } from 'lucide-react'
 import { usePwaInstall, promptInstall, getBrowserFamily } from '../lib/pwaInstall'
+import { enableNotifications, notificationPermission } from '../lib/push'
 
 // Install modal, opened from the persistent header install button.
 // Capability detection decides the branch first; the browser family is used
@@ -11,6 +12,39 @@ export default function PwaInstallModal({ open, onClose }) {
   const { installed, canPrompt, isIOS } = usePwaInstall()
   const [declined, setDeclined] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [justInstalled, setJustInstalled] = useState(false)
+  const [notifState, setNotifState] = useState(() => notificationPermission())
+  const [notifMessage, setNotifMessage] = useState('')
+
+  const handleEnableNotifications = async () => {
+    setBusy(true)
+    const result = await enableNotifications()
+    setBusy(false)
+    setNotifState(notificationPermission())
+    setNotifMessage(result.ok ? 'تم تفعيل الإشعارات على هذا الجهاز' : result.reason)
+  }
+
+  const notificationsStep = notifState === 'granted' ? (
+    <p className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-700">
+      <Bell className="h-4 w-4" /> الإشعارات مفعّلة على هذا الجهاز
+    </p>
+  ) : (
+    <div className="mt-4 rounded-xl bg-blue-50 p-4">
+      <p className="text-sm font-bold text-gray-900">فعّل الإشعارات مع التثبيت</p>
+      <p className="mt-1 text-xs leading-relaxed text-gray-600">
+        لتصلك تنبيهات الطوارئ وتأكيدات الحجز وتذكيرات الأدوية على هذا الجهاز.
+      </p>
+      <button
+        onClick={handleEnableNotifications}
+        disabled={busy}
+        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+      >
+        <Bell className="h-4 w-4" />
+        {busy ? 'جارٍ التفعيل…' : 'تفعيل الإشعارات'}
+      </button>
+      {notifMessage && <p className="mt-2 text-xs text-gray-600">{notifMessage}</p>}
+    </div>
+  )
 
   if (!open) return null
 
@@ -21,7 +55,8 @@ export default function PwaInstallModal({ open, onClose }) {
     const outcome = await promptInstall()
     setBusy(false)
     if (outcome === 'accepted') {
-      onClose()
+      // بعد قبول التثبيت نعرض خطوة إذن الإشعارات (تفاعل مستخدم مباشر)
+      setJustInstalled(true)
     } else if (outcome === 'dismissed') {
       setDeclined(true)
     }

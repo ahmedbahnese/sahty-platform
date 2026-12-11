@@ -232,8 +232,9 @@ export default function Navbar() {
             <button type="button" onClick={() => setInstallOpen(true)}
               aria-label={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
               title={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
-              className={`rounded-xl p-2 transition-colors ${pwaInstalled ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950' : 'text-gray-600 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800'}`}>
+              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold transition-colors ${pwaInstalled ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
               {pwaInstalled ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+              <span>{pwaInstalled ? t('مثبّت') : t('تثبيت التطبيق')}</span>
             </button>
             <button type="button" onClick={() => setDarkMode(value => !value)}
               aria-label={darkMode ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'}
@@ -380,8 +381,9 @@ export default function Navbar() {
             <button type="button" onClick={() => setInstallOpen(true)}
               aria-label={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
               title={pwaInstalled ? 'التطبيق مثبّت على جهازك' : 'تثبيت التطبيق'}
-              className={`rounded-xl p-2 transition-colors ${pwaInstalled ? 'text-emerald-600 hover:bg-emerald-50' : 'text-gray-600 hover:bg-gray-100'}`}>
-              {pwaInstalled ? <Check className="h-5 w-5" /> : <Download className="h-5 w-5" />}
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-bold transition-colors ${pwaInstalled ? 'text-emerald-600 hover:bg-emerald-50' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
+              {pwaInstalled ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+              <span>{pwaInstalled ? t('مثبّت') : t('تثبيت')}</span>
             </button>
             {!isAdminPage && (
               <button

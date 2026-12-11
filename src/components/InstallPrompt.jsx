@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Download, Share, X } from 'lucide-react'
+import { Download, Share, X, Bell } from 'lucide-react'
 import { usePwaInstall, promptInstall } from '../lib/pwaInstall'
+import { enableNotifications, notificationPermission } from '../lib/push'
 
 // "Install Sahty as an app" banner: a first-visit nudge only. Dismissing it
 // hides the banner for the session — the header install button stays
@@ -12,6 +13,45 @@ export default function InstallPrompt() {
     () => sessionStorage.getItem('sahty-install-dismissed') === '1'
   )
   const [declined, setDeclined] = useState(false)
+  const [notifMessage, setNotifMessage] = useState('')
+  const [notifDone, setNotifDone] = useState(
+    () => sessionStorage.getItem('sahty-notif-dismissed') === '1'
+  )
+
+  // أول تشغيل من الأيقونة بعد التثبيت: عرض تفعيل الإشعارات بضغطة مستخدم
+  // (شرط المتصفحات، وعلى آيفون لا تعمل إلا من التطبيق المثبّت).
+  if (installed && !notifDone && notificationPermission() === 'default') {
+    const closeNotif = () => {
+      sessionStorage.setItem('sahty-notif-dismissed', '1')
+      setNotifDone(true)
+    }
+    return (
+      <div className="fixed bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir="rtl">
+        <div className="flex items-start gap-3">
+          <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><Bell className="h-5 w-5" /></div>
+          <div className="flex-1 text-sm">
+            <p className="font-bold text-gray-900">فعّل إشعارات صحتي</p>
+            <p className="mt-1 text-gray-600">تنبيهات الطوارئ وتأكيدات الحجز وتذكيرات الأدوية على جهازك.</p>
+            {notifMessage && <p className="mt-2 text-xs text-gray-600">{notifMessage}</p>}
+            <div className="mt-3 flex gap-2">
+              <button
+                onClick={async () => {
+                  const result = await enableNotifications()
+                  if (result.ok) closeNotif()
+                  else setNotifMessage(result.reason)
+                }}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                تفعيل الإشعارات
+              </button>
+              <button onClick={closeNotif} className="rounded-xl border border-gray-200 px-4 py-2 text-xs text-gray-600 hover:bg-gray-50">لاحقاً</button>
+            </div>
+          </div>
+          <button onClick={closeNotif} aria-label="إغلاق"><X className="h-4 w-4 text-gray-400" /></button>
+        </div>
+      </div>
+    )
+  }
 
   if (installed || dismissed) return null
 

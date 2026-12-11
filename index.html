@@ -5,6 +5,18 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // التقاط مبكر لحدث التثبيت قبل تحميل حزمة التطبيق — المتصفح يطلقه
+      // مرة واحدة، ولو فات قبل ما يشتغل كود الواجهة ضاع زر التثبيت المباشر.
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__sahtyInstallPrompt = e;
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__sahtyInstallPrompt = null;
+        window.__sahtyJustInstalled = true;
+      });
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0f2444" />
     <meta name="mobile-web-app-capable" content="yes" />
