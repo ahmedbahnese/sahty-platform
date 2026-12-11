@@ -17,6 +17,9 @@ from src.models.medical_record import (
 from src.models.user import db
 from sqlalchemy import text
 from src.models.ai_usage import AIDailyUsage
+from src.models.appointment import Appointment
+from src.models.doctor import Doctor
+from src.models.notification import Notification
 from src.services.ai_service import AIService
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
@@ -254,6 +257,17 @@ def _grounded_chat_response(current_user, message, history):
         if patient:
             record_context = get_ai_service().build_record_context(
                 _load_record_summary(patient))
+            upcoming = (Appointment.query.filter_by(patient_id=patient.id)
+                        .filter(Appointment.appointment_date >= datetime.utcnow(),
+                                Appointment.status.in_(['scheduled', 'confirmed']))
+                        .order_by(Appointment.appointment_date).limit(5).all())
+            if upcoming:
+                lines = ['المواعيد القادمة:']
+                for appt in upcoming:
+                    doctor = Doctor.query.get(appt.doctor_id)
+                    name = f'د. {doctor.first_name} {doctor.last_name}' if doctor else 'طبيب'
+                    lines.append(f"  • {name} — {appt.appointment_date.strftime('%Y-%m-%d %H:%M')} ({appt.status})")
+                record_context = (record_context or '') + '\n' + '\n'.join(lines)
             record_grounded = True
     result = get_ai_service().voice_assistant(
         message,
@@ -761,3 +775,99 @@ def health_tips(current_user):
     })
 
 
+
+
+# ────────────────────────────────────────────────────
+# المساعد الشخصي: ملخص صحي + متابعة (تنبيه قبل الموعد وتذكير دواء)
+# بيانات المستخدم نفسه فقط، وبدون استهلاك حصة الذكاء الاصطناعي.
+# ────────────────────────────────────────────────────
+
+def _notify_once_today(user_id, title, message, reference_id):
+    """إشعار داخل الحساب مرة واحدة في اليوم لنفس العنوان والمرجع."""
+    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    exists = Notification.query.filter(
+        Notification.user_id == user_id,
+        Notification.title == title,
+        Notification.reference_id == reference_id,
+        Notification.created_at >= today_start,
+    ).first()
+    if exists:
+        return False
+    db.session.add(Notification(
+        user_id=user_id, title=title, message=message,
+        type='health_followup', reference_id=reference_id,
+        reference_type='personal_assistant',
+    ))
+    return True
+
+
+@ai_bp.route('/personal-summary', methods=['GET'])
+@token_required
+def personal_summary(current_user):
+    """ملخص المساعد الشخصي من بيانات المستخدم نفسه + تنبيهات المتابعة."""
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
+
+    now = datetime.utcnow()
+    upcoming = (Appointment.query.filter_by(patient_id=patient.id)
+                .filter(Appointment.appointment_date >= now,
+                        Appointment.status.in_(['scheduled', 'confirmed']))
+                .order_by(Appointment.appointment_date).limit(5).all())
+    appointments = []
+    created = 0
+    for appt in upcoming:
+        doctor = Doctor.query.get(appt.doctor_id)
+        appointments.append({
+            'id': appt.id,
+            'doctor_name': f'د. {doctor.first_name} {doctor.last_name}' if doctor else None,
+            'specialization': doctor.specialization if doctor else None,
+            'appointment_date': appt.appointment_date.isoformat(),
+            'status': appt.status,
+        })
+        if appt.appointment_date - now <= timedelta(hours=24):
+            if _notify_once_today(
+                current_user.id, 'تذكير: موعدك الطبي قريب',
+                f"موعدك مع {appointments[-1]['doctor_name'] or 'الطبيب'} "
+                f"في {appt.appointment_date.strftime('%Y-%m-%d %H:%M')}.",
+                appt.id,
+            ):
+                created += 1
+
+    meds = Medication.query.filter_by(patient_id=patient.id, is_active=True).all()
+    medications = [{'id': m.id, 'name': m.name, 'dosage': m.dosage,
+                    'frequency': m.frequency} for m in meds[:10]]
+    if medications:
+        if _notify_once_today(
+            current_user.id, 'تذكير بأدويتك اليوم',
+            'أدويتك الحالية: ' + '، '.join(
+                f"{m['name']} ({m['frequency']})" for m in medications[:5]),
+            patient.id,
+        ):
+            created += 1
+    if created:
+        db.session.commit()
+
+    chronic = [d.name for d in Disease.query.filter_by(patient_id=patient.id)
+               .filter(Disease.status.in_(['active', 'chronic'])).all()][:10]
+    allergies = [a.allergen for a in Allergy.query.filter_by(patient_id=patient.id).all()][:10]
+    labs = (LabTest.query.filter_by(patient_id=patient.id)
+            .order_by(LabTest.test_date.desc()).limit(5).all())
+
+    return jsonify({
+        'success': True,
+        'summary': {
+            'blood_type': patient.blood_type,
+            'chronic_diseases': chronic,
+            'allergies': allergies,
+            'medications': medications,
+            'upcoming_appointments': appointments,
+            'latest_lab_tests': [
+                {'test_name': t.test_name,
+                 'test_date': t.test_date.isoformat() if t.test_date else None,
+                 'status': t.status}
+                for t in labs
+            ],
+        },
+        'followup_notifications_created': created,
+    }), 200

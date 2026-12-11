@@ -26,6 +26,7 @@ import {
   ShieldAlert,
   FileCheck
 } from 'lucide-react'
+import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
 
 export default function AIAssistantPage() {
   const [activeTab, setActiveTab] = useState('chat')
@@ -80,13 +81,14 @@ export default function AIAssistantPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }
 
-  const handleSendMessage = async () => {
-    if (!inputMessage.trim()) return
+  const handleSendMessage = async (preset) => {
+    const text = typeof preset === 'string' ? preset : inputMessage
+    if (!text.trim()) return
 
     const userMessage = {
       id: Date.now(),
       type: 'user',
-      content: inputMessage,
+      content: text,
       timestamp: new Date().toISOString()
     }
 
@@ -111,7 +113,7 @@ export default function AIAssistantPage() {
           'Authorization': `Bearer ${localStorage.getItem('token')}`
         },
         body: JSON.stringify({
-          message: inputMessage,
+          message: text,
           history: conversationHistory,
         })
       })
@@ -474,6 +476,8 @@ export default function AIAssistantPage() {
             مساعد ذكي متطور لتقديم الاستشارات الطبية الأولية وتحليل الصور الطبية
           </p>
         </div>
+
+        <PersonalAssistantPanel onAsk={(prompt) => { setActiveTab('chat'); handleSendMessage(prompt) }} />
 
         {/* التبويبات */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-8">
