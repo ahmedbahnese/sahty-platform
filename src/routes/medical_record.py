@@ -657,6 +657,8 @@ def get_patient_profile(current_user):
         'blood_type': patient.blood_type,
         'height': patient.height,
         'weight': patient.weight,
+        'phone': patient.phone,
+        'address': patient.address,
         'allergies': allergies,
     }), 200
 
@@ -679,9 +681,17 @@ def update_patient_vitals(current_user):
         if not dob or dob > date.today():
             return jsonify({'message': 'تاريخ الميلاد غير صالح'}), 400
         patient.date_of_birth = dob
+    if 'phone' in data and data['phone']:
+        phone = str(data['phone']).replace(' ', '').replace('-', '')
+        if not (phone.lstrip('+').isdigit() and 8 <= len(phone.lstrip('+')) <= 15):
+            return jsonify({'message': 'رقم الهاتف غير صالح'}), 400
+        patient.phone = phone
+    if 'address' in data and data['address'] is not None:
+        patient.address = str(data['address']).strip()[:500]
     db.session.commit()
     return jsonify({'height': patient.height, 'weight': patient.weight,
                     'blood_type': patient.blood_type,
+                    'phone': patient.phone, 'address': patient.address,
                     'date_of_birth': patient.date_of_birth.isoformat() if patient.date_of_birth else None}), 200
 
 

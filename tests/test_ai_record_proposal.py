@@ -1,9 +1,9 @@
-"""حفظ محادثة الذكاء في الملف الطبي + تعديل البيانات الشخصية + ضغط الصور.
+"""تنفيذ محادثة الذكاء في الملف الطبي + البيانات الشخصية + ضغط الصور.
 
-العطل الأصلي: المساعد كان يدّعي الحفظ دون كتابة فعلية. هذه الاختبارات
-تثبت: اقتراح منظم بلا كتابة، كتابة فعلية بعد التأكيد عبر نقاط الملف،
-رفض صادق للزائر، تحقق من التليفون، صورة شخصية مضغوطة، وضغط صور طبية
-مع الحفاظ على حد الوضوح.
+طلب أحمد 2026-12-11: لا بطاقة تأكيد — طلب واضح يُنفذ فعلياً فوراً،
+وناقص/متعارض يُسأل عنه سؤال توضيح واحد ثم يُنفذ بعد الإجابة، ولا
+يُقال «نفذت» إلا بعد نجاح الكتابة. تثبت الاختبارات التنفيذ والكتابة
+والتكرار والسؤال والفشل الصادق والبيانات الحيوية (سن/تليفون/عنوان).
 """
 import io
 import random
@@ -66,31 +66,104 @@ def test_plain_question_is_not_a_proposal():
     assert _detect_record_proposal('عندي صداع، اعمل ايه؟') is None
 
 
-# ── نقطة المحادثة ─────────────────────────────────────────
-def test_chat_returns_proposal_without_writing(client):
+# ── نقطة المحادثة: تنفيذ فوري بدون بطاقة ─────────────────
+def _allergies(client, headers):
+    rows = client.get('/api/medical-record/allergies', headers=headers).get_json()
+    return rows if isinstance(rows, list) else rows.get('allergies', [])
+
+
+def test_chat_executes_immediately_without_card(client):
     headers = _register_patient(client)
     r = client.post('/api/ai/voice-assistant', headers=headers,
                     json={'message': 'عدل سني الى 40 سنة واضف حساسية البنسلين'})
     assert r.status_code == 200
     data = r.get_json()
-    assert data['record_proposal']['items']
-    assert 'لسه ما اتحفظش' in data['response']
-    # لم يُكتب شيء بعد التأكيد فقط
-    allergies = client.get('/api/medical-record/allergies', headers=headers).get_json()
-    assert allergies == [] or allergies.get('allergies') == []
+    assert 'بطاقة' not in data['response']
+    assert 'نفذت في ملفك الطبي' in data['response']
+    assert data['open_record'] is True
+    assert data['record_executed']['saved']
+    # اتكتب فعلياً قبل ما الرد يرجع
+    assert any(a['allergen'] == 'البنسلين' for a in _allergies(client, headers))
+    profile = client.get('/api/auth/profile', headers=headers).get_json()
+    assert profile['user']['profile']['date_of_birth']
 
 
-def test_confirmed_save_actually_persists(client):
+def test_chat_statement_phrasing_executes(client):
     headers = _register_patient(client)
     r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'عندي حساسية من البنسلين وسني 40 سنة'})
+    data = r.get_json()
+    assert 'نفذت' in data['response'], data
+    assert any(a['allergen'] == 'البنسلين' for a in _allergies(client, headers))
+
+
+def test_chat_duplicate_is_skipped_and_said(client):
+    headers = _register_patient(client)
+    client.post('/api/ai/voice-assistant', headers=headers,
+                json={'message': 'اضف حساسية البنسلين'})
+    r = client.post('/api/ai/voice-assistant', headers=headers,
                     json={'message': 'اضف حساسية البنسلين'})
-    item = r.get_json()['record_proposal']['items'][0]
-    saved = client.post('/api/medical-record/allergies', headers=headers,
-                        json={'allergen': item['allergen']})
-    assert saved.status_code == 201
-    allergies = client.get('/api/medical-record/allergies', headers=headers).get_json()
-    rows = allergies if isinstance(allergies, list) else allergies.get('allergies', [])
-    assert any(a['allergen'] == 'البنسلين' for a in rows)
+    data = r.get_json()
+    assert 'موجود أصلاً' in data['response']
+    rows = [a for a in _allergies(client, headers) if a['allergen'] == 'البنسلين']
+    assert len(rows) == 1
+
+
+def test_medication_missing_dosage_asks_then_executes(client):
+    headers = _register_patient(client)
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'اضف دواء بانادول'})
+    data = r.get_json()
+    assert 'جرعته كام' in data['response']
+    assert 'نفذت' not in data['response']
+    history = [
+        {'role': 'user', 'content': 'اضف دواء بانادول'},
+        {'role': 'assistant', 'content': data['response']},
+    ]
+    r2 = client.post('/api/ai/voice-assistant', headers=headers,
+                     json={'message': '500 ملجم مرتين يومياً', 'history': history})
+    data2 = r2.get_json()
+    assert 'نفذت' in data2['response'], data2
+    meds = client.get('/api/medical-record/medications', headers=headers).get_json()
+    rows = meds if isinstance(meds, list) else meds.get('medications', [])
+    assert any(m['name'] == 'بانادول' for m in rows)
+
+
+def test_conflicting_blood_type_asks_then_executes_on_yes(client):
+    headers = _register_patient(client)
+    client.put('/api/medical-record/patient-vitals', headers=headers,
+               json={'blood_type': 'A+'})
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'فصيلة دمي O+'})
+    data = r.get_json()
+    assert 'أغيرها إلى O+' in data['response'], data
+    assert 'نفذت' not in data['response']
+    history = [
+        {'role': 'user', 'content': 'فصيلة دمي O+'},
+        {'role': 'assistant', 'content': data['response']},
+    ]
+    r2 = client.post('/api/ai/voice-assistant', headers=headers,
+                     json={'message': 'أيوه', 'history': history})
+    assert 'نفذت' in r2.get_json()['response']
+    profile = client.get('/api/medical-record/patient-profile',
+                         headers=headers).get_json()
+    assert profile['blood_type'] == 'O+'
+
+
+def test_failed_write_is_not_claimed_as_done(client, monkeypatch):
+    headers = _register_patient(client)
+    import src.routes.ai as ai_routes
+
+    def boom(*args, **kwargs):
+        raise RuntimeError('db down')
+
+    monkeypatch.setattr(ai_routes, '_execute_record_items', boom)
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'اضف حساسية البنسلين'})
+    data = r.get_json()
+    assert 'فشل' in data['response']
+    assert 'نفذت في ملفك' not in data['response']
+    assert data['open_record'] is False
 
 
 def test_guest_gets_honest_refusal_not_fake_save(client):
@@ -98,8 +171,9 @@ def test_guest_gets_honest_refusal_not_fake_save(client):
                     json={'message': 'اضف حساسية البنسلين'})
     assert r.status_code == 200
     data = r.get_json()
-    assert data['record_proposal'] is None
-    assert 'ما اتحفظش' in data['response']
+    assert data['record_executed'] is None
+    assert 'ما اتنفذش' in data['response']
+    assert 'بطاقة' not in data['response']
 
 
 # ── البيانات الشخصية ───────────────────────────────────────
@@ -128,6 +202,30 @@ def test_patient_vitals_accepts_date_of_birth(client):
                    json={'date_of_birth': '1985-03-02'})
     assert r.status_code == 200
     assert r.get_json()['date_of_birth'] == '1985-03-02'
+
+
+def test_vitals_age_phone_address_persist_and_sync(client):
+    """البيانات الحيوية: سن/تليفون/عنوان جنب الطول والوزن وفصيلة الدم،
+    تتحفظ وتظهر بعد إعادة الجلب ومتزامنة مع إعدادات الحساب."""
+    headers = _register_patient(client)
+    r = client.put('/api/medical-record/patient-vitals', headers=headers, json={
+        'height': 175, 'weight': 80, 'blood_type': 'O+',
+        'date_of_birth': '1986-05-01', 'phone': '01063299450',
+        'address': 'شارع الجمهورية، القاهرة',
+    })
+    assert r.status_code == 200, r.get_json()
+    profile = client.get('/api/medical-record/patient-profile',
+                         headers=headers).get_json()
+    assert profile['date_of_birth'] == '1986-05-01'
+    assert profile['phone'] == '01063299450'
+    assert profile['address'] == 'شارع الجمهورية، القاهرة'
+    assert profile['height'] == 175 and profile['blood_type'] == 'O+'
+    account = client.get('/api/auth/profile', headers=headers).get_json()
+    assert account['user']['profile']['phone'] == '01063299450'
+    assert account['user']['profile']['date_of_birth'] == '1986-05-01'
+    bad = client.put('/api/medical-record/patient-vitals', headers=headers,
+                     json={'phone': '123'})
+    assert bad.status_code == 400
 
 
 # ── ضغط الصور ──────────────────────────────────────────────
@@ -238,26 +336,20 @@ def test_record_questions_are_not_proposals():
         assert _detect_record_proposal(q) is None, q
 
 
-def test_confirm_endpoint_writes_for_user_without_patient_row(client):
-    """حساب بلا صف مريض (أدمن مثلاً) ينفذ فعلياً بدل الرفض."""
+def test_chat_executes_for_user_without_patient_row(client):
+    """حساب بلا صف مريض (أدمن مثلاً) ينفذ فعلياً فوراً بدل الرفض."""
     from src.models.patient import Patient
     from src.models.user import db
     headers = _register_patient(client)
-    # احذف صف المريض لمحاكاة حساب أدمن/طبيب بلا ملف شخصي
     patient = Patient.query.order_by(Patient.id.desc()).first()
     db.session.delete(patient)
     db.session.commit()
     r = client.post('/api/ai/voice-assistant', headers=headers,
                     json={'message': 'عندي حساسية من البنسلين وسني 40 سنة'})
     data = r.get_json()
-    assert data['record_proposal']['items'], data
+    assert 'نفذت' in data['response'], data
     assert 'لا استطيع' not in data['response']
-    confirm = client.post('/api/ai/record-proposal/confirm', headers=headers,
-                          json={'items': data['record_proposal']['items']})
-    assert confirm.status_code == 200, confirm.get_json()
-    assert confirm.get_json()['saved']
-    allergies = client.get('/api/medical-record/allergies', headers=headers).get_json()
-    rows = allergies if isinstance(allergies, list) else allergies.get('allergies', [])
-    assert any(a['allergen'] == 'البنسلين' for a in rows)
+    assert 'بطاقة' not in data['response']
+    assert any(a['allergen'] == 'البنسلين' for a in _allergies(client, headers))
     profile = client.get('/api/auth/profile', headers=headers).get_json()
     assert profile['user']['profile']['date_of_birth']

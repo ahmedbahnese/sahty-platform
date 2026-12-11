@@ -130,8 +130,7 @@ export default function AIAssistantPage() {
         urgency: data.urgency_level,
         specialty: data.recommended_specialty,
         recordGrounded: data.record_grounded === true,
-        recordProposal: data.record_proposal || null,
-        proposalState: data.record_proposal ? 'pending' : null,
+        openRecord: data.open_record === true,
         timestamp: new Date().toISOString()
       }
 
@@ -150,76 +149,6 @@ export default function AIAssistantPage() {
     }
   }
 
-
-  // بطاقة تأكيد الحفظ من المحادثة — الكتابة الفعلية بعد تأكيد صريح فقط
-  const proposalItemText = (item) => {
-    if (item.kind === 'allergy') return `${t('حساسية')}: ${item.allergen}`
-    if (item.kind === 'disease') return `${t('مرض مزمن')}: ${item.name}`
-    if (item.kind === 'medication') return `${t('دواء')}: ${item.name} — ${item.dosage} — ${item.frequency}`
-    if (item.kind === 'profile') {
-      const f = item.fields || {}
-      const parts = []
-      if (f.first_name) parts.push(`${t('الاسم')}: ${f.first_name} ${f.last_name || ''}`)
-      if (f._age) parts.push(`${t('السن')}: ${f._age} (${t('تاريخ الميلاد')}: ${f.date_of_birth})`)
-      else if (f.date_of_birth) parts.push(`${t('تاريخ الميلاد')}: ${f.date_of_birth}`)
-      if (f.phone) parts.push(`${t('رقم الهاتف')}: ${f.phone}`)
-      if (f.emergency_contact_phone) parts.push(`${t('رقم جهة اتصال الطوارئ')}: ${f.emergency_contact_phone}`)
-      if (f.address) parts.push(`${t('العنوان')}: ${f.address}`)
-      if (f.gender) parts.push(`${t('النوع')}: ${t(f.gender === 'male' ? 'ذكر' : 'أنثى')}`)
-      if (f.blood_type) parts.push(`${t('فصيلة الدم')}: ${f.blood_type}`)
-      if (f.height) parts.push(`${t('الطول')}: ${f.height} ${t('سم')}`)
-      if (f.weight) parts.push(`${t('الوزن')}: ${f.weight} ${t('كجم')}`)
-      return parts.join(' — ')
-    }
-    return ''
-  }
-
-  const setProposalState = (messageId, state) =>
-    setMessages(prev => prev.map(m => m.id === messageId ? { ...m, proposalState: state } : m))
-
-  const confirmProposal = async (message) => {
-    const items = message.recordProposal?.items || []
-    if (!items.length) return
-    setProposalState(message.id, 'saving')
-    let saved = []
-    let failed = []
-    try {
-      const res = await fetch('/api/ai/record-proposal/confirm', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-        },
-        body: JSON.stringify({ items }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (res.ok && data.success) {
-        saved = [...(data.saved || []), ...(data.skipped || [])]
-      } else {
-        failed = items.map(proposalItemText)
-      }
-    } catch {
-      failed = items.map(proposalItemText)
-    }
-    setProposalState(message.id, failed.length ? 'failed' : 'saved')
-    const lines = []
-    if (saved.length) lines.push(`${t('تم الحفظ فعلياً في ملفك الطبي')}:\n• ${saved.join('\n• ')}`)
-    if (failed.length) lines.push(`${t('فشل حفظ')}:\n• ${failed.join('\n• ')}\n${t('حاول مرة أخرى أو عدّل من صفحة الملف الطبي.')}`)
-    setMessages(prev => [...prev, {
-      id: Date.now() + 2, type: 'bot', content: lines.join('\n'),
-      openRecord: saved.length > 0,
-      timestamp: new Date().toISOString(),
-    }])
-  }
-
-  const cancelProposal = (message) => {
-    setProposalState(message.id, 'cancelled')
-    setMessages(prev => [...prev, {
-      id: Date.now() + 2, type: 'bot',
-      content: t('تمام، ما اتحفظش أي حاجة.'),
-      timestamp: new Date().toISOString(),
-    }])
-  }
 
   const handleKeyPress = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -630,28 +559,7 @@ export default function AIAssistantPage() {
                               {t('✓ الإجابات مبنية على ملفك الطبي')}
                             </div>
                           )}
-                          {message.recordProposal && (
-                            <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
-                              <div className="font-bold text-amber-900">{t('اقتراح حفظ في ملفك الطبي')}</div>
-                              <ul className="mt-1 list-disc ps-5 text-amber-900">
-                                {message.recordProposal.items.map((item, i) => (
-                                  <li key={i}>{proposalItemText(item)}</li>
-                                ))}
-                              </ul>
-                              <p className="mt-1 text-xs text-amber-800">{t('لن يُحفظ أي شيء إلا بعد تأكيدك.')}</p>
-                              {message.proposalState === 'pending' && (
-                                <div className="mt-2 flex gap-2">
-                                  <button type="button" onClick={() => confirmProposal(message)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white">{t('تأكيد الحفظ')}</button>
-                                  <button type="button" onClick={() => cancelProposal(message)} className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm">{t('إلغاء')}</button>
-                                </div>
-                              )}
-                              {message.proposalState === 'saving' && <p className="mt-2 text-xs">{t('جاري الحفظ...')}</p>}
-                              {message.proposalState === 'saved' && <p className="mt-2 text-xs font-semibold text-emerald-700">{t('✓ اتحفظ في ملفك الطبي')}</p>}
-                              {message.proposalState === 'failed' && <p className="mt-2 text-xs font-semibold text-red-600">{t('فشل الحفظ — شوف الرسالة اللي تحت')}</p>}
-                              {message.proposalState === 'cancelled' && <p className="mt-2 text-xs text-gray-500">{t('اتلغى — ما اتحفظش حاجة')}</p>}
-                            </div>
-                          )}
-                          {(message.openRecord || message.proposalState === 'saved' || message.recordGrounded) && (
+                          {(message.openRecord || message.recordGrounded) && (
                             <Link to="/medical-record" className="mt-2 inline-block rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white">
                               {t('فتح الملف الطبي')}
                             </Link>

@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Bot, Send, X, Minus, Maximize2, Mic, MicOff, Paperclip, FileText, Image as ImageIcon, FlaskConical, Stethoscope } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 
 const DOC_TYPES = [
@@ -197,6 +198,7 @@ export default function FloatingAIChat() {
         id: Date.now() + 1, type: 'bot',
         content: data.response || t('عذراً، لم أتمكن من معالجة طلبك.'),
         urgency: data.urgency_level,
+        openRecord: data.open_record === true || data.record_grounded === true,
         time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
       }])
     } catch {
@@ -369,6 +371,12 @@ export default function FloatingAIChat() {
                         : `bg-white text-gray-800 shadow-sm rounded-bl-sm ${urgencyColor(msg.urgency)}`
                     }`}>
                       {msg.type === 'bot' ? t(msg.content) : msg.content}
+                      {msg.type === 'bot' && msg.openRecord && (
+                        <Link to="/medical-record" onClick={() => setIsOpen(false)}
+                          className="mt-2 inline-block rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white">
+                          {t('فتح الملف الطبي')}
+                        </Link>
+                      )}
                     </div>
                     <p className={`text-xs text-gray-400 mt-1 ${msg.type === 'user' ? 'text-right' : 'text-left'}`}>
                       {msg.time}

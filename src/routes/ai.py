@@ -244,10 +244,10 @@ def _load_record_summary(patient):
 
 
 # ────────────────────────────────────────────────────
-# اقتراح حفظ من المحادثة — كشف حتمي على الخادم
-# المحادثة لا تكتب في الملف أبداً بنفسها: عند رصد طلب إضافة/تعديل
-# نرجع «اقتراح حفظ» منظماً، والواجهة تعرض بطاقة تأكيد، والكتابة
-# الفعلية تتم فقط بعد تأكيد المستخدم الصريح عبر نقاط الملف نفسها.
+# تنفيذ طلبات الملف الطبي من المحادثة — كشف حتمي على الخادم
+# طلب واضح يُنفذ فعلياً فوراً في ملف المستخدم نفسه (بدون بطاقة
+# تأكيد)، وطلب ناقص/متعارض يُسأل عنه سؤال توضيح واحد أولاً ثم
+# يُنفذ بعد الإجابة. لا يُقال «نفذت» إلا بعد نجاح الكتابة فعلاً.
 # ────────────────────────────────────────────────────
 _SAVE_VERBS = (
     'اضف', 'أضف', 'ضيف', 'ضيفلي', 'سجل', 'سجّل', 'عدل', 'عدّل', 'غير', 'غيّر',
@@ -293,9 +293,9 @@ def _detect_record_proposal(message):
     statements («عندي حساسية من البنسلين», «سني 40», "I am allergic
     to penicillin") in Arabic (fusha + Egyptian) and English.
     Questions about the record («ايه الحساسية اللي عندي؟») are NOT
-    proposals. Returns None or {'items', 'incomplete', 'photo_guidance'}.
-    Nothing is written here — the frontend shows a confirmation card
-    and the confirm endpoint writes only after explicit confirmation.
+    requests. Returns None or {'items', 'incomplete', 'photo_guidance'}.
+    Clear items are executed immediately by _execute_record_request;
+    incomplete ones become one clarifying question.
     """
     if not message or not isinstance(message, str):
         return None
@@ -363,8 +363,8 @@ def _detect_record_proposal(message):
                           'frequency': freq_m.group(1).strip()})
         elif name and (has_verb or 'دواء' in text or 'باخد' in text):
             incomplete.append(
-                f'دواء «{name}»: محتاج الجرعة والتكرار عشان يتحفظ '
-                '(مثال: دواء بانادول 500 ملجم مرتين يومياً).')
+                f'دواء «{name}» جرعته كام وبيتاخد كام مرة؟ '
+                'مثال: 500 ملجم مرتين يومياً — قولي وهنفذه فوراً.')
 
     # ── تاريخ ميلاد / السن ──
     m = re.search(r'(?:تاريخ\s+ميلادي|ميلادي|date of birth|dob)\s*(?:هو|is|=|:)?\s*(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4})', lower)
@@ -454,38 +454,298 @@ def _detect_record_proposal(message):
             'photo_guidance': photo_guidance}
 
 
-def _proposal_response(current_user, proposal):
-    """Structured reply for a save/edit request — writes NOTHING.
+_PROFILE_LABELS = {
+    'first_name': 'الاسم', 'date_of_birth': 'تاريخ الميلاد',
+    'gender': 'النوع', 'phone': 'رقم التليفون', 'address': 'العنوان',
+    'blood_type': 'فصيلة الدم', 'height': 'الطول', 'weight': 'الوزن',
+    'emergency_contact_name': 'جهة اتصال الطوارئ',
+    'emergency_contact_phone': 'رقم جهة اتصال الطوارئ',
+    'insurance_number': 'رقم التأمين', 'insurance_provider': 'جهة التأمين',
+}
+_EDIT_VERBS = ('عدل', 'عدّل', 'غير', 'غيّر', 'حدث', 'حدّث', 'صحح', 'صحّح',
+               'خلي', 'خليها', 'change', 'update', 'edit', 'set')
+_AFFIRM_RE = re.compile(
+    r'^\s*(أيوه|ايوه|نعم|اه|آه|تمام|غيره|غيرها|نفذ|نفّذ|yes|yeah|ok)\b',
+    re.IGNORECASE)
+_DOSAGE_RE = re.compile(
+    r'(\d+(?:\.\d+)?\s*(?:ملجم|مجم|mg|جرام|جم|مل|قرص|كبسولة|units?))',
+    re.IGNORECASE)
+_FREQUENCY_RE = re.compile(
+    r'(مرة\s+(?:واحدة\s+)?(?:يومياً|يوميا|في اليوم)|مرتين\s+(?:يومياً|يوميا|في اليوم)|'
+    r'ثلاث\s+مرات\s+(?:يومياً|يوميا|في اليوم)|كل\s+\d+\s+ساعات?|يومياً|يوميا|'
+    r'once daily|twice daily|daily)', re.IGNORECASE)
 
-    The frontend renders a confirmation card from record_proposal and
-    performs the actual writes only after the user's explicit confirm.
+
+def _execute_record_items(current_user, items):
+    """Write items to the caller's OWN medical record. Returns
+    (saved, skipped) label lists; raises on failure (nothing claimed)."""
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    profile_item = next((i for i in items if isinstance(i, dict)
+                         and i.get('kind') == 'profile'), None)
+    fields = (profile_item or {}).get('fields') or {}
+    if patient is None:
+        patient = Patient(
+            user_id=current_user.id,
+            first_name=str(fields.get('first_name') or
+                           getattr(current_user, 'first_name', '') or 'مستخدم')[:100],
+            last_name=str(fields.get('last_name') or
+                          getattr(current_user, 'last_name', '') or 'صحتي')[:100],
+            date_of_birth=datetime.utcnow().date(),
+            gender=str(fields.get('gender') or ''),
+            national_id=str(current_user.id),
+            phone=str(fields.get('phone') or ''),
+            email=getattr(current_user, 'email', '') or '',
+        )
+        db.session.add(patient)
+        db.session.flush()
+
+    saved, skipped = [], []
+    allowed_profile = ('first_name', 'last_name', 'date_of_birth', 'gender',
+                       'phone', 'address', 'blood_type', 'height', 'weight',
+                       'emergency_contact_name', 'emergency_contact_phone',
+                       'insurance_number', 'insurance_provider')
+    try:
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            kind = item.get('kind')
+            if kind == 'allergy':
+                allergen = str(item.get('allergen') or '').strip()[:100]
+                if not allergen:
+                    continue
+                if Allergy.query.filter_by(
+                        patient_id=patient.id, allergen=allergen).first():
+                    skipped.append(f'حساسية: {allergen} (موجودة أصلاً)')
+                else:
+                    db.session.add(Allergy(patient_id=patient.id,
+                                           allergen=allergen))
+                    saved.append(f'حساسية: {allergen}')
+            elif kind == 'disease':
+                name = str(item.get('name') or '').strip()[:200]
+                if not name:
+                    continue
+                if Disease.query.filter_by(
+                        patient_id=patient.id, name=name).first():
+                    skipped.append(f'مرض مزمن: {name} (موجود أصلاً)')
+                else:
+                    db.session.add(Disease(patient_id=patient.id, name=name,
+                                           status='chronic'))
+                    saved.append(f'مرض مزمن: {name}')
+            elif kind == 'medication':
+                name = str(item.get('name') or '').strip()[:200]
+                dosage = str(item.get('dosage') or '').strip()[:100]
+                frequency = str(item.get('frequency') or '').strip()[:100]
+                if not (name and dosage and frequency):
+                    continue
+                if Medication.query.filter_by(
+                        patient_id=patient.id, name=name, dosage=dosage).first():
+                    skipped.append(f'دواء: {name} (موجود أصلاً)')
+                else:
+                    db.session.add(Medication(
+                        patient_id=patient.id, name=name, dosage=dosage,
+                        frequency=frequency, source='ai_chat',
+                        start_date=datetime.utcnow().date()))
+                    saved.append(f'دواء: {name} — {dosage} — {frequency}')
+            elif kind == 'profile':
+                for field in allowed_profile:
+                    if field not in fields:
+                        continue
+                    value = fields[field]
+                    if field == 'date_of_birth':
+                        value = datetime.strptime(
+                            str(value), '%Y-%m-%d').date()
+                    elif field in ('height', 'weight'):
+                        value = float(value)
+                    elif field in ('phone', 'emergency_contact_phone'):
+                        value = re.sub(r'[\s-]', '', str(value))
+                        if not re.fullmatch(r'\+?\d{8,15}', value):
+                            raise ValueError('رقم هاتف غير صالح')
+                    else:
+                        value = str(value).strip()
+                    setattr(patient, field, value)
+                    if field in ('first_name', 'last_name') and hasattr(current_user, field):
+                        setattr(current_user, field, value)
+                    if field == 'last_name':
+                        continue  # الاسم يُذكر مرة واحدة مع الاسم الأول
+                    if field == 'first_name':
+                        saved.append(
+                            f"الاسم: {fields.get('first_name', '')} "
+                            f"{fields.get('last_name', '')}".strip())
+                    elif field == 'date_of_birth' and fields.get('_age'):
+                        saved.append(f"السن: {fields['_age']} سنة "
+                                     f"(تاريخ الميلاد: {value.isoformat()})")
+                    elif field == 'gender':
+                        saved.append('النوع: ' +
+                                     ('ذكر' if value == 'male' else 'أنثى'))
+                    elif field == 'height':
+                        saved.append(f'الطول: {value:g} سم')
+                    elif field == 'weight':
+                        saved.append(f'الوزن: {value:g} كجم')
+                    else:
+                        saved.append(f'{_PROFILE_LABELS.get(field, field)}: {value}')
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return saved, skipped
+
+
+def _split_conflicts(current_user, items, message):
+    """Hold back statement-style values that conflict with the record
+    (blood type / date of birth) and ask one clarifying question.
+    Explicit edit requests («عدل...») execute without asking."""
+    lower = (message or '').lower()
+    if any(verb in lower for verb in _EDIT_VERBS):
+        return items, []
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if patient is None:
+        return items, []
+    questions = []
+    for item in items:
+        if not isinstance(item, dict) or item.get('kind') != 'profile':
+            continue
+        fields = item.get('fields') or {}
+        new_blood = fields.get('blood_type')
+        if new_blood and patient.blood_type and \
+                str(patient.blood_type).upper() != str(new_blood).upper():
+            questions.append(
+                f'مسجل عندك فصيلة الدم {patient.blood_type}، '
+                f'أغيرها إلى {new_blood}؟ رد بـ«أيوه» وهنفذ فوراً.')
+            del fields['blood_type']
+        new_dob = fields.get('date_of_birth')
+        if new_dob and patient.date_of_birth and \
+                str(patient.date_of_birth)[:4] != str(new_dob)[:4]:
+            if fields.get('_age'):
+                questions.append(
+                    f'مسجل عندك تاريخ الميلاد {patient.date_of_birth}، '
+                    f"أغير السن إلى {fields['_age']} سنة؟ "
+                    'رد بـ«أيوه» وهنفذ فوراً.')
+            else:
+                questions.append(
+                    f'مسجل عندك تاريخ الميلاد {patient.date_of_birth}، '
+                    f'أغيره إلى {new_dob}؟ رد بـ«أيوه» وهنفذ فوراً.')
+            del fields['date_of_birth']
+            fields.pop('_age', None)
+        if not fields:
+            item['_drop'] = True
+    items = [i for i in items if not i.get('_drop')]
+    return items, questions
+
+
+def _resolve_pending_clarification(message, history):
+    """If the assistant just asked a clarifying question and this
+    message answers it, return a proposal to execute immediately."""
+    if not message or not history:
+        return None
+    text = str(message).translate(_ARABIC_DIGITS).strip()
+    last_assistant = ''
+    for entry in reversed(history):
+        if isinstance(entry, dict) and entry.get('role') == 'assistant':
+            last_assistant = str(entry.get('content') or '')
+            break
+    if not last_assistant:
+        return None
+
+    # إجابة سؤال دواء ناقص: الجرعة والتكرار
+    med = re.search(r'دواء «([^»]+)» جرعته كام', last_assistant)
+    if med:
+        dosage = _DOSAGE_RE.search(text)
+        frequency = _FREQUENCY_RE.search(text)
+        if dosage and frequency:
+            return {'items': [{'kind': 'medication', 'name': med.group(1),
+                               'dosage': dosage.group(1).strip(),
+                               'frequency': frequency.group(1).strip()}],
+                    'incomplete': [], 'photo_guidance': False, '_resolved': True}
+        if dosage or frequency:
+            missing = 'التكرار (كام مرة في اليوم؟)' if dosage else 'الجرعة (كام ملجم؟)'
+            return {'items': [], 'photo_guidance': False,
+                    'incomplete': [f'دواء «{med.group(1)}» جرعته كام وبيتاخد '
+                                   f'كام مرة؟ لسه محتاج {missing} — '
+                                   'قولي وهنفذه فوراً.']}
+        return None
+
+    if not _AFFIRM_RE.search(text):
+        return None
+    blood = re.search(r'أغيرها إلى ([ABO]{1,2}[+-])', last_assistant)
+    if blood:
+        return {'items': [{'kind': 'profile',
+                           'fields': {'blood_type': blood.group(1)}}],
+                'incomplete': [], 'photo_guidance': False, '_resolved': True}
+    age = re.search(r'أغير السن إلى (\d{1,3}) سنة', last_assistant)
+    if age:
+        years = int(age.group(1))
+        today = datetime.utcnow().date()
+        try:
+            dob = today.replace(year=today.year - years)
+        except ValueError:
+            dob = today.replace(year=today.year - years, day=28)
+        return {'items': [{'kind': 'profile',
+                           'fields': {'date_of_birth': dob.isoformat(),
+                                      '_age': years}}],
+                'incomplete': [], 'photo_guidance': False, '_resolved': True}
+    dob = re.search(r'أغيره إلى (\d{4}-\d{2}-\d{2})', last_assistant)
+    if dob:
+        return {'items': [{'kind': 'profile',
+                           'fields': {'date_of_birth': dob.group(1)}}],
+                'incomplete': [], 'photo_guidance': False, '_resolved': True}
+    return None
+
+
+def _execute_record_request(current_user, proposal, message=''):
+    """Execute a clear save/edit request immediately — no card.
+
+    Clear items are written now and reported exactly; unclear or
+    conflicting parts become one clarifying question. Success is
+    claimed only after the write commits.
     """
     if current_user is None:
         return {
             'success': True,
-            'response': (
-                'عشان أحفظ معلومة في ملفك الطبي لازم تكون مسجل دخولك بحساب مريض. '
-                'سجّل دخولك وبعدين اطلب الإضافة تاني، أو عدّل بياناتك من صفحة '
-                'إعدادات الحساب وصفحة الملف الطبي. لسه ما اتحفظش أي حاجة.'),
-            'record_proposal': None,
+            'response': ('عشان أنفذ في ملفك الطبي لازم تكون مسجل دخولك. '
+                         'سجّل دخولك وقولي الطلب تاني وهنفذه فوراً. '
+                         'لسه ما اتنفذش أي حاجة.'),
+            'record_executed': None,
+            'open_record': False,
             'record_grounded': False,
         }
+    if proposal.get('_resolved'):
+        items, questions = proposal.get('items') or [], []
+    else:
+        items, questions = _split_conflicts(
+            current_user, proposal.get('items') or [], message)
+    questions = list(proposal.get('incomplete') or []) + questions
+    saved, skipped, failed = [], [], []
+    if items:
+        try:
+            saved, skipped = _execute_record_items(current_user, items)
+        except Exception:
+            current_app.logger.exception('record execute failed')
+            failed = ['طلب الحفظ']
     lines = []
-    if proposal['items']:
-        lines.append('فهمت إنك عاوز تحفظ الآتي في ملفك — راجعه واضغط «تأكيد الحفظ» '
-                     'في البطاقة اللي تحت. لسه ما اتحفظش أي حاجة:')
-    for note in proposal['incomplete']:
-        lines.append(note)
-    if proposal['photo_guidance']:
-        lines.append('الصورة الشخصية بتترفع من إعدادات الحساب ← البيانات الشخصية ← '
-                     'رفع صورة شخصية، ومقدرش أرفعها من المحادثة.')
-    if not proposal['items'] and not proposal['incomplete'] and not proposal['photo_guidance']:
-        lines.append('مقدرش أحفظ المعلومة دي من المحادثة — عدّلها من صفحة الملف '
-                     'الطبي أو إعدادات الحساب. لسه ما اتحفظش أي حاجة.')
+    if saved:
+        lines.append('نفذت في ملفك الطبي:')
+        lines.extend(f'• {label}' for label in saved)
+    if skipped:
+        lines.append('موجود أصلاً في ملفك فما كررتهوش:')
+        lines.extend(f'• {label}' for label in skipped)
+    if failed:
+        lines.append('حاولت أنفذ بس الحفظ فشل، فما اتحفظش أي حاجة. '
+                     'حاول مرة أخرى، ولو اتكرر قولي وأراجع السبب.')
+    if questions:
+        lines.append(questions[0])
+    if proposal.get('photo_guidance'):
+        lines.append('الصورة الشخصية بتترفع من إعدادات الحساب ← البيانات '
+                     'الشخصية ← رفع صورة شخصية، ومقدرش أرفعها من المحادثة.')
+    if not lines:
+        lines.append('مش واضح المطلوب تنفيذه — قولي المعلومة بالظبط '
+                     '(مثال: عندي حساسية من البنسلين) وهنفذها فوراً.')
     return {
         'success': True,
         'response': '\n'.join(lines),
-        'record_proposal': {'items': proposal['items']} if proposal['items'] else None,
+        'record_executed': {'saved': saved, 'skipped': skipped,
+                            'failed': failed},
+        'open_record': bool(saved or skipped),
+        'clarification': bool(questions) and not saved,
         'record_grounded': True,
     }
 
@@ -540,11 +800,17 @@ def ai_chat(current_user):
     if not isinstance(history, list):
         history = []
 
-    # طلب إضافة/تعديل معلومة: اقتراح حفظ منظم ببطاقة تأكيد،
-    # بدون استدعاء النموذج وبدون استهلاك حصة — والحفظ لا يتم هنا أبداً.
+    # طلب إضافة/تعديل معلومة واضح: يُنفذ فعلياً فوراً على الخادم
+    # (بدون بطاقة وبدون استدعاء النموذج أو استهلاك حصة)، والناقص
+    # أو المتعارض يُسأل عنه سؤال توضيح واحد ثم يُنفذ بعد الإجابة.
+    pending = _resolve_pending_clarification(data['message'], history)
+    if pending:
+        return jsonify(_execute_record_request(
+            current_user, pending, data['message']))
     proposal = _detect_record_proposal(data['message'])
     if proposal:
-        return jsonify(_proposal_response(current_user, proposal))
+        return jsonify(_execute_record_request(
+            current_user, proposal, data['message']))
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
@@ -564,11 +830,17 @@ def voice_assistant(current_user):
     history = data.get('history', [])
     if not isinstance(history, list):
         history = []
-    # طلب إضافة/تعديل معلومة: اقتراح حفظ منظم ببطاقة تأكيد،
-    # بدون استدعاء النموذج وبدون استهلاك حصة — والحفظ لا يتم هنا أبداً.
+    # طلب إضافة/تعديل معلومة واضح: يُنفذ فعلياً فوراً على الخادم
+    # (بدون بطاقة وبدون استدعاء النموذج أو استهلاك حصة)، والناقص
+    # أو المتعارض يُسأل عنه سؤال توضيح واحد ثم يُنفذ بعد الإجابة.
+    pending = _resolve_pending_clarification(data['message'], history)
+    if pending:
+        return jsonify(_execute_record_request(
+            current_user, pending, data['message']))
     proposal = _detect_record_proposal(data['message'])
     if proposal:
-        return jsonify(_proposal_response(current_user, proposal))
+        return jsonify(_execute_record_request(
+            current_user, proposal, data['message']))
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
@@ -582,115 +854,19 @@ def voice_assistant(current_user):
 @ai_bp.route('/record-proposal/confirm', methods=['POST'])
 @token_required
 def confirm_record_proposal(current_user):
-    """Write a confirmed proposal to the caller's OWN medical record.
+    """Backward-compat write endpoint for older clients.
 
-    Any signed-in user can execute: if they have no patient row yet
-    (e.g. an admin/doctor account), a personal record row is created
-    for them on confirm so the save actually happens instead of a
-    refusal. Items are re-validated server-side; duplicates are
-    skipped. Nothing here runs without the user's explicit confirm
-    in the chat confirmation card.
+    Current chat executes clear requests immediately server-side and
+    no longer shows a confirmation card; this stays so a stale
+    cached frontend can still complete a save it already offered.
     """
     data = request.get_json(silent=True) or {}
     items = data.get('items')
     if not isinstance(items, list) or not items:
         return jsonify({'success': False, 'error': 'لا توجد عناصر للحفظ'}), 400
-
-    patient = Patient.query.filter_by(user_id=current_user.id).first()
-    profile_item = next((i for i in items if isinstance(i, dict)
-                         and i.get('kind') == 'profile'), None)
-    fields = (profile_item or {}).get('fields') or {}
-    if patient is None:
-        patient = Patient(
-            user_id=current_user.id,
-            first_name=str(fields.get('first_name') or
-                           getattr(current_user, 'first_name', '') or 'مستخدم')[:100],
-            last_name=str(fields.get('last_name') or
-                          getattr(current_user, 'last_name', '') or 'صحتي')[:100],
-            date_of_birth=datetime.utcnow().date(),
-            gender=str(fields.get('gender') or ''),
-            national_id=str(current_user.id),
-            phone=str(fields.get('phone') or ''),
-            email=getattr(current_user, 'email', '') or '',
-        )
-        db.session.add(patient)
-        db.session.flush()
-
-    saved, skipped = [], []
-    allowed_profile = ('first_name', 'last_name', 'date_of_birth', 'gender',
-                       'phone', 'address', 'blood_type', 'height', 'weight',
-                       'emergency_contact_name', 'emergency_contact_phone',
-                       'insurance_number', 'insurance_provider')
     try:
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            kind = item.get('kind')
-            if kind == 'allergy':
-                allergen = str(item.get('allergen') or '').strip()[:100]
-                if not allergen:
-                    continue
-                exists = Allergy.query.filter_by(
-                    patient_id=patient.id, allergen=allergen).first()
-                if exists:
-                    skipped.append(f'حساسية: {allergen} (موجودة أصلاً)')
-                else:
-                    db.session.add(Allergy(patient_id=patient.id,
-                                           allergen=allergen))
-                    saved.append(f'حساسية: {allergen}')
-            elif kind == 'disease':
-                name = str(item.get('name') or '').strip()[:200]
-                if not name:
-                    continue
-                exists = Disease.query.filter_by(
-                    patient_id=patient.id, name=name).first()
-                if exists:
-                    skipped.append(f'مرض مزمن: {name} (موجود أصلاً)')
-                else:
-                    db.session.add(Disease(patient_id=patient.id, name=name,
-                                           status='chronic'))
-                    saved.append(f'مرض مزمن: {name}')
-            elif kind == 'medication':
-                name = str(item.get('name') or '').strip()[:200]
-                dosage = str(item.get('dosage') or '').strip()[:100]
-                frequency = str(item.get('frequency') or '').strip()[:100]
-                if not (name and dosage and frequency):
-                    continue
-                exists = Medication.query.filter_by(
-                    patient_id=patient.id, name=name, dosage=dosage).first()
-                if exists:
-                    skipped.append(f'دواء: {name} (موجود أصلاً)')
-                else:
-                    db.session.add(Medication(
-                        patient_id=patient.id, name=name, dosage=dosage,
-                        frequency=frequency, source='ai_chat'))
-                    saved.append(f'دواء: {name} — {dosage} — {frequency}')
-            elif kind == 'profile':
-                changed = []
-                for field in allowed_profile:
-                    if field not in fields:
-                        continue
-                    value = fields[field]
-                    if field == 'date_of_birth':
-                        value = datetime.strptime(
-                            str(value), '%Y-%m-%d').date()
-                    elif field in ('height', 'weight'):
-                        value = float(value)
-                    elif field in ('phone', 'emergency_contact_phone'):
-                        value = re.sub(r'[\s-]', '', str(value))
-                        if not re.fullmatch(r'\+?\d{8,15}', value):
-                            raise ValueError('رقم هاتف غير صالح')
-                    else:
-                        value = str(value).strip()
-                    setattr(patient, field, value)
-                    if field in ('first_name', 'last_name') and hasattr(current_user, field):
-                        setattr(current_user, field, value)
-                    changed.append(field)
-                if changed:
-                    saved.append('البيانات الشخصية: ' + '، '.join(changed))
-        db.session.commit()
+        saved, skipped = _execute_record_items(current_user, items)
     except Exception:
-        db.session.rollback()
         current_app.logger.exception('record proposal confirm failed')
         return jsonify({'success': False,
                         'error': 'فشل الحفظ — حاول مرة أخرى'}), 500

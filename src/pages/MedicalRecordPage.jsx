@@ -15,7 +15,7 @@ import {
   ClipboardList, Loader2, FileText, Camera, Upload, X,
   Weight, Ruler, Droplets, Heart, CheckCircle2, Clock,
   AlertCircle, ChevronDown, ChevronUp, FileDown, User, Building2,
-  ZoomIn, Zap
+  ZoomIn, Zap, Phone, MapPin, CalendarDays
 } from 'lucide-react'
 
 const API = '/api/medical-record'
@@ -146,7 +146,7 @@ function PatientVitalsCard({ api }) {
 
   const load = useCallback(() => {
     api.get('/patient-profile').then(d => {
-      if (d.id) { setProfile(d); setForm({ height: d.height || '', weight: d.weight || '', blood_type: d.blood_type || '' }) }
+      if (d.id) { setProfile(d); setForm({ height: d.height || '', weight: d.weight || '', blood_type: d.blood_type || '', date_of_birth: d.date_of_birth || '', phone: d.phone || '', address: d.address || '' }) }
     })
   }, [api])
 
@@ -211,6 +211,24 @@ function PatientVitalsCard({ api }) {
                 <span className="text-sm text-gray-700">BMI: {bmi}</span>
               </div>
             )}
+            {profile.date_of_birth && (
+              <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
+                <CalendarDays className="w-4 h-4 text-violet-500" />
+                <span className="text-sm text-gray-700">{profile.date_of_birth}</span>
+              </div>
+            )}
+            {profile.phone && (
+              <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
+                <Phone className="w-4 h-4 text-emerald-500" />
+                <span className="text-sm text-gray-700" dir="ltr">{profile.phone}</span>
+              </div>
+            )}
+            {profile.address && (
+              <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
+                <MapPin className="w-4 h-4 text-rose-500" />
+                <span className="text-sm text-gray-700">{profile.address}</span>
+              </div>
+            )}
             {profile.allergies?.length > 0 && (
               <div className="flex items-center gap-1.5 bg-red-50 rounded-lg px-3 py-2 border border-red-200 shadow-sm">
                 <AlertTriangle className="w-4 h-4 text-red-500" />
@@ -237,6 +255,18 @@ function PatientVitalsCard({ api }) {
             <div>
               <label className="text-xs font-medium text-gray-600 block mb-1">{t('الوزن (كجم)')}</label>
               <Input type="number" placeholder="70" value={form.weight || ''} onChange={e => setForm({ ...form, weight: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-gray-600 block mb-1">{t('تاريخ الميلاد (السن)')}</label>
+              <Input type="date" value={form.date_of_birth || ''} onChange={e => setForm({ ...form, date_of_birth: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-gray-600 block mb-1">{t('رقم التليفون')}</label>
+              <Input type="tel" dir="ltr" placeholder="01012345678" value={form.phone || ''} onChange={e => setForm({ ...form, phone: e.target.value })} />
+            </div>
+            <div className="col-span-2">
+              <label className="text-xs font-medium text-gray-600 block mb-1">{t('العنوان')}</label>
+              <Input placeholder={t('العنوان')} value={form.address || ''} onChange={e => setForm({ ...form, address: e.target.value })} />
             </div>
             <div className="col-span-2">
               <label className="text-xs font-medium text-gray-600 block mb-1">{t('فصيلة الدم')}</label>
