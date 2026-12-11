@@ -35,7 +35,7 @@ export async function getServiceWorkerRegistration() {
   if (!('serviceWorker' in navigator)) return null
   try {
     return await navigator.serviceWorker.ready
-  } catch (_) {
+  } catch {
     return null
   }
 }
@@ -70,7 +70,7 @@ export async function subscribeEmergencyPush() {
     })
     if (!response.ok) return { ok: false, reason: translateText('تعذر حفظ الاشتراك على الخادم') }
     return { ok: true }
-  } catch (error) {
+  } catch {
     return { ok: false, reason: translateText('تعذر تفعيل إشعارات الدفع على هذا الجهاز') }
   }
 }

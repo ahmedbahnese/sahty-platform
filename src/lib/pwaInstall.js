@@ -96,7 +96,7 @@ export async function promptInstall() {
     if (typeof window !== 'undefined') window.__sahtyInstallPrompt = null
     emit()
     return outcome
-  } catch (_) {
+  } catch {
     promptEvent = null
     if (typeof window !== 'undefined') window.__sahtyInstallPrompt = null
     emit()

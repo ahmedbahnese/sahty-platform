@@ -316,7 +316,9 @@ export default function EmergencyPage() {
       try {
         const registration = await navigator.serviceWorker.ready
         registration.showNotification(t('إشعارات الطوارئ مفعّلة'), { body: t('سيصلك تنبيه هنا عند وجود طارئ.'), icon: '/icons/emergency.svg' })
-      } catch (_) {}
+      } catch {
+        // إشعار التأكيد اختياري — الاشتراك نفسه نجح
+      }
     } else {
       showToast(result.reason || t('تعذر تفعيل الإشعارات'), 'error')
     }

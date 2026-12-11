@@ -174,10 +174,10 @@ html = f"""<!DOCTYPE html>
 </div>
 
 <!-- ALLERGY ALERT -->
-{''.join(f"""<div class="alert">
+{''.join(f'''<div class="alert">
   <div class="alert-icon">⚠️</div>
   <div class="alert-txt">تنبيه حساسية شديدة: {a['allergen']} — {a.get('reaction','')}</div>
-</div>""" for a in alg if a.get('severity')=='severe')}
+</div>''' for a in alg if a.get('severity')=='severe')}
 
 <!-- ═══════ 1. PAST MEDICAL HISTORY ═══════ -->
 <div class="section">
@@ -193,14 +193,14 @@ html = f"""<!DOCTYPE html>
         <th>الحالة</th><th>الطبيب المعالج</th><th>ملاحظات</th>
       </tr></thead>
       <tbody>
-      {''.join(f"""<tr>
+      {''.join(f'''<tr>
         <td style="font-weight:600">{d['name']}</td>
         <td style="color:#64748b">{d.get('icd_code') or '—'}</td>
         <td>{fmt(d.get('diagnosis_date'))}</td>
         <td>{badge(STATUS_LABEL.get(d.get('status',''),'—'), STATUS_COLOR.get(d.get('status',''),'#64748b'))}</td>
         <td>{d.get('treating_doctor') or '—'}</td>
         <td style="color:#64748b;font-size:12px">{d.get('treatment_summary') or d.get('notes') or '—'}</td>
-      </tr>""" for d in dis)}
+      </tr>''' for d in dis)}
       </tbody>
     </table>
   </div>
@@ -214,7 +214,7 @@ html = f"""<!DOCTYPE html>
     <div class="section-count">{len(sur)}</div>
   </div>
   <div class="section-body">
-  {''.join(f"""<div class="t-card">
+  {''.join(f'''<div class="t-card">
     <div class="t-header">
       <div>
         <div class="t-title">{s['name']}</div>
@@ -232,7 +232,7 @@ html = f"""<!DOCTYPE html>
     </div>
     {f'<div class="t-report"><div class="t-report-lbl">ملاحظات ما بعد العملية</div>{s["post_op_notes"]}</div>' if s.get('post_op_notes') else ''}
     {f'<div class="t-report" style="background:#fef2f2"><div class="t-report-lbl">المضاعفات</div>{s["complications"]}</div>' if s.get('complications') else ''}
-  </div>""" for s in sur)}
+  </div>''' for s in sur)}
   </div>
 </div>
 
@@ -245,14 +245,14 @@ html = f"""<!DOCTYPE html>
   </div>
   <div class="section-body">
     <div class="alg-grid">
-    {''.join(f"""<div class="alg-card" style="background:{'#fef2f2' if a.get('severity')=='severe' else '#fff7ed' if a.get('severity')=='moderate' else '#fefce8'};border:1.5px solid {'#fca5a5' if a.get('severity')=='severe' else '#fdba74' if a.get('severity')=='moderate' else '#fde047'}">
+    {''.join(f'''<div class="alg-card" style="background:{'#fef2f2' if a.get('severity')=='severe' else '#fff7ed' if a.get('severity')=='moderate' else '#fefce8'};border:1.5px solid {'#fca5a5' if a.get('severity')=='severe' else '#fdba74' if a.get('severity')=='moderate' else '#fde047'}">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <div class="alg-name">{a['allergen']}</div>
         {badge(SEV_LABEL.get(a.get('severity',''),'—'), SEV_COLOR.get(a.get('severity',''),'#64748b')) if a.get('severity') else ''}
       </div>
       {f'<div class="alg-reaction"><strong>التفاعل:</strong> {a["reaction"]}</div>' if a.get('reaction') else ''}
       {f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">{a["notes"]}</div>' if a.get('notes') else ''}
-    </div>""" for a in alg)}
+    </div>''' for a in alg)}
     </div>
   </div>
 </div>
@@ -271,14 +271,14 @@ html = f"""<!DOCTYPE html>
         <th>تاريخ البداية</th><th>تعليمات</th>
       </tr></thead>
       <tbody>
-      {''.join(f"""<tr>
+      {''.join(f'''<tr>
         <td><div class="drug-name">{m['name']}</div><div class="drug-generic">{m.get('generic_name') or ''}</div></td>
         <td style="font-weight:600;color:#2563eb">{m.get('dosage') or '—'}</td>
         <td style="color:#64748b">{m.get('form') or '—'}</td>
         <td>{m.get('frequency') or '—'}</td>
         <td>{fmt(m.get('start_date'))}</td>
         <td style="color:#64748b;font-size:12px">{m.get('instructions') or '—'}</td>
-      </tr>""" for m in med)}
+      </tr>''' for m in med)}
       </tbody>
     </table>
   </div>
@@ -298,7 +298,7 @@ html = f"""<!DOCTYPE html>
         <th>النتيجة</th><th>المرجع</th><th>الحالة</th><th>الطبيب الطالب</th>
       </tr></thead>
       <tbody>
-      {''.join(f"""<tr>
+      {''.join(f'''<tr>
         <td style="font-weight:600">{l['test_name']}</td>
         <td style="color:#64748b;font-size:12px">{l.get('test_category') or '—'}</td>
         <td>{fmt(l.get('test_date'))}</td>
@@ -306,7 +306,7 @@ html = f"""<!DOCTYPE html>
         <td style="color:#64748b;font-size:12px">{l.get('reference_range') or '—'}</td>
         <td>{badge(LAB_LABEL.get(l.get('status',''),'—'), LAB_COLOR.get(l.get('status',''),'#64748b'))}</td>
         <td style="color:#64748b;font-size:12px">{l.get('ordering_doctor') or '—'}</td>
-      </tr>""" for l in lab)}
+      </tr>''' for l in lab)}
       </tbody>
     </table>
   </div>
@@ -320,7 +320,7 @@ html = f"""<!DOCTYPE html>
     <div class="section-count">{len(rad)}</div>
   </div>
   <div class="section-body">
-  {''.join(f"""<div class="t-card">
+  {''.join(f'''<div class="t-card">
     <div class="t-header">
       <div>
         <div style="display:flex;align-items:center;gap:8px">
@@ -338,7 +338,7 @@ html = f"""<!DOCTYPE html>
     {f'<div class="t-report"><div class="t-report-lbl">📋 النتائج</div>{r["findings"]}</div>' if r.get('findings') else ''}
     {f'<div class="t-report" style="background:#f0fdf4;border:1px solid #bbf7d0"><div class="t-report-lbl">✅ الانطباع</div>{r["impression"]}</div>' if r.get('impression') else ''}
     {f'<div class="t-report" style="background:#fffbeb"><div class="t-report-lbl">💡 التوصية</div>{r["recommendation"]}</div>' if r.get('recommendation') else ''}
-  </div>""" for r in rad)}
+  </div>''' for r in rad)}
   </div>
 </div>
 
@@ -350,7 +350,7 @@ html = f"""<!DOCTYPE html>
     <div class="section-count">{len(vis)}</div>
   </div>
   <div class="section-body">
-  {''.join(f"""<div class="v-card">
+  {''.join(f'''<div class="v-card">
     <div class="v-avatar">🩺</div>
     <div class="v-body">
       <div class="v-doc">{v.get('doctor',{}).get('name','—') if v.get('doctor') else '—'}</div>
@@ -361,7 +361,7 @@ html = f"""<!DOCTYPE html>
       <div class="v-date">📅 {fmt(v.get('appointment_date'))}</div>
       <div style="margin-top:4px">{badge('مكتملة','#16a34a')}</div>
     </div>
-  </div>""" for v in vis)}
+  </div>''' for v in vis)}
   </div>
 </div>
 

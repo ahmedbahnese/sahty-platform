@@ -85,6 +85,7 @@ export default function PwaInstallModal({ open, onClose }) {
         <p className="mt-2 text-sm leading-relaxed text-gray-600">
           {t('أنت تستخدم صحتي كتطبيق مثبّت — يمكنك فتحه من شاشتك الرئيسية في أي وقت، ويعمل بدون إنترنت.')}
         </p>
+        {notificationsStep}
         <button onClick={onClose} className="mt-6 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-700">
           {t('إغلاق')}
         </button>
@@ -113,6 +114,7 @@ export default function PwaInstallModal({ open, onClose }) {
           <Download className="h-4 w-4" />
           {busy ? t('جارٍ التثبيت…') : t('تثبيت التطبيق')}
         </button>
+        {justInstalled && notificationsStep}
         <button onClick={onClose} className="mt-2 w-full rounded-xl px-4 py-2 text-sm text-gray-500 hover:bg-gray-50">
           {t('لاحقاً')}
         </button>

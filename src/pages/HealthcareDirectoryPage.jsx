@@ -120,7 +120,7 @@ export default function HealthcareDirectoryPage() {
       .catch(() => { if (!cancelled) setError('تعذر تحميل بيانات الدليل الطبي') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [type, search, governorate, city, specialty, openNow, nearest, coords])
+  }, [type, search, governorate, city, specialty, openNow, nearest, coords, t])
 
   const requestLocation = () => {
     if (!navigator.geolocation) { setLocationMessage('المتصفح لا يدعم تحديد الموقع'); return }

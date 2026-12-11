@@ -366,7 +366,7 @@ export default function AIAssistantPage() {
         })
         if (res.ok) saved += 1
         else failed += 1
-      } catch (e) {
+      } catch {
         failed += 1
       }
     }

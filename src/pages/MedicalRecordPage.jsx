@@ -621,7 +621,7 @@ const VACCINE_SCHEDULE = [
 ]
 
 function VaccinationsTab({ api }) {
-  const { t, lang } = useLanguage()
+  const { t } = useLanguage()
   const [given, setGiven] = useState([])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
