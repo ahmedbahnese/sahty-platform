@@ -353,3 +353,93 @@ def test_chat_executes_for_user_without_patient_row(client):
     assert any(a['allergen'] == 'البنسلين' for a in _allergies(client, headers))
     profile = client.get('/api/auth/profile', headers=headers).get_json()
     assert profile['user']['profile']['date_of_birth']
+
+
+# ── أزرار حسب الطلب + رد طبيعي على التحية (أحمد 2026-12-11) ──
+from src.routes.ai import _detect_actions, _greeting_reply
+
+
+def test_greeting_replies_naturally_without_button(client):
+    headers = _register_patient(client)
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'ازيك'})
+    data = r.get_json()
+    assert 'لا أفهمك' not in data['response']
+    assert 'لا افهمك' not in data['response']
+    assert 'الحمد لله' in data['response']
+    assert data['actions'] == []
+    assert data['open_record'] is False
+
+
+def test_greeting_with_request_is_not_swallowed():
+    assert _greeting_reply('ازيك عاوز الدليل الطبي') is None
+    assert _greeting_reply('شكرا') is not None
+
+
+def test_actions_only_for_requested_section():
+    keys = lambda m: [a['key'] for a in _detect_actions(m)]
+    assert keys('عاوز الدليل الطبي') == ['directory']
+    assert keys('افتح الملف الطبي') == ['record']
+    assert keys('عاوز احجز عند دكتور') == ['doctors']
+    assert keys('محتاج اسعاف بسرعة') == ['emergency']
+    assert keys('عاوز اغير صورتي الشخصية') == ['settings']
+    assert keys('عاوز طبيب نفسي') == ['mental_health']
+    assert keys('ايه اعراض الانفلونزا؟') == []
+    assert keys('عندي صداع اعمل ايه') == []
+    assert keys('ازيك') == []
+    assert set(keys('عاوز الدليل وافتح ملفي')) == {'directory', 'record'}
+
+
+def _fake_ai(monkeypatch):
+    import src.routes.ai as ai_routes
+
+    class FakeAI:
+        def build_record_context(self, summary):
+            return ''
+
+        def voice_assistant(self, message, context, history=None,
+                            record_context=None):
+            return {'success': True, 'response': 'رد طبي عام'}
+
+    monkeypatch.setattr(ai_routes, 'get_ai_service', lambda: FakeAI())
+
+
+def test_directory_request_gets_directory_button_only(client, monkeypatch):
+    _fake_ai(monkeypatch)
+    headers = _register_patient(client)
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'عاوز الدليل الطبي'})
+    data = r.get_json()
+    assert [a['key'] for a in data['actions']] == ['directory']
+    assert data['actions'][0]['path'] == '/directory'
+    assert data['open_record'] is False
+
+
+def test_record_request_gets_record_button_only(client, monkeypatch):
+    _fake_ai(monkeypatch)
+    headers = _register_patient(client)
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'افتح الملف الطبي'})
+    data = r.get_json()
+    assert [a['key'] for a in data['actions']] == ['record']
+    assert data['open_record'] is True
+
+
+def test_general_medical_question_gets_no_button(client, monkeypatch):
+    _fake_ai(monkeypatch)
+    headers = _register_patient(client)
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'ايه اعراض الانفلونزا وعلاجها؟'})
+    data = r.get_json()
+    assert data['actions'] == []
+    assert data['open_record'] is False
+
+
+def test_execute_request_still_executes_with_record_button(client):
+    headers = _register_patient(client)
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'عندي حساسية من البنسلين وسني 40 سنة'})
+    data = r.get_json()
+    assert 'نفذت في ملفك الطبي' in data['response']
+    assert [a['key'] for a in data['actions']] == ['record']
+    assert any(a['allergen'] == 'البنسلين' for a in _allergies(client, headers))

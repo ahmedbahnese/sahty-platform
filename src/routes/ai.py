@@ -691,6 +691,117 @@ def _resolve_pending_clarification(message, history):
     return None
 
 
+
+# ────────────────────────────────────────────────────
+# أزرار حسب الطلب + ردود طبيعية على التحية
+# طلب أحمد 2026-12-11: زر القسم يظهر بس لما يطلبه (ملف/دليل/
+# أطباء/طوارئ/إعدادات...)، والمحادثة العادية والسؤال الطبي العام
+# من غير أي زر. والتحية («ازيك») تترد طبيعي وودود، مش «لا أفهمك».
+# ────────────────────────────────────────────────────
+_ACTION_CATALOG = {
+    'record': ('فتح الملف الطبي', '/medical-record'),
+    'directory': ('فتح الدليل الطبي', '/directory'),
+    'doctors': ('الأطباء والحجز', '/doctors'),
+    'appointments': ('مواعيدي', '/appointments'),
+    'emergency': ('الطوارئ (123)', '/emergency'),
+    'settings': ('إعدادات الحساب', '/account-settings'),
+    'mental_health': ('الصحة النفسية', '/mental-health'),
+    'symptom_checker': ('فاحص الأعراض', '/symptom-checker'),
+    'blood_bank': ('بنك الدم', '/blood-bank'),
+    'consultations': ('الاستشارات عن بُعد', '/consultations'),
+    'vaccinations': ('تطعيماتي', '/vaccinations'),
+    'services': ('خدمات الموقع', '/services'),
+    'login': ('تسجيل الدخول', '/login'),
+}
+
+
+def _action(key):
+    label, path = _ACTION_CATALOG[key]
+    return {'key': key, 'label': label, 'path': path}
+
+
+def _norm_chat(text):
+    text = str(text or '').translate(_ARABIC_DIGITS).lower()
+    text = re.sub(r'[إأآ]', 'ا', text).replace('ة', 'ه').replace('ى', 'ي')
+    text = re.sub(r'[^\w\s+]', ' ', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+# ترتيب الفحص مهم: الأخص قبل الأعم (طبيب نفسي قبل طبيب، بنك الدم قبل الدليل)
+_ACTION_PATTERNS = [
+    ('emergency', r'طوارئ|اسعاف|\b123\b|حاله طارئه|انقاذ'),
+    ('mental_health', r'صحه نفسيه|طبيب نفسي|دعم نفسي|معالج نفسي'),
+    ('blood_bank', r'بنك الدم|بنوك الدم|تبرع بالدم|متبرع'),
+    ('symptom_checker', r'فاحص الاعراض|فحص الاعراض|شخص اعراضي|تشخيص الاعراض'),
+    ('consultations', r'استشاره عن بعد|استشارات عن بعد|مكالمه فيديو'),
+    ('vaccinations', r'تطعيماتي|جدول التطعيم|التطعيمات'),
+    ('appointments', r'مواعيدي|حجوزاتي|موعدي القادم'),
+    ('record', r'ملفي|الملف الطبي|افتح الملف|عاوز الملف|عايز الملف|'
+               r'حساسيتي|ادويتي|امراضي المزمنه|سني كام|عمري كام|'
+               r'(ايه|ما هي|شنو).{0,20}(حساسيه|ادويه|امراض).{0,15}(عندي|مسجل)'),
+    ('settings', r'اعدادات|صوره شخصيه|صورتي الشخصيه|كلمه السر|كلمه المرور|حسابي'),
+    ('directory', r'الدليل|دليل المنشات|منشات طبيه|مستشفيات|صيدليات|'
+                  r'معامل تحاليل|مراكز اشعه|اقرب (مستشفي|صيدليه|معمل|مركز)|'
+                  r'فين (مستشفي|صيدليه|معمل|مركز اشعه)'),
+    ('doctors', r'دكتور|طبيب|اطباء|احجز|حجز موعد|عاوز احجز|عايز احجز'),
+    ('services', r'خدمات الموقع|ايه الخدمات|الخدمات المتاحه'),
+    ('login', r'تسجيل الدخول|اسجل دخول|سجل دخول'),
+]
+
+
+def _detect_actions(message):
+    """أزرار الأقسام اللي طلبها المستخدم فعلاً بس — لا زر لمحادثة عادية."""
+    text = _norm_chat(message)
+    if not text:
+        return []
+    found = []
+    for key, pattern in _ACTION_PATTERNS:
+        if re.search(pattern, text):
+            found.append(key)
+    # «طبيب نفسي» قسم واحد مش اتنين، إلا لو طلب حجز صريح معاه
+    if 'mental_health' in found and 'doctors' in found \
+            and not re.search(r'احجز|حجز', text):
+        found.remove('doctors')
+    return [_action(k) for k in found[:3]]
+
+
+_GREETING_REPLIES = [
+    (r'^(السلام عليكم|سلام عليكم|وعليكم السلام)',
+     'وعليكم السلام ورحمة الله 🌿 أهلاً بيك، عامل إيه؟ أقدر أساعدك في إيه النهاردة؟'),
+    (r'^(صباح الخير|صباح النور|صباحو)',
+     'صباح النور 🌞 عامل إيه؟ أقدر أساعدك في إيه النهاردة؟'),
+    (r'^(مساء الخير|مساء النور)',
+     'مساء النور 🌙 عامل إيه؟ أقدر أساعدك في إيه النهاردة؟'),
+    (r'^(ازيك|ازايك|عامل ايه|عاملة ايه|اخبارك ايه|اخبارك|ايه الاخبار|'
+     r'كيف حالك|كيفك|شلونك|how are you)',
+     'الحمد لله تمام 😊 إنت عامل إيه؟ أقدر أساعدك في إيه النهاردة — '
+     'سؤال طبي، أو تنفيذ حاجة في ملفك، أو توصيلك لقسم في الموقع؟'),
+    (r'^(شكرا|شكراً|متشكر|تسلم|thanks|thank you)',
+     'العفو، في خدمتك دايماً 🌿 لو احتجت أي حاجة تانية قولي.'),
+    (r'^(اهلا|أهلا|مرحبا|هاي|hello|hi|hey)\b',
+     'أهلاً بيك 🌿 عامل إيه؟ أقدر أساعدك في إيه النهاردة؟'),
+    (r'^(تمام|كويس|الحمد لله|بخير)\b',
+     'الحمد لله، يدوم عليك الصحة 🌿 أقدر أساعدك في إيه؟'),
+]
+
+
+def _greeting_reply(message):
+    """رد طبيعي فوري على تحية/كلام عادي قصير — من غير نموذج ولا حصة ولا زر.
+
+    بس لما الرسالة تحية صافية؛ لو فيها طلب حقيقي بتكمل للمسار العادي.
+    """
+    text = _norm_chat(message)
+    if not text or len(text.split()) > 6:
+        return None
+    if _detect_actions(message) or _detect_record_proposal(message):
+        return None
+    for pattern, reply in _GREETING_REPLIES:
+        if re.search(pattern, text):
+            return {'success': True, 'response': reply, 'actions': [],
+                    'open_record': False, 'record_grounded': False}
+    return None
+
+
 def _execute_record_request(current_user, proposal, message=''):
     """Execute a clear save/edit request immediately — no card.
 
@@ -706,6 +817,7 @@ def _execute_record_request(current_user, proposal, message=''):
                          'لسه ما اتنفذش أي حاجة.'),
             'record_executed': None,
             'open_record': False,
+            'actions': [_action('login')],
             'record_grounded': False,
         }
     if proposal.get('_resolved'):
@@ -745,6 +857,9 @@ def _execute_record_request(current_user, proposal, message=''):
         'record_executed': {'saved': saved, 'skipped': skipped,
                             'failed': failed},
         'open_record': bool(saved or skipped),
+        'actions': ([_action('record')] if (saved or skipped) else [])
+                   + ([_action('settings')]
+                      if proposal.get('photo_guidance') else []),
         'clarification': bool(questions) and not saved,
         'record_grounded': True,
     }
@@ -811,12 +926,20 @@ def ai_chat(current_user):
     if proposal:
         return jsonify(_execute_record_request(
             current_user, proposal, data['message']))
+    greeting = _greeting_reply(data['message'])
+    if greeting:
+        return jsonify(greeting)
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
     result = _grounded_chat_response(current_user, data['message'], history)
     if result.get('success'):
         _consume_quota(current_user, 'chat')
+    if isinstance(result, dict):
+        # زر القسم حسب طلب المستخدم بس — مش في كل رسالة
+        result['actions'] = _detect_actions(data['message'])
+        result['open_record'] = any(
+            a['key'] == 'record' for a in result['actions'])
     return jsonify(result)
 
 
@@ -841,12 +964,20 @@ def voice_assistant(current_user):
     if proposal:
         return jsonify(_execute_record_request(
             current_user, proposal, data['message']))
+    greeting = _greeting_reply(data['message'])
+    if greeting:
+        return jsonify(greeting)
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
     result = _grounded_chat_response(current_user, data['message'], history)
     if result.get('success'):
         _consume_quota(current_user, 'chat')
+    if isinstance(result, dict):
+        # زر القسم حسب طلب المستخدم بس — مش في كل رسالة
+        result['actions'] = _detect_actions(data['message'])
+        result['open_record'] = any(
+            a['key'] == 'record' for a in result['actions'])
     return jsonify(result)
 
 

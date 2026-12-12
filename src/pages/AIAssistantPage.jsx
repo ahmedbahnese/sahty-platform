@@ -130,7 +130,7 @@ export default function AIAssistantPage() {
         urgency: data.urgency_level,
         specialty: data.recommended_specialty,
         recordGrounded: data.record_grounded === true,
-        openRecord: data.open_record === true,
+        actions: Array.isArray(data.actions) ? data.actions : [],
         timestamp: new Date().toISOString()
       }
 
@@ -559,11 +559,11 @@ export default function AIAssistantPage() {
                               {t('✓ الإجابات مبنية على ملفك الطبي')}
                             </div>
                           )}
-                          {(message.openRecord || message.recordGrounded) && (
-                            <Link to="/medical-record" className="mt-2 inline-block rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white">
-                              {t('فتح الملف الطبي')}
+                          {(message.actions || []).map(action => (
+                            <Link key={action.key} to={action.path} className="mt-2 me-2 inline-block rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white">
+                              {t(action.label)}
                             </Link>
-                          )}
+                          ))}
                           <div className="text-xs opacity-70 mt-1">
                             {new Date(message.timestamp).toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
                           </div>
