@@ -483,6 +483,7 @@ export default function SymptomCheckerPage() {
                 <p className="mb-2 text-sm text-gray-500">{t('جاري تفريغ التسجيل الصوتي...')}</p>
               )}
               {phase === 'chat' && voiceErrorBar && <div className="mb-3">{voiceErrorBar}</div>}
+              {voiceTarget?.kind !== 'followup' && (
               <div className="flex gap-2">
                 <input
                   value={followUpInput}
@@ -509,6 +510,7 @@ export default function SymptomCheckerPage() {
                   {t('بدء جديد')}
                 </Button>
               </div>
+              )}
               <p className="text-xs text-gray-400 text-center mt-2">
                 {t('⚠️ هذا تقييم أولي فقط — راجع طبيبك دائماً قبل أي إجراء')}
               </p>

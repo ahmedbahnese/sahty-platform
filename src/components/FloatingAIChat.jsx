@@ -635,7 +635,7 @@ export default function FloatingAIChat() {
 
             {/* المسجّل الصوتي */}
             {showRecorder && (
-              <div className="mx-3 mb-1">
+              <div className="border-t border-gray-200 bg-white p-3">
                 <VoiceRecorder
                   compact
                   autoStart
@@ -646,7 +646,8 @@ export default function FloatingAIChat() {
               </div>
             )}
 
-            {/* Input */}
+            {/* Input — يختفي أثناء التسجيل ويحل الشريط محله */}
+            {!showRecorder && (
             <div className="p-3 bg-white border-t border-gray-200">
               <div className="flex items-end gap-2">
                 {/* Attach button */}
@@ -699,6 +700,7 @@ export default function FloatingAIChat() {
                 {t('⚠️ للاستشارة الأولية فقط — راجع طبيبك دائماً')}
               </p>
             </div>
+            )}
 
             {/* Hidden file input */}
             <input

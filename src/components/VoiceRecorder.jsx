@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Mic, Pause, Play, Square, Trash2, RotateCcw, Send, X, AlertCircle } from 'lucide-react'
+import { Mic, Pause, Play, Trash2, Send, X, AlertCircle } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 
 // مسجّل صوتي على نمط واتساب: تسجيل فعلي بـ MediaRecorder، إيقاف مؤقت
@@ -48,7 +48,7 @@ export default function VoiceRecorder({
   // idle | recording | paused | preview
   const [phase, setPhase] = useState('idle')
   const [elapsed, setElapsed] = useState(0)
-  const [level, setLevel] = useState(0)
+  const [wave, setWave] = useState([]) // تاريخ مستوى الصوت لرسم الموجة الحية
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
   const [duration, setDuration] = useState(0)
@@ -69,6 +69,9 @@ export default function VoiceRecorder({
   const segmentStartRef = useRef(0)
   const discardRef = useRef(false) // إلغاء أثناء التسجيل: لا نذهب للمعاينة
   const maxHitRef = useRef(false)
+  const sendOnStopRef = useRef(false) // زر الإرسال أثناء التسجيل: إيقاف ثم إرسال فوراً
+  const lastWaveRef = useRef(0)
+  const pausedUrlRef = useRef(null)
   const mountedRef = useRef(true)
 
   const pauseSupported = typeof MediaRecorder !== 'undefined'
@@ -88,7 +91,6 @@ export default function VoiceRecorder({
       audioCtxRef.current = null
     }
     analyserRef.current = null
-    if (mountedRef.current) setLevel(0)
   }, [])
 
   const stopStream = useCallback(() => {
@@ -121,6 +123,8 @@ export default function VoiceRecorder({
     accumulatedMsRef.current = 0
     discardRef.current = false
     maxHitRef.current = false
+    sendOnStopRef.current = false
+    if (pausedUrlRef.current) { URL.revokeObjectURL(pausedUrlRef.current); pausedUrlRef.current = null }
     if (mountedRef.current) {
       setPhase('idle')
       setElapsed(0)
@@ -128,6 +132,7 @@ export default function VoiceRecorder({
       setPlaying(false)
       setPlayPos(0)
       setNotice(null)
+      setWave([])
     }
   }, [clearTimer, stopLevelMeter, stopStream, revokePreview])
 
@@ -174,7 +179,14 @@ export default function VoiceRecorder({
           sum += v * v
         }
         const rms = Math.sqrt(sum / data.length)
-        if (mountedRef.current) setLevel(Math.min(1, rms * 3.5))
+        const lvl = Math.min(1, rms * 3.5)
+        if (mountedRef.current) {
+          const now = performance.now()
+          if (now - lastWaveRef.current > 120) {
+            lastWaveRef.current = now
+            setWave((prev) => [...prev.slice(-47), lvl])
+          }
+        }
         rafRef.current = requestAnimationFrame(tick)
       }
       rafRef.current = requestAnimationFrame(tick)
@@ -261,6 +273,13 @@ export default function VoiceRecorder({
         reportError(t('التسجيل قصير جداً — سجّل رسالة أطول ثم أرسلها.'))
         return
       }
+      if (sendOnStopRef.current) {
+        sendOnStopRef.current = false
+        recorderRef.current = null
+        try { onSend(blob, type, recordedSec) } catch { /* الأب يعرض الخطأ */ }
+        resetToIdle()
+        return
+      }
       blobRef.current = blob
       previewUrlRef.current = URL.createObjectURL(blob)
       if (!mountedRef.current) return
@@ -296,7 +315,7 @@ export default function VoiceRecorder({
         finishRecording()
       }
     }, 200)
-  }, [disabled, reportError, revokePreview, resetToIdle, stopLevelMeter, stopStream, clearTimer, startLevelMeter, currentElapsedSec, finishRecording, t])
+  }, [disabled, reportError, revokePreview, resetToIdle, stopLevelMeter, stopStream, clearTimer, startLevelMeter, currentElapsedSec, finishRecording, onSend, t])
 
   const pauseRecording = () => {
     const recorder = recorderRef.current
@@ -309,7 +328,6 @@ export default function VoiceRecorder({
       recorder.pause()
       accumulatedMsRef.current += performance.now() - segmentStartRef.current
       setElapsed(accumulatedMsRef.current / 1000)
-      setLevel(0)
       setPhase('paused')
     } catch {
       setNotice(t('الإيقاف المؤقت غير مدعوم في متصفحك — يمكنك إيقاف التسجيل وسماعه قبل الإرسال.'))
@@ -319,6 +337,10 @@ export default function VoiceRecorder({
   const resumeRecording = () => {
     const recorder = recorderRef.current
     if (!recorder || recorder.state !== 'paused') return
+    if (audioRef.current) audioRef.current.pause()
+    setPlaying(false)
+    setPlayPos(0)
+    if (pausedUrlRef.current) { URL.revokeObjectURL(pausedUrlRef.current); pausedUrlRef.current = null }
     try {
       recorder.resume()
       segmentStartRef.current = performance.now()
@@ -345,12 +367,33 @@ export default function VoiceRecorder({
     if (audioRef.current) audioRef.current.pause()
     resetToIdle()
     setError(null)
+    if (onCancel) onCancel()
   }
 
-  const rerecord = () => {
+  // إرسال مباشر من حالة التسجيل/الإيقاف المؤقت (زي واتساب)
+  const finishAndSend = () => {
+    if (disabled) return
     if (audioRef.current) audioRef.current.pause()
-    resetToIdle()
-    startRecording()
+    sendOnStopRef.current = true
+    finishRecording()
+  }
+
+  // سماع ما سُجّل حتى الآن أثناء الإيقاف المؤقت من غير إنهاء التسجيل
+  const togglePausedListen = () => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (playing) { audio.pause(); setPlaying(false); return }
+    if (!pausedUrlRef.current) {
+      const type = recorderRef.current?.mimeType || 'audio/webm'
+      const blob = new Blob(chunksRef.current, { type })
+      if (!blob.size) return
+      pausedUrlRef.current = URL.createObjectURL(blob)
+      audio.src = pausedUrlRef.current
+    }
+    if (playPos >= elapsed - 0.05) audio.currentTime = 0
+    audio.play().then(() => setPlaying(true)).catch(() => {
+      setNotice(t('تعذر سماع التسجيل الآن — يمكنك استئنافه أو إرساله.'))
+    })
   }
 
   const handleSend = () => {
@@ -420,149 +463,180 @@ export default function VoiceRecorder({
     }
   }, [clearTimer, stopLevelMeter, stopStream, revokePreview])
 
-  const btnBase = `inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-colors disabled:opacity-40 ${compact ? 'min-h-[40px] px-3 text-sm' : 'min-h-[48px] px-4 text-sm'}`
-  const progress = duration > 0 ? Math.min(100, (playPos / duration) * 100) : 0
+  // شريط صغير بسيط على نمط واتساب: مؤقّت، موجة، حذف، إيقاف/استئناف، إرسال
+  const progress = duration > 0 ? Math.min(1, playPos / duration) : 0
+  const pausedProgress = elapsed > 0 ? Math.min(1, playPos / elapsed) : 0
+  const bars = Array.from({ length: 40 }, (_, i) => {
+    const v = wave[wave.length - 40 + i]
+    return v == null ? 0.12 : Math.max(0.12, v)
+  })
+  const renderWave = (ratio, onSeek) => (
+    <div
+      dir="ltr"
+      role={onSeek ? 'slider' : undefined}
+      aria-label={onSeek ? t('تقدم التشغيل') : undefined}
+      onClick={onSeek || undefined}
+      className={`flex h-9 min-w-0 flex-1 items-center gap-[2px] overflow-hidden ${onSeek ? 'cursor-pointer' : ''}`}
+      aria-hidden={!onSeek}
+    >
+      {bars.map((v, i) => (
+        <span
+          key={i}
+          className={`w-[3px] shrink-0 rounded-full ${ratio != null && i / bars.length <= ratio ? 'bg-blue-600' : 'bg-gray-300'}`}
+          style={{ height: `${4 + v * 24}px` }}
+        />
+      ))}
+    </div>
+  )
+  const iconBtn = 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40'
+  const sendBtn = (
+    <button
+      type="button"
+      onClick={phase === 'preview' ? handleSend : finishAndSend}
+      disabled={disabled}
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-40"
+      aria-label={t('إرسال')}
+      title={t('إرسال')}
+    >
+      <Send className="h-5 w-5" />
+    </button>
+  )
+  const trashBtn = (onClick) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`${iconBtn} text-gray-500 hover:bg-red-50 hover:text-red-600`}
+      aria-label={t('حذف')}
+      title={t('حذف')}
+    >
+      <Trash2 className="h-5 w-5" />
+    </button>
+  )
+  const timer = (sec) => (
+    <span dir="ltr" className="w-11 shrink-0 text-center text-sm font-medium tabular-nums text-gray-700">
+      {formatClock(sec)}
+    </span>
+  )
 
   return (
-    <div dir="rtl" className={`rounded-2xl border border-gray-200 bg-white ${compact ? 'p-3' : 'p-4'}`}>
+    <div dir="rtl">
       {error && (
-        <div className="mb-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs text-red-700" role="alert">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
           <span className="flex-1">{error}</span>
           <button type="button" onClick={() => setError(null)} className="shrink-0 text-red-400 hover:text-red-600" aria-label={t('إغلاق')}>
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
       {notice && !error && (
-        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
-          {notice}
-        </div>
+        <div className="mb-1.5 px-1 text-xs text-amber-700" role="status">{notice}</div>
       )}
 
-      {phase === 'idle' && (
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={startRecording}
-            disabled={disabled}
-            className={`${btnBase} bg-red-600 text-white hover:bg-red-700`}
-          >
-            <Mic className="h-5 w-5" />
-            {t('تسجيل رسالة صوتية')}
-          </button>
-          <p className="text-xs text-gray-500">
-            {t('اضغط للتسجيل، واسمع رسالتك قبل إرسالها (حتى دقيقتين).')}
-          </p>
-          {onCancel && (
-            <button type="button" onClick={onCancel} className={`${btnBase} ms-auto bg-gray-100 text-gray-600 hover:bg-gray-200`} aria-label={t('إغلاق')}>
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-      )}
-
-      {(phase === 'recording' || phase === 'paused') && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <span className={`h-3 w-3 shrink-0 rounded-full bg-red-600 ${phase === 'recording' ? 'animate-pulse' : 'opacity-40'}`} />
-            <span className="text-sm font-semibold text-gray-800">
-              {phase === 'recording' ? t('جاري التسجيل...') : t('التسجيل متوقف مؤقتاً')}
-            </span>
-            <span dir="ltr" className="text-sm tabular-nums text-gray-600">
-              {formatClock(elapsed)} / {formatClock(MAX_RECORDING_SEC)}
-            </span>
-            {/* مؤشر مستوى الصوت */}
-            <div dir="ltr" className="ms-auto flex items-end gap-[3px]" aria-hidden="true">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <span
-                  key={i}
-                  className={`w-[3px] rounded-full transition-all ${phase === 'recording' && level * 12 > i ? 'bg-red-500' : 'bg-gray-200'}`}
-                  style={{ height: `${6 + i * 1.4}px` }}
-                />
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {phase === 'recording' && pauseSupported && (
-              <button type="button" onClick={pauseRecording} className={`${btnBase} bg-amber-100 text-amber-800 hover:bg-amber-200`}>
-                <Pause className="h-5 w-5" />
-                {t('إيقاف مؤقت')}
-              </button>
-            )}
-            {phase === 'paused' && (
-              <button type="button" onClick={resumeRecording} className={`${btnBase} bg-emerald-600 text-white hover:bg-emerald-700`}>
-                <Play className="h-5 w-5" />
-                {t('استئناف التسجيل')}
-              </button>
-            )}
-            <button type="button" onClick={finishRecording} className={`${btnBase} bg-blue-600 text-white hover:bg-blue-700`}>
-              <Square className="h-4 w-4" />
-              {t('إيقاف وسماع')}
-            </button>
-            <button type="button" onClick={cancelRecording} className={`${btnBase} bg-gray-100 text-gray-600 hover:bg-red-50 hover:text-red-600`}>
-              <Trash2 className="h-4 w-4" />
-              {t('إلغاء')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {phase === 'preview' && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
+      <div dir="ltr" className={`flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 shadow-sm ${compact ? 'h-12' : 'h-14'}`}>
+        {phase === 'idle' && (
+          <>
             <button
               type="button"
-              onClick={togglePlay}
-              className={`inline-flex shrink-0 items-center justify-center rounded-full bg-blue-600 text-white transition-colors hover:bg-blue-700 ${compact ? 'h-11 w-11' : 'h-12 w-12'}`}
+              onClick={startRecording}
+              disabled={disabled}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-700 disabled:opacity-40"
+              aria-label={t('تسجيل رسالة صوتية')}
+              title={t('تسجيل رسالة صوتية')}
+            >
+              <Mic className="h-5 w-5" />
+            </button>
+            <span dir="rtl" className="min-w-0 flex-1 truncate px-1 text-sm text-gray-500">
+              {t('اضغط للتسجيل، واسمع رسالتك قبل إرسالها (حتى دقيقتين).')}
+            </span>
+            {onCancel && (
+              <button type="button" onClick={onCancel} className={`${iconBtn} text-gray-500 hover:bg-gray-100`} aria-label={t('إغلاق')}>
+                <X className="h-5 w-5" />
+              </button>
+            )}
+          </>
+        )}
+
+        {phase === 'recording' && (
+          <>
+            {timer(elapsed)}
+            {renderWave(null, null)}
+            {trashBtn(cancelRecording)}
+            <button
+              type="button"
+              onClick={pauseSupported ? pauseRecording : finishRecording}
+              className={`${iconBtn} border-2 border-red-500 text-red-500 hover:bg-red-50`}
+              aria-label={t('إيقاف مؤقت')}
+              title={t('إيقاف مؤقت')}
+            >
+              <Pause className="h-5 w-5" />
+            </button>
+            {sendBtn}
+          </>
+        )}
+
+        {phase === 'paused' && (
+          <>
+            {timer(elapsed)}
+            {renderWave(pausedProgress, null)}
+            {trashBtn(cancelRecording)}
+            <button
+              type="button"
+              onClick={togglePausedListen}
+              className={`${iconBtn} bg-gray-100 text-gray-700 hover:bg-gray-200`}
               aria-label={playing ? t('إيقاف مؤقت') : t('تشغيل')}
+              title={playing ? t('إيقاف مؤقت') : t('تشغيل')}
             >
               {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
             </button>
-            <div className="min-w-0 flex-1">
-              <div
-                dir="ltr"
-                role="slider"
-                aria-label={t('تقدم التشغيل')}
-                aria-valuemin={0}
-                aria-valuemax={Math.round(duration)}
-                aria-valuenow={Math.round(playPos)}
-                onClick={seek}
-                className="h-2.5 w-full cursor-pointer rounded-full bg-gray-200"
-              >
-                <div className="h-full rounded-full bg-blue-600 transition-[width] duration-150" style={{ width: `${progress}%` }} />
-              </div>
-              <div dir="ltr" className="mt-1 flex justify-between text-xs tabular-nums text-gray-500">
-                <span>{formatClock(playPos)}</span>
-                <span>{formatClock(duration)}</span>
-              </div>
-            </div>
-          </div>
-          <audio
-            ref={audioRef}
-            src={previewUrlRef.current || undefined}
-            preload="metadata"
-            onTimeUpdate={(e) => setPlayPos(Math.min(e.currentTarget.currentTime, duration))}
-            onEnded={() => { setPlaying(false); setPlayPos(duration) }}
-            onPause={() => setPlaying(false)}
-            className="hidden"
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={handleSend} disabled={disabled} className={`${btnBase} bg-blue-600 text-white hover:bg-blue-700`}>
-              <Send className="h-4 w-4" />
-              {t('إرسال')}
+            <button
+              type="button"
+              onClick={resumeRecording}
+              className={`${iconBtn} border-2 border-blue-600 text-blue-600 hover:bg-blue-50`}
+              aria-label={t('استئناف التسجيل')}
+              title={t('استئناف التسجيل')}
+            >
+              <Mic className="h-5 w-5" />
             </button>
-            <button type="button" onClick={rerecord} disabled={disabled} className={`${btnBase} bg-gray-100 text-gray-700 hover:bg-gray-200`}>
-              <RotateCcw className="h-4 w-4" />
-              {t('إعادة التسجيل')}
+            {sendBtn}
+            <audio
+              ref={audioRef}
+              preload="metadata"
+              onTimeUpdate={(e) => setPlayPos(Math.min(e.currentTarget.currentTime, elapsed))}
+              onEnded={() => { setPlaying(false); setPlayPos(elapsed) }}
+              onPause={() => setPlaying(false)}
+              className="hidden"
+            />
+          </>
+        )}
+
+        {phase === 'preview' && (
+          <>
+            {timer(playing || playPos > 0 ? playPos : duration)}
+            {renderWave(progress, seek)}
+            {trashBtn(deletePreview)}
+            <button
+              type="button"
+              onClick={togglePlay}
+              className={`${iconBtn} border-2 border-blue-600 text-blue-600 hover:bg-blue-50`}
+              aria-label={playing ? t('إيقاف مؤقت') : t('تشغيل')}
+              title={playing ? t('إيقاف مؤقت') : t('تشغيل')}
+            >
+              {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
             </button>
-            <button type="button" onClick={deletePreview} className={`${btnBase} bg-gray-100 text-gray-600 hover:bg-red-50 hover:text-red-600`}>
-              <Trash2 className="h-4 w-4" />
-              {t('حذف')}
-            </button>
-          </div>
-        </div>
-      )}
+            {sendBtn}
+            <audio
+              ref={audioRef}
+              src={previewUrlRef.current || undefined}
+              preload="metadata"
+              onTimeUpdate={(e) => setPlayPos(Math.min(e.currentTarget.currentTime, duration))}
+              onEnded={() => { setPlaying(false); setPlayPos(duration) }}
+              onPause={() => setPlaying(false)}
+              className="hidden"
+            />
+          </>
+        )}
+      </div>
     </div>
   )
 }

@@ -740,6 +740,7 @@ export default function AIAssistantPage() {
                     onCancel={() => setShowRecorder(false)}
                   />
                 )}
+                {!showRecorder && (
                 <div className="flex space-x-2 rtl:space-x-reverse">
                   <div className="flex-1">
                     <Input
@@ -767,6 +768,7 @@ export default function AIAssistantPage() {
                     <Send className="h-4 w-4" />
                   </Button>
                 </div>
+                )}
 
                 {/* نصائح سريعة */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
