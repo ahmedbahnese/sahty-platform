@@ -117,13 +117,12 @@ export default function ServicesPage() {
       id: 8,
       category: 'specialized',
       title: 'برامج اللياقة والتغذية',
-      description: 'برامج مخصصة للياقة البدنية والتغذية الصحية مع متابعة من المختصين',
+      description: 'إرشادات لياقة وتغذية صحية عبر المساعد الذكي، مع توجيهك لمختص عند الحاجة',
       icon: Activity,
-      features: ['برامج مخصصة', 'متابعة يومية', 'نصائح غذائية', 'تمارين موجهة'],
+      features: ['إرشادات غذائية', 'نصائح لياقة', 'أسئلة وأجوبة فورية', 'توجيه لمختص'],
       price: 'من 120 جنيه',
       duration: 'شهري',
       popular: false,
-      comingSoon: true
     },
     {
       id: 9,
@@ -197,35 +196,26 @@ export default function ServicesPage() {
     ? services 
     : services.filter(service => service.category === selectedCategory)
 
+  const serviceRoutes = {
+    1: '/doctors',
+    2: '/consultations',
+    3: '/emergency',
+    4: '/blood-bank',
+    5: '/ai-assistant',
+    6: '/mental-health',
+    7: '/family-health',
+    8: '/ai-assistant',
+    9: '/emergency',
+    10: '/nursing?type=' + encodeURIComponent('زيارة طبيب منزلية'),
+    11: '/nursing?type=' + encodeURIComponent('تمريض منزلي — إقامة'),
+    12: '/nursing?type=' + encodeURIComponent('إجراء تمريضي'),
+    13: '/lab-requests',
+    14: '/radiology'
+  }
+
   const handleServiceRequest = (serviceId) => {
-    const service = services.find(item => item.id === serviceId)
-    if (!service) return
-    if (service.title === 'حجز المواعيد الطبية') {
-      navigate('/doctors')
-    } else if (service.title === 'الاستشارات الطبية عن بُعد') {
-      navigate('/consultations')
-    } else if (service.category === 'emergency') {
-      navigate('/emergency')
-    } else if (service.title === 'بنك الدم الرقمي') {
-      navigate('/blood-bank')
-    } else if (service.category === 'home_visit') {
-      navigate('/nursing')
-    } else if (service.title.includes('تحاليل')) {
-      navigate('/lab-requests')
-    } else if (service.title.includes('أشعة')) {
-      navigate('/radiology')
-    } else if (service.title === 'تحليل الصور الطبية بالذكاء الاصطناعي') {
-      navigate('/ai-assistant')
-    } else if (service.title === 'برامج الصحة النفسية') {
-      navigate('/mental-health')
-    } else if (service.title === 'رعاية الأمومة والطفولة') {
-      navigate('/family-health')
-    }
-    // 'برامج اللياقة والتغذية' has no live destination yet: its button is
-    // disabled with a "coming soon" label (see the card below) and never
-    // reaches this handler. No service here shows a confirmation banner —
-    // the old else branch claimed a request was received without calling
-    // any API, and there is no service-request backend.
+    const route = serviceRoutes[serviceId]
+    if (route) navigate(route)
   }
 
   return (
@@ -405,10 +395,10 @@ export default function ServicesPage() {
             {t('تواصل مع فريق الدعم الطبي للحصول على استشارة مجانية')}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button className="bg-white text-blue-600 hover:bg-gray-100">
+            <Button onClick={() => { window.location.href = 'mailto:saheaty@gmail.com' }} className="bg-white text-blue-600 hover:bg-gray-100">
               {t('تواصل معنا')}
             </Button>
-            <Button variant="outline" className="border-white text-white hover:bg-white hover:text-blue-600">
+            <Button onClick={() => navigate('/directory')} variant="outline" className="border-white text-white hover:bg-white hover:text-blue-600">
               {t('دليل الخدمات')}
             </Button>
           </div>

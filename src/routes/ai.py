@@ -770,6 +770,11 @@ _ACTION_CATALOG = {
     'vaccinations': ('تطعيماتي', '/vaccinations'),
     'services': ('خدمات الموقع', '/services'),
     'login': ('تسجيل الدخول', '/login'),
+    'nursing': ('الزيارات والتمريض المنزلي', '/nursing'),
+    'lab_requests': ('طلب تحاليل', '/lab-requests'),
+    'radiology': ('طلب أشعة', '/radiology'),
+    'family_health': ('رعاية الأمومة والطفولة', '/family-health'),
+    'ai_assistant': ('المساعد الذكي', '/ai-assistant'),
 }
 
 
@@ -791,6 +796,14 @@ _ACTION_PATTERNS = [
     ('mental_health', r'صحه نفسيه|طبيب نفسي|دعم نفسي|معالج نفسي'),
     ('blood_bank', r'بنك الدم|بنوك الدم|تبرع بالدم|متبرع'),
     ('symptom_checker', r'فاحص الاعراض|فحص الاعراض|شخص اعراضي|تشخيص الاعراض'),
+    ('nursing', r'تمريض منزلي|ممرض في البيت|ممرضه في البيت|زياره منزليه|'
+                r'دكتور في البيت|طبيب في البيت|كشف منزلي|حقنه في البيت|'
+                r'تضميد|كانيولا|اقامه تمريض'),
+    ('ai_assistant', r'تحليل صوره|حللي صوره|حلل صوره|تحليل اشعه بالذكاء|حللي الاشعه|لياقه|تغذيه|دايت|'
+                     r'برنامج غذائي|انقاص الوزن|تخسيس'),
+    ('lab_requests', r'تحاليل|تحليل دم|سحب عينه|معمل تحاليل|طلب تحليل'),
+    ('radiology', r'اشعه|سونار|رنين|مقطعيه|اكس راي|x-ray'),
+    ('family_health', r'امومه|طفوله|حمل|حامل|متابعه الحمل|صحه الاسره|اطفالي'),
     ('consultations', r'استشاره عن بعد|استشارات عن بعد|مكالمه فيديو'),
     ('vaccinations', r'تطعيماتي|جدول التطعيم|التطعيمات'),
     ('appointments', r'مواعيدي|حجوزاتي|موعدي القادم'),
@@ -820,6 +833,13 @@ def _detect_actions(message):
     if 'mental_health' in found and 'doctors' in found \
             and not re.search(r'احجز|حجز', text):
         found.remove('doctors')
+    # خدمة محددة (تمريض/تحاليل/أشعة/أمومة) تكفي وحدها من غير أزرار عامة
+    if any(k in found for k in ('nursing', 'lab_requests', 'radiology',
+                                'family_health')) \
+            and not re.search(r'احجز|حجز|الدليل', text):
+        found = [k for k in found if k not in ('doctors', 'directory')]
+    if 'ai_assistant' in found and re.search(r'صوره|اشعه بالذكاء', text):
+        found = [k for k in found if k != 'radiology']
     return [_action(k) for k in found[:3]]
 
 
