@@ -14,3 +14,4 @@ openai
 Pillow
 qrcode
 pywebpush
+boto3

@@ -80,8 +80,18 @@ def _is_rate_limit_error(exc: BaseException) -> bool:
     )
 
 
+_GENERIC_FAILURE_MESSAGE = (
+    'تعذر إتمام طلب الذكاء الاصطناعي حالياً. حاول مرة أخرى بعد قليل.'
+)
+
+
 def _failure_dict(exc: BaseException, **extra) -> Dict:
-    """Public failure dict for a provider error, preserving the old return shapes."""
+    """Public failure dict for a provider error, preserving the old return shapes.
+
+    The 'error' field is always present and always Arabic: our own Arabic
+    configuration messages pass through, raw provider/English errors are
+    logged server-side and replaced with a clear Arabic message.
+    """
     if isinstance(exc, _AIProviderLimitError):
         result = {
             'success': False,
@@ -90,13 +100,63 @@ def _failure_dict(exc: BaseException, **extra) -> Dict:
             'timestamp': datetime.now().isoformat(),
         }
     else:
+        message = str(exc or '')
+        if not re.search(r'[\u0600-\u06ff]', message):
+            try:
+                current_app.logger.warning('AI provider failure: %s', exc)
+            except Exception:
+                pass
+            message = _GENERIC_FAILURE_MESSAGE
         result = {
             'success': False,
-            'error': str(exc),
+            'error': message,
             'timestamp': datetime.now().isoformat(),
         }
     result.update(extra)
     return result
+
+
+# Public alias for routes that catch provider errors themselves.
+failure_dict = _failure_dict
+
+
+# صيغ الصوت المقبولة وميم كل صيغة — الاسم الحقيقي يصل Whisper
+# (سفاري يسجل mp4/aac، وكروم webm) بدل audio.webm الثابت.
+AUDIO_MIME_BY_EXT = {
+    'webm': 'audio/webm',
+    'mp3': 'audio/mpeg',
+    'mpeg': 'audio/mpeg',
+    'wav': 'audio/wav',
+    'ogg': 'audio/ogg',
+    'm4a': 'audio/mp4',
+    'mp4': 'audio/mp4',
+    'aac': 'audio/aac',
+    'flac': 'audio/flac',
+}
+_AUDIO_EXT_BY_MIME = {
+    'audio/webm': 'webm',
+    'audio/mpeg': 'mp3',
+    'audio/mp3': 'mp3',
+    'audio/wav': 'wav',
+    'audio/x-wav': 'wav',
+    'audio/ogg': 'ogg',
+    'audio/mp4': 'mp4',
+    'audio/x-m4a': 'm4a',
+    'audio/aac': 'aac',
+    'audio/flac': 'flac',
+    'audio/x-flac': 'flac',
+}
+
+
+def audio_filename_and_mime(filename=None, content_type=None):
+    """('audio.<ext>', mime) من الامتداد الحقيقي أولاً ثم الميم، وإلا webm."""
+    ext = ''
+    if filename and '.' in str(filename):
+        ext = str(filename).rsplit('.', 1)[1].strip().lower()
+    mime = (content_type or '').split(';')[0].strip().lower()
+    if ext not in AUDIO_MIME_BY_EXT:
+        ext = _AUDIO_EXT_BY_MIME.get(mime, 'webm')
+    return f'audio.{ext}', AUDIO_MIME_BY_EXT[ext]
 
 
 def _parse_strict_json(raw_text):
@@ -260,9 +320,21 @@ class AIService:
             )
         return self._get_client(chain[0])
 
-    def _chat_complete(self, kind: str, messages: List[Dict], **kwargs) -> str:
-        """Chat/vision completion: primary once, then fallback once. Returns the response text."""
-        chain = self._provider_chain(kind)
+    def _chat_complete(self, kind: str, messages: List[Dict],
+                       providers: List[str] = None, **kwargs) -> str:
+        """Chat/vision completion: primary once, then fallback once. Returns the response text.
+
+        providers: قائمة مزوّدين محددة عند الحاجة (PDF يدعمه Gemini فقط
+        عبر inline application/pdf، فلا يُرسل أبداً لمزوّد لا يفهمه).
+        """
+        if providers is not None:
+            model_key = _MODEL_KEY[kind]
+            chain = [name for name in providers
+                     if name in PROVIDERS
+                     and PROVIDERS[name].get(model_key) is not None
+                     and os.getenv(PROVIDERS[name]['key_env'])]
+        else:
+            chain = self._provider_chain(kind)
         if not chain:
             raise ValueError(
                 'لم يتم إعداد أي مزوّد ذكاء اصطناعي. '
@@ -287,24 +359,35 @@ class AIService:
             raise _AIProviderLimitError(str(last_error))
         raise last_error
 
-    def _transcribe(self, audio_file, language: str = 'ar') -> str:
-        """Audio transcription: Groq (Whisper) first, then OpenAI. Gemini has no transcription."""
+    def _transcribe(self, audio_file, language: str = 'ar',
+                    filename: str = None, content_type: str = None) -> str:
+        """Audio transcription: Groq (Whisper) first, then OpenAI. Gemini has no transcription.
+
+        يصل Whisper الاسم والميم الحقيقيان للملف (audio.mp4 من سفاري،
+        audio.webm من كروم) — الاسم الخاطئ كان يرفض/يشوّه التفريغ.
+        """
         chain = self._voice_chain()
         if not chain:
             raise ValueError(
                 'لا يوجد مزوّد صوت مُهيَّأ. أضف GROQ_API_KEY أو OPENAI_API_KEY لاستخدام المساعد الصوتي.'
             )
+        safe_name, mime = audio_filename_and_mime(
+            filename or getattr(audio_file, 'name', None), content_type)
+        if isinstance(audio_file, (bytes, bytearray)):
+            audio_bytes = bytes(audio_file)
+        else:
+            try:
+                audio_file.seek(0)
+            except Exception:
+                pass
+            audio_bytes = audio_file.read()
         last_error = None
         saw_rate_limit = False
         for name in chain:
             try:
-                try:
-                    audio_file.seek(0)
-                except Exception:
-                    pass
                 response = self._get_client(name).audio.transcriptions.create(
                     model=PROVIDERS[name]['voice_model'],
-                    file=audio_file,
+                    file=(safe_name, audio_bytes, mime),
                     language=language,
                 )
                 return response.text
@@ -319,7 +402,8 @@ class AIService:
     # ──────────────────────────────────────────────
     # تحليل الصور الطبية
     # ──────────────────────────────────────────────
-    def analyze_medical_image(self, image_data: bytes, image_type: str, patient_info: Dict = None) -> Dict:
+    def analyze_medical_image(self, image_data: bytes, image_type: str, patient_info: Dict = None,
+                              mime_type: str = 'image/jpeg') -> Dict:
         """تحليل الصور الطبية باستخدام الذكاء الاصطناعي"""
         try:
             image_base64 = base64.b64encode(image_data).decode('utf-8')
@@ -342,7 +426,7 @@ class AIService:
                     "role": "user",
                     "content": [
                         {"type": "text", "text": f"قم بتحليل هذه الصورة الطبية من نوع: {image_type}"},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+                        {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_base64}"}}
                     ]
                 }
             ]
@@ -635,17 +719,33 @@ class AIService:
     # ──────────────────────────────────────────────
     # تحليل الصوت
     # ──────────────────────────────────────────────
-    def analyze_voice(self, audio_data: bytes, context: Dict = None) -> Dict:
+    def transcribe_voice(self, audio_data: bytes, filename: str = None,
+                         content_type: str = None) -> str:
+        """تفريغ الصوت إلى نص (Whisper) بالامتداد/الميم الحقيقيين.
+
+        يرفع استثناء عند الفشل — المسار يحوّله لخطأ عربي واضح
+        بدون استهلاك حصة.
+        """
+        audio_file = io.BytesIO(audio_data)
+        safe_name, mime = audio_filename_and_mime(filename, content_type)
+        audio_file.name = safe_name
+        return self._transcribe(
+            audio_file, language='ar', filename=safe_name, content_type=mime)
+
+    def analyze_voice(self, audio_data: bytes, context: Dict = None,
+                      filename: str = None, content_type: str = None,
+                      history: List[Dict] = None) -> Dict:
         """تحليل الصوت وتحويله إلى نص ثم معالجته طبياً"""
         try:
-            # تحويل الصوت إلى نص باستخدام Whisper
-            audio_file = io.BytesIO(audio_data)
-            audio_file.name = "audio.webm"
-
-            transcribed_text = self._transcribe(audio_file, language="ar")
+            transcribed_text = self.transcribe_voice(
+                audio_data, filename=filename, content_type=content_type)
 
             # معالجة النص المُحوَّل كمحادثة طبية
-            assistant_result = self.voice_assistant(transcribed_text, context)
+            assistant_result = self.voice_assistant(
+                transcribed_text, context, history=history)
+            if not assistant_result.get('success'):
+                assistant_result['transcribed_text'] = transcribed_text
+                return assistant_result
 
             return {
                 'success': True,
@@ -801,9 +901,23 @@ class AIService:
     # تحليل المستندات الطبية (تقارير، وصفات، نتائج)
     # ──────────────────────────────────────────────
     def analyze_medical_document(self, image_data: bytes, doc_type: str = 'general',
-                                  patient_info: dict = None) -> dict:
-        """تحليل مستند طبي بلغة مبسطة"""
+                                  patient_info: dict = None,
+                                  mime_type: str = 'image/jpeg') -> dict:
+        """تحليل مستند طبي بلغة مبسطة — صورة أو PDF.
+
+        PDF يُرسل inline بميم application/pdf إلى Gemini فقط (واجهته
+        المتوافقة مع OpenAI تقبله كـdata URI)؛ مزوّد الاحتياط لا يفهم
+        PDF فلا يُرسل إليه أبداً، وغياب Gemini يعني خطأ عربياً واضحاً.
+        """
         try:
+            is_pdf = (mime_type or '').lower() == 'application/pdf'
+            if is_pdf and not os.getenv(PROVIDERS['gemini']['key_env']):
+                return {
+                    'success': False,
+                    'error': ('تحليل ملفات PDF غير متاح حالياً. '
+                              'ارفع المستند كصورة JPG أو PNG بدلاً من ذلك.'),
+                    'timestamp': datetime.now().isoformat(),
+                }
             image_base64 = base64.b64encode(image_data).decode('utf-8')
             doc_prompts = {
                 'lab': (
@@ -854,11 +968,13 @@ class AIService:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": [
                     {"type": "text", "text": user_text},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_base64}"}}
                 ]}
             ]
             result_text = self._chat_complete(
-                'vision', messages, max_tokens=1500, temperature=0.3,
+                'vision', messages,
+                providers=['gemini'] if is_pdf else None,
+                max_tokens=1500, temperature=0.3,
             )
             return {
                 'success': True,
@@ -875,7 +991,8 @@ class AIService:
     # استخراج بيانات منظمة من مستند طبي (للحفظ في الملف الطبي)
     # ──────────────────────────────────────────────
     def extract_record_entries(self, image_data: bytes, doc_type: str = 'general',
-                               patient_info: dict = None) -> dict:
+                               patient_info: dict = None,
+                               mime_type: str = 'image/jpeg') -> dict:
         """استخراج بيانات منظمة من صورة مستند طبي بصيغة JSON صارمة.
 
         لا يحفظ شيئاً في قاعدة البيانات — يرجع مسودة للمراجعة فقط.
@@ -931,7 +1048,7 @@ class AIService:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": [
                     {"type": "text", "text": user_text},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_base64}"}}
                 ]}
             ]
             raw_text = self._chat_complete(

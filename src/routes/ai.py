@@ -20,7 +20,8 @@ from src.models.ai_usage import AIDailyUsage
 from src.models.appointment import Appointment
 from src.models.doctor import Doctor
 from src.models.notification import Notification
-from src.services.ai_service import AIService
+from src.services.ai_service import AIService, failure_dict
+from src.services.storage_service import StorageError, get_storage_service
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 
@@ -148,12 +149,69 @@ def _consume_quota(current_user, bucket):
     db.session.commit()
 
 ALLOWED_IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'bmp', 'tiff', 'webp'}
-ALLOWED_AUDIO_EXTENSIONS = {'webm', 'mp3', 'wav', 'ogg', 'm4a', 'flac'}
+# mp4/aac: تسجيل سفاري/آيفون، mpeg: بعض مسجلات أندرويد
+ALLOWED_AUDIO_EXTENSIONS = {'webm', 'mp3', 'wav', 'ogg', 'm4a', 'flac',
+                            'mp4', 'aac', 'mpeg'}
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
+# PDF لا يُضغط خادمياً ويُرسل inline للنموذج — سقف واضح تحت حد
+# جسم الطلب في Vercel (4.5MB) حتى لا يصل المستخدم خطأ 413 غامض.
+MAX_PDF_SIZE = 4 * 1024 * 1024  # 4 MB
+
+_IMAGE_MIME_BY_EXT = {
+    'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg',
+    'gif': 'image/gif', 'bmp': 'image/bmp', 'tiff': 'image/tiff',
+    'webp': 'image/webp',
+}
+
+_HEIC_ERROR = (
+    'صيغة HEIC (صور آيفون) غير مدعومة على الخادم حالياً. '
+    'حوّل الصورة إلى JPG أو PNG ثم ارفعها مرة أخرى — '
+    'من الآيفون: شارك الصورة واختر حفظ كـJPEG، أو غيّر إعداد '
+    'الكاميرا إلى «الأكثر توافقاً».'
+)
 
 
 def _allowed(filename, allowed_set):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in allowed_set
+
+
+def _file_extension(filename):
+    if filename and '.' in filename:
+        return filename.rsplit('.', 1)[1].strip().lower()
+    return ''
+
+
+def _is_heic(filename):
+    return _file_extension(filename) in ('heic', 'heif')
+
+
+def _ensure_error(result, fallback='تعذر إتمام الطلب حالياً. حاول مرة أخرى بعد قليل.'):
+    """حقل error عربي دائماً عند الفشل — الواجهة تعرضه مباشرة."""
+    if isinstance(result, dict) and not result.get('success') \
+            and not result.get('error'):
+        result['error'] = fallback
+    return result
+
+
+def _parse_history(raw):
+    """history اختياري: قائمة JSON في حقل multipart أو قائمة جاهزة."""
+    if isinstance(raw, list):
+        history = raw
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            history = json.loads(raw)
+        except Exception:
+            return []
+    else:
+        return []
+    if not isinstance(history, list):
+        return []
+    clean = []
+    for item in history[-10:]:
+        if isinstance(item, dict) and item.get('role') in ('user', 'assistant') \
+                and isinstance(item.get('content'), str) and item['content']:
+            clean.append({'role': item['role'], 'content': item['content']})
+    return clean
 
 
 @ai_bp.before_request
@@ -902,6 +960,39 @@ def _grounded_chat_response(current_user, message, history):
     return result
 
 
+def _chat_message_response(current_user, message, history):
+    """منطق رسالة الشات الواحد — نصاً كانت أو نصاً مفرّغاً من الصوت.
+
+    طلب إضافة/تعديل معلومة واضح: يُنفذ فعلياً فوراً على الخادم
+    (بدون بطاقة وبدون استدعاء النموذج أو استهلاك حصة)، والناقص
+    أو المتعارض يُسأل عنه سؤال توضيح واحد ثم يُنفذ بعد الإجابة.
+    التحية ترد فوراً بدون حصة. غير ذلك: حصة chat تُفحص قبل النموذج
+    وتُستهلك عند النجاح فقط. يرجع dict، أو (response, 429) عند الحصة.
+    """
+    pending = _resolve_pending_clarification(message, history)
+    if pending:
+        return _execute_record_request(current_user, pending, message)
+    proposal = _detect_record_proposal(message)
+    if proposal:
+        return _execute_record_request(current_user, proposal, message)
+    greeting = _greeting_reply(message)
+    if greeting:
+        return greeting
+    quota_error = _require_quota(current_user, 'chat')
+    if quota_error:
+        return quota_error
+    result = _grounded_chat_response(current_user, message, history)
+    if isinstance(result, dict):
+        if result.get('success'):
+            _consume_quota(current_user, 'chat')
+        # زر القسم حسب طلب المستخدم بس — مش في كل رسالة
+        result['actions'] = _detect_actions(message)
+        result['open_record'] = any(
+            a['key'] == 'record' for a in result['actions'])
+        _ensure_error(result)
+    return result
+
+
 @ai_bp.route('/chat', methods=['POST'])
 @token_required
 def ai_chat(current_user):
@@ -909,37 +1000,11 @@ def ai_chat(current_user):
     data = request.get_json()
     if not data or 'message' not in data:
         return jsonify({'success': False, 'error': 'الرسالة مطلوبة'}), 400
-
     # history: [{'role': 'user'|'assistant', 'content': '...'}] — اختياري
-    history = data.get('history', [])
-    if not isinstance(history, list):
-        history = []
-
-    # طلب إضافة/تعديل معلومة واضح: يُنفذ فعلياً فوراً على الخادم
-    # (بدون بطاقة وبدون استدعاء النموذج أو استهلاك حصة)، والناقص
-    # أو المتعارض يُسأل عنه سؤال توضيح واحد ثم يُنفذ بعد الإجابة.
-    pending = _resolve_pending_clarification(data['message'], history)
-    if pending:
-        return jsonify(_execute_record_request(
-            current_user, pending, data['message']))
-    proposal = _detect_record_proposal(data['message'])
-    if proposal:
-        return jsonify(_execute_record_request(
-            current_user, proposal, data['message']))
-    greeting = _greeting_reply(data['message'])
-    if greeting:
-        return jsonify(greeting)
-    quota_error = _require_quota(current_user, 'chat')
-    if quota_error:
-        return quota_error
-    result = _grounded_chat_response(current_user, data['message'], history)
-    if result.get('success'):
-        _consume_quota(current_user, 'chat')
-    if isinstance(result, dict):
-        # زر القسم حسب طلب المستخدم بس — مش في كل رسالة
-        result['actions'] = _detect_actions(data['message'])
-        result['open_record'] = any(
-            a['key'] == 'record' for a in result['actions'])
+    result = _chat_message_response(
+        current_user, data['message'], _parse_history(data.get('history', [])))
+    if isinstance(result, tuple):
+        return result
     return jsonify(result)
 
 
@@ -950,34 +1015,10 @@ def voice_assistant(current_user):
     data = request.get_json()
     if not data or 'message' not in data:
         return jsonify({'success': False, 'error': 'الرسالة مطلوبة'}), 400
-    history = data.get('history', [])
-    if not isinstance(history, list):
-        history = []
-    # طلب إضافة/تعديل معلومة واضح: يُنفذ فعلياً فوراً على الخادم
-    # (بدون بطاقة وبدون استدعاء النموذج أو استهلاك حصة)، والناقص
-    # أو المتعارض يُسأل عنه سؤال توضيح واحد ثم يُنفذ بعد الإجابة.
-    pending = _resolve_pending_clarification(data['message'], history)
-    if pending:
-        return jsonify(_execute_record_request(
-            current_user, pending, data['message']))
-    proposal = _detect_record_proposal(data['message'])
-    if proposal:
-        return jsonify(_execute_record_request(
-            current_user, proposal, data['message']))
-    greeting = _greeting_reply(data['message'])
-    if greeting:
-        return jsonify(greeting)
-    quota_error = _require_quota(current_user, 'chat')
-    if quota_error:
-        return quota_error
-    result = _grounded_chat_response(current_user, data['message'], history)
-    if result.get('success'):
-        _consume_quota(current_user, 'chat')
-    if isinstance(result, dict):
-        # زر القسم حسب طلب المستخدم بس — مش في كل رسالة
-        result['actions'] = _detect_actions(data['message'])
-        result['open_record'] = any(
-            a['key'] == 'record' for a in result['actions'])
+    result = _chat_message_response(
+        current_user, data['message'], _parse_history(data.get('history', [])))
+    if isinstance(result, tuple):
+        return result
     return jsonify(result)
 
 
@@ -1078,24 +1119,28 @@ def mental_health_chat(current_user):
 # تحليل الصور الطبية
 # ────────────────────────────────────────────────────
 @ai_bp.route('/analyze-image', methods=['POST'])
-@token_required
+@optional_token
 def analyze_medical_image(current_user):
-    """تحليل الصور الطبية"""
+    """تحليل الصور الطبية — للضيف والمسجل (حصة image حسب IP للضيف)."""
     if 'image' not in request.files:
         return jsonify({'success': False, 'error': 'لم يتم رفع أي صورة'}), 400
 
     file = request.files['image']
+    if _is_heic(file.filename):
+        return jsonify({'success': False, 'error': _HEIC_ERROR}), 400
     if not file.filename or not _allowed(file.filename, ALLOWED_IMAGE_EXTENSIONS):
-        return jsonify({'success': False, 'error': 'نوع الملف غير مدعوم'}), 400
+        return jsonify({'success': False, 'error': 'نوع الملف غير مدعوم. ارفع صورة بصيغة JPG أو PNG أو WEBP.'}), 400
 
     file_data = file.read()
+    if not file_data:
+        return jsonify({'success': False, 'error': 'الصورة المرفوعة فارغة. اختر صورة أخرى وحاول مرة أخرى.'}), 400
     if len(file_data) > MAX_FILE_SIZE:
         return jsonify({'success': False, 'error': 'حجم الملف كبير جداً (الحد 20 MB)'}), 400
 
     image_type = request.form.get('image_type', 'general')
     patient_info = None
 
-    if current_user.user_type == 'patient':
+    if current_user is not None and current_user.user_type == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if patient:
             from datetime import date
@@ -1109,10 +1154,13 @@ def analyze_medical_image(current_user):
     # ضغط تلقائي مع الحفاظ على وضوح النصوص والأرقام (حد طبي 2048px)
     from src.services.image_compress import compress_image_bytes
     file_data, _ext, _info = compress_image_bytes(file_data, kind='medical')
+    mime_type = _IMAGE_MIME_BY_EXT.get(
+        _ext or _file_extension(file.filename), 'image/jpeg')
     quota_error = _require_quota(current_user, 'image')
     if quota_error:
         return quota_error
-    result = get_ai_service().analyze_medical_image(file_data, image_type, patient_info)
+    result = get_ai_service().analyze_medical_image(
+        file_data, image_type, patient_info, mime_type=mime_type)
     if isinstance(result, dict):
         result['compression'] = {
             'original_size': _info['original_size'],
@@ -1121,42 +1169,80 @@ def analyze_medical_image(current_user):
         }
     if result.get('success'):
         _consume_quota(current_user, 'image')
-    return jsonify(result)
+    return jsonify(_ensure_error(
+        result, 'تعذر تحليل الصورة حالياً. حاول مرة أخرى بعد قليل.'))
 
 
 # ────────────────────────────────────────────────────
 # تحليل الصوت
 # ────────────────────────────────────────────────────
 @ai_bp.route('/analyze-voice', methods=['POST'])
-@token_required
+@optional_token
 def analyze_voice(current_user):
-    """تحليل الصوت وتحويله إلى نص ثم معالجته طبياً"""
+    """رسالة صوتية: تفريغ (Whisper) ثم نفس منطق voice-assistant بالضبط.
+
+    العقد: multipart بحقل audio (+history JSON اختياري) ويرجع
+    {success, transcribed_text, response, actions, open_record}
+    أو خطأ عربياً في error، و429 عند انتهاء حصة chat.
+    الضيف بحصة chat حسب IP. تنفيذ طلبات الملف الطبي للمسجل،
+    والتحية ترد فوراً، والحصة تُستهلك عند النجاح فقط —
+    فشل التفريغ أو النموذج لا يستهلك شيئاً.
+    """
     if 'audio' not in request.files:
-        return jsonify({'success': False, 'error': 'لم يتم رفع أي ملف صوتي'}), 400
+        return jsonify({'success': False, 'error': 'لم يتم رفع أي ملف صوتي. سجّل رسالتك ثم اضغط إرسال.'}), 400
 
     file = request.files['audio']
     if not file.filename or not _allowed(file.filename, ALLOWED_AUDIO_EXTENSIONS):
-        return jsonify({'success': False, 'error': 'صيغة الصوت غير مدعومة'}), 400
+        return jsonify({'success': False, 'error': 'صيغة الصوت غير مدعومة. سجّل من المتصفح مباشرة أو ارفع ملفاً بصيغة MP3 أو M4A أو WAV.'}), 400
 
     audio_data = file.read()
+    if not audio_data:
+        return jsonify({'success': False, 'error': 'التسجيل الصوتي فارغ. سجّل رسالتك مرة أخرى ثم اضغط إرسال.'}), 400
     if len(audio_data) > MAX_FILE_SIZE:
-        return jsonify({'success': False, 'error': 'حجم الملف كبير جداً'}), 400
+        return jsonify({'success': False, 'error': 'حجم التسجيل كبير جداً. سجّل رسالة أقصر وحاول مرة أخرى.'}), 400
 
-    context = {}
-    if current_user.user_type == 'patient':
-        patient = Patient.query.filter_by(user_id=current_user.id).first()
-        if patient:
-            from datetime import date
-            age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
-            context = {'age': age, 'gender': patient.gender}
+    history = _parse_history(request.form.get('history'))
+    try:
+        transcribed_text = get_ai_service().transcribe_voice(
+            audio_data, filename=file.filename, content_type=file.mimetype)
+    except Exception as exc:
+        # فشل التفريغ: خطأ عربي واضح، بدون استهلاك حصة.
+        result = failure_dict(exc)
+        if result.get('code') != 'ai_provider_limit':
+            result['error'] = (
+                'تعذر تفريغ التسجيل الصوتي حالياً. '
+                'حاول مرة أخرى بعد قليل، أو اكتب رسالتك نصاً.')
+        result['transcribed_text'] = None
+        result['actions'] = []
+        result['open_record'] = False
+        return jsonify(result)
 
-    quota_error = _require_quota(current_user, 'chat')
-    if quota_error:
-        return quota_error
-    result = get_ai_service().analyze_voice(audio_data, context)
-    if result.get('success'):
-        _consume_quota(current_user, 'chat')
-    return jsonify(result)
+    transcribed_text = (transcribed_text or '').strip()
+    if not transcribed_text:
+        return jsonify({
+            'success': False,
+            'error': ('لم نسمع كلاماً واضحاً في التسجيل. '
+                      'قرّب الميكروفون وسجّل مرة أخرى في مكان هادئ.'),
+            'transcribed_text': '',
+            'actions': [],
+            'open_record': False,
+        }), 400
+
+    result = _chat_message_response(current_user, transcribed_text, history)
+    if isinstance(result, tuple):
+        # 429 الحصة — مع النص المفرّغ حتى تعرضه الواجهة للمستخدم.
+        response, status = result
+        body = response.get_json(silent=True) or {}
+        body['transcribed_text'] = transcribed_text
+        body.setdefault('actions', [])
+        body.setdefault('open_record', False)
+        return jsonify(body), status
+    result = dict(result)
+    result['transcribed_text'] = transcribed_text
+    result.setdefault('actions', [])
+    result.setdefault('open_record', False)
+    return jsonify(_ensure_error(
+        result, 'تعذر الرد على رسالتك الصوتية حالياً. حاول مرة أخرى بعد قليل.'))
 
 
 # ────────────────────────────────────────────────────
@@ -1281,19 +1367,30 @@ def health_report(current_user):
 @optional_token
 def analyze_medical_document(current_user):
     """
-    تحليل مستند طبي مرفوع كصورة: تقرير مخبري، أشعة، وصفة، تقرير عام.
+    تحليل مستند طبي مرفوع كصورة أو PDF: تقرير مخبري، أشعة، وصفة، تقرير عام.
     يشرح المحتوى بلغة مبسطة ويبرز القيم غير الطبيعية.
     doc_type: lab | radiology | prescription | general
+    للضيف والمسجل (حصة image حسب IP للضيف).
     """
     if 'file' not in request.files:
         return jsonify({'success': False, 'error': 'لم يتم رفع أي ملف'}), 400
 
     file = request.files['file']
-    if not file.filename or not _allowed(file.filename, ALLOWED_IMAGE_EXTENSIONS):
-        return jsonify({'success': False, 'error': 'نوع الملف غير مدعوم (PNG, JPG, JPEG, WEBP)'}), 400
+    if _is_heic(file.filename):
+        return jsonify({'success': False, 'error': _HEIC_ERROR}), 400
+    is_pdf = _file_extension(file.filename) == 'pdf'
+    if not file.filename or not (is_pdf or _allowed(file.filename, ALLOWED_IMAGE_EXTENSIONS)):
+        return jsonify({'success': False, 'error': 'نوع الملف غير مدعوم. ارفع صورة JPG أو PNG أو WEBP، أو ملف PDF.'}), 400
 
     file_data = file.read()
-    if len(file_data) > MAX_FILE_SIZE:
+    if not file_data:
+        return jsonify({'success': False, 'error': 'الملف المرفوع فارغ. اختر ملفاً آخر وحاول مرة أخرى.'}), 400
+    if is_pdf:
+        if not file_data.startswith(b'%PDF-'):
+            return jsonify({'success': False, 'error': 'الملف لا يبدو PDF صالحاً. تأكد من الملف أو ارفع المستند كصورة JPG أو PNG.'}), 400
+        if len(file_data) > MAX_PDF_SIZE:
+            return jsonify({'success': False, 'error': 'حجم ملف PDF كبير جداً (الحد 4 MB). صغّر حجم الملف أو ارفع صفحاته كصور JPG.'}), 400
+    elif len(file_data) > MAX_FILE_SIZE:
         return jsonify({'success': False, 'error': 'حجم الملف كبير جداً (الحد 20 MB)'}), 400
 
     doc_type = request.form.get('doc_type', 'general')
@@ -1305,13 +1402,33 @@ def analyze_medical_document(current_user):
             age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
             patient_info = {'age': age, 'gender': patient.gender}
 
+    compression = None
+    if is_pdf:
+        mime_type = 'application/pdf'
+    else:
+        # ضغط خادمي طبي احتياطي زي analyze-image (الضغط العميل هو الأساس
+        # ضد حد 4.5MB في Vercel، وده بيصغّر ما يصل النموذج).
+        from src.services.image_compress import compress_image_bytes
+        file_data, _ext, _info = compress_image_bytes(file_data, kind='medical')
+        mime_type = _IMAGE_MIME_BY_EXT.get(
+            _ext or _file_extension(file.filename), 'image/jpeg')
+        compression = {
+            'original_size': _info['original_size'],
+            'compressed_size': _info['compressed_size'],
+            'compressed': _info['compressed'],
+        }
+
     quota_error = _require_quota(current_user, 'image')
     if quota_error:
         return quota_error
-    result = get_ai_service().analyze_medical_document(file_data, doc_type, patient_info)
+    result = get_ai_service().analyze_medical_document(
+        file_data, doc_type, patient_info, mime_type=mime_type)
+    if isinstance(result, dict) and compression is not None:
+        result['compression'] = compression
     if result.get('success'):
         _consume_quota(current_user, 'image')
-    return jsonify(result)
+    return jsonify(_ensure_error(
+        result, 'تعذر تحليل المستند حالياً. حاول مرة أخرى بعد قليل.'))
 
 
 # ────────────────────────────────────────────────────
@@ -1331,10 +1448,14 @@ def extract_record(current_user):
         return jsonify({'success': False, 'error': 'لم يتم رفع أي ملف'}), 400
 
     file = request.files['file']
+    if _is_heic(file.filename):
+        return jsonify({'success': False, 'error': _HEIC_ERROR}), 400
     if not file.filename or not _allowed(file.filename, ALLOWED_IMAGE_EXTENSIONS):
-        return jsonify({'success': False, 'error': 'نوع الملف غير مدعوم (PNG, JPG, JPEG, WEBP)'}), 400
+        return jsonify({'success': False, 'error': 'نوع الملف غير مدعوم. ارفع صورة JPG أو PNG أو WEBP.'}), 400
 
     file_data = file.read()
+    if not file_data:
+        return jsonify({'success': False, 'error': 'الملف المرفوع فارغ. اختر صورة أخرى وحاول مرة أخرى.'}), 400
     if len(file_data) > MAX_FILE_SIZE:
         return jsonify({'success': False, 'error': 'حجم الملف كبير جداً (الحد 20 MB)'}), 400
 
@@ -1355,7 +1476,10 @@ def extract_record(current_user):
         return quota_error
     from src.services.image_compress import compress_image_bytes
     file_data, _ext, _cinfo = compress_image_bytes(file_data, kind='medical')
-    result = get_ai_service().extract_record_entries(file_data, doc_type, patient_info)
+    mime_type = _IMAGE_MIME_BY_EXT.get(
+        _ext or _file_extension(file.filename), 'image/jpeg')
+    result = get_ai_service().extract_record_entries(
+        file_data, doc_type, patient_info, mime_type=mime_type)
     if isinstance(result, dict):
         result['compression'] = {
             'original_size': _cinfo['original_size'],
@@ -1370,7 +1494,35 @@ def extract_record(current_user):
         result['patient_name_on_document'] = doc_name
         result['account_name'] = account_name
         result['name_match'] = _check_name_match(doc_name, account_name)
-    return jsonify(result)
+        # تخزين صورة المستند على Backblaze B2 لو مهيأ — ولو مش مهيأ
+        # السلوك الحالي بالظبط (لا حقل إضافي). فشل التخزين لا يُفشل
+        # الاستخراج الناجح؛ يرجع storage_error عربياً بدلاً من ذلك.
+        # الربط الكامل بالحفظ يحتاج عمود attachment_storage_key في
+        # جداول الملف الطبي (انظر storage_service.py) — لم يُغيَّر المخطط.
+        storage = get_storage_service()
+        if storage.is_configured:
+            try:
+                stored = storage.upload_file(
+                    file_data,
+                    filename=f"document.{_ext or _file_extension(file.filename) or 'jpg'}",
+                    content_type=mime_type,
+                    prefix=f'medical-documents/user-{current_user.id}',
+                )
+                if stored:
+                    result['stored_file'] = {
+                        'provider': 'b2',
+                        'key': stored['key'],
+                        'size': stored['size'],
+                        'content_type': stored['content_type'],
+                        'download_url': storage.presigned_download_url(
+                            stored['key']),
+                        'download_url_expires_in_seconds': 3600,
+                    }
+            except StorageError as exc:
+                result['stored_file'] = None
+                result['storage_error'] = str(exc)
+    return jsonify(_ensure_error(
+        result, 'تعذر استخراج بيانات المستند حالياً. حاول بصورة أوضح.'))
 
 
 # ────────────────────────────────────────────────────

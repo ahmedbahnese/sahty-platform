@@ -3,8 +3,36 @@ import { Button } from '@/components/ui/button'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   Stethoscope, Send, Upload, X, AlertTriangle, Clock, CheckCircle,
-  Mic, MicOff, Plus, Image as ImageIcon, ChevronRight, AlertCircle
+  Mic, Plus, Image as ImageIcon, ChevronRight, AlertCircle, RotateCcw
 } from 'lucide-react'
+import VoiceRecorder from '../components/VoiceRecorder'
+import { compressImage, formatFileSize } from '../lib/compressImage'
+
+// التوكن يتبعت بس لو موجود — ممنوع Bearer null للضيف
+const authHeaders = () => {
+  const token = localStorage.getItem('token')
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+// رد الخادم قد لا يكون JSON أصلاً (مثلاً 413 من Vercel) — لا نفترض JSON
+async function readJsonSafe(res) {
+  try { return await res.json() } catch { return {} }
+}
+
+function serverErrorText(t, res, data, fallback) {
+  if (res.status === 413) {
+    return t('حجم الصورة كبير جداً على الرفع — جرّب صورة أصغر.')
+  }
+  return data?.error || data?.message || t(fallback)
+}
+
+function audioFileName(mimeType = '') {
+  if (mimeType.includes('mp4') || mimeType.includes('m4a') || mimeType.includes('aac')) return 'voice.mp4'
+  if (mimeType.includes('mpeg') || mimeType.includes('mp3')) return 'voice.mp3'
+  if (mimeType.includes('ogg')) return 'voice.ogg'
+  if (mimeType.includes('wav')) return 'voice.wav'
+  return 'voice.webm'
+}
 
 const URGENCY_CONFIG = {
   'عاجل':   { color: 'bg-red-50 border-red-200 text-red-800',   icon: AlertTriangle, badge: 'bg-red-100 text-red-700' },
@@ -29,10 +57,17 @@ export default function SymptomCheckerPage() {
   const [symptoms, setSymptoms] = useState([''])
   const [image, setImage] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
+  const [imageInfo, setImageInfo] = useState(null) // {name, originalSize, finalSize}
+  const [preparingImage, setPreparingImage] = useState(false)
+  const [imageError, setImageError] = useState(null)
   const [history, setHistory] = useState([])   // [{role, content}] for multi-turn
   const [messages, setMessages] = useState([]) // chat bubbles
   const [loading, setLoading] = useState(false)
-  const [isListening, setIsListening] = useState(false)
+  // هدف التسجيل الصوتي: {kind:'symptom', idx} أو {kind:'followup'}
+  const [voiceTarget, setVoiceTarget] = useState(null)
+  const [transcribing, setTranscribing] = useState(false)
+  const [voiceError, setVoiceError] = useState(null)
+  const [failedVoice, setFailedVoice] = useState(null) // {blob, mimeType, target} لإعادة المحاولة
   const [followUpInput, setFollowUpInput] = useState('')
   const [phase, setPhase] = useState('input') // input | chat
 
@@ -47,52 +82,124 @@ export default function SymptomCheckerPage() {
   const removeSymptom = (i) => setSymptoms(s => s.filter((_, idx) => idx !== i))
   const updateSymptom = (i, v) => setSymptoms(s => s.map((x, idx) => idx === i ? v : x))
 
-  const handleImageUpload = (e) => {
+  // اختيار صورة: ضغط في المتصفح أولاً ثم معاينة قبل بدء الفحص
+  const handleImageUpload = async (e) => {
     const file = e.target.files[0]
+    e.target.value = ''
     if (!file) return
-    setImage(file)
-    const reader = new FileReader()
-    reader.onload = (ev) => setImagePreview(ev.target.result)
-    reader.readAsDataURL(file)
+    setImageError(null)
+    setPreparingImage(true)
+    try {
+      const prepared = await compressImage(file)
+      if (prepared.isPdf) {
+        throw new Error(t('ارفع صورة للمنطقة المصابة (JPG أو PNG) وليس ملف PDF.'))
+      }
+      setImagePreview(prev => {
+        if (prev) URL.revokeObjectURL(prev)
+        return prepared.previewUrl
+      })
+      setImage(prepared.file)
+      setImageInfo({ name: file.name, originalSize: prepared.originalSize, finalSize: prepared.finalSize })
+    } catch (err) {
+      setImageError(err?.message || t('تعذر تجهيز الصورة للرفع. جرّب صورة أخرى.'))
+    } finally {
+      setPreparingImage(false)
+    }
   }
 
-  const handleVoice = (idx) => {
-    if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-      alert(t('المتصفح لا يدعم التعرف على الصوت'))
-      return
-    }
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition
-    const recognition = new SR()
-    recognition.lang = document.documentElement.lang === 'en' ? 'en-US' : 'ar-SA'
-    recognition.onstart = () => setIsListening(true)
-    recognition.onresult = (e) => {
-      updateSymptom(idx, e.results[0][0].transcript)
-      setIsListening(false)
-    }
-    recognition.onerror = recognition.onend = () => setIsListening(false)
-    recognition.start()
+  const clearImage = () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setImage(null)
+    setImagePreview(null)
+    setImageInfo(null)
+    setImageError(null)
   }
+
+  // ── صوت: تسجيل فعلي يتبعت للتفريغ، والنص يملأ الخانة للمراجعة قبل الإرسال ──
+  const transcribeVoice = async (blob, mimeType, target) => {
+    setTranscribing(true)
+    setVoiceError(null)
+    try {
+      const fd = new FormData()
+      fd.append('audio', blob, audioFileName(mimeType))
+      const res = await fetch('/api/ai/analyze-voice', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: fd
+      })
+      const data = await readJsonSafe(res)
+      if (!res.ok || data.success === false) {
+        throw new Error(serverErrorText(t, res, data, 'عذراً، لم أتمكن من معالجة الرسالة الصوتية. حاول مرة أخرى.'))
+      }
+      const text = (data.transcribed_text || '').trim()
+      if (!text) {
+        setFailedVoice(null)
+        setVoiceError(t('لم أسمع كلاماً واضحاً في التسجيل — جرّب التسجيل مرة أخرى في مكان أهدأ.'))
+        return
+      }
+      setFailedVoice(null)
+      if (target.kind === 'symptom') {
+        setSymptoms(prev => prev.map((s, i) => (
+          i === target.idx ? (s.trim() ? `${s.trim()} ${text}` : text) : s
+        )))
+      } else {
+        setFollowUpInput(prev => (prev.trim() ? `${prev.trim()} ${text}` : text))
+      }
+    } catch (err) {
+      setFailedVoice({ blob, mimeType, target })
+      setVoiceError(err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.'))
+    } finally {
+      setTranscribing(false)
+    }
+  }
+
+  const handleSendVoice = (blob, mimeType) => {
+    const target = voiceTarget
+    setVoiceTarget(null)
+    if (target) transcribeVoice(blob, mimeType, target)
+  }
+
+  const voiceErrorBar = voiceError && (
+    <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="flex-1">{voiceError}</span>
+      {failedVoice && (
+        <button
+          onClick={() => transcribeVoice(failedVoice.blob, failedVoice.mimeType, failedVoice.target)}
+          disabled={transcribing}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40"
+        >
+          <RotateCcw className="h-3.5 w-3.5" /> {t('إعادة المحاولة')}
+        </button>
+      )}
+      <button onClick={() => { setVoiceError(null); setFailedVoice(null) }} className="shrink-0 text-red-400 hover:text-red-600" aria-label={t('إغلاق')}>
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  )
 
   const callAPI = async (sympList, historyList, imgFile) => {
-    const token = localStorage.getItem('token')
-    const hdr = token ? { Authorization: `Bearer ${token}` } : {}
-
+    const hdr = authHeaders()
+    let res
     if (imgFile) {
       const fd = new FormData()
       sympList.forEach(s => fd.append('symptoms', s))
       fd.append('symptoms', JSON.stringify(sympList))
       fd.append('history', JSON.stringify(historyList))
-      if (imgFile) fd.append('image', imgFile)
-      const res = await fetch('/api/ai/symptom-checker-v2', { method: 'POST', headers: hdr, body: fd })
-      return res.json()
+      fd.append('image', imgFile)
+      res = await fetch('/api/ai/symptom-checker-v2', { method: 'POST', headers: hdr, body: fd })
     } else {
-      const res = await fetch('/api/ai/symptom-checker-v2', {
+      res = await fetch('/api/ai/symptom-checker-v2', {
         method: 'POST',
         headers: { ...hdr, 'Content-Type': 'application/json' },
         body: JSON.stringify({ symptoms: sympList, history: historyList }),
       })
-      return res.json()
     }
+    const data = await readJsonSafe(res)
+    if (!res.ok || data.success === false) {
+      return { error: serverErrorText(t, res, data, 'عذراً، حدث خطأ أثناء فحص الأعراض. حاول مرة أخرى.') }
+    }
+    return data
   }
 
   const startCheck = async () => {
@@ -109,7 +216,7 @@ export default function SymptomCheckerPage() {
       const data = await callAPI(valid, [], image)
       const botMsg = {
         id: Date.now() + 1, role: 'bot',
-        content: data.analysis || data.error || t('عذراً، حدث خطأ.'),
+        content: data.analysis || data.response || data.error || data.message || t('عذراً، حدث خطأ.'),
         urgency: data.urgency_assessment,
         specialty: data.recommended_specialty,
       }
@@ -138,7 +245,7 @@ export default function SymptomCheckerPage() {
       const data = await callAPI([userText], newHistory, null)
       const botMsg = {
         id: Date.now() + 1, role: 'bot',
-        content: data.analysis || data.error || t('عذراً، حدث خطأ.'),
+        content: data.analysis || data.response || data.error || data.message || t('عذراً، حدث خطأ.'),
         urgency: data.urgency_assessment,
         specialty: data.recommended_specialty,
       }
@@ -151,12 +258,14 @@ export default function SymptomCheckerPage() {
 
   const reset = () => {
     setSymptoms([''])
-    setImage(null)
-    setImagePreview(null)
+    clearImage()
     setHistory([])
     setMessages([])
     setPhase('input')
     setFollowUpInput('')
+    setVoiceTarget(null)
+    setVoiceError(null)
+    setFailedVoice(null)
   }
 
   return (
@@ -201,9 +310,11 @@ export default function SymptomCheckerPage() {
                         placeholder={t('العرض {n} (مثل: صداع شديد، حمى...)', { n: i + 1 })}
                         className="flex-1 bg-transparent text-sm outline-none"
                       />
-                      <button onClick={() => handleVoice(i)}
-                        className={`p-1 rounded-lg transition-colors ${isListening ? 'text-red-500 animate-pulse' : 'text-gray-400 hover:text-gray-600'}`}>
-                        {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                      <button onClick={() => setVoiceTarget({ kind: 'symptom', idx: i })}
+                        disabled={transcribing}
+                        title={t('تسجيل العرض صوتياً')}
+                        className={`p-1.5 rounded-lg transition-colors ${voiceTarget?.kind === 'symptom' && voiceTarget.idx === i ? 'text-red-500 bg-red-50' : 'text-gray-400 hover:text-gray-600'}`}>
+                        <Mic className="w-4 h-4" />
                       </button>
                     </div>
                     {symptoms.length > 1 && (
@@ -217,6 +328,20 @@ export default function SymptomCheckerPage() {
               <button onClick={addSymptom} className="mt-2 flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 transition-colors">
                 <Plus className="w-4 h-4" /> {t('إضافة عرض آخر')}
               </button>
+              {voiceTarget?.kind === 'symptom' && (
+                <div className="mt-3">
+                  <VoiceRecorder
+                    autoStart
+                    disabled={transcribing}
+                    onSend={handleSendVoice}
+                    onCancel={() => setVoiceTarget(null)}
+                  />
+                </div>
+              )}
+              {transcribing && phase === 'input' && (
+                <p className="mt-2 text-sm text-gray-500">{t('جاري تفريغ التسجيل الصوتي...')}</p>
+              )}
+              {phase === 'input' && voiceErrorBar && <div className="mt-3">{voiceErrorBar}</div>}
             </div>
 
             {/* Quick symptom chips */}
@@ -241,22 +366,44 @@ export default function SymptomCheckerPage() {
               <label className="block text-sm font-semibold text-gray-700 mb-2">
                 {t('صورة للمنطقة المصابة (اختياري)')}
               </label>
-              {imagePreview ? (
-                <div className="relative inline-block">
-                  <img src={imagePreview} alt="preview" className="h-32 rounded-xl object-cover border border-gray-200" />
-                  <button onClick={() => { setImage(null); setImagePreview(null) }}
-                    className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full flex items-center justify-center hover:bg-red-600 transition-colors">
-                    <X className="w-3 h-3" />
+              {preparingImage && (
+                <p className="mb-2 text-sm text-gray-500">{t('جاري تجهيز الصورة وضغطها إن لزم...')}</p>
+              )}
+              {imageError && (
+                <div className="mb-2 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span className="flex-1">{imageError}</span>
+                  <button onClick={() => setImageError(null)} className="shrink-0 text-red-400 hover:text-red-600" aria-label={t('إغلاق')}>
+                    <X className="h-4 w-4" />
                   </button>
+                </div>
+              )}
+              {imagePreview ? (
+                <div>
+                  <div className="relative inline-block">
+                    <img src={imagePreview} alt={t('معاينة الصورة')} className="h-32 rounded-xl object-cover border border-gray-200" />
+                    <button onClick={clearImage}
+                      className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full flex items-center justify-center hover:bg-red-600 transition-colors"
+                      aria-label={t('حذف الصورة')}>
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                  {imageInfo && (
+                    <p className="mt-1.5 text-xs text-gray-500">
+                      {imageInfo.finalSize < imageInfo.originalSize
+                        ? t('اتضغطت الصورة تلقائياً من {from} إلى {to} قبل الرفع', { from: formatFileSize(imageInfo.originalSize), to: formatFileSize(imageInfo.finalSize) })
+                        : formatFileSize(imageInfo.finalSize)}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <button onClick={() => fileRef.current?.click()}
                   className="flex items-center gap-2 border-2 border-dashed border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-500 hover:border-blue-300 hover:text-blue-600 transition-colors">
                   <ImageIcon className="w-5 h-5" />
-                  {t('رفع صورة (PNG, JPG)')}
+                  {t('رفع صورة (JPG, PNG) — تُضغط تلقائياً قبل الرفع')}
                 </button>
               )}
-              <input ref={fileRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+              <input ref={fileRef} type="file" accept="image/*,.heic,.heif" onChange={handleImageUpload} className="hidden" />
             </div>
 
             <Button
@@ -322,6 +469,20 @@ export default function SymptomCheckerPage() {
 
             {/* Follow-up input */}
             <div className="p-4 bg-white border-t border-gray-100">
+              {voiceTarget?.kind === 'followup' && (
+                <div className="mb-3">
+                  <VoiceRecorder
+                    autoStart
+                    disabled={transcribing}
+                    onSend={handleSendVoice}
+                    onCancel={() => setVoiceTarget(null)}
+                  />
+                </div>
+              )}
+              {transcribing && phase === 'chat' && (
+                <p className="mb-2 text-sm text-gray-500">{t('جاري تفريغ التسجيل الصوتي...')}</p>
+              )}
+              {phase === 'chat' && voiceErrorBar && <div className="mb-3">{voiceErrorBar}</div>}
               <div className="flex gap-2">
                 <input
                   value={followUpInput}
@@ -331,6 +492,15 @@ export default function SymptomCheckerPage() {
                   className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-300 transition-all bg-gray-50"
                   disabled={loading}
                 />
+                <Button
+                  variant="outline"
+                  onClick={() => setVoiceTarget({ kind: 'followup' })}
+                  disabled={loading || transcribing}
+                  className={`rounded-xl ${voiceTarget?.kind === 'followup' ? 'bg-red-50 text-red-600' : 'text-gray-500'}`}
+                  title={t('تسجيل الرد صوتياً')}
+                >
+                  <Mic className="w-4 h-4" />
+                </Button>
                 <Button onClick={sendFollowUp} disabled={!followUpInput.trim() || loading}
                   className="bg-blue-600 hover:bg-blue-700 px-4 rounded-xl">
                   <Send className="w-4 h-4" />

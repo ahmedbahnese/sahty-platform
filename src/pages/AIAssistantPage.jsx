@@ -3,12 +3,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { 
-  Bot, 
-  Send, 
-  Mic, 
-  MicOff, 
-  Upload, 
+import {
+  Bot,
+  Send,
+  Mic,
+  Upload,
   Image as ImageIcon,
   FileText,
   Heart,
@@ -24,11 +23,45 @@ import {
   X,
   Save,
   ShieldAlert,
-  FileCheck
+  FileCheck,
+  RotateCcw
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
+import VoiceRecorder from '../components/VoiceRecorder'
+import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useLanguage } from '../contexts/LanguageContext'
+
+// التوكن يتبعت بس لو موجود — ممنوع Bearer null للضيف
+const authHeaders = () => {
+  const token = localStorage.getItem('token')
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+// رد الخادم قد لا يكون JSON أصلاً (مثلاً 413 من Vercel) — لا نفترض JSON
+async function readJsonSafe(res) {
+  try { return await res.json() } catch { return {} }
+}
+
+function serverErrorText(t, res, data, fallback) {
+  if (res.status === 413) {
+    return t('حجم الملف كبير جداً على الرفع — جرّب صورة أصغر أو ملف PDF أصغر من 4 ميجابايت.')
+  }
+  return data?.error || data?.message || t(fallback)
+}
+
+function audioFileName(mimeType = '') {
+  if (mimeType.includes('mp4') || mimeType.includes('m4a') || mimeType.includes('aac')) return 'voice.mp4'
+  if (mimeType.includes('mpeg') || mimeType.includes('mp3')) return 'voice.mp3'
+  if (mimeType.includes('ogg')) return 'voice.ogg'
+  if (mimeType.includes('wav')) return 'voice.wav'
+  return 'voice.webm'
+}
+
+function formatDuration(totalSec) {
+  const sec = Math.max(0, Math.round(totalSec || 0))
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+}
 
 export default function AIAssistantPage() {
   const { t } = useLanguage()
@@ -36,9 +69,12 @@ export default function AIAssistantPage() {
   const [messages, setMessages] = useState([])
   const [inputMessage, setInputMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [isListening, setIsListening] = useState(false)
+  const [showRecorder, setShowRecorder] = useState(false)
   const [selectedImage, setSelectedImage] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
+  const [selectedFileInfo, setSelectedFileInfo] = useState(null) // {isPdf, name, originalSize, finalSize}
+  const [preparingImage, setPreparingImage] = useState(false)
+  const [imageError, setImageError] = useState(null)
   const [symptoms, setSymptoms] = useState([''])
   const [analysisResult, setAnalysisResult] = useState(null)
   const [docType, setDocType] = useState('general')
@@ -102,7 +138,7 @@ export default function AIAssistantPage() {
     try {
       // إرسال سياق المحادثة الكاملة للحصول على ردود أكثر دقة
       const conversationHistory = messages
-        .filter(m => m.type === 'user' || m.type === 'bot')
+        .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim())
         .slice(-10)  // آخر 10 رسائل
         .map(m => ({
           role: m.type === 'user' ? 'user' : 'assistant',
@@ -113,7 +149,7 @@ export default function AIAssistantPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          ...authHeaders()
         },
         body: JSON.stringify({
           message: text,
@@ -121,13 +157,15 @@ export default function AIAssistantPage() {
         })
       })
 
-      const data = await response.json()
+      const data = await readJsonSafe(response)
 
       const botMessage = {
         id: Date.now() + 1,
         type: 'bot',
-        content: data.code === 'ai_daily_limit' ? data.error : (data.response || t('عذراً، لم أتمكن من فهم سؤالك. يرجى المحاولة مرة أخرى.')),
-        urgency: data.urgency_level,
+        content: data.code === 'ai_daily_limit'
+          ? (data.error || data.message)
+          : (data.response || data.error || data.message || t('عذراً، لم أتمكن من فهم سؤالك. يرجى المحاولة مرة أخرى.')),
+        urgency: data.urgency_level ?? data.urgency,
         specialty: data.recommended_specialty,
         recordGrounded: data.record_grounded === true,
         actions: Array.isArray(data.actions) ? data.actions : [],
@@ -157,49 +195,108 @@ export default function AIAssistantPage() {
     }
   }
 
-  const handleVoiceInput = () => {
-    if (!('webkitSpeechRecognition' in window)) {
-      alert(t('المتصفح لا يدعم التعرف على الصوت'))
-      return
+  // ── رسالة صوتية: تسجيل فعلي يتبعت للخادم (تفريغ + رد + أزرار) ──
+  const uploadVoice = async (msgId, blob, mimeType) => {
+    setIsLoading(true)
+    try {
+      const history = messages
+        .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim())
+        .slice(-10)
+        .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
+      const fd = new FormData()
+      fd.append('audio', blob, audioFileName(mimeType))
+      fd.append('history', JSON.stringify(history))
+      const res = await fetch('/api/ai/analyze-voice', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: fd
+      })
+      const data = await readJsonSafe(res)
+      const reply = data.response || data.analysis || data.message
+      if (!res.ok || data.success === false || !reply) {
+        throw new Error(serverErrorText(t, res, data, 'عذراً، لم أتمكن من معالجة الرسالة الصوتية. حاول مرة أخرى.'))
+      }
+      const transcribed = (data.transcribed_text || '').trim()
+      setMessages(prev => prev.map(m => m.id === msgId
+        ? { ...m, content: transcribed, transcribedText: transcribed, voiceStatus: 'sent', voiceError: null }
+        : m))
+      setMessages(prev => [...prev, {
+        id: Date.now() + 1,
+        type: 'bot',
+        content: reply,
+        urgency: data.urgency ?? data.urgency_level,
+        specialty: data.recommended_specialty,
+        recordGrounded: data.record_grounded === true,
+        actions: Array.isArray(data.actions) ? data.actions : [],
+        timestamp: new Date().toISOString()
+      }])
+    } catch (err) {
+      setMessages(prev => prev.map(m => m.id === msgId
+        ? { ...m, voiceStatus: 'failed', voiceError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.') }
+        : m))
+    } finally {
+      setIsLoading(false)
     }
-
-    const recognition = new window.webkitSpeechRecognition()
-    recognition.lang = document.documentElement.lang === 'en' ? 'en-US' : 'ar-SA'
-    recognition.continuous = false
-    recognition.interimResults = false
-
-    recognition.onstart = () => {
-      setIsListening(true)
-    }
-
-    recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript
-      setInputMessage(transcript)
-      setIsListening(false)
-    }
-
-    recognition.onerror = () => {
-      setIsListening(false)
-      alert(t('حدث خطأ في التعرف على الصوت'))
-    }
-
-    recognition.onend = () => {
-      setIsListening(false)
-    }
-
-    recognition.start()
   }
 
-  const handleImageUpload = (event) => {
+  const handleSendVoice = (blob, mimeType, durationSec) => {
+    setShowRecorder(false)
+    const msgId = Date.now()
+    setMessages(prev => [...prev, {
+      id: msgId,
+      type: 'user',
+      content: '',
+      audioUrl: URL.createObjectURL(blob),
+      audioDuration: durationSec,
+      voiceBlob: blob,
+      voiceMime: mimeType,
+      transcribedText: null,
+      voiceStatus: 'sending',
+      timestamp: new Date().toISOString()
+    }])
+    uploadVoice(msgId, blob, mimeType)
+  }
+
+  // اختيار ملف: ضغط الصورة في المتصفح أولاً ثم معاينة قبل التحليل
+  const handleImageUpload = async (event) => {
     const file = event.target.files[0]
-    if (file) {
-      setSelectedImage(file)
-      const reader = new FileReader()
-      reader.onload = (e) => {
-        setImagePreview(e.target.result)
-      }
-      reader.readAsDataURL(file)
+    event.target.value = ''
+    if (!file) return
+    setImageError(null)
+    setPreparingImage(true)
+    try {
+      const prepared = await compressImage(file)
+      setImagePreview(prev => {
+        if (prev) URL.revokeObjectURL(prev)
+        return prepared.previewUrl
+      })
+      setSelectedImage(prepared.file)
+      setSelectedFileInfo({
+        isPdf: prepared.isPdf,
+        name: file.name,
+        originalSize: prepared.originalSize,
+        finalSize: prepared.finalSize,
+      })
+      setAnalysisResult(null)
+    } catch (err) {
+      setImageError(err?.message || t('تعذر تجهيز الملف للرفع. جرّب ملفاً آخر.'))
+    } finally {
+      setPreparingImage(false)
     }
+  }
+
+  const clearSelectedFile = () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setSelectedImage(null)
+    setImagePreview(null)
+    setSelectedFileInfo(null)
+    setImageError(null)
+    setAnalysisResult(null)
+    setExtraction(null)
+    setExtractionError(null)
+    setNameMatch(null)
+    setSaveResult(null)
+    setNameAck(false)
   }
 
   // أقسام المسودة المستخرجة: مسار الحفظ والحقول المطلوبة لكل قسم
@@ -324,19 +421,17 @@ export default function AIAssistantPage() {
     try {
       const response = await fetch('/api/ai/extract-record', {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        },
+        headers: authHeaders(),
         body: formData
       })
-      const data = await response.json()
-      if (data.success && data.extraction) {
+      const data = await readJsonSafe(response)
+      if (response.ok && data.success && data.extraction) {
         setExtraction(data.extraction)
         setNameMatch(data.name_match ?? null)
         setDocPatientName(data.patient_name_on_document ?? null)
         setAccountName(data.account_name ?? null)
       } else {
-        setExtractionError(data.error || t('تعذر استخراج البيانات من المستند'))
+        setExtractionError(serverErrorText(t, response, data, 'تعذر استخراج البيانات من المستند'))
       }
     } catch (error) {
       console.error('خطأ في استخراج البيانات:', error)
@@ -363,7 +458,7 @@ export default function AIAssistantPage() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
+            ...authHeaders()
           },
           body: JSON.stringify(section.toBody(entry))
         })
@@ -384,28 +479,50 @@ export default function AIAssistantPage() {
     if (!selectedImage) return
 
     setIsLoading(true)
+    const isPdf = selectedFileInfo?.isPdf
     const formData = new FormData()
-    formData.append('image', selectedImage)
-    formData.append('image_type', docType)
+    // PDF يروح لمسار المستندات، والصورة لمسار تحليل الصور — الاثنان يقبلان الضيف
+    if (isPdf) {
+      formData.append('file', selectedImage)
+      formData.append('doc_type', docType)
+    } else {
+      formData.append('image', selectedImage)
+      formData.append('image_type', docType)
+    }
 
     try {
-      const response = await fetch('/api/ai/analyze-image', {
+      const response = await fetch(isPdf ? '/api/ai/analyze-document' : '/api/ai/analyze-image', {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        },
+        headers: authHeaders(),
         body: formData
       })
 
-      const data = await response.json()
-      setAnalysisResult(data)
-      if (data.success) {
-        // استخراج مسودة منظمة من نفس الصورة لمراجعة المريض وحفظها في ملفه
-        handleExtractRecord(selectedImage)
+      const data = await readJsonSafe(response)
+      const analysis = data.analysis || data.response || data.message
+      if (response.ok && data.success !== false && analysis) {
+        setAnalysisResult({
+          success: true,
+          analysis,
+          urgency_level: data.urgency_level ?? data.urgency,
+          recommendations: data.recommendations,
+        })
+        // استخراج مسودة منظمة لمراجعة المريض وحفظها في ملفه —
+        // للمسجلين فقط (الضيف لا ملف له، ولا نعرض له خطأ استخراج)
+        if (!isPdf && localStorage.getItem('token')) {
+          handleExtractRecord(selectedImage)
+        }
+      } else {
+        setAnalysisResult({
+          success: false,
+          error: serverErrorText(t, response, data, 'عذراً، لم أتمكن من تحليل الملف. حاول مرة أخرى.'),
+        })
       }
     } catch (error) {
       console.error('خطأ في تحليل الصورة:', error)
-      alert(t('حدث خطأ في تحليل الصورة'))
+      setAnalysisResult({
+        success: false,
+        error: t('حدث خطأ في الاتصال أثناء التحليل — تأكد من الإنترنت وحاول مرة أخرى.'),
+      })
     } finally {
       setIsLoading(false)
     }
@@ -439,18 +556,28 @@ export default function AIAssistantPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          ...authHeaders()
         },
         body: JSON.stringify({
           symptoms: validSymptoms
         })
       })
 
-      const data = await response.json()
-      setAnalysisResult(data)
+      const data = await readJsonSafe(response)
+      if (response.ok && data.success !== false) {
+        setAnalysisResult(data)
+      } else {
+        setAnalysisResult({
+          success: false,
+          error: serverErrorText(t, response, data, 'عذراً، لم أتمكن من فحص الأعراض. حاول مرة أخرى.'),
+        })
+      }
     } catch (error) {
       console.error('خطأ في فحص الأعراض:', error)
-      alert(t('حدث خطأ في فحص الأعراض'))
+      setAnalysisResult({
+        success: false,
+        error: t('حدث خطأ في الاتصال أثناء الفحص — تأكد من الإنترنت وحاول مرة أخرى.'),
+      })
     } finally {
       setIsLoading(false)
     }
@@ -543,7 +670,27 @@ export default function AIAssistantPage() {
                               : 'bg-white text-gray-800 border border-gray-200'
                           }`}
                         >
-                          <div className="whitespace-pre-wrap">{message.type === 'bot' ? t(message.content) : message.content}</div>
+                          <div className="whitespace-pre-wrap">{message.type === 'bot' ? t(message.content) : (message.audioUrl ? '' : message.content)}</div>
+                          {message.audioUrl && (
+                            <div>
+                              <p className="text-xs opacity-80">{t('🎙️ رسالة صوتية')} · <span dir="ltr">{formatDuration(message.audioDuration)}</span></p>
+                              <audio controls preload="metadata" src={message.audioUrl} className="mt-1 h-9 w-full max-w-[260px]" />
+                              {message.transcribedText && <p className="mt-1 whitespace-pre-wrap">{message.transcribedText}</p>}
+                              {message.voiceStatus === 'sending' && <p className="mt-1 text-xs opacity-80">{t('جاري إرسال الصوت وتفريغه...')}</p>}
+                              {message.voiceStatus === 'failed' && (
+                                <div className="mt-1">
+                                  <p className="text-xs text-red-100">{message.voiceError}</p>
+                                  <button
+                                    onClick={() => uploadVoice(message.id, message.voiceBlob, message.voiceMime)}
+                                    disabled={isLoading}
+                                    className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/30 disabled:opacity-40"
+                                  >
+                                    <RotateCcw className="h-3.5 w-3.5" /> {t('إعادة المحاولة')}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                           {message.urgency && (
                             <div className={`mt-2 px-2 py-1 text-xs rounded-full inline-block ${getUrgencyColor(message.urgency)}`}>
                               {t(message.urgency)}
@@ -585,6 +732,14 @@ export default function AIAssistantPage() {
                 </div>
 
                 {/* منطقة الإدخال */}
+                {showRecorder && (
+                  <VoiceRecorder
+                    autoStart
+                    disabled={isLoading}
+                    onSend={handleSendVoice}
+                    onCancel={() => setShowRecorder(false)}
+                  />
+                )}
                 <div className="flex space-x-2 rtl:space-x-reverse">
                   <div className="flex-1">
                     <Input
@@ -596,12 +751,13 @@ export default function AIAssistantPage() {
                     />
                   </div>
                   <Button
-                    onClick={handleVoiceInput}
+                    onClick={() => setShowRecorder(v => !v)}
                     variant="outline"
                     disabled={isLoading}
-                    className={isListening ? 'bg-red-100 text-red-600' : ''}
+                    className={showRecorder ? 'bg-red-100 text-red-600' : ''}
+                    title={t('تسجيل رسالة صوتية')}
                   >
-                    {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                    <Mic className="h-4 w-4" />
                   </Button>
                   <Button
                     onClick={handleSendMessage}
@@ -640,19 +796,47 @@ export default function AIAssistantPage() {
                     {t('تحليل الصور الطبية بالذكاء الاصطناعي')}
                   </h3>
                   <p className="text-gray-600 mb-6">
-                    {t('ارفع صورة طبية (أشعة، تحاليل، إلخ) للحصول على تحليل أولي')}
+                    {t('ارفع صورة طبية أو ملف PDF (أشعة، تحاليل، إلخ) للحصول على تحليل أولي')}
                   </p>
                 </div>
 
                 {/* منطقة رفع الصورة */}
+                {preparingImage && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
+                    {t('جاري تجهيز الملف وضغط الصورة إن لزم...')}
+                  </div>
+                )}
+                {imageError && (
+                  <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span className="flex-1">{imageError}</span>
+                    <button onClick={() => setImageError(null)} className="shrink-0 text-red-400 hover:text-red-600" aria-label={t('إغلاق')}>
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
                 <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
-                  {imagePreview ? (
+                  {selectedImage ? (
                     <div className="space-y-4">
-                      <img
-                        src={imagePreview}
-                        alt={t('معاينة الصورة')}
-                        className="max-w-full max-h-64 mx-auto rounded-lg"
-                      />
+                      {imagePreview ? (
+                        <img
+                          src={imagePreview}
+                          alt={t('معاينة الصورة')}
+                          className="max-w-full max-h-64 mx-auto rounded-lg"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center gap-2">
+                          <FileText className="h-16 w-16 text-red-500" />
+                          <p className="max-w-full truncate text-sm font-medium text-gray-800">{selectedFileInfo?.name}</p>
+                        </div>
+                      )}
+                      {selectedFileInfo && (
+                        <p className="text-xs text-gray-500">
+                          {selectedFileInfo.finalSize < selectedFileInfo.originalSize
+                            ? t('اتضغطت الصورة تلقائياً من {from} إلى {to} مع الحفاظ على وضوحها قبل الرفع', { from: formatFileSize(selectedFileInfo.originalSize), to: formatFileSize(selectedFileInfo.finalSize) })
+                            : formatFileSize(selectedFileInfo.finalSize)}
+                        </p>
+                      )}
                       <div className="flex justify-center items-center gap-2">
                         <label className="text-sm text-gray-600">{t('نوع المستند:')}</label>
                         <select
@@ -672,19 +856,10 @@ export default function AIAssistantPage() {
                           disabled={isLoading}
                           className="bg-blue-600 hover:bg-blue-700"
                         >
-                          {isLoading ? t('جاري التحليل...') : t('تحليل الصورة')}
+                          {isLoading ? t('جاري التحليل...') : (selectedFileInfo?.isPdf ? t('تحليل الملف') : t('تحليل الصورة'))}
                         </Button>
                         <Button
-                          onClick={() => {
-                            setSelectedImage(null)
-                            setImagePreview(null)
-                            setAnalysisResult(null)
-                            setExtraction(null)
-                            setExtractionError(null)
-                            setNameMatch(null)
-                            setSaveResult(null)
-                            setNameAck(false)
-                          }}
+                          onClick={clearSelectedFile}
                           variant="outline"
                         >
                           <X className="h-4 w-4 ml-1" />
@@ -701,18 +876,18 @@ export default function AIAssistantPage() {
                           className="bg-blue-600 hover:bg-blue-700"
                         >
                           <Upload className="h-4 w-4 ml-2" />
-                          {t('اختر صورة')}
+                          {t('اختر صورة أو ملف PDF')}
                         </Button>
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept="image/*"
+                          accept="image/*,.pdf,.heic,.heif"
                           onChange={handleImageUpload}
                           className="hidden"
                         />
                       </div>
                       <p className="text-sm text-gray-500">
-                        {t('PNG, JPG, GIF حتى 16MB')}
+                        {t('صور JPG/PNG أو PDF — الصور الكبيرة تُضغط تلقائياً قبل الرفع، وPDF حتى 4 ميجابايت')}
                       </p>
                     </div>
                   )}
@@ -752,7 +927,18 @@ export default function AIAssistantPage() {
                         </>
                       ) : (
                         <div className="text-red-600">
-                          {t('خطأ في التحليل:')} {t(analysisResult.error)}
+                          <p>{t('خطأ في التحليل:')} {t(analysisResult.error || analysisResult.message || 'حدث خطأ غير معروف')}</p>
+                          {selectedImage && (
+                            <Button
+                              onClick={handleImageAnalysis}
+                              disabled={isLoading}
+                              variant="outline"
+                              className="mt-3"
+                            >
+                              <RotateCcw className="h-4 w-4 ml-1" />
+                              {t('إعادة المحاولة')}
+                            </Button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -974,7 +1160,7 @@ export default function AIAssistantPage() {
                         </>
                       ) : (
                         <div className="text-red-600">
-                          {t('خطأ في الفحص:')} {t(analysisResult.error)}
+                          {t('خطأ في الفحص:')} {t(analysisResult.error || analysisResult.message || 'حدث خطأ غير معروف')}
                         </div>
                       )}
                     </div>
