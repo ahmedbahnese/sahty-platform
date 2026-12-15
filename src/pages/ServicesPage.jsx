@@ -54,7 +54,7 @@ export default function ServicesPage() {
       description: 'احصل على استشارة طبية فورية من خلال مكالمات الفيديو مع أطباء معتمدين',
       icon: Video,
       features: ['متاح 24/7', 'أطباء معتمدون', 'سرية تامة', 'تقرير طبي'],
-      price: 'من 150 جنيه',
+      price: 'السعر يحدد عند الطلب',
       duration: '30 دقيقة',
       popular: false
     },
@@ -65,7 +65,7 @@ export default function ServicesPage() {
       description: 'خدمة طوارئ متاحة على مدار الساعة للحالات العاجلة والطارئة',
       icon: Phone,
       features: ['متاح 24/7', 'استجابة سريعة', 'فريق متخصص', 'تنسيق الإسعاف'],
-      price: 'حسب الحالة',
+      price: 'السعر يحدد عند الطلب',
       duration: 'فوري',
       popular: false
     },
@@ -87,7 +87,7 @@ export default function ServicesPage() {
       description: 'تحليل متقدم للأشعة والصور الطبية باستخدام تقنيات الذكاء الاصطناعي',
       icon: Brain,
       features: ['تحليل دقيق', 'نتائج سريعة', 'تقرير مفصل', 'مراجعة طبية'],
-      price: 'من 100 جنيه',
+      price: 'السعر يحدد عند الطلب',
       duration: '24 ساعة',
       popular: false
     },
@@ -109,7 +109,7 @@ export default function ServicesPage() {
       description: 'برامج شاملة لرعاية الحوامل والأطفال من الولادة حتى المراهقة',
       icon: Baby,
       features: ['متابعة الحمل', 'رعاية الأطفال', 'تطعيمات', 'استشارات تغذية'],
-      price: 'من 180 جنيه',
+      price: 'السعر يحدد عند الطلب',
       duration: 'حسب البرنامج',
       popular: true
     },
@@ -120,7 +120,7 @@ export default function ServicesPage() {
       description: 'إرشادات لياقة وتغذية صحية عبر المساعد الذكي، مع توجيهك لمختص عند الحاجة',
       icon: Activity,
       features: ['إرشادات غذائية', 'نصائح لياقة', 'أسئلة وأجوبة فورية', 'توجيه لمختص'],
-      price: 'من 120 جنيه',
+      price: 'السعر يحدد عند الطلب',
       duration: 'شهري',
       popular: false,
     },
@@ -131,7 +131,7 @@ export default function ServicesPage() {
       description: 'خدمة إسعاف متطورة مع تتبع GPS وتنسيق مع أقرب المستشفيات',
       icon: MapPin,
       features: ['تتبع GPS', 'استجابة سريعة', 'تنسيق المستشفيات', 'فريق مدرب'],
-      price: 'حسب المسافة',
+      price: 'السعر يحدد عند الطلب',
       duration: '15-30 دقيقة',
       popular: false
     },
@@ -142,7 +142,7 @@ export default function ServicesPage() {
       description: 'يأتي إليك الطبيب في المنزل للكشف والتشخيص وكتابة الوصفة الطبية',
       icon: Stethoscope,
       features: ['كشف كامل في المنزل', 'وصفة طبية فورية', 'تقرير طبي موثّق', 'أطباء معتمدون'],
-      price: 'من 250 جنيه',
+      price: 'السعر يحدد عند الطلب',
       duration: '45-60 دقيقة',
       popular: true
     },
@@ -153,7 +153,7 @@ export default function ServicesPage() {
       description: 'خدمة تمريض احترافية للمرضى الذين يحتاجون رعاية تمريضية مستمرة في المنزل',
       icon: Heart,
       features: ['ممرض/ة معتمد/ة', 'رعاية 12 أو 24 ساعة', 'قياس العلامات الحيوية', 'تقارير يومية'],
-      price: 'من 800 جنيه / يوم',
+      price: 'السعر يحدد عند الطلب',
       duration: 'حسب الحاجة',
       popular: false
     },
@@ -164,7 +164,7 @@ export default function ServicesPage() {
       description: 'إجراء تمريضي في المنزل كالحقن والتضميد وضغط الدم وقياس السكر وإعطاء الحقنة الوريدية',
       icon: Activity,
       features: ['حقن وريدية وعضلية', 'تضميد الجروح', 'قياس السكر والضغط', 'تركيب كانيولا'],
-      price: 'من 120 جنيه',
+      price: 'السعر يحدد عند الطلب',
       duration: '20-30 دقيقة',
       popular: false
     },
@@ -175,7 +175,7 @@ export default function ServicesPage() {
       description: 'طلب التحاليل من منزلك — يأتي الفني لسحب العينة وإرسال النتيجة إلكترونياً',
       icon: CheckCircle,
       features: ['سحب عينات في المنزل', 'نتائج إلكترونية', 'تحاليل شاملة', 'تحليل يوم العمل'],
-      price: 'من 80 جنيه',
+      price: 'السعر يحدد عند الطلب',
       duration: '24-48 ساعة',
       popular: false
     },
@@ -186,7 +186,7 @@ export default function ServicesPage() {
       description: 'وحدة أشعة متنقلة تأتي إلى منزلك لإجراء الأشعة السينية والموجات الصوتية',
       icon: MapPin,
       features: ['أشعة X متنقلة', 'موجات صوتية', 'تقرير فوري', 'تنسيق مع طبيبك'],
-      price: 'من 300 جنيه',
+      price: 'السعر يحدد عند الطلب',
       duration: '30-60 دقيقة',
       popular: false
     }
@@ -309,9 +309,7 @@ export default function ServicesPage() {
                       <span>{t(service.duration)}</span>
                     </div>
                     <div className="font-semibold text-blue-600">
-                      {service.price.includes('جنيه')
-                        ? service.price.replace(/^من /, `${t('من')} `).replace('جنيه', t('جنيه')).replace('يوم', t('يوم'))
-                        : t(service.price)}
+                      {t(service.price)}
                     </div>
                   </div>
                 </div>

@@ -2613,6 +2613,7 @@ const EN = {
   'مثال: مستشفى...': 'e.g. Hospital...',
   'مثبّت': 'Installed',
   'مجاني': 'Free',
+  'السعر يحدد عند الطلب': 'Price is set when you order',
   'مجدول': 'Scheduled',
   'محادثة دعم نفسي مع الذكاء الاصطناعي': 'A mental-health support chat with AI',
   'محادثتك خاصة ولا تُحفظ على الخادم. هذا الدعم أولي ولا يغني عن تشخيص وعلاج طبيب نفسي حقيقي.': 'Your conversation is private and is not saved on the server. This support is initial only and is no substitute for diagnosis and treatment by a real psychiatrist.',
