@@ -182,7 +182,7 @@ export default function MentalHealthChatPage() {
                     {message.crisis && <CrisisCard />}
                     {!message.crisis && message.referral && <ReferralCard />}
                     <div className="mt-1 text-[11px] opacity-60">
-                      {new Date(message.timestamp).toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG')}
+                      {new Date(message.timestamp).toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}
                     </div>
                   </div>
                 </div>

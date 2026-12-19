@@ -537,7 +537,7 @@ export default function LabRequestsPage() {
                       {t(CATEGORY_LABELS[req.test_category] || req.test_category)}
                       {req.lab_center_name && <> · {req.lab_center_name}</>}
                       {req.home_collection && <> · <span className="text-brand">{t('تحصيل منزلي')}</span></>}
-                      {' · '}{new Date(req.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
+                      {' · '}{new Date(req.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}
                     </p>
                   </div>
                 </div>
@@ -573,7 +573,7 @@ export default function LabRequestsPage() {
           {selected.ordering_doctor && <div><span className="text-gray-500">{t('الطبيب:')}{' '}</span><span className="font-medium">{selected.ordering_doctor}</span></div>}
           {selected.lab_center_name && <div><span className="text-gray-500">{t('المركز:')}{' '}</span><span className="font-medium">{selected.lab_center_name}</span></div>}
           {selected.lab_name && <div><span className="text-gray-500">{t('المختبر:')}{' '}</span><span className="font-medium">{selected.lab_name}</span></div>}
-          {selected.scheduled_datetime && <div><span className="text-gray-500">{t('الموعد:')}{' '}</span><span className="font-medium">{new Date(selected.scheduled_datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}</span></div>}
+          {selected.scheduled_datetime && <div><span className="text-gray-500">{t('الموعد:')}{' '}</span><span className="font-medium">{new Date(selected.scheduled_datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}</span></div>}
           {selected.clinical_notes && <div className="col-span-2"><span className="text-gray-500">{t('ملاحظات:')}{' '}</span><span>{selected.clinical_notes}</span></div>}
           {selected.rejection_reason && <div className="col-span-2 text-red-600"><span className="font-medium">{t('سبب الرفض:')}{' '}</span>{selected.rejection_reason}</div>}
         </div>
@@ -610,7 +610,7 @@ export default function LabRequestsPage() {
           <div className="bg-success-surface border border-line rounded-xl p-3 mb-3">
             <h4 className="text-xs font-semibold text-success mb-1.5">{t('ردّ المعمل')}</h4>
             <p className="text-xs text-success">{selected.approval_notes}</p>
-            {selected.approved_at && <p className="text-xs text-success mt-1">{t('اعتُمد في {date}', { date: new Date(selected.approved_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
+            {selected.approved_at && <p className="text-xs text-success mt-1">{t('اعتُمد في {date}', { date: new Date(selected.approved_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>}
           </div>
         )}
 
@@ -685,7 +685,7 @@ export default function LabRequestsPage() {
               className="flex items-center gap-1 bg-surface-2 text-brand border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
               <Bell size={13}/>{t('إشعار وحفظ في السجل الطبي')}</button>
           )}
-          {selected.notified_at && <span className="text-xs text-gray-400">{t('أُشعر في {date}', { date: new Date(selected.notified_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</span>}
+          {selected.notified_at && <span className="text-xs text-gray-400">{t('أُشعر في {date}', { date: new Date(selected.notified_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</span>}
         </div>
           </div>
         )}

@@ -373,7 +373,7 @@ function fmtDateTime(iso, lang = 'ar') {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  const locale = lang === 'en' ? 'en-GB' : 'ar-EG'
+  const locale = lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn'
   return `${d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })} • ${d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`
 }
 
@@ -381,7 +381,7 @@ function fmtDate(iso, lang = 'ar') {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })
+  return d.toLocaleDateString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
 // بطاقة نظرة عامة: سطر رئيسي + سطر توضيحي، تفتح نافذة عائمة أو صفحة

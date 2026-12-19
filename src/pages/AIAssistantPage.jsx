@@ -1050,7 +1050,7 @@ export default function AIAssistantPage() {
                             </Link>
                           ))}
                           <div className="text-xs opacity-70 mt-1">
-                            {new Date(message.timestamp).toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
+                            {new Date(message.timestamp).toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}
                             {message.queueStatus === 'queued' && <span className="ms-2 font-semibold">{t('في الانتظار')}</span>}
                           </div>
                         </div>

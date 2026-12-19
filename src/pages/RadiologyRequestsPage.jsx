@@ -542,7 +542,7 @@ export default function RadiologyRequestsPage() {
                     <p className="text-xs text-gray-500">
                       {req.body_part}
                       {req.radiology_center_name && <> · {req.radiology_center_name}</>}
-                      {' · '}{new Date(req.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
+                      {' · '}{new Date(req.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}
                     </p>
                   </div>
                 </div>
@@ -580,7 +580,7 @@ export default function RadiologyRequestsPage() {
           {selected.radiologist_name && <div><span className="text-gray-500">{t('الطبيب الشعاعي:')}{' '}</span><span className="font-medium">{selected.radiologist_name}</span></div>}
           {selected.scheduled_datetime && (
             <div><span className="text-gray-500">{t('موعد الفحص:')}{' '}</span>
-              <span className="font-medium">{new Date(selected.scheduled_datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}</span>
+              <span className="font-medium">{new Date(selected.scheduled_datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}</span>
             </div>
           )}
           {selected.clinical_reason && <div className="col-span-2"><span className="text-gray-500">{t('السبب:')}{' '}</span><span>{selected.clinical_reason}</span></div>}
@@ -607,7 +607,7 @@ export default function RadiologyRequestsPage() {
           <div className="bg-success-surface border border-line rounded-xl p-3 mb-3">
             <h4 className="text-xs font-semibold text-success mb-1.5">{t('ردّ المركز')}</h4>
             <p className="text-xs text-success">{selected.approval_notes}</p>
-            {selected.approved_at && <p className="text-xs text-success mt-1">{t('اعتُمد في {date}', { date: new Date(selected.approved_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
+            {selected.approved_at && <p className="text-xs text-success mt-1">{t('اعتُمد في {date}', { date: new Date(selected.approved_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>}
           </div>
         )}
 
@@ -682,7 +682,7 @@ export default function RadiologyRequestsPage() {
           )}
           {selected.shared_at && (
             <span className="text-xs text-gray-400">
-              {t('شورك في {date}', { date: new Date(selected.shared_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}
+              {t('شورك في {date}', { date: new Date(selected.shared_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}
             </span>
           )}
         </div>

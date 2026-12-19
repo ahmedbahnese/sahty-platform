@@ -38,7 +38,7 @@ function StatusBadge({ status }) {
 
 function AppointmentCard({ appt, onAction, userType }) {
   const { t, lang } = useLanguage()
-  const locale = lang === 'en' ? 'en-GB' : 'ar-EG'
+  const locale = lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn'
   const [expanded, setExpanded] = useState(false)
   const dateObj = new Date(appt.appointment_date)
   const isUpcoming = dateObj > new Date() && ['scheduled', 'confirmed'].includes(appt.status)
@@ -398,7 +398,7 @@ function CancelModal({ appt, onClose, onCancelled, token }) {
 
 export default function AppointmentsPage() {
   const { t, lang } = useLanguage()
-  const locale = lang === 'en' ? 'en-GB' : 'ar-EG'
+  const locale = lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn'
   const { token, isPatient, isDoctor } = useAuth()
   const [appointments, setAppointments]   = useState([])
   const [stats, setStats]                 = useState({})

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import AgeDobField from '../components/AgeDobField'
 import { ArrowRight, Check, Globe, LockKeyhole, Moon, Phone, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, LogOut, Stethoscope, Clock3 } from 'lucide-react'
 
 const authHeaders = () => ({
@@ -265,7 +266,7 @@ export default function AccountSettingsPage() {
               <div className="grid gap-3 md:grid-cols-2">
                 <label className={labelClass}>{t('الاسم الأول')}<input value={personal.first_name} onChange={e => setPersonal(p => ({ ...p, first_name: e.target.value }))} className={inputClass} required /></label>
                 <label className={labelClass}>{t('اسم العائلة')}<input value={personal.last_name} onChange={e => setPersonal(p => ({ ...p, last_name: e.target.value }))} className={inputClass} required /></label>
-                <label className={labelClass}>{t('تاريخ الميلاد / السن')}<input type="date" value={personal.date_of_birth || ''} onChange={e => setPersonal(p => ({ ...p, date_of_birth: e.target.value }))} className={inputClass} /></label>
+                <div className={labelClass}>{t('السن / تاريخ الميلاد')}<AgeDobField id="date_of_birth" value={personal.date_of_birth || ''} onChange={v => setPersonal(p => ({ ...p, date_of_birth: v }))} /></div>
                 <label className={labelClass}>{t('البريد الإلكتروني')}<input type="email" value={personal.email} onChange={e => setPersonal(p => ({ ...p, email: e.target.value }))} className={inputClass} required /></label>
                 <div className="flex items-center gap-4 md:col-span-2">
                   {myPhoto ? <img src={myPhoto} alt={t('الصورة الشخصية')} className="h-20 w-20 shrink-0 rounded-full border border-line object-cover" /> : <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-surface-2 text-2xl font-bold text-brand">{(personal.first_name || 'U').charAt(0).toUpperCase()}</div>}

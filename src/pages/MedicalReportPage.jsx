@@ -148,7 +148,7 @@ export default function MedicalReportPage() {
       t, lang,
       title: t('التقرير الطبي الشامل'),
       subtitle: t('منصة صحتك في أمان'),
-      issuedLabel: t('تاريخ الإنشاء: {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-GB' : 'ar-EG') }),
+      issuedLabel: t('تاريخ الإنشاء: {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }),
       patientRows: [
         [t('الاسم الكامل'), patient?.name],
         [t('العمر'), patient?.age ? t('{age} سنة', { age: patient.age }) : '—'],
@@ -201,7 +201,7 @@ export default function MedicalReportPage() {
                 </div>
               </div>
               <p className="text-xs text-gray-400 mt-2">
-                {t('تاريخ الإنشاء: {date}', { date: new Date(report.generated_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') })}
+                {t('تاريخ الإنشاء: {date}', { date: new Date(report.generated_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}
               </p>
             </div>
             {/* QR Code */}
@@ -424,7 +424,7 @@ export default function MedicalReportPage() {
           {/* تذييل التقرير */}
           <div className="mt-8 pt-4 border-t border-gray-100 text-center text-xs text-gray-400">
             <p>{t('هذا التقرير صادر من منصة')} <strong>{t('صحتك في أمان')}</strong> {t('— للأغراض المرجعية فقط')}</p>
-            <p className="mt-1">{t('تاريخ الطباعة: {date}', { date: new Date().toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') })}</p>
+            <p className="mt-1">{t('تاريخ الطباعة: {date}', { date: new Date().toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>
           </div>
         </div>
       </div>

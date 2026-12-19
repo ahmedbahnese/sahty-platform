@@ -506,7 +506,7 @@ function ApprovalsSection({ headers, onMessage }) {
                     )}
                     {provider.reviewed_at && (
                       <p className="mt-1 text-xs text-gray-400">
-                        {t('تمت المراجعة: {date}', { date: new Date(provider.reviewed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') })}
+                        {t('تمت المراجعة: {date}', { date: new Date(provider.reviewed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}
                       </p>
                     )}
                   </div>
@@ -584,7 +584,7 @@ function ApprovalsSection({ headers, onMessage }) {
                 <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المدينة')}</dt><dd className="font-semibold text-gray-900">{detailProvider.city || '—'}</dd></div>
                 <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('البريد الإلكتروني')}</dt><dd className="font-semibold text-gray-900 break-all">{detailProvider.user?.email || '—'}</dd></div>
                 {detailProvider.phone && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الهاتف')}</dt><dd className="font-semibold text-gray-900" dir="ltr">{detailProvider.phone}</dd></div>}
-                {detailProvider.reviewed_at && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('تمت المراجعة')}</dt><dd className="font-semibold text-gray-900">{new Date(detailProvider.reviewed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG')}</dd></div>}
+                {detailProvider.reviewed_at && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('تمت المراجعة')}</dt><dd className="font-semibold text-gray-900">{new Date(detailProvider.reviewed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}</dd></div>}
               </dl>
               {detailProvider.review_note && (
                 <p className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
@@ -724,7 +724,7 @@ function UsersSection({ headers, onMessage }) {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-xs text-gray-500">
-                      {u.last_login ? new Date(u.last_login).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : '—'}
+                      {u.last_login ? new Date(u.last_login).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '—'}
                     </td>
                     <td className="px-5 py-3">
                       <Button
@@ -807,7 +807,7 @@ function AuditSection({ headers }) {
                 <p className="mt-0.5 text-xs text-gray-500">{log.user_email} · {log.action}</p>
               </div>
               <time className="text-xs text-gray-400 shrink-0">
-                {log.created_at ? new Date(log.created_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : '—'}
+                {log.created_at ? new Date(log.created_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '—'}
               </time>
             </div>
           ))}
@@ -821,7 +821,7 @@ function AuditSection({ headers }) {
               <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الإجراء')}</dt><dd className="font-semibold text-gray-900">{detailLog.action}</dd></div>
               <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المستخدم')}</dt><dd className="font-semibold text-gray-900 break-all">{detailLog.user_email || '—'}</dd></div>
               {detailLog.resource && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المورد')}</dt><dd className="font-semibold text-gray-900">{detailLog.resource}{detailLog.resource_id ? ` #${detailLog.resource_id}` : ''}</dd></div>}
-              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الوقت')}</dt><dd className="font-semibold text-gray-900">{detailLog.created_at ? new Date(detailLog.created_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : '—'}</dd></div>
+              <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الوقت')}</dt><dd className="font-semibold text-gray-900">{detailLog.created_at ? new Date(detailLog.created_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '—'}</dd></div>
               {detailLog.ip_address && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('عنوان IP')}</dt><dd className="font-semibold text-gray-900" dir="ltr">{detailLog.ip_address}</dd></div>}
               {typeof detailLog.success === 'boolean' && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('النتيجة')}</dt><dd className={`font-semibold ${detailLog.success ? 'text-emerald-600' : 'text-red-600'}`}>{t(detailLog.success ? 'ناجح' : 'فاشل')}</dd></div>}
               {detailLog.error_message && <div className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{t(detailLog.error_message)}</div>}

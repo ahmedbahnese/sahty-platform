@@ -154,7 +154,7 @@ export default function EmergencyPage() {
         latitude:      loc?.lat,
         longitude:     loc?.lng,
         accuracy_m:    loc?.accuracy,
-        located_at:    loc?.at ? new Date(loc.at).toLocaleString(lang === 'en' ? 'en-GB' : 'ar-EG') : '',
+        located_at:    loc?.at ? new Date(loc.at).toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '',
         location_quality: quality,
         location_text: loc ? `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}` : '',
         emergency_type:'SOS',
@@ -1047,7 +1047,7 @@ export default function EmergencyPage() {
                             </div>
                             <p className="text-sm font-semibold text-gray-800 mt-1">{t(a.emergency_type)}</p>
                             {a.location_text && <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5"><MapPin size={10}/>{a.location_text}</p>}
-                            <p className="text-xs text-gray-400 mt-1">{new Date(a.created_at).toLocaleString(lang === 'en' ? 'en-GB' : 'ar-SA')}</p>
+                            <p className="text-xs text-gray-400 mt-1">{new Date(a.created_at).toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}</p>
                           </div>
                           <div className="flex flex-col gap-1.5">
                             {a.status === 'active' && (

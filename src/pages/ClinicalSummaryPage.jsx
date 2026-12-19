@@ -35,14 +35,14 @@ function calcAge(dob) {
 function fmtDate(iso) {
   if (!iso) return '—'
   try {
-    return new Date(iso).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { year: 'numeric', month: 'long', day: 'numeric', calendar: 'gregory' })
+    return new Date(iso).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn', { year: 'numeric', month: 'long', day: 'numeric', calendar: 'gregory' })
   } catch { return iso }
 }
 
 function fmtDateTime(iso) {
   if (!iso) return '—'
   try {
-    return new Date(iso).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', calendar: 'gregory' })
+    return new Date(iso).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', calendar: 'gregory' })
   } catch { return iso }
 }
 

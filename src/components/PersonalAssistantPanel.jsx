@@ -64,7 +64,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
   const confirmBooking = async () => {
     const doctor = doctors.find(d => String(d.id) === String(doctorId))
     if (!doctor || !slot) return
-    if (!window.confirm(t('تأكيد حجز موعد مع د. {name} في {date}؟', { name: `${doctor.first_name} ${doctor.last_name}`, date: new Date(slot).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') }))) return
+    if (!window.confirm(t('تأكيد حجز موعد مع د. {name} في {date}؟', { name: `${doctor.first_name} ${doctor.last_name}`, date: new Date(slot).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }))) return
     setBusy(true)
     try {
       const res = await fetch('/api/appointments', {
@@ -107,7 +107,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
         <div className="mt-3 grid gap-3 text-sm text-gray-700 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl bg-blue-50 p-3">
             <p className="font-bold text-blue-900">{t('موعدك القادم')}</p>
-            <p className="mt-1">{next ? `${next.doctor_name} — ${new Date(next.appointment_date).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG')}` : t('لا مواعيد قادمة')}</p>
+            <p className="mt-1">{next ? `${next.doctor_name} — ${new Date(next.appointment_date).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}` : t('لا مواعيد قادمة')}</p>
           </div>
           <div className="rounded-xl bg-emerald-50 p-3">
             <p className="font-bold text-emerald-900">{t('أدويتك الحالية')}</p>
@@ -174,7 +174,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
                     {slots.map(s => (
                       <button key={s.datetime} type="button" onClick={() => setSlot(s.datetime)}
                         className={`rounded-lg border px-3 py-2 text-xs font-bold ${slot === s.datetime ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-blue-300'}`}>
-                        {new Date(s.datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        {new Date(s.datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </button>
                     ))}
                   </div>

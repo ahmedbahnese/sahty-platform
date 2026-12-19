@@ -22,7 +22,7 @@ const authHeaders = () => {
 }
 
 const nowTime = () => new Date().toLocaleTimeString(
-  document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA',
+  document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn',
   { hour: '2-digit', minute: '2-digit' }
 )
 
@@ -61,7 +61,7 @@ export default function FloatingAIChat() {
       type: 'bot',
       content: t('مرحباً! أنا مساعدك الطبي الذكي 🩺\nكيف يمكنني مساعدتك اليوم؟\n\nيمكنني أيضاً تحليل التقارير الطبية والتحاليل.'),
       contextExclude: true,
-      time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
+      time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn', { hour: '2-digit', minute: '2-digit' })
     }
   ])
   const [input, setInput] = useState('')

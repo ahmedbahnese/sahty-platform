@@ -168,7 +168,7 @@ export default function DoctorProfilePage() {
   const availableDates = Object.keys(slotsByDate)
   const visibleSlots = slotsByDate[selectedDate] || []
 
-  const locale = lang === 'en' ? 'en-GB' : 'ar-EG'
+  const locale = lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn'
   const formatDate = (iso) => {
     const d = new Date(iso)
     return d.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })

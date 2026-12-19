@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
+import AgeDobField from '../components/AgeDobField'
 import { formatDistance } from '../lib/location'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -400,7 +401,7 @@ export default function BloodBankPage() {
                               <div className="flex items-center gap-1"><Droplets className="h-3.5 w-3.5"/><span>{t('{count} وحدة', { count: req.units_needed })}</span></div>
                               <div className="flex items-center gap-1"><Building2 className="h-3.5 w-3.5"/><span>{req.hospital_name} · {req.city}</span></div>
                               <div className="flex items-center gap-1"><Phone className="h-3.5 w-3.5"/><span dir="ltr">{req.contact_phone}</span></div>
-                              <div className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5"/><span>{req.needed_by_date ? new Date(req.needed_by_date).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : '—'}</span></div>
+                              <div className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5"/><span>{req.needed_by_date ? new Date(req.needed_by_date).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '—'}</span></div>
                             </div>
                             {req.description && <p className="text-sm text-gray-700 mt-2">{req.description}</p>}
                           </div>
@@ -466,8 +467,9 @@ export default function BloodBankPage() {
                       <Input required type="number" min="50" value={donationForm.weight} onChange={e=>setDonationForm(f=>({...f,weight:e.target.value}))} placeholder="60" />
                     </div>
                     <div>
-                      <Label>{t('العمر *')}</Label>
-                      <Input required type="number" min="18" max="65" value={donationForm.age} onChange={e=>setDonationForm(f=>({...f,age:e.target.value}))} placeholder="30" />
+                      <Label>{t('العمر / تاريخ الميلاد *')}</Label>
+                      <AgeDobField id="donor_age" mode="age" required minAge={18} maxAge={65}
+                        value={donationForm.age} onChange={v=>setDonationForm(f=>({...f,age:v}))} />
                     </div>
                     <div className="col-span-2">
                       <Label>{t('المنطقة / الحي (اختياري)')}</Label>

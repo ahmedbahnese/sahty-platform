@@ -30,7 +30,7 @@ function freshLocation() {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: pos.coords.accuracy,
-          at: new Date(pos.timestamp).toLocaleString(uiLang === 'en' ? 'en-GB' : 'ar-EG'),
+          at: new Date(pos.timestamp).toLocaleString(uiLang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn'),
         }
         if (!best || reading.accuracy < best.accuracy) best = reading
         if (best.accuracy <= 20) finish()

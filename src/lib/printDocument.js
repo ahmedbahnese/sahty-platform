@@ -185,7 +185,7 @@ export function buildMedicalPrintHtml({
   ${sections.map(sectionHtml).join('')}
   <footer class="pd-footer">
     <p>${escapeHtml(footerNote || t('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية'))}</p>
-    <p>${escapeHtml(t('تاريخ الطباعة: {date}', { date: new Date().toLocaleString(lang === 'en' ? 'en-GB' : 'ar-EG') }))}</p>
+    <p>${escapeHtml(t('تاريخ الطباعة: {date}', { date: new Date().toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }))}</p>
   </footer>
 </div>`
 }
@@ -230,7 +230,7 @@ export function buildEmergencyCardPrintHtml({ t, lang = 'ar', card = {}, qrBase6
       </div>
     </div>
   </div>
-  <p class="ec-note">${escapeHtml(t('قصّ البطاقة على الخط المتقطع واحتفظ بها في محفظتك'))} — ${escapeHtml(t('تاريخ الطباعة: {date}', { date: new Date().toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar-EG') }))}</p>
+  <p class="ec-note">${escapeHtml(t('قصّ البطاقة على الخط المتقطع واحتفظ بها في محفظتك'))} — ${escapeHtml(t('تاريخ الطباعة: {date}', { date: new Date().toLocaleDateString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }))}</p>
 </div>`
 }
 

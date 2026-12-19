@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
+import AgeDobField from '../components/AgeDobField'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -309,9 +310,9 @@ export default function FamilyHealthPage() {
                     </select>
                   </div>
                   <div>
-                    <Label>{t('تاريخ الميلاد')}</Label>
-                    <Input type="date" value={memberForm.date_of_birth}
-                      onChange={e => setMemberForm(p => ({ ...p, date_of_birth: e.target.value }))} />
+                    <Label>{t('السن / تاريخ الميلاد')}</Label>
+                    <AgeDobField id="member_date_of_birth" value={memberForm.date_of_birth}
+                      onChange={v => setMemberForm(p => ({ ...p, date_of_birth: v }))} />
                   </div>
                   <div>
                     <Label>{t('الجنس')}</Label>

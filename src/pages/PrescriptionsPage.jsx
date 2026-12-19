@@ -60,7 +60,7 @@ function PrescriptionCard({ rx, onAction, userType }) {
               <div className="flex flex-wrap items-center gap-3 mt-1.5 text-sm text-gray-600">
                 <span className="flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5" />
-                  {new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })}
+                  {new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' })}
                 </span>
                 <span className="flex items-center gap-1">
                   <Pill className="w-3.5 h-3.5" />
@@ -68,7 +68,7 @@ function PrescriptionCard({ rx, onAction, userType }) {
                 </span>
                 {rx.valid_until && (
                   <span className="text-xs bg-gray-100 px-2 py-0.5 rounded-md">
-                    {t('صالحة حتى: {date}', { date: new Date(rx.valid_until).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') })}
+                    {t('صالحة حتى: {date}', { date: new Date(rx.valid_until).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}
                   </span>
                 )}
               </div>
@@ -95,7 +95,7 @@ function PrescriptionCard({ rx, onAction, userType }) {
             )}
             {rx.dispensed_at && (
               <p className="text-sm text-gray-600 mb-3">
-                <span className="font-medium">{t('تاريخ الصرف:')}</span> {new Date(rx.dispensed_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG')}
+                <span className="font-medium">{t('تاريخ الصرف:')}</span> {new Date(rx.dispensed_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}
                 {rx.dispensed_by && ` — ${rx.dispensed_by}`}
               </p>
             )}

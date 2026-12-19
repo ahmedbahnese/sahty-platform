@@ -232,7 +232,7 @@ export default function MedicationTrackingPage() {
                       <p className="font-medium text-gray-800">
                         {t('وصفة #{id} — {count} دواء', { id: rx.id, count: rx.items?.length || 0 })}
                       </p>
-                      <p className="text-gray-400 text-xs">{rx.created_at ? new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') : ''}</p>
+                      <p className="text-gray-400 text-xs">{rx.created_at ? new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : ''}</p>
                     </div>
                     <button
                       disabled={importBusy}

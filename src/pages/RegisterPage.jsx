@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useNotifications } from '../contexts/NotificationContext'
 import FacilityLocationField from '../components/FacilityLocationField'
+import AgeDobField from '../components/AgeDobField'
 import { isInEgypt } from '../lib/location'
 
 const ROLES = [
@@ -155,9 +156,11 @@ function PatientBasicFields({ data, onChange }) {
       </div>
       <div className="grid gap-4 rounded-xl bg-surface-2 p-4 md:grid-cols-3">
         <div>
-          <Label htmlFor="date_of_birth">{t('تاريخ الميلاد')}</Label>
-          <Input id="date_of_birth" name="date_of_birth" type="date" className="mt-1"
-            value={data.date_of_birth} onChange={onChange} />
+          <Label htmlFor="date_of_birth">{t('السن / تاريخ الميلاد')}</Label>
+          <div className="mt-1">
+            <AgeDobField id="date_of_birth" value={data.date_of_birth}
+              onChange={(v) => onChange({ target: { name: 'date_of_birth', value: v } })} />
+          </div>
         </div>
         <div>
           <Label htmlFor="gender">{t('النوع')}</Label>

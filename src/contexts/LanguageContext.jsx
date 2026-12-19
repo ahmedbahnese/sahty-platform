@@ -3389,6 +3389,17 @@ const EN = {
   "حُفظ هاتفك، لكن تعذر إرسال طلب الاعتماد الآن": "Your phone was saved, but the approval request could not be sent now",
   "تعذر حفظ رقم الهاتف، حاول مرة أخرى": "Could not save your phone number, please try again",
   "تعذر إكمال الحساب الآن، حاول مرة أخرى": "Could not complete your account now, please try again",
+  "السن / تاريخ الميلاد": "Age / Date of Birth",
+  "العمر / تاريخ الميلاد *": "Age / Date of Birth *",
+  "تاريخ الميلاد (ميلادي)": "Date of Birth (Gregorian)",
+  "مثال: 30": "e.g. 30",
+  "سنة الميلاد تقريبًا {year} — اختر التاريخ من التقويم لو تعرفه بالضبط": "Birth year approximately {year} — pick the exact date from the calendar if you know it",
+  "اكتب تاريخ ميلاد صحيحًا": "Enter a valid date of birth",
+  "تاريخ الميلاد قبل سنة 1900 غير مقبول": "A date of birth before 1900 is not accepted",
+  "تاريخ الميلاد لا يمكن أن يكون في المستقبل": "Date of birth cannot be in the future",
+  "السن غير معقول، راجع تاريخ الميلاد": "That age looks wrong — check the date of birth",
+  "اكتب سنًا صحيحًا بين 0 و120": "Enter a valid age between 0 and 120",
+  "اكتب سنًا صحيحًا بين {min} و{max}": "Enter a valid age between {min} and {max}",
 }
 
 export function LanguageProvider({ children }) {

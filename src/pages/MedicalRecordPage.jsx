@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { printMedicalDocument } from '../lib/printDocument'
+import AgeDobField from '../components/AgeDobField'
 import { useNavigate } from 'react-router-dom'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -256,8 +257,9 @@ function PatientVitalsCard({ api }) {
               <Input type="number" placeholder="70" value={form.weight || ''} onChange={e => setForm({ ...form, weight: e.target.value })} />
             </div>
             <div>
-              <label className="text-xs font-medium text-gray-600 block mb-1">{t('تاريخ الميلاد (السن)')}</label>
-              <Input type="date" value={form.date_of_birth || ''} onChange={e => setForm({ ...form, date_of_birth: e.target.value })} />
+              <label className="text-xs font-medium text-ink-muted block mb-1">{t('السن / تاريخ الميلاد')}</label>
+              <AgeDobField id="record_date_of_birth" value={form.date_of_birth || ''}
+                onChange={v => setForm({ ...form, date_of_birth: v })} />
             </div>
             <div>
               <label className="text-xs font-medium text-gray-600 block mb-1">{t('رقم التليفون')}</label>
@@ -1373,7 +1375,7 @@ function MedicalReportModal({ api, open, onClose }) {
                 </ul>
               </div>
             )}
-            <p className="text-xs text-gray-400 text-center">{t('تم إنشاء هذا التقرير في {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG') })}</p>
+            <p className="text-xs text-gray-400 text-center">{t('تم إنشاء هذا التقرير في {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>
           </div>
         ) : null}
         <DialogFooter>
@@ -1382,7 +1384,7 @@ function MedicalReportModal({ api, open, onClose }) {
             <Button onClick={() => printMedicalDocument({
               t, lang,
               title: t('التقرير الطبي الشامل'),
-              issuedLabel: t('تم إنشاء هذا التقرير في {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG') }),
+              issuedLabel: t('تم إنشاء هذا التقرير في {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }),
               patientRows: [
                 [t('الاسم'), report.patient?.name],
                 [t('العمر'), report.patient?.age ? t('{count} سنة', { count: report.patient.age }) : '—'],

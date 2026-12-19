@@ -22,7 +22,7 @@ const tabs = [
 ]
 
 
-const formatDate = value => value ? new Date(value).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : translateText('غير مسجل')
+const formatDate = value => value ? new Date(value).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : translateText('غير مسجل')
 const display = value => value === null || value === undefined || value === '' ? translateText('غير مسجل') : value
 
 function Metric({ label, value, icon: Icon, tone = 'blue' }) {
