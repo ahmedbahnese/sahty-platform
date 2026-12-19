@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
@@ -19,6 +19,10 @@ export default function PersonalAssistantPanel({ onAsk }) {
   const [slot, setSlot] = useState('')
   const [med, setMed] = useState({ name: '', dosage: '', frequency: 'مرة يوميًا', time: '08:00' })
   const [busy, setBusy] = useState(false)
+  const actionRef = useRef(null)
+  // أي زر ينزل لمفعول ضغطته: نموذج الحجز/التذكير يظهر وينزل إليه.
+  const scrollToAction = () => requestAnimationFrame(() =>
+    actionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
 
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
@@ -47,7 +51,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
   }
 
   const openBooking = async () => {
-    setAction('book'); setMessage('')
+    setAction('book'); setMessage(''); scrollToAction()
     const res = await fetch('/api/doctors?per_page=50')
     const data = res.ok ? await res.json() : { doctors: [] }
     setDoctors((data.doctors || []).filter(d => d.availability_days?.length > 0))
@@ -133,7 +137,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
           className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700">
           <CalendarPlus className="h-4 w-4" /> {t('احجز موعدًا')}
         </button>
-        <button type="button" onClick={() => { setAction('med'); setMessage('') }}
+        <button type="button" onClick={() => { setAction('med'); setMessage(''); scrollToAction() }}
           className="flex items-center gap-2 rounded-xl border border-blue-200 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50">
           <Bell className="h-4 w-4" /> {t('تذكير دواء')}
         </button>
@@ -153,7 +157,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
       {message && <p className="mt-3 text-sm font-bold text-emerald-700">{t(message)}</p>}
 
       {action === 'book' && (
-        <div className="mt-4 space-y-3 rounded-xl bg-gray-50 p-4">
+        <div ref={actionRef} className="mt-4 scroll-mt-24 space-y-3 rounded-xl bg-gray-50 p-4">
           <p className="text-sm font-bold text-gray-800">{t('حجز موعد — لن يتم أي حجز إلا بعد تأكيدك الصريح')}</p>
           {doctors.length === 0 ? (
             <p className="text-sm text-gray-600">
@@ -190,7 +194,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
       )}
 
       {action === 'med' && (
-        <div className="mt-4 space-y-3 rounded-xl bg-gray-50 p-4">
+        <div ref={actionRef} className="mt-4 scroll-mt-24 space-y-3 rounded-xl bg-gray-50 p-4">
           <p className="flex items-center gap-2 text-sm font-bold text-gray-800">
             <Pill className="h-4 w-4" /> {t('تذكير دواء — لن يُضاف شيء إلا بعد تأكيدك الصريح')}
           </p>

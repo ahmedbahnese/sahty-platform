@@ -218,6 +218,11 @@ def parse_drug_label(label, query_name):
         ('adverse_reactions', ('adverse_reactions',)),
         ('pregnancy', ('pregnancy',)),
         ('indications', ('indications_and_usage',)),
+        # توزيع/حفظ ونصائح للمريض من النشرة نفسها — بلا قسم جرعات.
+        ('distribution', ('how_supplied', 'storage_and_handling')),
+        ('patient_tips', ('information_for_patients', 'patient_information',
+                          'do_not_use', 'ask_doctor', 'ask_doctor_or_pharmacist',
+                          'stop_use')),
     ):
         section = _section_text(label, *fields)
         if section:
@@ -228,6 +233,10 @@ def parse_drug_label(label, query_name):
         'brand_name': _first(openfda.get('brand_name')),
         'generic_name': _first(openfda.get('generic_name')),
         'manufacturer': _first(openfda.get('manufacturer_name')),
+        'dosage_forms': openfda.get('dosage_form') or [],
+        'routes': openfda.get('route') or [],
+        'pharm_classes': openfda.get('pharm_class_epc') or [],
+        'alternatives': [],
         'sections': sections,
         'source': {'name': DRUG_SOURCE_NAME, 'url': source_url},
         'disclaimer': (
@@ -274,6 +283,27 @@ def lookup_drug_info(name, fetcher=None):
         }
     else:
         result = parse_drug_label(label, name)
+        # بدائل بنفس المادة الفعالة: أسماء تجارية أخرى من نشرات openFDA
+        # لنفس الاسم العلمي — تُعرض كمعلومة لا كقرار استبدال طبي.
+        generic = result.get('generic_name')
+        if generic and ' and ' not in generic.lower():
+            try:
+                esc = generic.replace('\\', '\\\\').replace('"', '\\"')
+                others = fetch(f'openfda.generic_name:"{esc}"') or []
+                if isinstance(others, dict):
+                    others = [others]
+                brands = []
+                for other in others:
+                    of = other.get('openfda') or {}
+                    if (_first(of.get('generic_name')) or '').lower() != generic.lower():
+                        continue
+                    brand = _first(of.get('brand_name'))
+                    if brand and brand.lower() != (result.get('brand_name') or '').lower() \
+                            and brand not in brands:
+                        brands.append(brand)
+                result['alternatives'] = brands[:8]
+            except (DrugInfoError, AttributeError, TypeError):
+                result['alternatives'] = []
     if fetcher is None:
         if len(_cache) >= _CACHE_MAX:
             _cache.clear()

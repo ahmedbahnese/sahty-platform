@@ -519,6 +519,12 @@ def register():
                     credentials={'id_document': data.get('national_id_doc')},
                 ))
         db.session.commit()
+        # رقم الحساب الجديد مسجل لفرد عائلة؟ طلب ربط بموافقة صاحبه.
+        try:
+            from src.services.family_link import request_links_for_new_account
+            request_links_for_new_account(new_user, patient)
+        except Exception:
+            pass
         try:
             audit_log = AuditLog(
                 user_id=new_user.id,
@@ -956,6 +962,13 @@ def get_profile(current_user):
                     if field in ('first_name', 'last_name') and hasattr(current_user, field):
                         setattr(current_user, field, value)
             db.session.commit()
+            if 'phone' in data:
+                try:
+                    from src.services.family_link import (
+                        request_links_for_new_account)
+                    request_links_for_new_account(current_user, patient)
+                except Exception:
+                    pass
             profile = patient.to_dict()
             profile['profile_image_url'] = _get_profile_image(patient.id)
             return jsonify({'message': 'تم تحديث بيانات الملف', 'profile': profile}), 200

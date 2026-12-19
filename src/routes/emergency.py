@@ -340,6 +340,15 @@ def trigger_sos(current_user):
         phone = _contact_view(fc)['phone']
         if phone and _normalize_phone(phone) not in [_normalize_phone(p) for p in phones]:
             phones.append(phone)
+    # أفراد عائلة مرتبطون بحساباتهم برقم الهاتف (بموافقتهم) يُشعَرون أيضًا.
+    linked_members = (FamilyMember.query
+                      .join(FamilyGroup, FamilyMember.group_id == FamilyGroup.id)
+                      .filter(FamilyGroup.owner_user_id == current_user.id,
+                              FamilyMember.is_active.is_(True),
+                              FamilyMember.linked_user_id.isnot(None)).all())
+    for member in linked_members:
+        if member.phone and _normalize_phone(member.phone) not in [_normalize_phone(p) for p in phones]:
+            phones.append(member.phone)
 
     # الموقع: رابط خرائط + دقة القراءة ووقتها كما أرسلها الجهاز، بلا ادعاء دقة.
     # location_quality: fresh قراءة لحظية، stale آخر قراءة متاحة،
@@ -703,19 +712,35 @@ def notify_family(current_user, alert_id):
     patient_name = f"{patient.first_name} {patient.last_name}" if patient else current_user.email
     notified = 0
 
+    seen = set()
+    targets = []
     for fc in contacts:
-        user_match = User.query.filter(User.email == fc.phone).first()  # fallback email match
-        if not user_match:
-            user_match = User.query.filter(getattr(User, 'phone', None) == fc.phone).first() \
-                         if hasattr(User, 'phone') else None
-        if user_match:
-            _make_notification(
-                user_match.id,
-                f'🆘 طوارئ: {patient_name}',
-                f'تنبيه طوارئ صادر.\nالنوع: {alert.emergency_type}\nالموقع: {loc_label}',
-                'emergency', alert.id,
-            )
-            notified += 1
+        user_match = _find_user_by_phone(_contact_view(fc)['phone'])
+        if user_match and user_match.id not in seen:
+            seen.add(user_match.id); targets.append(user_match)
+    linked_members = (FamilyMember.query
+                      .join(FamilyGroup, FamilyMember.group_id == FamilyGroup.id)
+                      .filter(FamilyGroup.owner_user_id == current_user.id,
+                              FamilyMember.is_active.is_(True),
+                              FamilyMember.linked_user_id.isnot(None)).all())
+    for member in linked_members:
+        if member.linked_user_id not in seen:
+            seen.add(member.linked_user_id)
+            linked_user = User.query.get(member.linked_user_id)
+            if linked_user:
+                targets.append(linked_user)
+    for user_match in targets:
+        if user_match.id == current_user.id:
+            continue
+        _make_notification(
+            user_match.id,
+            f'🆘 طوارئ: {patient_name}',
+            f'تنبيه طوارئ صادر.\nالنوع: {alert.emergency_type}\nالموقع: {loc_label}',
+            'emergency', alert.id,
+        )
+        _send_push(user_match.id, f'🆘 طوارئ: {patient_name}',
+                   'تنبيه طوارئ — افتح صحتي لعرض التفاصيل والموقع')
+        notified += 1
 
     alert.family_notified = True
     alert.notified_at     = datetime.utcnow()

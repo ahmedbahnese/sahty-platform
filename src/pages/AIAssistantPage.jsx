@@ -112,6 +112,7 @@ export default function AIAssistantPage() {
   const [isLoadingKnowledge, setIsLoadingKnowledge] = useState(false)
   const [isLoadingReport, setIsLoadingReport] = useState(false)
   const messagesEndRef = useRef(null)
+  const chatSectionRef = useRef(null)
   const messagesBoxRef = useRef(null)
   const nearBottomRef = useRef(true)
   const messagesRef = useRef([])
@@ -222,6 +223,23 @@ export default function AIAssistantPage() {
         timestamp: new Date().toISOString()
       })
     }
+  }
+
+  // ضغط زر من «مساعدك الطبي الشخصي» ينزل تلقائيًا للمحادثة:
+  // منطقة الرسائل لآخرها والصفحة لموضع المحادثة والإدخال ظاهر.
+  const scrollToChat = () => {
+    nearBottomRef.current = true
+    requestAnimationFrame(() => {
+      const box = messagesBoxRef.current
+      if (box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
+      chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    })
+  }
+  const askFromPanel = (prompt) => {
+    setActiveTab('chat')
+    handleSendMessage(prompt)
+    scrollToChat()
+    setTimeout(scrollToChat, 350)
   }
 
   const handleSendMessage = (preset) => {
@@ -878,7 +896,7 @@ export default function AIAssistantPage() {
           </p>
         </div>
 
-        <PersonalAssistantPanel onAsk={(prompt) => { setActiveTab('chat'); handleSendMessage(prompt) }} />
+        <PersonalAssistantPanel onAsk={askFromPanel} />
 
         {/* التبويبات */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-8">
@@ -945,7 +963,7 @@ export default function AIAssistantPage() {
           <div className="p-6">
             {/* تبويب المحادثة */}
             {activeTab === 'chat' && (
-              <div className="space-y-6">
+              <div ref={chatSectionRef} className="space-y-6 scroll-mb-28">
                 {/* منطقة الرسائل */}
                 <p className="bg-amber-50 text-amber-800 text-xs px-3 py-2 rounded-lg mb-2" role="note">{t('مساعد معلوماتي، مش بديل عن استشارة دكتور. في الطوارئ اتصل بـ 123.')}</p>
                 <div className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2">
@@ -1692,7 +1710,7 @@ export default function AIAssistantPage() {
             <Button
               variant="outline"
               className="w-full"
-              onClick={() => { setActiveTab('chat'); handleSendMessage(t('اديني نصائح صحية مخصصة لحالتي')) }}
+              onClick={() => askFromPanel(t('اديني نصائح صحية مخصصة لحالتي'))}
             >
               {t('احصل على نصائح')}
             </Button>

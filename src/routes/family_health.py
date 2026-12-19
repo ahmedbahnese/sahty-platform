@@ -189,6 +189,9 @@ def add_member(current_user, group_id):
     )
     db.session.add(member)
     db.session.commit()
+    # رقم الفرد يطابق حسابًا موجودًا؟ طلب ربط لصاحب الرقم بموافقته.
+    from src.services.family_link import request_link_for_member
+    request_link_for_member(member, current_user.id)
     return jsonify({'success': True, 'member': member.to_dict()}), 201
 
 
@@ -234,6 +237,9 @@ def update_member(current_user, member_id):
 
     member.updated_at = datetime.utcnow()
     db.session.commit()
+    if 'phone' in data and not member.linked_user_id:
+        from src.services.family_link import request_link_for_member
+        request_link_for_member(member, current_user.id)
     return jsonify({'success': True, 'member': member.to_dict()})
 
 
@@ -470,3 +476,38 @@ def _get_member_or_404(current_user, member_id):
     if not group:
         return jsonify({'success': False, 'error': 'غير مصرح'}), 403
     return member
+
+
+# ─────────────────────────────────────────
+# ربط العائلة برقم الهاتف — بموافقة صاحب الرقم
+# ─────────────────────────────────────────
+@family_bp.route('/link-requests', methods=['GET'])
+@token_required
+def list_link_requests(current_user):
+    from src.services.family_link import (
+        FamilyLinkRequest, ensure_family_link_table)
+    ensure_family_link_table()
+    reqs = FamilyLinkRequest.query.filter_by(
+        target_user_id=current_user.id, status='pending')\
+        .order_by(FamilyLinkRequest.created_at.desc()).all()
+    return jsonify({'success': True,
+                    'requests': [r.to_dict() for r in reqs]})
+
+
+@family_bp.route('/link-requests/<int:req_id>/<action>', methods=['POST'])
+@token_required
+def decide_link_request_route(current_user, req_id, action):
+    from src.services.family_link import (
+        FamilyLinkRequest, decide_link_request, ensure_family_link_table)
+    if action not in ('accept', 'reject'):
+        return jsonify({'success': False, 'error': 'إجراء غير صالح'}), 400
+    ensure_family_link_table()
+    req = FamilyLinkRequest.query.filter_by(
+        id=req_id, target_user_id=current_user.id,
+        status='pending').first()
+    if not req:
+        return jsonify({'success': False, 'error': 'الطلب غير موجود'}), 404
+    decide_link_request(req, current_user, action == 'accept')
+    return jsonify({'success': True, 'request': req.to_dict(),
+                    'message': ('تم ربط حسابك بالعائلة' if action == 'accept'
+                                else 'تم رفض طلب الربط')})

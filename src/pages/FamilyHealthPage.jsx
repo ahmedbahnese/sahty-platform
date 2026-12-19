@@ -37,6 +37,7 @@ export default function FamilyHealthPage() {
   const [editingRecordId, setEditingRecordId] = useState(null)
   const [memberReport, setMemberReport] = useState(null)
   const [fixedGroup, setFixedGroup] = useState(null)  // أسرة محددة عند الإضافة من داخلها
+  const [linkRequests, setLinkRequests] = useState([])
 
   const [groupForm, setGroupForm] = useState({ name: '', description: '' })
   const [saving, setSaving] = useState(false)
@@ -49,7 +50,27 @@ export default function FamilyHealthPage() {
   })
   const [goalForm, setGoalForm] = useState({ title: '', description: '', target_date: '', member_id: '' })
 
-  useEffect(() => { fetchGroups() }, [])
+  useEffect(() => { fetchGroups(); fetchLinkRequests() }, [])
+
+  // طلبات ربط برقم هاتفي: لا ربط إلا بقبولي الصريح.
+  const fetchLinkRequests = async () => {
+    try {
+      const res = await fetch(API('/link-requests'), { headers: authHeader() })
+      const data = await res.json()
+      if (data.success) setLinkRequests(data.requests || [])
+    } catch (e) { console.error(e) }
+  }
+  const decideLink = async (id, action) => {
+    try {
+      const res = await fetch(API(`/link-requests/${id}/${action}`),
+        { method: 'POST', headers: authHeader() })
+      const data = await res.json()
+      if (data.success) {
+        setLinkRequests(list => list.filter(r => r.id !== id))
+        setMsg({ type: 'success', text: data.message })
+      }
+    } catch (e) { console.error(e) }
+  }
 
   const fetchGroups = async () => {
     setLoading(true)
@@ -382,6 +403,32 @@ export default function FamilyHealthPage() {
   return (
     <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-5xl mx-auto px-4">
+
+        {linkRequests.length > 0 && (
+          <div className="mb-6 space-y-3">
+            {linkRequests.map(req => (
+              <div key={req.id} className="rounded-2xl border p-4 shadow-sm"
+                style={{ background: 'var(--surface)', borderColor: 'var(--brand)', color: 'var(--text)' }}>
+                <p className="font-black">{t('طلب ربط عائلة برقم هاتفك')}</p>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                  {t('{name} أضاف رقم هاتفك كفرد في عائلته على صحتي. بقبولك يصلك إشعاره عند الطوارئ داخل البرنامج وبإشعار على جهازك — ولن تُشارك أي بيانات طبية.', { name: req.owner_name || t('أحد مستخدمي صحتي') })}
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button type="button" onClick={() => decideLink(req.id, 'accept')}
+                    className="rounded-xl px-5 py-2.5 text-sm font-bold transition active:scale-95"
+                    style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+                    {t('قبول الربط')}
+                  </button>
+                  <button type="button" onClick={() => decideLink(req.id, 'reject')}
+                    className="rounded-xl border px-5 py-2.5 text-sm font-bold transition active:scale-95"
+                    style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+                    {t('رفض')}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Header */}
         <div className="flex items-center justify-between mb-6">

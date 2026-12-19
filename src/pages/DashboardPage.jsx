@@ -498,10 +498,10 @@ function PatientDashboard({ user }) {
       ],
     },
     {
-      id: 'pharmacy', title: 'الصيدلية والوصفات',
+      id: 'pharmacy', title: 'الصيدلية والأدوية',
       items: [
         { label: 'تذكير ومتابعة الأدوية', desc: 'جرعاتك وتذكيراتك اليومية', icon: Pill, to: '/medications' },
-        { label: 'الصيدلية والوصفات', desc: 'وصفاتك وطلب أدويتك من أقرب صيدلية', icon: ClipboardList, to: '/prescriptions' },
+        { label: 'الصيدلية والأدوية', desc: 'بدائل الأدوية وتفاعلاتها وطلب أدويتك من أقرب صيدلية', icon: ClipboardList, to: '/prescriptions' },
         { label: 'دليل الصيدليات', desc: 'صيدليات قريبة منك', icon: MapPin, to: '/pharmacies' },
       ],
     },

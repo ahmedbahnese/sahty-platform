@@ -648,6 +648,13 @@ export default function FloatingAIChat() {
                     } else {
                       setInput(s)
                     }
+                    // ينزل لمنطقة المحادثة ويبقي الإدخال ظاهرًا ومُركّزًا.
+                    nearBottomRef.current = true
+                    requestAnimationFrame(() => {
+                      const box = messagesBoxRef.current
+                      if (box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
+                      inputRef.current?.focus()
+                    })
                   }}
                     className="text-xs bg-blue-50 text-blue-700 px-3 py-1.5 rounded-full whitespace-nowrap hover:bg-blue-100 transition-colors border border-blue-100 flex-shrink-0">
                     {t(s)}
