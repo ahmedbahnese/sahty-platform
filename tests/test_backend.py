@@ -145,7 +145,7 @@ class TestBloodBank:
             'hospital_name': 'مستشفى القاهرة',
             'city': 'القاهرة',
             'urgency_level': 'urgent',
-            'contact_phone': '01012345678',
+            'contact_phone': '01098761234',
             'needed_by_date': '2026-08-15T00:00:00',
         }, headers=self.headers)
         assert res.status_code in (200, 201)

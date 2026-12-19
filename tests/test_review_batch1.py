@@ -16,7 +16,7 @@ def test_demo_doctor_hidden_from_public_list(client):
     res = client.get('/api/doctors?per_page=50')
     assert res.status_code == 200
     phones = [d.get('phone') for d in res.get_json()['doctors']]
-    assert '01012345678' not in phones
+    assert '01098761234' not in phones
 
 
 def test_pharmacy_order_requires_platform_pharmacy(client):

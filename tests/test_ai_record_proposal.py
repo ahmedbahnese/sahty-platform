@@ -24,7 +24,7 @@ def _register_patient(client):
         'first_name': 'أحمد', 'last_name': 'الاختبار',
         'date_of_birth': '1990-01-01', 'gender': 'male',
         'national_id': '2' + ''.join(str(random.randint(0, 9)) for _ in range(13)),
-        'phone': '01012345678',
+        'phone': '01098761234',
     })
     assert reg.status_code in (200, 201), reg.get_json()
     token = reg.get_json().get('token') or reg.get_json().get('access_token')
@@ -303,7 +303,7 @@ _NATURAL_PHRASES = [
     ('خلي سني 40', {'profile'}),
     ('اسمي أحمد علي', {'profile'}),
     ('غير اسمي لأحمد علي حسن', {'profile'}),
-    ('رقمي 01012345678', {'profile'}),
+    ('رقمي 01098761234', {'profile'}),
     ('رقم الطوارئ 01098765432', {'profile'}),
     ('فصيلة دمي O+', {'profile'}),
     ('فصيلتي O موجب', {'profile'}),
@@ -315,7 +315,7 @@ _NATURAL_PHRASES = [
     ('I am allergic to penicillin', {'allergy'}),
     ('my age is 40', {'profile'}),
     ('I am 40 years old', {'profile'}),
-    ('update my phone to 01012345678', {'profile'}),
+    ('update my phone to 01098761234', {'profile'}),
     ('my name is Ahmed Ali', {'profile'}),
     ('I have diabetes', {'disease'}),
 ]

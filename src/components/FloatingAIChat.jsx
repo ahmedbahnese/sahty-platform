@@ -3,6 +3,7 @@ import { Bot, Send, X, Minus, Maximize2, Mic, Paperclip, FileText, Image as Imag
 import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import VoiceRecorder from './VoiceRecorder'
+import VoicePlayer from './VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 
 const DOC_TYPES = [
@@ -486,7 +487,7 @@ export default function FloatingAIChat() {
                       {msg.audioUrl && (
                         <div>
                           <p className="text-xs opacity-80">{t('🎙️ رسالة صوتية')} · <span dir="ltr">{formatDuration(msg.audioDuration)}</span></p>
-                          <audio controls preload="metadata" src={msg.audioUrl} className="mt-1 h-9 w-full max-w-[230px]" />
+                          <VoicePlayer src={msg.audioUrl} durationSec={msg.audioDuration} className="mt-1 w-full max-w-[240px]" />
                           {msg.transcribedText && <p className="mt-1">{msg.transcribedText}</p>}
                           {msg.voiceStatus === 'sending' && <p className="mt-1 text-xs opacity-80">{t('جاري إرسال الصوت وتفريغه...')}</p>}
                           {msg.voiceStatus === 'failed' && (

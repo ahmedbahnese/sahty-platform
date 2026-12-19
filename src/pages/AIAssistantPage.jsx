@@ -29,6 +29,7 @@ import {
 import { Link } from 'react-router-dom'
 import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
 import VoiceRecorder from '../components/VoiceRecorder'
+import VoicePlayer from '../components/VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useLanguage } from '../contexts/LanguageContext'
 
@@ -675,7 +676,7 @@ export default function AIAssistantPage() {
                           {message.audioUrl && (
                             <div>
                               <p className="text-xs opacity-80">{t('🎙️ رسالة صوتية')} · <span dir="ltr">{formatDuration(message.audioDuration)}</span></p>
-                              <audio controls preload="metadata" src={message.audioUrl} className="mt-1 h-9 w-full max-w-[260px]" />
+                              <VoicePlayer src={message.audioUrl} durationSec={message.audioDuration} className="mt-1 w-full max-w-[260px]" />
                               {message.transcribedText && <p className="mt-1 whitespace-pre-wrap">{message.transcribedText}</p>}
                               {message.voiceStatus === 'sending' && <p className="mt-1 text-xs opacity-80">{t('جاري إرسال الصوت وتفريغه...')}</p>}
                               {message.voiceStatus === 'failed' && (

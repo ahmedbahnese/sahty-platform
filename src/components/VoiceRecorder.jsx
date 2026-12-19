@@ -205,9 +205,24 @@ export default function VoiceRecorder({
     }
     let stream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-      })
+      try {
+        // جودة أوضح للتفريغ: كسب تلقائي وقناة واحدة ومعدل عيّنة عالٍ
+        // حيث يدعم الجهاز، مع رجوع لقيود أبسط لو رفضها المتصفح.
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+            sampleRate: 48000,
+          },
+        })
+      } catch (constraintErr) {
+        if (constraintErr?.name !== 'OverconstrainedError') throw constraintErr
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        })
+      }
     } catch (err) {
       if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
         reportError(t('تم رفض إذن الميكروفون. اسمح باستخدام الميكروفون من إعدادات المتصفح ثم حاول مرة أخرى.'))
@@ -235,10 +250,12 @@ export default function VoiceRecorder({
     const mimeType = pickMimeType()
     let recorder
     try {
-      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+      const recorderOptions = { audioBitsPerSecond: 128000 }
+      if (mimeType) recorderOptions.mimeType = mimeType
+      recorder = new MediaRecorder(stream, recorderOptions)
     } catch {
       try {
-        recorder = new MediaRecorder(stream)
+        recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
       } catch {
         stopStream()
         reportError(t('تعذر بدء التسجيل في هذا المتصفح. جرّب متصفحاً حديثاً أو اكتب سؤالك نصاً.'))

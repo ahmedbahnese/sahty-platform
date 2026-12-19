@@ -86,7 +86,7 @@ def _register_patient(client):
         'first_name': 'أحمد', 'last_name': 'الاختبار',
         'date_of_birth': '1990-01-01', 'gender': 'male',
         'national_id': '2' + ''.join(str(random.randint(0, 9)) for _ in range(13)),
-        'phone': '01012345678',
+        'phone': '01098761234',
     })
     assert reg.status_code in (200, 201), reg.get_json()
     token = reg.get_json().get('token') or reg.get_json().get('access_token')
@@ -224,8 +224,10 @@ def test_whisper_filename_uses_real_extension():
     captured = {}
 
     class FakeTranscriptions:
-        def create(self, model, file, language):
+        def create(self, model, file, language, **kwargs):
             captured['file'] = file
+            captured['model'] = model
+            captured['kwargs'] = kwargs
 
             class R:
                 text = 'نص مفرغ'
@@ -243,6 +245,10 @@ def test_whisper_filename_uses_real_extension():
     assert text == 'نص مفرغ'
     assert captured['file'][0] == 'audio.mp4'
     assert captured['file'][2] == 'audio/mp4'
+    # موديل التفريغ الأدق + سياق طبي مصري + حرارة صفر
+    assert captured['model'] == 'whisper-large-v3'
+    assert captured['kwargs']['temperature'] == 0
+    assert 'العامية المصرية' in captured['kwargs']['prompt']
 
 
 # ── analyze-image / analyze-document ─────────────────────
@@ -458,3 +464,29 @@ def test_extract_record_stores_to_b2_only_when_configured(client, monkeypatch):
     assert stored['key'].startswith('medical-documents/user-')
     assert stored['download_url'] and stored['key'] in stored['download_url']
     assert len(fake_s3.put_calls) == 1
+
+
+def test_provider_models_are_current_free_replacements():
+    from src.services.ai_service import PROVIDERS
+    assert PROVIDERS['gemini']['chat_model'] == 'gemini-3.6-flash'
+    assert PROVIDERS['gemini']['vision_model'] == 'gemini-3.6-flash'
+    assert PROVIDERS['groq']['vision_model'] == 'qwen/qwen3.8-27b'
+    assert PROVIDERS['groq']['voice_model'] == 'whisper-large-v3'
+
+
+def test_failure_dict_specific_arabic_messages():
+    from src.services.ai_service import failure_dict
+
+    class ModelGone(Exception):
+        status_code = 404
+
+    result = failure_dict(ModelGone('model gemini-2.0-flash not found'))
+    assert result['success'] is False
+    assert result['code'] == 'ai_model_unavailable'
+    assert result['retryable'] is True
+    assert 'غير متاح' in result['error']
+    assert 'gemini' not in result['error']
+
+    result = failure_dict(Exception('Connection timed out'))
+    assert result['code'] == 'ai_provider_timeout'
+    assert 'الاتصال' in result['error']

@@ -28,8 +28,10 @@ PROVIDERS = {
     'gemini': {
         'base_url': 'https://generativelanguage.googleapis.com/v1beta/openai/',
         'key_env': 'GEMINI_API_KEY',
-        'chat_model': 'gemini-2.0-flash',
-        'vision_model': 'gemini-2.0-flash',
+        # gemini-2.0-flash shut down 2026-06-01; Google's named replacement on
+        # the Gemini Developer API is gemini-3.6-flash (free tier available).
+        'chat_model': 'gemini-3.6-flash',
+        'vision_model': 'gemini-3.6-flash',
         'voice_model': None,  # واجهة OpenAI المتوافقة من Gemini لا تدعم تحويل الصوت إلى نص
     },
     'groq': {
@@ -38,11 +40,15 @@ PROVIDERS = {
         # Groq shut down llama-3.3-70b-versatile on 2026-08-16 (every call 404s).
         # Replacement is Groq's own recommendation: openai/gpt-oss-120b (production,
         # free tier 30 RPM / 1,000 RPD). The old vision model llama-4-scout was
-        # shut down 2026-07-17 too; its replacement qwen/qwen3.6-27b is a preview
-        # model — Gemini stays the primary vision model, Groq vision is fallback only.
+        # shut down 2026-07-17 too. qwen/qwen3.6-27b was shut down for the
+        # free/developer tiers on 2026-09-14; qwen/qwen3.8-27b is Groq's
+        # current (preview) vision model on the free plan — Gemini stays the
+        # primary vision model, Groq vision is fallback only.
         'chat_model': 'openai/gpt-oss-120b',
-        'vision_model': 'qwen/qwen3.6-27b',
-        'voice_model': 'whisper-large-v3-turbo',
+        'vision_model': 'qwen/qwen3.8-27b',
+        # whisper-large-v3 is more accurate than -turbo for Arabic dialect
+        # at the same free-plan audio limits.
+        'voice_model': 'whisper-large-v3',
     },
     'openai': {
         'base_url': None,  # يُؤخذ من OPENAI_API_BASE أو الافتراضي لدى OpenAI
@@ -101,14 +107,38 @@ def _failure_dict(exc: BaseException, **extra) -> Dict:
         }
     else:
         message = str(exc or '')
+        code = 'ai_provider_error'
         if not re.search(r'[\u0600-\u06ff]', message):
             try:
                 current_app.logger.warning('AI provider failure: %s', exc)
             except Exception:
                 pass
-            message = _GENERIC_FAILURE_MESSAGE
+            lowered = message.lower()
+            status = getattr(exc, 'status_code', None)
+            if status == 404 or 'model' in lowered and (
+                    'not found' in lowered or 'does not exist' in lowered
+                    or 'deprecat' in lowered or 'shut down' in lowered):
+                code = 'ai_model_unavailable'
+                message = ('نموذج الذكاء الاصطناعي غير متاح حالياً لدى المزوّد. '
+                           'حاول مرة أخرى بعد قليل.')
+            elif status in (401, 403) or 'api key' in lowered or 'unauthorized' in lowered:
+                code = 'ai_provider_auth'
+                message = ('خدمة الذكاء الاصطناعي غير مهيأة بشكل صحيح حالياً. '
+                           'حاول مرة أخرى لاحقاً.')
+            elif 'timeout' in lowered or 'timed out' in lowered or 'connection' in lowered:
+                code = 'ai_provider_timeout'
+                message = ('انقطع الاتصال بخدمة الذكاء الاصطناعي أثناء المعالجة. '
+                           'تحقق من اتصالك وحاول مرة أخرى.')
+            elif status == 400 or 'invalid' in lowered or 'unsupported' in lowered:
+                code = 'ai_invalid_input'
+                message = ('تعذر قراءة الملف المرفوع. جرّب صورة أو تسجيلاً '
+                           'بصيغة أخرى أوضح.')
+            else:
+                message = _GENERIC_FAILURE_MESSAGE
         result = {
             'success': False,
+            'code': code,
+            'retryable': True,
             'error': message,
             'timestamp': datetime.now().isoformat(),
         }
@@ -389,6 +419,12 @@ class AIService:
                     model=PROVIDERS[name]['voice_model'],
                     file=(safe_name, audio_bytes, mime),
                     language=language,
+                    temperature=0,
+                    prompt=(
+                        'محادثة طبية بالعامية المصرية مع مساعد صحتي. '
+                        'قد ترد أسماء أدوية وأعراض وتحاليل وأشعة وأسماء '
+                        'تخصصات طبية وأرقام وجرعات كما نطقها المريض.'
+                    ),
                 )
                 return response.text
             except Exception as exc:  # noqa: BLE001 — any provider failure triggers one fallback attempt
