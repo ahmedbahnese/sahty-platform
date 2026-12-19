@@ -129,7 +129,7 @@ export default function Navbar() {
     pharmacy: { path: '/medication-orders', label: 'طلبات الأدوية', icon: ClipboardList },
     lab: { path: '/lab-requests', label: 'طلبات التحاليل', icon: ClipboardList },
     radiology_center: { path: '/radiology', label: 'طلبات الأشعة', icon: ClipboardList },
-    hospital: { path: '/lab-requests', label: 'طلبات التحاليل', icon: ClipboardList },
+    hospital: { path: '/provider?tab=requests', label: 'استقبال الطلبات', icon: ClipboardList },
     blood_bank: { path: '/blood-bank', label: 'بنك الدم', icon: Heart },
   }
   const providerWork = PROVIDER_WORK_PATH[user?.user_type]
@@ -185,6 +185,9 @@ export default function Navbar() {
               && !(user?.user_type === 'nurse'
                 && ['/doctors', '/medical-record', '/directory', '/hospitals'].includes(l.link))
               && !(user?.user_type === 'doctor'
+                && ['/doctors', '/medical-record'].includes(l.link))
+              && !(['hospital', 'lab', 'pharmacy', 'radiology_center', 'blood_bank']
+                .includes(user?.user_type)
                 && ['/doctors', '/medical-record'].includes(l.link)))
               .slice(0, 6).map((l) => (
               <Link key={l.link + l.label} to={l.link}
@@ -303,7 +306,8 @@ export default function Navbar() {
     {/* بانر الطوارئ (المرحلة 7): شريط أحمر sticky تحت الهيدر مباشرة —
         في تدفق الصفحة فلا يحجب محتوى، وزر أبيض بنص أحمر مقروء يتصل
         بالإسعاف 123، ورابط لصفحة الطوارئ. مخفي في /admin (لها تخطيطها). */}
-    {!isAdminPage && (
+    {!isAdminPage && !(['hospital', 'lab', 'pharmacy', 'radiology_center', 'blood_bank']
+      .includes(user?.user_type)) && (
       <div className="sticky top-16 z-40" role="region" aria-label={t('الطوارئ')}
         style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}>
         <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-3 py-1 text-sm font-bold sm:gap-3 sm:px-6 sm:py-1.5">

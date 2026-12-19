@@ -34,8 +34,8 @@ const NURSING_PLACES = [
 ]
 // مرحلة 3 — الطبيب: أنواع الخدمة الثلاثة وأماكنها
 const DOCTOR_CATEGORIES = [
-  ['clinic_visit', 'كشف عيادة'],
-  ['video_consultation', 'استشارة فيديو'],
+  ['clinic_visit', 'حجز عيادة'],
+  ['video_consultation', 'استشارة عن بعد'],
   ['home_visit', 'زيارة منزلية'],
   ['other', 'خدمة أخرى'],
 ]
@@ -44,8 +44,8 @@ const DOCTOR_PLACES = [
   ['home', 'في منزل المريض'], ['other', 'موقع آخر'],
 ]
 const DOCTOR_TEMPLATES = [
-  ['كشف عيادة', 'clinic_visit', 'clinic'],
-  ['استشارة فيديو', 'video_consultation', 'online'],
+  ['حجز عيادة', 'clinic_visit', 'clinic'],
+  ['استشارة عن بعد', 'video_consultation', 'online'],
   ['زيارة منزلية', 'home_visit', 'home'],
 ]
 const NURSING_TEMPLATES = [
@@ -119,6 +119,7 @@ export default function ProviderWorkspacePage() {
 
   const isNurse = user?.user_type === 'nurse'
   const isDoctor = user?.user_type === 'doctor'
+  const isHospital = user?.user_type === 'hospital'
   const tabs = isDoctor ? [
     ['profile', 'بروفايل الطبيب', Stethoscope],
     ['clinics', 'عياداتي', Building2],
@@ -127,6 +128,14 @@ export default function ProviderWorkspacePage() {
     ['schedule', 'جدول المواعيد', CalendarDays],
     ['inbox', 'صندوق الطلبات', Inbox],
     ['patients', 'مرضاي', Users],
+  ] : isHospital ? [
+    ['profile', 'بروفايل المستشفى', Building2],
+    ['requests', 'استقبال الطلبات', Inbox],
+    ['services', 'خدمات المستشفى', ClipboardList],
+    ['hours', 'ساعات العمل', CalendarClock],
+    ['staff', 'المستخدمون والصلاحيات', Users],
+    ['hospital-settings', 'إعدادات الإسعاف والطوارئ', ShieldCheck],
+    ['inbox', 'صندوق الطلبات', Inbox],
   ] : isNurse ? [
     ['profile', 'بروفايل التمريض', Heart],
     ['services', 'خدمات التمريض وأسعارها', ClipboardList],
@@ -144,13 +153,16 @@ export default function ProviderWorkspacePage() {
     <div className="mx-auto w-full max-w-6xl min-w-0 px-3 py-5 sm:px-6" style={{ color: 'var(--text)' }}>
       <h1 className="text-2xl font-black">
         {isDoctor ? t('لوحة الطبيب')
-          : isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
+          : isHospital ? t('لوحة المستشفى')
+            : isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
       </h1>
       <p className="mt-1 text-sm" style={muted}>
         {isDoctor
           ? t('بروفايلك وعياداتك وخدماتك وأسعارك وجدولك وطلبات مرضاك ومرضاك المرتبطون بك في مكان واحد.')
-          : isNurse
-            ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
+          : isHospital
+            ? t('بروفايل المستشفى واستقبال طلبات الأقسام ومستخدموها وصلاحياتهم في مكان واحد — بلا ملف طبي عام.')
+            : isNurse
+              ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
             : t('ملفك المهني وخدماتك وأوقات عملك وطلبات جهتك في مكان واحد.')}
       </p>
 
@@ -199,6 +211,15 @@ export default function ProviderWorkspacePage() {
         )}
         {tab === 'schedule' && isDoctor && (
           <ScheduleTab api={api} fail={fail} lang={lang} />
+        )}
+        {tab === 'requests' && isHospital && (
+          <HospitalRequestsTab api={api} notify={notify} fail={fail} lang={lang} />
+        )}
+        {tab === 'staff' && isHospital && (
+          <HospitalStaffTab api={api} notify={notify} fail={fail} />
+        )}
+        {tab === 'hospital-settings' && isHospital && (
+          <HospitalSettingsTab api={api} notify={notify} fail={fail} />
         )}
         {tab === 'patients' && isDoctor && (
           <PatientsTab api={api} fail={fail} lang={lang} />
@@ -1561,5 +1582,358 @@ function PatientsTab({ api, fail, lang }) {
         </section>
       ))}
     </div>
+  )
+}
+
+// ── مرحلة 4: المستشفى ───────────────────────────────────────────────
+const HOSPITAL_REQUEST_TYPES = [
+  ['ambulance', 'إسعاف'], ['emergency', 'طوارئ'], ['lab', 'تحاليل'],
+  ['radiology', 'أشعة'], ['pharmacy', 'صيدلية / صرف'],
+]
+const HOSPITAL_PERMISSIONS = [
+  ['manager', 'مدير — التحكم الرئيسي'],
+  ['reception', 'ريسبشن — جميع الطلبات'],
+  ['lab', 'معمل'], ['pharmacy', 'صيدلية'], ['radiology', 'أشعة'],
+]
+const PRIORITY_LABELS = {
+  critical: 'حرجة', urgent: 'عاجلة', routine: 'عادية',
+}
+
+function HospitalRequestsTab({ api, notify, fail, lang }) {
+  const { t } = useLanguage()
+  const [data, setData] = useState(null)
+  const [typeFilter, setTypeFilter] = useState('')
+  const [notes, setNotes] = useState({})
+  const load = useCallback(() => {
+    api(`/api/provider/hospital/requests${typeFilter ? `?type=${typeFilter}` : ''}`)
+      .then(setData).catch(fail)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, typeFilter])
+  useEffect(load, [load])
+
+  const act = async (row, action) => {
+    try {
+      await api(`/api/provider/hospital/requests/${row.id}/transition`, {
+        method: 'POST',
+        body: JSON.stringify({ action, note: notes[row.id] || '' }),
+      })
+      notify('تم تحديث الطلب'); load()
+    } catch (err) { fail(err) }
+  }
+  if (!data) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+  const actionsFor = (status) => ({
+    new: [['under_review', 'بدء المراجعة'], ['accepted', 'قبول'],
+      ['escalated', 'تصعيد'], ['rejected', 'رفض بسبب']],
+    escalated: [['accepted', 'قبول'], ['rejected', 'رفض بسبب']],
+    under_review: [['accepted', 'قبول'], ['escalated', 'تصعيد'],
+      ['rejected', 'رفض بسبب']],
+    accepted: [['completed', 'إتمام'], ['escalated', 'تصعيد']],
+  }[status] || [])
+  return (
+    <div className="grid min-w-0 gap-4">
+      <section className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+        <h2 className="font-black">{t('استقبال الطلبات')}</h2>
+        <p className="mt-1 text-sm" style={muted}>
+          {t('طلبات منفصلة حسب القسم وبحد أدنى من البيانات. طلب الإسعاف/الطوارئ هنا ليس بديلًا عن الطوارئ الرسمية 123.')}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setTypeFilter('')}
+            className="rounded-full px-3 py-1.5 text-sm font-bold"
+            style={!typeFilter ? primaryBtn : ghostBtn}>{t('الكل')}</button>
+          {HOSPITAL_REQUEST_TYPES.map(([key, label]) => (
+            <button key={key} type="button" onClick={() => setTypeFilter(key)}
+              className="rounded-full px-3 py-1.5 text-sm font-bold"
+              style={typeFilter === key ? primaryBtn : ghostBtn}>
+              {t(label)} ({data.counts?.[key] || 0})
+            </button>
+          ))}
+        </div>
+      </section>
+      {data.requests.length === 0 && (
+        <section className="rounded-2xl p-6 text-center shadow-sm" style={card}>
+          <p className="font-bold">{t('لا طلبات في هذا القسم بعد')}</p>
+        </section>
+      )}
+      {data.requests.map((row) => (
+        <section key={row.id} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="font-black">
+              {t(HOSPITAL_REQUEST_TYPES.find(([k]) => k === row.request_type)?.[1] || row.request_type)}
+              {' '}#{row.id} — {row.patient_name}
+            </p>
+            <span className="rounded-full px-3 py-1 text-xs font-bold" style={ghostBtn}>
+              {t(STATUS_LABELS[row.unified_status] || row.status)}
+              {row.escalation_level ? ` · ${t('تصعيد')} ${row.escalation_level}` : ''}
+            </span>
+          </div>
+          <p className="mt-1 text-sm" style={muted}>
+            {t('الأولوية')}: {t(PRIORITY_LABELS[row.priority] || row.priority)}
+            {' · '}<span dir="ltr">{row.contact_phone}</span>
+            {' · '}{formatDateTime(row.created_at, lang)}
+          </p>
+          {row.description && <p className="mt-1 text-sm">{row.description}</p>}
+          {row.location_note && (
+            <p className="mt-1 text-sm" style={muted}>{t('المكان')}: {row.location_note}</p>
+          )}
+          {row.rejection_reason && (
+            <p className="mt-1 text-sm" style={{ color: 'var(--danger)' }}>
+              {t('سبب الرفض')}: {row.rejection_reason}
+            </p>
+          )}
+          {actionsFor(row.status).length > 0 && (
+            <>
+              <input value={notes[row.id] || ''}
+                onChange={(e) => setNotes({ ...notes, [row.id]: e.target.value })}
+                placeholder={t('سبب الرفض / ملحوظة (سبب الرفض مطلوب عند الرفض)')}
+                className="mt-3 w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+              <div className="mt-2 flex flex-wrap gap-2">
+                {actionsFor(row.status).map(([action, label]) => (
+                  <button key={action} type="button" onClick={() => act(row, action)}
+                    className="rounded-xl px-3.5 py-2 text-sm font-bold"
+                    style={action === 'accepted' ? primaryBtn : ghostBtn}>
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function HospitalStaffTab({ api, notify, fail }) {
+  const { t } = useLanguage()
+  const [staff, setStaff] = useState(null)
+  const [form, setForm] = useState({
+    email: '', display_name: '', permission: 'reception', temp_password: '',
+  })
+  const [tempPassword, setTempPassword] = useState('')
+  const [audit, setAudit] = useState([])
+  const load = useCallback(() => {
+    api('/api/provider/hospital/staff').then((d) => setStaff(d.staff)).catch(fail)
+    api('/api/provider/hospital/audit').then((d) => setAudit(d.audit)).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  useEffect(load, [load])
+
+  const add = async () => {
+    try {
+      const data = await api('/api/provider/hospital/staff', {
+        method: 'POST', body: JSON.stringify(form),
+      })
+      setTempPassword(data.temp_password || '')
+      notify('تمت إضافة المستخدم — سيُجبر على تغيير كلمة السر أول دخول')
+      setForm({ email: '', display_name: '', permission: 'reception', temp_password: '' })
+      load()
+    } catch (err) { fail(err) }
+  }
+  const update = async (row, payload) => {
+    try {
+      const data = await api(`/api/provider/hospital/staff/${row.id}`, {
+        method: 'PUT', body: JSON.stringify(payload),
+      })
+      if (data.temp_password) setTempPassword(data.temp_password)
+      notify('تم حفظ المستخدم'); load()
+    } catch (err) { fail(err) }
+  }
+  const disable = async (row) => {
+    try {
+      await api(`/api/provider/hospital/staff/${row.id}`, { method: 'DELETE' })
+      notify('تم تعطيل المستخدم'); load()
+    } catch (err) { fail(err) }
+  }
+  if (!staff) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+  return (
+    <div className="grid min-w-0 gap-4">
+      <section className="rounded-2xl p-4 shadow-sm sm:p-6" style={card}>
+        <h2 className="font-black">{t('مستخدمو المستشفى وصلاحياتهم')}</h2>
+        <p className="mt-1 text-sm" style={muted}>
+          {t('كل مستخدم يدخل بحسابه وكلمة سر مؤقتة ويُجبر على تغييرها أول دخول، ولا يرى إلا قسمه: المدير للتحكم الرئيسي، والريسبشن لجميع الطلبات، وكل قسم لطلباته فقط.')}
+        </p>
+        {tempPassword && (
+          <p role="status" className="mt-3 rounded-xl px-4 py-2.5 text-sm font-bold"
+            style={{ background: 'var(--success-surface)', color: 'var(--success)' }}>
+            {t('كلمة السر المؤقتة (تظهر مرة واحدة — سلّمها للمستخدم):')}{' '}
+            <span dir="ltr">{tempPassword}</span>
+          </p>
+        )}
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="اسم المستخدم">
+            <input value={form.display_name}
+              onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+          <Field label="البريد الإلكتروني للدخول">
+            <input value={form.email} type="email" dir="ltr"
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+          <Field label="الصلاحية">
+            <select value={form.permission}
+              onChange={(e) => setForm({ ...form, permission: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+              {HOSPITAL_PERMISSIONS.map(([key, label]) => (
+                <option key={key} value={key}>{t(label)}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="كلمة سر مؤقتة (اختياري — تُولَّد إن تُركت فارغة)">
+            <input value={form.temp_password} dir="ltr"
+              onChange={(e) => setForm({ ...form, temp_password: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+        </div>
+        <button type="button" onClick={add}
+          className="mt-4 flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold"
+          style={primaryBtn}>
+          <Plus className="h-4 w-4" /> {t('إضافة مستخدم')}
+        </button>
+      </section>
+      {staff.map((row) => (
+        <section key={row.id} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-black">{row.display_name || row.username}</p>
+              <p className="text-sm" style={muted}>
+                <span dir="ltr">{row.email}</span>
+                {row.must_change_password ? ` · ${t('بانتظار تغيير كلمة السر الأولى')}` : ''}
+              </p>
+            </div>
+            <span className="rounded-full px-3 py-1 text-xs font-bold"
+              style={row.is_active
+                ? { background: 'var(--success-surface)', color: 'var(--success)' }
+                : { background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+              {row.is_active ? t('مفعّل') : t('معطّل')}
+            </span>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <select value={row.permission} aria-label={t('الصلاحية')}
+              onChange={(e) => update(row, { permission: e.target.value })}
+              className="rounded-xl px-3 py-2 text-sm" style={inputStyle}>
+              {HOSPITAL_PERMISSIONS.map(([key, label]) => (
+                <option key={key} value={key}>{t(label)}</option>
+              ))}
+            </select>
+            <button type="button" style={ghostBtn}
+              onClick={() => update(row, { reset_password: true })}
+              className="rounded-xl px-3.5 py-2 text-sm font-bold">
+              {t('كلمة سر مؤقتة جديدة')}
+            </button>
+            {row.is_active ? (
+              <button type="button" onClick={() => disable(row)}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold"
+                style={{ background: 'var(--danger-surface)', color: 'var(--danger)' }}>
+                {t('تعطيل')}
+              </button>
+            ) : (
+              <button type="button" style={ghostBtn}
+                onClick={() => update(row, { is_active: true })}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('تفعيل')}</button>
+            )}
+          </div>
+        </section>
+      ))}
+      {audit.length > 0 && (
+        <section className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+          <h3 className="flex items-center gap-2 font-black">
+            <History className="h-4 w-4" /> {t('سجل التدقيق')}
+          </h3>
+          <ul className="mt-2 grid gap-1.5 text-sm" style={muted}>
+            {audit.slice(0, 30).map((row) => (
+              <li key={row.id} className="min-w-0 break-words">
+                {formatDateTime(row.created_at)} — {row.actor_name} — {row.action}
+                {row.detail ? ` — ${row.detail}` : ''}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function HospitalSettingsTab({ api, notify, fail }) {
+  const { t } = useLanguage()
+  const [form, setForm] = useState(null)
+  useEffect(() => {
+    api('/api/provider/hospital/settings')
+      .then((d) => setForm(d.settings)).catch(fail)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  if (!form) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+  const save = async () => {
+    try {
+      const data = await api('/api/provider/hospital/settings', {
+        method: 'PUT', body: JSON.stringify(form),
+      })
+      setForm(data.settings); notify('تم حفظ إعدادات المستشفى')
+    } catch (err) { fail(err) }
+  }
+  const toggleLevel = (level) => setForm({
+    ...form,
+    priority_levels: form.priority_levels.includes(level)
+      ? form.priority_levels.filter((l) => l !== level)
+      : [...form.priority_levels, level],
+  })
+  return (
+    <section className="rounded-2xl p-4 shadow-sm sm:p-6" style={card}>
+      <h2 className="font-black">{t('إعدادات الإسعاف والطوارئ')}</h2>
+      <p className="mt-1 text-sm" style={muted}>
+        {t('اضبط مستويات الأولوية ومسار الإشعار قبل تفعيل الاستقبال. هذا الاستقبال داخل المنصة وليس بديلًا عن الطوارئ الرسمية 123.')}
+      </p>
+      <p className="mt-4 text-sm font-semibold">{t('مستويات الأولوية المستقبَلة')}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {Object.entries(PRIORITY_LABELS).map(([key, label]) => {
+          const active = form.priority_levels.includes(key)
+          return (
+            <button key={key} type="button" aria-pressed={active}
+              onClick={() => toggleLevel(key)}
+              className="rounded-full px-3 py-1.5 text-sm font-semibold"
+              style={active ? primaryBtn : ghostBtn}>{t(label)}</button>
+          )
+        })}
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="مسار الإشعار عند وصول طلب">
+          <select value={form.notification_path}
+            onChange={(e) => setForm({ ...form, notification_path: e.target.value })}
+            className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+            <option value="">{t('اختر مسار الإشعار')}</option>
+            <option value="reception">{t('الريسبشن')}</option>
+            <option value="manager">{t('المدير')}</option>
+            <option value="both">{t('الريسبشن والمدير')}</option>
+          </select>
+        </Field>
+        <Field label="التصعيد بعد (دقيقة بلا قبول)">
+          <input type="number" min="1" value={form.escalation_minutes ?? ''}
+            onChange={(e) => setForm({ ...form, escalation_minutes: e.target.value })}
+            className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label="ملحوظة مسار الإشعار الداخلية">
+            <input value={form.notification_note}
+              onChange={(e) => setForm({ ...form, notification_note: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+        </div>
+      </div>
+      <label className="mt-4 flex items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" checked={form.ambulance_enabled}
+          onChange={(e) => setForm({ ...form, ambulance_enabled: e.target.checked })} />
+        {t('تفعيل استقبال طلبات الإسعاف')}
+      </label>
+      <label className="mt-2 flex items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" checked={form.emergency_enabled}
+          onChange={(e) => setForm({ ...form, emergency_enabled: e.target.checked })} />
+        {t('تفعيل استقبال طلبات الطوارئ')}
+      </label>
+      <button type="button" onClick={save}
+        className="mt-5 flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold"
+        style={primaryBtn}>
+        <Save className="h-4 w-4" /> {t('حفظ الإعدادات')}
+      </button>
+    </section>
   )
 }

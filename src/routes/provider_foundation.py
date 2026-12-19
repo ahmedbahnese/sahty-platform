@@ -34,9 +34,11 @@ from src.models.professional import (
     NurseProfile, NursingRequestStatusHistory, NursingServiceRequest)
 from src.models.provider import PROVIDER_ROLES, ProviderRegistration
 from src.models.provider_foundation import (
-    PROVIDER_FOUNDATION_ROLES, ProviderClosure, ProviderProfile,
+    HOSPITAL_PERMISSIONS, HOSPITAL_REQUEST_PERMISSION,
+    HOSPITAL_REQUEST_TYPES, PROVIDER_FOUNDATION_ROLES, HospitalRequest,
+    HospitalSettings, ProviderAuditLog, ProviderClosure, ProviderProfile,
     ProviderRequestEvent, ProviderReview, ProviderService,
-    ProviderWorkingHours,
+    ProviderStaffMember, ProviderWorkingHours,
     ensure_provider_foundation_tables, record_request_event, unified_status)
 from src.models.user import User, db
 from src.routes.auth import token_required
@@ -89,6 +91,49 @@ def _notify(user_id, title, message, ref_type, ref_id):
         db.session.add(Notification(
             user_id=user_id, title=title, message=message,
             type=ref_type, reference_id=ref_id, reference_type=ref_type))
+
+
+# ── مرحلة 4: سياق المستشفى وصلاحيات مستخدميه الفرعيين ───────────────
+
+def _staff_member(current_user, role):
+    if role != 'hospital':
+        return None
+    return ProviderStaffMember.query.filter_by(
+        member_user_id=current_user.id, role='hospital',
+        is_active=True).first()
+
+
+def _owner_id(current_user, role):
+    """حساب المنشأة الفعلي: المستخدم الفرعي يعمل على حساب مستشفاه."""
+    member = _staff_member(current_user, role)
+    return member.owner_user_id if member else current_user.id
+
+
+def _hospital_permission(current_user, role):
+    """صلاحية الفاعل داخل المستشفى؛ صاحب الحساب نفسه مدير."""
+    if role != 'hospital':
+        return None
+    member = _staff_member(current_user, role)
+    return member.permission if member else 'manager'
+
+
+def _manager_only(current_user, role):
+    """كتابة البروفايل/الخدمات/الساعات/المستخدمين للمدير فقط."""
+    if role == 'hospital' and _hospital_permission(current_user, role) != 'manager':
+        return jsonify({
+            'message': 'هذا الإجراء لمدير المستشفى فقط حسب صلاحيتك'}), 403
+    return None
+
+
+def _audit(owner_id, role, actor, action, target_type='', target_id=None,
+           detail=''):
+    db.session.add(ProviderAuditLog(
+        owner_user_id=owner_id, role=role,
+        actor_user_id=getattr(actor, 'id', None),
+        actor_name=(getattr(actor, 'username', None)
+                    or getattr(actor, 'email', '') or ''),
+        action=action, target_type=target_type, target_id=target_id,
+        detail=str(detail or '')[:1000]))
 
 
 # ── الملف المهني ─────────────────────────────────────────────────────
@@ -289,7 +334,7 @@ def get_profile(current_user):
     role, denial = _require_provider(current_user)
     if denial:
         return denial
-    return jsonify({'profile': _merged_profile(current_user.id, role)})
+    return jsonify({'profile': _merged_profile(_owner_id(current_user, role), role)})
 
 
 @provider_foundation_bp.route('/profile', methods=['PUT'])
@@ -298,11 +343,14 @@ def update_profile(current_user):
     role, denial = _require_provider(current_user)
     if denial:
         return denial
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
     data = request.get_json(silent=True) or {}
     row = ProviderProfile.query.filter_by(
-        user_id=current_user.id, role=role).first()
+        user_id=_owner_id(current_user, role), role=role).first()
     if not row:
-        row = ProviderProfile(user_id=current_user.id, role=role)
+        row = ProviderProfile(user_id=_owner_id(current_user, role), role=role)
         db.session.add(row)
     for field, limit in (('display_name', 200), ('specialty', 200),
                          ('city', 100)):
@@ -377,17 +425,20 @@ def update_profile(current_user):
             return jsonify({'message': 'الصورة كبيرة جدًا'}), 400
         row.image_url = image_url or None
     db.session.flush()
-    _sync_underlying(current_user.id, role, row)
+    _sync_underlying(_owner_id(current_user, role), role, row)
     db.session.commit()
     return jsonify({
         'message': 'تم حفظ الملف المهني',
-        'profile': _merged_profile(current_user.id, role)})
+        'profile': _merged_profile(_owner_id(current_user, role), role)})
 
 
 @provider_foundation_bp.route('/profile-image', methods=['POST'])
 @token_required
 def upload_profile_image(current_user):
     role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    denial = _manager_only(current_user, role)
     if denial:
         return denial
     image = request.files.get('image')
@@ -408,16 +459,16 @@ def upload_profile_image(current_user):
     if len(data_url) > 600_000:
         return jsonify({'message': 'الصورة كبيرة جدًا بعد الضغط — جرّب صورة أصغر'}), 400
     row = ProviderProfile.query.filter_by(
-        user_id=current_user.id, role=role).first()
+        user_id=_owner_id(current_user, role), role=role).first()
     if not row:
-        row = ProviderProfile(user_id=current_user.id, role=role)
+        row = ProviderProfile(user_id=_owner_id(current_user, role), role=role)
         db.session.add(row)
     row.image_url = data_url
     db.session.flush()
-    _sync_underlying(current_user.id, role, row)
+    _sync_underlying(_owner_id(current_user, role), role, row)
     db.session.commit()
     return jsonify({'success': True, 'image_url': data_url,
-                    'profile': _merged_profile(current_user.id, role)})
+                    'profile': _merged_profile(_owner_id(current_user, role), role)})
 
 
 # ── الخدمات ──────────────────────────────────────────────────────────
@@ -488,7 +539,7 @@ def list_my_services(current_user):
     if denial:
         return denial
     rows = ProviderService.query.filter_by(
-        user_id=current_user.id, role=role) \
+        user_id=_owner_id(current_user, role), role=role) \
         .order_by(ProviderService.created_at.desc()).all()
     return jsonify({'services': [r.to_dict() for r in rows]})
 
@@ -499,6 +550,9 @@ def create_service(current_user):
     role, denial = _require_provider(current_user)
     if denial:
         return denial
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
     data = request.get_json(silent=True) or {}
     error = _category_error(role, data)
     if error:
@@ -506,7 +560,7 @@ def create_service(current_user):
     row, error = _service_payload(data)
     if error:
         return jsonify({'message': error}), 400
-    row.user_id = current_user.id
+    row.user_id = _owner_id(current_user, role)
     row.role = role
     db.session.add(row)
     db.session.commit()
@@ -519,8 +573,11 @@ def update_service(current_user, service_id):
     role, denial = _require_provider(current_user)
     if denial:
         return denial
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
     row = ProviderService.query.filter_by(
-        id=service_id, user_id=current_user.id, role=role).first()
+        id=service_id, user_id=_owner_id(current_user, role), role=role).first()
     if not row:
         return jsonify({'message': 'الخدمة غير موجودة'}), 404
     if request.method == 'DELETE':
@@ -563,10 +620,10 @@ def get_working_hours(current_user):
     if denial:
         return denial
     closures = ProviderClosure.query.filter_by(
-        user_id=current_user.id, role=role) \
+        user_id=_owner_id(current_user, role), role=role) \
         .order_by(ProviderClosure.start_date).all()
     return jsonify({
-        'working_hours': _hours_dicts(current_user.id, role),
+        'working_hours': _hours_dicts(_owner_id(current_user, role), role),
         'closures': [c.to_dict() for c in closures],
     })
 
@@ -575,6 +632,9 @@ def get_working_hours(current_user):
 @token_required
 def set_working_hours(current_user):
     role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    denial = _manager_only(current_user, role)
     if denial:
         return denial
     data = request.get_json(silent=True) or {}
@@ -597,10 +657,10 @@ def set_working_hours(current_user):
         seen.add(day)
         parsed.append((day, start, end, bool(item.get('is_open', True))))
     ProviderWorkingHours.query.filter_by(
-        user_id=current_user.id, role=role).delete()
+        user_id=_owner_id(current_user, role), role=role).delete()
     for day, start, end, is_open in parsed:
         db.session.add(ProviderWorkingHours(
-            user_id=current_user.id, role=role, day_of_week=day,
+            user_id=_owner_id(current_user, role), role=role, day_of_week=day,
             start_time=start, end_time=end, is_open=is_open))
     if role == 'doctor':
         # مزامنة جدول الطبيب القائم الذي يقرأه الحجز والمواعيد المتاحة.
@@ -615,7 +675,7 @@ def set_working_hours(current_user):
     db.session.commit()
     return jsonify({
         'message': 'تم حفظ أيام وساعات العمل',
-        'working_hours': _hours_dicts(current_user.id, role)})
+        'working_hours': _hours_dicts(_owner_id(current_user, role), role)})
 
 
 @provider_foundation_bp.route('/closures', methods=['GET', 'POST'])
@@ -626,7 +686,7 @@ def closures(current_user):
         return denial
     if request.method == 'GET':
         rows = ProviderClosure.query.filter_by(
-            user_id=current_user.id, role=role) \
+            user_id=_owner_id(current_user, role), role=role) \
             .order_by(ProviderClosure.start_date).all()
         return jsonify({'closures': [r.to_dict() for r in rows]})
     data = request.get_json(silent=True) or {}
@@ -640,7 +700,7 @@ def closures(current_user):
     if (end - start).days > 366:
         return jsonify({'message': 'فترة الإغلاق أطول من سنة'}), 400
     row = ProviderClosure(
-        user_id=current_user.id, role=role, start_date=start, end_date=end,
+        user_id=_owner_id(current_user, role), role=role, start_date=start, end_date=end,
         reason=str(data.get('reason') or '').strip()[:300])
     db.session.add(row)
     db.session.commit()
@@ -655,7 +715,7 @@ def delete_closure(current_user, closure_id):
     if denial:
         return denial
     row = ProviderClosure.query.filter_by(
-        id=closure_id, user_id=current_user.id, role=role).first()
+        id=closure_id, user_id=_owner_id(current_user, role), role=role).first()
     if not row:
         return jsonify({'message': 'فترة الإغلاق غير موجودة'}), 404
     db.session.delete(row)
@@ -905,13 +965,14 @@ ENTITY_LABELS = {
     'appointment': 'موعد', 'consultation': 'استشارة',
     'nursing_request': 'طلب تمريض', 'lab_request': 'طلب تحليل',
     'radiology_request': 'طلب أشعة', 'pharmacy_order': 'طلب أدوية',
-    'blood_request': 'طلب دم',
+    'blood_request': 'طلب دم', 'hospital_request': 'طلب مستشفى',
 }
 DETAIL_PATHS = {
     'appointment': '/appointments', 'consultation': '/consultations',
     'nursing_request': '/nursing', 'lab_request': '/lab-requests',
     'radiology_request': '/radiology', 'pharmacy_order': '/medication-orders',
     'blood_request': '/blood-bank',
+    'hospital_request': '/provider?tab=requests',
 }
 
 
@@ -971,6 +1032,13 @@ def _allowed_transitions(entity_type, raw_status, item, current_user, role):
     elif entity_type in ('lab_request', 'radiology_request'):
         if role in ('lab', 'radiology_center') and unified == 'new':
             return ['accepted', 'rejected']
+    elif entity_type == 'hospital_request':
+        if raw_status in ('new', 'escalated'):
+            return ['under_review', 'accepted', 'rejected', 'cancelled']
+        if raw_status == 'under_review':
+            return ['accepted', 'rejected', 'cancelled']
+        if raw_status == 'accepted':
+            return ['completed', 'cancelled']
     elif entity_type == 'pharmacy_order':
         if unified == 'new':
             options = ['accepted', 'rejected', 'cancelled']
@@ -1055,7 +1123,7 @@ def _collect_inbox(current_user, role):
                 row.address if (mine or targeted) else '',
                 patient_name, row.scheduled_at))
     elif role in ('lab', 'hospital'):
-        names = _center_names(current_user.id, role)
+        names = _center_names(_owner_id(current_user, role), role)
         if names:
             rows = LabRequest.query.filter(or_(*[
                 LabRequest.lab_center_name.ilike(f'%{n}%') for n in names
@@ -1067,7 +1135,7 @@ def _collect_inbox(current_user, role):
                         row.test_name, row.lab_center_name or '',
                         _patient_name(row.patient_id), row.scheduled_datetime))
     if role in ('radiology_center', 'hospital'):
-        names = _center_names(current_user.id, role)
+        names = _center_names(_owner_id(current_user, role), role)
         if names:
             rows = RadiologyRequest.query.filter(or_(*[
                 RadiologyRequest.radiology_center_name.ilike(f'%{n}%')
@@ -1080,6 +1148,25 @@ def _collect_inbox(current_user, role):
                         f'{row.scan_type} — {row.body_part}',
                         row.radiology_center_name or '',
                         _patient_name(row.patient_id), row.scheduled_datetime))
+    if role == 'hospital':
+        owner_id = _owner_id(current_user, role)
+        permission = _hospital_permission(current_user, role)
+        rows = HospitalRequest.query.filter_by(hospital_user_id=owner_id) \
+            .order_by(HospitalRequest.created_at.desc()).limit(200).all()
+        type_labels = {
+            'ambulance': 'طلب إسعاف', 'emergency': 'طلب طوارئ',
+            'lab': 'طلب تحاليل', 'radiology': 'طلب أشعة',
+            'pharmacy': 'طلب صيدلية/صرف',
+        }
+        for row in rows:
+            if permission not in ('manager', 'reception') and \
+                    HOSPITAL_REQUEST_PERMISSION.get(row.request_type) != permission:
+                continue  # كل قسم يرى طلباته فقط
+            items.append(_inbox_item(
+                'hospital_request', row, current_user, role,
+                type_labels.get(row.request_type, 'طلب مستشفى'),
+                f'أولوية: {row.priority}' if row.priority else '',
+                row.patient_name))
     elif role == 'pharmacy':
         reg = ProviderRegistration.query.filter_by(
             user_id=current_user.id, provider_type='pharmacy',
@@ -1140,6 +1227,7 @@ def _owned_inbox_item(current_user, role, entity_type, entity_id):
                 'radiology_request': RadiologyRequest,
                 'pharmacy_order': PharmacyOrder,
                 'blood_request': BloodRequest,
+                'hospital_request': HospitalRequest,
             }
             return models[entity_type].query.get(entity_id), item
     return None, None
@@ -1159,6 +1247,9 @@ TRANSITION_TARGETS = {
     'pharmacy_order': {'accepted': 'confirmed', 'rejected': 'cancelled',
                        'completed': 'dispensed', 'cancelled': 'cancelled'},
     'blood_request': {},
+    'hospital_request': {'under_review': 'under_review',
+                         'accepted': 'accepted', 'rejected': 'rejected',
+                         'completed': 'completed', 'cancelled': 'cancelled'},
 }
 
 
@@ -1208,6 +1299,14 @@ def inbox_transition(current_user, entity_type, entity_id):
                 item.approval_notes = note
         elif target == 'rejected':
             item.rejection_reason = note
+    elif entity_type == 'hospital_request':
+        if target == 'rejected' and not note:
+            return jsonify({'message': 'سبب الرفض مطلوب'}), 400
+        if target == 'rejected':
+            item.rejection_reason = note
+        item.handled_by_user_id = current_user.id
+        _audit(item.hospital_user_id, 'hospital', current_user,
+               f'hospital_request_{target}', 'hospital_request', item.id, note)
     elif entity_type == 'pharmacy_order':
         if target == 'completed':
             item.dispensed_at = datetime.utcnow()
@@ -1234,6 +1333,8 @@ def inbox_transition(current_user, entity_type, entity_id):
     elif entity_type == 'pharmacy_order':
         patient = Patient.query.get(item.patient_id)
         patient_user_id = patient.user_id if patient else None
+    elif entity_type == 'hospital_request':
+        patient_user_id = item.patient_user_id
     labels = {'accepted': 'تم قبول طلبك', 'rejected': 'تم رفض طلبك',
               'completed': 'اكتمل طلبك', 'cancelled': 'تم إلغاء طلبك',
               'under_review': 'طلبك قيد المراجعة'}
@@ -1473,3 +1574,382 @@ def moderate_review(current_user, review_id):
     db.session.commit()
     return jsonify({'message': 'تم تحديث حالة التقييم',
                     'review': _review_dict(review, public=False)})
+
+
+# ── مرحلة 4: المستشفى — إعدادات وطلبات استقبال ومستخدمون فرعيون ─────
+
+HOSPITAL_PRIORITY_LEVELS = ('critical', 'urgent', 'routine')
+EMERGENCY_DISCLAIMER = (
+    'هذا الطلب داخل المنصة ليس بديلًا عن الطوارئ الرسمية — '
+    'في حالة طارئة اتصل بالإسعاف 123 فورًا.')
+
+
+def _hospital_settings(owner_id):
+    row = HospitalSettings.query.filter_by(user_id=owner_id).first()
+    if not row:
+        row = HospitalSettings(user_id=owner_id, priority_levels=[])
+        db.session.add(row)
+        db.session.flush()
+    return row
+
+
+@provider_foundation_bp.route('/hospital/settings', methods=['GET', 'PUT'])
+@token_required
+def hospital_settings(current_user):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    owner_id = _owner_id(current_user, role)
+    row = _hospital_settings(owner_id)
+    if request.method == 'GET':
+        db.session.commit()
+        return jsonify({'settings': row.to_dict(),
+                        'permission': _hospital_permission(current_user, role),
+                        'disclaimer': EMERGENCY_DISCLAIMER})
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
+    data = request.get_json(silent=True) or {}
+    if 'priority_levels' in data:
+        levels = data['priority_levels']
+        if not isinstance(levels, list) or any(
+                level not in HOSPITAL_PRIORITY_LEVELS for level in levels):
+            return jsonify({'message': 'مستويات أولوية غير صالحة'}), 400
+        row.priority_levels = levels
+    if 'notification_path' in data:
+        path = str(data['notification_path'] or '').strip()
+        if path not in ('', 'reception', 'manager', 'both'):
+            return jsonify({'message': 'مسار إشعار غير صالح'}), 400
+        row.notification_path = path
+    if 'notification_note' in data:
+        row.notification_note = str(data['notification_note'] or '').strip()[:1000]
+    if 'escalation_minutes' in data:
+        raw = data['escalation_minutes']
+        if raw in (None, ''):
+            row.escalation_minutes = None
+        else:
+            try:
+                minutes = int(raw)
+            except (TypeError, ValueError):
+                return jsonify({'message': 'دقائق التصعيد يجب أن تكون رقمًا'}), 400
+            if minutes <= 0 or minutes > 24 * 60:
+                return jsonify({'message': 'دقائق تصعيد غير معقولة'}), 400
+            row.escalation_minutes = minutes
+    for field in ('ambulance_enabled', 'emergency_enabled'):
+        if field in data:
+            setattr(row, field, bool(data[field]))
+    # ضبط الأولوية ومسار الإشعار قبل تفعيل الإسعاف/الطوارئ — إلزامي
+    if (row.ambulance_enabled or row.emergency_enabled) and not (
+            row.priority_levels and row.notification_path):
+        db.session.rollback()
+        return jsonify({'message': (
+            'اضبط مستويات الأولوية ومسار الإشعار أولًا قبل تفعيل '
+            'استقبال الإسعاف/الطوارئ')}), 400
+    row.updated_by_user_id = current_user.id
+    _audit(owner_id, 'hospital', current_user, 'hospital_settings_update',
+           'hospital_settings', row.id,
+           f"ambulance={bool(row.ambulance_enabled)} "
+           f"emergency={bool(row.emergency_enabled)} "
+           f"path={row.notification_path}")
+    db.session.commit()
+    return jsonify({'message': 'تم حفظ إعدادات المستشفى',
+                    'settings': row.to_dict()})
+
+
+@provider_foundation_bp.route('/hospital/requests', methods=['POST'])
+@token_required
+def create_hospital_request(current_user):
+    """طلب مريض لمستشفى معتمد — حد أدنى بيانات، بلا رقم قومي/عنوان."""
+    data = request.get_json(silent=True) or {}
+    request_type = str(data.get('request_type') or '').strip()
+    if request_type not in HOSPITAL_REQUEST_TYPES:
+        return jsonify({'message': 'نوع طلب غير صالح'}), 400
+    try:
+        hospital_user_id = int(data.get('hospital_user_id'))
+    except (TypeError, ValueError):
+        return jsonify({'message': 'اختر المستشفى أولًا'}), 400
+    reg = ProviderRegistration.query.filter_by(
+        user_id=hospital_user_id, provider_type='hospital',
+        status='approved').first()
+    if not reg:
+        return jsonify({'message': 'المستشفى غير معتمد على المنصة'}), 404
+    patient_name = str(data.get('patient_name') or '').strip()[:200]
+    contact_phone = str(data.get('contact_phone') or '').strip()[:30]
+    if not patient_name or not contact_phone:
+        return jsonify({'message': 'الاسم ورقم التواصل مطلوبان'}), 400
+    priority = str(data.get('priority') or 'routine').strip()
+    if priority not in HOSPITAL_PRIORITY_LEVELS:
+        return jsonify({'message': 'أولوية غير صالحة'}), 400
+    if request_type in ('ambulance', 'emergency'):
+        settings = HospitalSettings.query.filter_by(
+            user_id=hospital_user_id).first()
+        enabled = settings and (
+            settings.ambulance_enabled if request_type == 'ambulance'
+            else settings.emergency_enabled)
+        if not enabled:
+            return jsonify({'message': (
+                'المستشفى لم يفعّل استقبال هذا النوع بعد. '
+                + EMERGENCY_DISCLAIMER)}), 409
+        if priority not in (settings.priority_levels or []):
+            return jsonify({'message': 'المستشفى لا يستقبل هذه الأولوية'}), 400
+    row = HospitalRequest(
+        hospital_user_id=hospital_user_id, request_type=request_type,
+        patient_user_id=current_user.id, patient_name=patient_name,
+        contact_phone=contact_phone, priority=priority,
+        description=str(data.get('description') or '').strip()[:1000],
+        location_note=str(data.get('location_note') or '').strip()[:500],
+        status='new')
+    db.session.add(row)
+    db.session.flush()
+    record_request_event('hospital_request', row.id, 'new',
+                         changed_by=current_user,
+                         provider_user_id=hospital_user_id,
+                         provider_role='hospital')
+    # إشعار حسب مسار الإشعار المضبوط: المدير و/أو الريسبشن
+    settings = HospitalSettings.query.filter_by(
+        user_id=hospital_user_id).first()
+    path = settings.notification_path if settings else ''
+    recipients = {hospital_user_id}
+    if path in ('reception', 'both', ''):
+        for member in ProviderStaffMember.query.filter_by(
+                owner_user_id=hospital_user_id, role='hospital',
+                is_active=True).all():
+            if member.permission in ('reception', 'manager') or \
+                    HOSPITAL_REQUEST_PERMISSION.get(request_type) == member.permission:
+                recipients.add(member.member_user_id)
+    labels = {'ambulance': 'طلب إسعاف جديد', 'emergency': 'طلب طوارئ جديد',
+              'lab': 'طلب تحاليل جديد', 'radiology': 'طلب أشعة جديد',
+              'pharmacy': 'طلب صيدلية جديد'}
+    for user_id in recipients:
+        if user_id != current_user.id:
+            _notify(user_id, labels[request_type],
+                    f'طلب #{row.id} — أولوية {priority}',
+                    'hospital_request', row.id)
+    db.session.commit()
+    return jsonify({'message': 'تم إرسال الطلب للمستشفى',
+                    'request': row.to_dict(),
+                    'disclaimer': EMERGENCY_DISCLAIMER}), 201
+
+
+@provider_foundation_bp.route('/hospital/requests', methods=['GET'])
+@token_required
+def list_hospital_requests(current_user):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    owner_id = _owner_id(current_user, role)
+    permission = _hospital_permission(current_user, role)
+    rows = HospitalRequest.query.filter_by(hospital_user_id=owner_id) \
+        .order_by(HospitalRequest.created_at.desc()).limit(300).all()
+    if permission not in ('manager', 'reception'):
+        rows = [r for r in rows
+                if HOSPITAL_REQUEST_PERMISSION.get(r.request_type) == permission]
+    type_filter = request.args.get('type')
+    if type_filter:
+        rows = [r for r in rows if r.request_type == type_filter]
+    counts = {t: 0 for t in HOSPITAL_REQUEST_TYPES}
+    for row in HospitalRequest.query.filter_by(hospital_user_id=owner_id).all():
+        if permission in ('manager', 'reception') or \
+                HOSPITAL_REQUEST_PERMISSION.get(row.request_type) == permission:
+            counts[row.request_type] = counts.get(row.request_type, 0) + 1
+    return jsonify({'requests': [r.to_dict() for r in rows],
+                    'counts': counts, 'permission': permission,
+                    'disclaimer': EMERGENCY_DISCLAIMER})
+
+
+@provider_foundation_bp.route(
+    '/hospital/requests/<int:request_id>/transition', methods=['POST'])
+@token_required
+def hospital_request_transition(current_user, request_id):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    owner_id = _owner_id(current_user, role)
+    permission = _hospital_permission(current_user, role)
+    row = HospitalRequest.query.filter_by(
+        id=request_id, hospital_user_id=owner_id).first()
+    if not row or (permission not in ('manager', 'reception') and
+                   HOSPITAL_REQUEST_PERMISSION.get(row.request_type) != permission):
+        return jsonify({'message': 'الطلب غير موجود في قسمك'}), 404
+    data = request.get_json(silent=True) or {}
+    action = str(data.get('action') or '').strip()
+    note = str(data.get('note') or '').strip()[:1000]
+    allowed = {
+        'new': ('under_review', 'accepted', 'rejected', 'escalated', 'cancelled'),
+        'escalated': ('under_review', 'accepted', 'rejected', 'cancelled'),
+        'under_review': ('accepted', 'rejected', 'escalated', 'cancelled'),
+        'accepted': ('completed', 'escalated', 'cancelled'),
+    }
+    if action not in allowed.get(row.status, ()):
+        return jsonify({'message': 'هذا الإجراء غير متاح لحالة الطلب'}), 400
+    if action == 'rejected' and not note:
+        return jsonify({'message': 'سبب الرفض مطلوب'}), 400
+    previous = row.status
+    if action == 'escalated':
+        row.escalation_level = (row.escalation_level or 0) + 1
+    if action == 'rejected':
+        row.rejection_reason = note
+    row.status = action
+    row.handled_by_user_id = current_user.id
+    record_request_event('hospital_request', row.id, action,
+                         changed_by=current_user, from_status=previous,
+                         provider_user_id=owner_id,
+                         provider_role='hospital', note=note)
+    _audit(owner_id, 'hospital', current_user,
+           f'hospital_request_{action}', 'hospital_request', row.id, note)
+    if row.patient_user_id and row.patient_user_id != current_user.id:
+        labels = {'accepted': 'تم قبول طلبك من المستشفى',
+                  'rejected': 'تم رفض طلبك من المستشفى',
+                  'completed': 'اكتمل طلبك لدى المستشفى',
+                  'under_review': 'طلبك قيد المراجعة بالمستشفى',
+                  'escalated': 'تم تصعيد طلبك داخل المستشفى',
+                  'cancelled': 'تم إلغاء طلبك'}
+        _notify(row.patient_user_id, labels.get(action, 'تحديث على طلبك'),
+                note or f'طلب مستشفى #{row.id}', 'hospital_request', row.id)
+    db.session.commit()
+    return jsonify({'message': 'تم تحديث الطلب', 'request': row.to_dict()})
+
+
+@provider_foundation_bp.route('/hospital/staff', methods=['GET', 'POST'])
+@token_required
+def hospital_staff(current_user):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    owner_id = _owner_id(current_user, role)
+    if request.method == 'GET':
+        rows = ProviderStaffMember.query.filter_by(
+            owner_user_id=owner_id, role='hospital') \
+            .order_by(ProviderStaffMember.created_at).all()
+        members = []
+        for row in rows:
+            members.append(row.to_dict(User.query.get(row.member_user_id)))
+        return jsonify({'staff': members,
+                        'permission': _hospital_permission(current_user, role)})
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
+    import secrets as _secrets
+    from werkzeug.security import generate_password_hash
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email') or '').strip().lower()[:120]
+    display_name = str(data.get('display_name') or '').strip()[:200]
+    permission = str(data.get('permission') or '').strip()
+    if permission not in HOSPITAL_PERMISSIONS:
+        return jsonify({'message': 'صلاحية غير صالحة'}), 400
+    if '@' not in email or '.' not in email.split('@')[-1]:
+        return jsonify({'message': 'بريد إلكتروني غير صالح'}), 400
+    if User.query.filter_by(email=email).first():
+        return jsonify({'message': 'هذا البريد مسجل بالفعل'}), 409
+    # كلمة سر مؤقتة: يحددها المدير أو تُولَّد وتظهر مرة واحدة فقط
+    temp_password = str(data.get('temp_password') or '').strip()
+    generated = False
+    if not temp_password:
+        temp_password = _secrets.token_urlsafe(9)
+        generated = True
+    if len(temp_password) < 8:
+        return jsonify({'message': 'كلمة السر المؤقتة 8 أحرف على الأقل'}), 400
+    member = User(
+        username=(display_name or email.split('@')[0])[:80],
+        email=email, password_hash=generate_password_hash(temp_password),
+        user_type='hospital', is_active=True, must_change_password=True)
+    db.session.add(member)
+    db.session.flush()
+    row = ProviderStaffMember(
+        owner_user_id=owner_id, member_user_id=member.id, role='hospital',
+        permission=permission, display_name=display_name, is_active=True,
+        created_by_user_id=current_user.id)
+    db.session.add(row)
+    _audit(owner_id, 'hospital', current_user, 'staff_created',
+           'provider_staff_member', member.id,
+           f'permission={permission} email={email}')
+    db.session.commit()
+    payload = {'message': 'تمت إضافة المستخدم — سيُجبر على تغيير كلمة السر أول دخول',
+               'staff': row.to_dict(member)}
+    if generated:
+        payload['temp_password'] = temp_password  # تظهر مرة واحدة للمدير
+    return jsonify(payload), 201
+
+
+@provider_foundation_bp.route('/hospital/staff/<int:staff_id>',
+                              methods=['PUT', 'DELETE'])
+@token_required
+def hospital_staff_member(current_user, staff_id):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
+    owner_id = _owner_id(current_user, role)
+    row = ProviderStaffMember.query.filter_by(
+        id=staff_id, owner_user_id=owner_id, role='hospital').first()
+    if not row:
+        return jsonify({'message': 'المستخدم غير موجود'}), 404
+    member = User.query.get(row.member_user_id)
+    if request.method == 'DELETE':
+        row.is_active = False
+        if member:
+            member.is_active = False
+        _audit(owner_id, 'hospital', current_user, 'staff_disabled',
+               'provider_staff_member', row.member_user_id)
+        db.session.commit()
+        return jsonify({'message': 'تم تعطيل المستخدم'})
+    data = request.get_json(silent=True) or {}
+    if 'permission' in data:
+        if data['permission'] not in HOSPITAL_PERMISSIONS:
+            return jsonify({'message': 'صلاحية غير صالحة'}), 400
+        row.permission = data['permission']
+    if 'display_name' in data:
+        row.display_name = str(data['display_name'] or '').strip()[:200]
+    if 'is_active' in data:
+        row.is_active = bool(data['is_active'])
+        if member:
+            member.is_active = bool(data['is_active'])
+    if data.get('reset_password'):
+        import secrets as _secrets
+        from werkzeug.security import generate_password_hash
+        temp_password = _secrets.token_urlsafe(9)
+        if member:
+            member.password_hash = generate_password_hash(temp_password)
+            member.must_change_password = True
+        _audit(owner_id, 'hospital', current_user, 'staff_password_reset',
+               'provider_staff_member', row.member_user_id)
+        db.session.commit()
+        return jsonify({'message': 'تم إصدار كلمة سر مؤقتة جديدة',
+                        'temp_password': temp_password,
+                        'staff': row.to_dict(member)})
+    _audit(owner_id, 'hospital', current_user, 'staff_updated',
+           'provider_staff_member', row.member_user_id,
+           f'permission={row.permission} active={bool(row.is_active)}')
+    db.session.commit()
+    return jsonify({'message': 'تم حفظ المستخدم',
+                    'staff': row.to_dict(member)})
+
+
+@provider_foundation_bp.route('/hospital/audit', methods=['GET'])
+@token_required
+def hospital_audit(current_user):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
+    owner_id = _owner_id(current_user, role)
+    rows = ProviderAuditLog.query.filter_by(
+        owner_user_id=owner_id, role='hospital') \
+        .order_by(ProviderAuditLog.created_at.desc()).limit(200).all()
+    return jsonify({'audit': [r.to_dict() for r in rows]})

@@ -67,6 +67,13 @@ STATUS_MAP = {
         'active': 'new', 'fulfilled': 'completed',
         'cancelled': 'cancelled', 'expired': 'cancelled',
     },
+    # مرحلة 4 — طلبات استقبال المستشفى المنفصلة حسب القسم
+    'hospital_request': {
+        'new': 'new', 'under_review': 'under_review',
+        'accepted': 'accepted', 'rejected': 'rejected',
+        'completed': 'completed', 'cancelled': 'cancelled',
+        'escalated': 'under_review',
+    },
 }
 
 
@@ -297,9 +304,184 @@ class ProviderReview(db.Model):
 
 
 
+
+# ── مرحلة 4: المستشفى ───────────────────────────────────────────────
+# صلاحيات مستخدمي المستشفى الفرعيين (خادمية، لا واجهة فقط)
+HOSPITAL_PERMISSIONS = ('manager', 'reception', 'lab', 'pharmacy', 'radiology')
+HOSPITAL_REQUEST_TYPES = ('ambulance', 'emergency', 'lab', 'radiology', 'pharmacy')
+# كل نوع طلب يصل لقسمه فقط؛ الريسبشن والمدير يريان الكل
+HOSPITAL_REQUEST_PERMISSION = {
+    'ambulance': 'reception', 'emergency': 'reception',
+    'lab': 'lab', 'radiology': 'radiology', 'pharmacy': 'pharmacy',
+}
+
+
+class ProviderStaffMember(db.Model):
+    """مستخدم فرعي تابع لحساب منشأة (المستشفى مرحلة 4).
+
+    الحساب الفرعي مستخدم حقيقي بكلمة سر مؤقتة وإجبار تغيير أول
+    دخول (must_change_password القائم)، وصلاحيته هنا تُفحص خادميًا
+    في كل مسار — لا يرى إلا قسمه، والمدير/الريسبشن حسب القاعدة.
+    """
+
+    __tablename__ = 'provider_staff_members'
+
+    id = db.Column(db.Integer, primary_key=True)
+    owner_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    member_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False,
+        unique=True, index=True)
+    role = db.Column(db.String(40), nullable=False, default='hospital')
+    permission = db.Column(db.String(30), nullable=False, default='reception')
+    display_name = db.Column(db.String(200), default='')
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False)
+
+    def to_dict(self, member=None):
+        return {
+            'id': self.id,
+            'owner_user_id': self.owner_user_id,
+            'member_user_id': self.member_user_id,
+            'permission': self.permission,
+            'display_name': self.display_name or '',
+            'is_active': bool(self.is_active),
+            'email': getattr(member, 'email', None),
+            'username': getattr(member, 'username', None),
+            'must_change_password': bool(
+                getattr(member, 'must_change_password', False)),
+            'last_login': (member.last_login.isoformat()
+                           if member is not None and member.last_login
+                           else None),
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class ProviderAuditLog(db.Model):
+    """تدقيق إجراءات المنشأة الحساسة: من فعل ماذا ومتى (بلا أسرار)."""
+
+    __tablename__ = 'provider_audit_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    owner_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    role = db.Column(db.String(40), nullable=False, default='hospital')
+    actor_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    actor_name = db.Column(db.String(200), default='')
+    action = db.Column(db.String(80), nullable=False)
+    target_type = db.Column(db.String(60), default='')
+    target_id = db.Column(db.Integer)
+    detail = db.Column(db.Text, default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'action': self.action,
+            'actor_user_id': self.actor_user_id,
+            'actor_name': self.actor_name or '',
+            'target_type': self.target_type or '',
+            'target_id': self.target_id,
+            'detail': self.detail or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class HospitalSettings(db.Model):
+    """ضبط الإسعاف/الطوارئ قبل التفعيل: أولوية ومسار إشعار وتصعيد.
+
+    لا يُفعَّل استقبال الإسعاف/الطوارئ إلا بعد ضبط الأولوية ومسار
+    الإشعار — وهو ليس بديلًا عن الطوارئ الرسمية 123 أبدًا.
+    """
+
+    __tablename__ = 'hospital_settings'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, unique=True)
+    ambulance_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    emergency_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    # أولويات يقبلها المستشفى كما ضبطها بنفسه: critical/urgent/routine
+    priority_levels = db.Column(db.JSON, default=list)
+    # مسار الإشعار: reception/manager/both + رقم/ملحوظة داخلية
+    notification_path = db.Column(db.String(30), default='')
+    notification_note = db.Column(db.Text, default='')
+    escalation_minutes = db.Column(db.Integer)
+    updated_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False)
+
+    def to_dict(self):
+        return {
+            'ambulance_enabled': bool(self.ambulance_enabled),
+            'emergency_enabled': bool(self.emergency_enabled),
+            'priority_levels': self.priority_levels or [],
+            'notification_path': self.notification_path or '',
+            'notification_note': self.notification_note or '',
+            'escalation_minutes': self.escalation_minutes,
+            'configured': bool(self.priority_levels and self.notification_path),
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class HospitalRequest(db.Model):
+    """طلب استقبال مستشفى منفصل حسب القسم، بحد أدنى من البيانات.
+
+    إسعاف/طوارئ: اسم ورقم تواصل ووصف قصير وأولوية فقط — لا رقم
+    قومي ولا عنوان تفصيلي ولا ملف طبي، وليس بديل طوارئ رسمية.
+    """
+
+    __tablename__ = 'hospital_requests'
+
+    id = db.Column(db.Integer, primary_key=True)
+    hospital_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    request_type = db.Column(db.String(30), nullable=False, index=True)
+    patient_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), index=True)
+    patient_name = db.Column(db.String(200), nullable=False, default='')
+    contact_phone = db.Column(db.String(30), nullable=False, default='')
+    priority = db.Column(db.String(20), default='routine')
+    description = db.Column(db.Text, default='')
+    location_note = db.Column(db.Text, default='')  # وصف مكان عام اختياري
+    status = db.Column(db.String(30), nullable=False, default='new', index=True)
+    escalation_level = db.Column(db.Integer, default=0, nullable=False)
+    rejection_reason = db.Column(db.Text, default='')
+    handled_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'hospital_user_id': self.hospital_user_id,
+            'request_type': self.request_type,
+            'patient_user_id': self.patient_user_id,
+            'patient_name': self.patient_name or '',
+            'contact_phone': self.contact_phone or '',
+            'priority': self.priority or 'routine',
+            'description': self.description or '',
+            'location_note': self.location_note or '',
+            'status': self.status,
+            'unified_status': unified_status('hospital_request', self.status),
+            'escalation_level': self.escalation_level or 0,
+            'rejection_reason': self.rejection_reason or '',
+            'handled_by_user_id': self.handled_by_user_id,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
 _MODELS = (
     ProviderProfile, ProviderService, ProviderWorkingHours,
     ProviderClosure, ProviderRequestEvent, ProviderReview,
+    ProviderStaffMember, ProviderAuditLog, HospitalSettings, HospitalRequest,
 )
 _ensured_engines = set()
 

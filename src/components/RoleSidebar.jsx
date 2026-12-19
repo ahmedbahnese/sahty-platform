@@ -122,14 +122,19 @@ const NAVIGATION = {
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
+  // لوحة المستشفى (مرحلة 4): بلا ملف طبي/أطباء/بانر طوارئ —
+  // استقبال طلبات الأقسام ومستخدمون بصلاحيات.
   hospital: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
-    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
+    ['provider', '/provider?tab=profile', 'بروفايل المستشفى', Building2],
+    ['provider-requests', '/provider?tab=requests', 'استقبال الطلبات', Inbox],
+    ['provider-services', '/provider?tab=services', 'خدمات المستشفى', ClipboardList],
+    ['provider-staff', '/provider?tab=staff', 'المستخدمون والصلاحيات', Users],
+    ['provider-hospital-settings', '/provider?tab=hospital-settings', 'إعدادات الإسعاف والطوارئ', ShieldCheck],
     ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
-    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
     ['radiology', '/radiology', 'طلبات الأشعة', Activity],
-    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   blood_bank: [
