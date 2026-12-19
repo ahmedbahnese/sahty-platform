@@ -104,7 +104,7 @@ def test_chat_duplicate_is_skipped_and_said(client):
     r = client.post('/api/ai/voice-assistant', headers=headers,
                     json={'message': 'اضف حساسية البنسلين'})
     data = r.get_json()
-    assert 'موجود أصلاً' in data['response']
+    assert 'موجودة أصلاً' in data['response']
     rows = [a for a in _allergies(client, headers) if a['allergen'] == 'البنسلين']
     assert len(rows) == 1
 
@@ -443,3 +443,124 @@ def test_execute_request_still_executes_with_record_button(client):
     assert 'نفذت في ملفك الطبي' in data['response']
     assert [a['key'] for a in data['actions']] == ['record']
     assert any(a['allergen'] == 'البنسلين' for a in _allergies(client, headers))
+
+
+# ── نفي الحساسية/المرض/الدواء (عطل أحمد 2026-12-19) ──────
+def test_negation_detection_never_adds_generic_value():
+    cases = {
+        'عدل الحساسية انا معنديش حساسية من اي حاجة': 'allergy_clear',
+        'معنديش حساسية من أي حاجة': 'allergy_clear',
+        'لا توجد لدي حساسية': 'allergy_clear',
+        'ليس لدي حساسية': 'allergy_clear',
+        'معنديش حساسية من البنسلين': 'allergy_remove',
+        'ما عنديش حساسية من الفول السوداني': 'allergy_remove',
+        'معنديش أمراض مزمنة': 'disease_clear',
+        'مش عندي سكر': 'disease_remove',
+        'لا أعاني من الربو': 'disease_remove',
+        'مش باخد أدوية': 'medication_clear',
+        'لا أتناول أي دواء': 'medication_clear',
+        'مش باخد بانادول': 'medication_remove',
+        'I have no allergies': 'allergy_clear',
+        'I am not allergic to penicillin': 'allergy_remove',
+    }
+    for phrase, kind in cases.items():
+        p = _detect_record_proposal(phrase)
+        assert p and [i['kind'] for i in p['items']] == [kind], (phrase, p)
+        assert not any(i.get('allergen') in ('اي حاجة', 'أي حاجة')
+                       for i in p['items'])
+
+
+def test_generic_add_asks_instead_of_writing():
+    for phrase in ['اضف حساسية أي حاجة',
+                   'اضف دواء أي حاجة 500 ملجم مرتين يومياً',
+                   'عندي مرض أي حاجة']:
+        p = _detect_record_proposal(phrase)
+        assert p and not p['items'] and p['incomplete'], (phrase, p)
+
+
+def test_allergy_clear_asks_then_clears_on_yes(client):
+    headers = _register_patient(client)
+    client.post('/api/ai/voice-assistant', headers=headers,
+                json={'message': 'عندي حساسية من البنسلين'})
+    client.post('/api/ai/voice-assistant', headers=headers,
+                json={'message': 'اضف حساسية أي حاجة'})
+    # القيمة العامة لم تُسجل أصلاً
+    assert [a['allergen'] for a in _allergies(client, headers)] == ['البنسلين']
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'عدل الحساسية انا معنديش حساسية من اي حاجة'})
+    data = r.get_json()
+    assert 'أمسح كل الحساسية المسجلة؟' in data['response'], data
+    assert 'البنسلين' in data['response']
+    # لم يُمسح شيء قبل التأكيد
+    assert len(_allergies(client, headers)) == 1
+    history = [
+        {'role': 'user',
+         'content': 'عدل الحساسية انا معنديش حساسية من اي حاجة'},
+        {'role': 'assistant', 'content': data['response']},
+    ]
+    r2 = client.post('/api/ai/voice-assistant', headers=headers,
+                     json={'message': 'أيوه', 'history': history})
+    data2 = r2.get_json()
+    assert 'حذف حساسية: البنسلين' in data2['response'], data2
+    assert data2['open_record'] is True
+    assert _allergies(client, headers) == []
+
+
+def test_allergy_clear_empty_confirms_without_write(client):
+    headers = _register_patient(client)
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'معنديش حساسية من أي حاجة'})
+    data = r.get_json()
+    assert 'لا توجد حساسية مسجلة' in data['response'], data
+    assert data['open_record'] is True
+    assert _allergies(client, headers) == []
+
+
+def test_specific_negation_removes_only_named(client):
+    headers = _register_patient(client)
+    client.post('/api/ai/voice-assistant', headers=headers,
+                json={'message': 'عندي حساسية من البنسلين'})
+    client.post('/api/ai/voice-assistant', headers=headers,
+                json={'message': 'عندي حساسية من الفول'})
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'معنديش حساسية من البنسلين'})
+    data = r.get_json()
+    assert 'حذف حساسية: البنسلين' in data['response'], data
+    assert [a['allergen'] for a in _allergies(client, headers)] == ['الفول']
+    r2 = client.post('/api/ai/voice-assistant', headers=headers,
+                     json={'message': 'معنديش حساسية من البنسلين'})
+    assert 'مش موجودة أصلاً' in r2.get_json()['response']
+
+
+def test_disease_and_medication_negation(client):
+    headers = _register_patient(client)
+    client.post('/api/ai/voice-assistant', headers=headers,
+                json={'message': 'عندي سكر'})
+    client.post('/api/ai/voice-assistant', headers=headers,
+                json={'message': 'باخد كونكور 5 ملجم مرة يوميا'})
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'مش عندي سكر'})
+    assert 'حذف مرض مزمن: السكري' in r.get_json()['response']
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'مش باخد كونكور'})
+    assert 'حذف دواء: كونكور' in r.get_json()['response']
+    meds = client.get('/api/medical-record/medications',
+                      headers=headers).get_json()
+    rows = meds if isinstance(meds, list) else meds.get('medications', [])
+    assert not any(m['name'] == 'كونكور' for m in rows)
+    # نفي كلي على قائمة فاضية: تأكيد خلوّ
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'معنديش أمراض مزمنة'})
+    assert 'لا توجد أمراض مزمنة مسجلة' in r.get_json()['response']
+    r = client.post('/api/ai/voice-assistant', headers=headers,
+                    json={'message': 'مش باخد أدوية'})
+    assert 'لا توجد أدوية مسجلة' in r.get_json()['response']
+
+
+def test_confirm_endpoint_rejects_generic_value(client):
+    headers = _register_patient(client)
+    r = client.post('/api/ai/record-proposal/confirm', headers=headers,
+                    json={'items': [{'kind': 'allergy',
+                                     'allergen': 'أي حاجة'}]})
+    assert r.status_code == 200
+    assert _allergies(client, headers) == []

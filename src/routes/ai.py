@@ -344,6 +344,134 @@ def _is_question(text, lower):
     return stripped.startswith(_QUESTION_STARTS)
 
 
+# قيم عامة لا يجوز تسجيلها كاسم حساسية/مرض/دواء أبداً — «معنديش
+# حساسية من أي حاجة» نفيٌ لا اسم مسبب (عطل أحمد 2026-12-19).
+_GENERIC_MEDICAL_VALUES = {
+    'اي حاجه', 'اي شيء', 'اي شي', 'حاجه', 'شيء', 'شي', 'كده', 'كدا',
+    'لا شيء', 'مفيش', 'اي', 'anything', 'nothing', 'something',
+    'اي حاجة', 'حاجة', 'أي حاجة', 'أي شيء',
+}
+_GENERIC_WORDS = {'اي', 'حاجه', 'شيء', 'شي', 'كده', 'كدا', 'مفيش',
+                  'anything', 'nothing', 'something'}
+
+
+def _value_key(value):
+    """مفتاح مقارنة موحّد لقيم الملف (حروف عربية/تعريف/تشكيل)."""
+    text = str(value or '').translate(_ARABIC_DIGITS).lower()
+    text = re.sub(r'[إأآ]', 'ا', text).replace('ة', 'ه').replace('ى', 'ي')
+    text = re.sub(r'[\u064b-\u0652]', '', text)
+    text = re.sub(r'[^\w\s+]', ' ', text)
+    words = []
+    for word in text.split():
+        if word.startswith('ال') and len(word) > 4:
+            word = word[2:]
+        words.append(word)
+    return ' '.join(words).strip()
+
+
+def _is_generic_medical_value(value):
+    key = _value_key(value)
+    if not key:
+        return True
+    if key in {_value_key(v) for v in _GENERIC_MEDICAL_VALUES}:
+        return True
+    words = key.split()
+    return bool(words) and all(w in _GENERIC_WORDS for w in words)
+
+
+def _clean_negation_capture(raw, max_words=3):
+    value = _clean_capture(' '.join(str(raw or '').split()[:max_words]))
+    value = re.split(
+        r'\s+(?:وعدل|وغي|واضف|وسجل|وسني|وعمري|واكتب|واحفظ)\b', value)[0]
+    return value.strip(' ؟?')
+
+
+# نفي صريح قبل أي ريجكس إضافة: نفي كلي = مسح قائمة (بتأكيد لو فيها
+# عناصر)، ونفي محدد = حذف الاسم. الصياغات على نص موحّد الحروف
+# (ة→ه، إ/أ→ا) حتى تلتقط العامية والفصحى معاً، نصاً وصوتاً.
+_NEG = (r'(?:معنديش|ما\s+عنديش|مش\s+عندي|لا\s+يوجد|لا\s+توجد|'
+        r'ليس\s+لدي|ليس\s+عندي|مفيش|ما\s+فيش|لا\s+اعاني\s+من|'
+        r'مش\s+بعاني\s+من|لست\s+مصابا?\s+ب)')
+_CLEAR_TAIL = r'(?:\s+من\s+(?:اي\s+حاجه|اي\s+شيء|حاجه|شيء))?'
+_DELETE_VERB = r'(?:امسح|احذف|شيل|ازيل|أزيل|remove|delete)'
+
+
+def _detect_negations(norm):
+    """Return (items, handled_kinds) for explicit negations/removals.
+
+    Specific negation («معنديش حساسية من البنسلين») is checked before
+    total negation so a named value is never swallowed by a list clear.
+    """
+    items = []
+    handled = set()
+
+    def add(kind, value=None):
+        base = kind.split('_')[0]
+        if base in handled:
+            return
+        handled.add(base)
+        item = {'kind': kind}
+        if value:
+            item['name'] = value
+        items.append(item)
+
+    # ── حساسية: محدد أولاً ثم كلي ──
+    m = re.search(_NEG + r'\s+(?:لدي\s+|عندي\s+)?حساسيه\s+(?:من\s+|ضد\s+)?([^\n]+)', norm) \
+        or re.search(_DELETE_VERB + r'\s+حساسيه\s+(?:من\s+)?([^\n]+)', norm) \
+        or re.search(r'\bnot allergic to\s+([a-z][a-z ]*)', norm)
+    value = _clean_negation_capture(m.group(1), 2) if m else ''
+    if value and not _is_generic_medical_value(value):
+        add('allergy_remove', value)
+    elif re.search(_NEG + r'\s+(?:لدي\s+|عندي\s+)?(?:اي\s+)?حساسيه', norm) \
+            or re.search(r'\b(?:no allergies|i have no allerg\w*|'
+                         r'not allergic to anything)\b', norm) \
+            or re.search(_DELETE_VERB + r'\s+(?:كل\s+)?الحساسيه', norm):
+        add('allergy_clear')
+
+    # ── مرض مزمن: محدد أولاً ثم كلي ──
+    m = re.search(_NEG + r'\s+(?:مرض\s+)?([^\n]+)', norm)
+    value = _clean_negation_capture(m.group(1), 3) if m else ''
+    known = _KNOWN_DISEASES.get(value) or _KNOWN_DISEASES.get(
+        value.split()[0] if value else '')
+    explicit = bool(m and re.search(_NEG + r'\s+مرض\s+', norm))
+    dm = re.search(_DELETE_VERB + r'\s+(?:مرض\s+)?([^\n]+)', norm)
+    if dm and not re.match(r'(?:كل\s+)?(?:الحساسيه|حساسيه|الادويه|ادويه|'
+                           r'الامراض|دواء|علاج)\b', dm.group(1).strip()):
+        explicit = True
+        if not known:
+            value = _clean_negation_capture(dm.group(1), 3)
+    if value and (known or explicit) \
+            and not _is_generic_medical_value(value) \
+            and 'حساسيه' not in value \
+            and value not in ('امراض مزمنه', 'مرض مزمن', 'امراض'):
+        add('disease_remove', known or value)
+    elif re.search(_NEG + r'\s+(?:لدي\s+|عندي\s+)?(?:اي\s+)?(?:امراض\s+مزمنه|مرض\s+مزمن|'
+                   r'امراض|مرض)', norm) \
+            or re.search(r'\b(?:no chronic (?:diseases|conditions)|'
+                         r'i have no chronic)', norm) \
+            or re.search(_DELETE_VERB + r'\s+(?:كل\s+)?الامراض', norm):
+        add('disease_clear')
+
+    # ── دواء: محدد أولاً ثم كلي ──
+    med_neg = (r'(?:مش\s+باخد|ما\s+باخدش|لا\s+اتناول|مش\s+بتناول|'
+               r'لا\s+اخذ|وقفت|بطلت\s+اخد)')
+    m = re.search(med_neg + r'\s+(?:دواء\s+|علاج\s+)?([^\n]+)', norm) \
+        or re.search(_DELETE_VERB + r'\s+(?:دواء\s+|علاج\s+)([^\n]+)', norm)
+    value = _clean_negation_capture(m.group(1), 3) if m else ''
+    value = re.split(r'\s+(?:جرعة|بجرعة|\d)', value)[0].strip()
+    if value and not _is_generic_medical_value(value) \
+            and value not in ('ادويه', 'دواء', 'علاج', 'ادويتي',
+                              'اي ادويه', 'اي دواء', 'اي علاج'):
+        add('medication_remove', value)
+    elif re.search(med_neg + r'\s+(?:اي\s+)?(?:ادويه|دواء|علاج|ادويتي)',
+                   norm) \
+            or re.search(r"\b(?:i (?:do not|don t) take any medication|"
+                         r'no medications?)\b', norm) \
+            or re.search(_DELETE_VERB + r'\s+(?:كل\s+)?الادويه', norm):
+        add('medication_clear')
+
+    return items, handled
+
 def _detect_record_proposal(message):
     """Detect an add/edit/statement of personal medical info in chat.
 
@@ -360,10 +488,12 @@ def _detect_record_proposal(message):
     text = message.translate(_ARABIC_DIGITS).strip()
     lower = text.lower()
     has_verb = any(verb in lower for verb in _SAVE_VERBS)
-    if _is_question(text, lower) and not has_verb:
+    # النفي أولاً: «معنديش حساسية من أي حاجة» مسح/خلوّ، لا إضافة
+    # حساسية اسمها «أي حاجة». الفئة المنفية لا تمر بريجكس الإضافة.
+    negation_items, handled = _detect_negations(_norm_chat(text))
+    if _is_question(text, lower) and not has_verb and not negation_items:
         return None
-
-    items = []
+    items = list(negation_items)
     incomplete = []
     profile_fields = {}
 
@@ -384,8 +514,14 @@ def _detect_record_proposal(message):
             if not allergen:
                 m2 = re.search(r'allergic to\s+([^\n,;?]+)', lower)
                 allergen = _clean_capture(m2.group(1)) if m2 else None
-    if allergen and allergen not in ('ايه', 'إيه', 'ما', 'هل'):
-        items.append({'kind': 'allergy', 'allergen': allergen})
+    if 'allergy' not in handled and allergen \
+            and allergen not in ('ايه', 'إيه', 'ما', 'هل'):
+        if _is_generic_medical_value(allergen):
+            incomplete.append(
+                'حساسية من إيه بالظبط؟ قولي اسم المسبب '
+                '(مثال: البنسلين) وهنفذه فوراً — ما سجلتش أي حاجة.')
+        else:
+            items.append({'kind': 'allergy', 'allergen': allergen})
 
     # ── مرض مزمن ──
     disease = None
@@ -402,20 +538,29 @@ def _detect_record_proposal(message):
         if m:
             disease = {'diabetes': 'السكري', 'asthma': 'الربو',
                        'hypertension': 'ارتفاع ضغط الدم'}[m.group(1)]
-    if disease:
-        items.append({'kind': 'disease', 'name': disease})
+    if 'disease' not in handled and disease:
+        if _is_generic_medical_value(disease):
+            incomplete.append(
+                'مرض إيه بالظبط؟ قولي اسم المرض وهنفذه فوراً — '
+                'ما سجلتش أي حاجة.')
+        else:
+            items.append({'kind': 'disease', 'name': disease})
 
     # ── دواء ──
     m = re.search(r'(?:دواء|علاج|باخد|بتناول|آخذ|اخذ|بستخدم)\s+([^\n،,؛؟?]+)', text)
     if not m:
         m = re.search(r'(?:medication|medicine|i take|taking)\s+([^\n,;?]+)', lower)
-    if m:
+    if m and 'medication' not in handled:
         rest = m.group(1)
         dosage_m = re.search(r'(\d+(?:\.\d+)?\s*(?:ملجم|مجم|mg|جرام|جم|مل|قرص|كبسولة|units?))', rest, re.IGNORECASE)
         freq_m = re.search(r'(مرة\s+(?:واحدة\s+)?(?:يومياً|يوميا|في اليوم)|مرتين\s+(?:يومياً|يوميا|في اليوم)|ثلاث\s+مرات\s+(?:يومياً|يوميا|في اليوم)|كل\s+\d+\s+ساعات?|يومياً|يوميا|once daily|twice daily|daily)', rest, re.IGNORECASE)
         name = _clean_capture(re.split(r'\s+(?:جرعة|بجرعة|\d)', rest)[0])
         name = ' '.join(name.split()[:3])
-        if name and dosage_m and freq_m:
+        if name and _is_generic_medical_value(name):
+            incomplete.append(
+                'دواء إيه بالظبط؟ قولي اسم الدواء وجرعته وعدد مراته '
+                'وهنفذه فوراً — ما سجلتش أي حاجة.')
+        elif name and dosage_m and freq_m:
             items.append({'kind': 'medication', 'name': name,
                           'dosage': dosage_m.group(1).strip(),
                           'frequency': freq_m.group(1).strip()})
@@ -571,6 +716,11 @@ def _execute_record_items(current_user, items):
                 allergen = str(item.get('allergen') or '').strip()[:100]
                 if not allergen:
                     continue
+                if _is_generic_medical_value(allergen):
+                    skipped.append(
+                        f'قيمة عامة «{allergen}» ما اتحفظتش لأنها '
+                        'مش اسم حساسية محدد')
+                    continue
                 if Allergy.query.filter_by(
                         patient_id=patient.id, allergen=allergen).first():
                     skipped.append(f'حساسية: {allergen} (موجودة أصلاً)')
@@ -581,6 +731,11 @@ def _execute_record_items(current_user, items):
             elif kind == 'disease':
                 name = str(item.get('name') or '').strip()[:200]
                 if not name:
+                    continue
+                if _is_generic_medical_value(name):
+                    skipped.append(
+                        f'قيمة عامة «{name}» ما اتحفظتش لأنها '
+                        'مش اسم مرض محدد')
                     continue
                 if Disease.query.filter_by(
                         patient_id=patient.id, name=name).first():
@@ -595,6 +750,11 @@ def _execute_record_items(current_user, items):
                 frequency = str(item.get('frequency') or '').strip()[:100]
                 if not (name and dosage and frequency):
                     continue
+                if _is_generic_medical_value(name):
+                    skipped.append(
+                        f'قيمة عامة «{name}» ما اتحفظتش لأنها '
+                        'مش اسم دواء محدد')
+                    continue
                 if Medication.query.filter_by(
                         patient_id=patient.id, name=name, dosage=dosage).first():
                     skipped.append(f'دواء: {name} (موجود أصلاً)')
@@ -604,6 +764,45 @@ def _execute_record_items(current_user, items):
                         frequency=frequency, source='ai_chat',
                         start_date=datetime.utcnow().date()))
                     saved.append(f'دواء: {name} — {dosage} — {frequency}')
+            elif kind in ('allergy_remove', 'allergy_clear',
+                          'disease_remove', 'disease_clear',
+                          'medication_remove', 'medication_clear'):
+                # حذف فعلي من ملف المريض نفسه فقط، والرد بعد الـcommit
+                base, _, action = kind.partition('_')
+                model, field, label = {
+                    'allergy': (Allergy, 'allergen', 'حساسية'),
+                    'disease': (Disease, 'name', 'مرض مزمن'),
+                    'medication': (Medication, 'name', 'دواء'),
+                }[base]
+                rows = model.query.filter_by(patient_id=patient.id).all()
+                if action == 'clear':
+                    if not rows:
+                        saved.append(
+                            f'تأكيد: لا توجد {label} مسجلة في ملفك')
+                    for row in rows:
+                        saved.append(
+                            f'حذف {label}: {getattr(row, field)}')
+                        db.session.delete(row)
+                else:
+                    target = str(item.get('name') or '').strip()
+                    if base == 'disease':
+                        target = _KNOWN_DISEASES.get(target, target)
+                    if not target or _is_generic_medical_value(target):
+                        skipped.append(
+                            f'قيمة عامة «{target}» ما اتحذفتش لأنها '
+                            'مش اسم محدد')
+                    else:
+                        matches = [r for r in rows
+                                   if _value_key(getattr(r, field))
+                                   == _value_key(target)]
+                        if not matches:
+                            skipped.append(
+                                f'{label}: {target} '
+                                '(مش موجودة أصلاً في ملفك)')
+                        for row in matches:
+                            saved.append(
+                                f'حذف {label}: {getattr(row, field)}')
+                            db.session.delete(row)
             elif kind == 'profile':
                 for field in allowed_profile:
                     if field not in fields:
@@ -724,6 +923,10 @@ def _resolve_pending_clarification(message, history):
 
     if not _AFFIRM_RE.search(text):
         return None
+    for kind, (_m, _f, _l, _e, question) in _CLEAR_META.items():
+        if question in last_assistant:
+            return {'items': [{'kind': kind}], 'incomplete': [],
+                    'photo_guidance': False, '_resolved': True}
     blood = re.search(r'أغيرها إلى ([ABO]{1,2}[+-])', last_assistant)
     if blood:
         return {'items': [{'kind': 'profile',
@@ -880,6 +1083,48 @@ def _greeting_reply(message):
     return None
 
 
+
+_CLEAR_META = {
+    'allergy_clear': (Allergy, 'allergen', 'حساسية',
+                      'لا توجد حساسية مسجلة في ملفك',
+                      'أمسح كل الحساسية المسجلة؟'),
+    'disease_clear': (Disease, 'name', 'أمراض مزمنة',
+                      'لا توجد أمراض مزمنة مسجلة في ملفك',
+                      'أمسح كل الأمراض المزمنة المسجلة؟'),
+    'medication_clear': (Medication, 'name', 'أدوية',
+                         'لا توجد أدوية مسجلة في ملفك',
+                         'أمسح كل الأدوية المسجلة؟'),
+}
+
+
+def _partition_clear_items(current_user, items, resolved):
+    """مسح قائمة كاملة لا يتم إلا بعد تأكيد صريح لو فيها عناصر.
+
+    يرجع (عناصر قابلة للتنفيذ الآن, أسئلة تأكيد, تأكيدات خلوّ).
+    القائمة الفاضية تأكيد خلوّ من غير كتابة ولا إنشاء صف مريض.
+    """
+    if resolved:
+        return items, [], []
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    executable, questions, notices = [], [], []
+    for item in items:
+        kind = item.get('kind') if isinstance(item, dict) else None
+        if kind not in _CLEAR_META:
+            executable.append(item)
+            continue
+        model, field, label, empty_text, question = _CLEAR_META[kind]
+        rows = (model.query.filter_by(patient_id=patient.id).all()
+                if patient else [])
+        if not rows:
+            notices.append(f'تأكيد: {empty_text}.')
+        else:
+            names = '، '.join(str(getattr(r, field)) for r in rows)
+            questions.append(
+                f'مسجل عندك {label}: {names}. {question} '
+                'رد بـ«أيوه» وهنفذ فوراً.')
+    return executable, questions, notices
+
+
 def _execute_record_request(current_user, proposal, message=''):
     """Execute a clear save/edit request immediately — no card.
 
@@ -903,7 +1148,10 @@ def _execute_record_request(current_user, proposal, message=''):
     else:
         items, questions = _split_conflicts(
             current_user, proposal.get('items') or [], message)
-    questions = list(proposal.get('incomplete') or []) + questions
+    items, clear_questions, notices = _partition_clear_items(
+        current_user, items, bool(proposal.get('_resolved')))
+    questions = (list(proposal.get('incomplete') or []) + questions
+                 + clear_questions)
     saved, skipped, failed = [], [], []
     if items:
         try:
@@ -911,12 +1159,12 @@ def _execute_record_request(current_user, proposal, message=''):
         except Exception:
             current_app.logger.exception('record execute failed')
             failed = ['طلب الحفظ']
-    lines = []
+    lines = list(notices)
     if saved:
         lines.append('نفذت في ملفك الطبي:')
         lines.extend(f'• {label}' for label in saved)
     if skipped:
-        lines.append('موجود أصلاً في ملفك فما كررتهوش:')
+        lines.append('ما احتجش تغيير:')
         lines.extend(f'• {label}' for label in skipped)
     if failed:
         lines.append('حاولت أنفذ بس الحفظ فشل، فما اتحفظش أي حاجة. '
@@ -934,8 +1182,9 @@ def _execute_record_request(current_user, proposal, message=''):
         'response': '\n'.join(lines),
         'record_executed': {'saved': saved, 'skipped': skipped,
                             'failed': failed},
-        'open_record': bool(saved or skipped),
-        'actions': ([_action('record')] if (saved or skipped) else [])
+        'open_record': bool(saved or skipped or notices),
+        'actions': ([_action('record')]
+                    if (saved or skipped or notices) else [])
                    + ([_action('settings')]
                       if proposal.get('photo_guidance') else []),
         'clarification': bool(questions) and not saved,

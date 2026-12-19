@@ -26,13 +26,23 @@ export default function Footer() {
               {t(settings.footer_about || DEFAULT_SETTINGS.footer_about)}
             </p>
             <div className="flex space-x-4 rtl:space-x-reverse">
-              <a 
-                href="mailto:saheaty@gmail.com" 
-                target="_blank" 
-                rel="noopener noreferrer"
+              {facebookUrl && (
+                <a
+                  href={facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-400 hover:text-blue-400 transition-colors"
+                  aria-label="Facebook"
+                >
+                  <Facebook className="h-5 w-5" />
+                </a>
+              )}
+              <a
+                href="mailto:saheaty@gmail.com"
                 className="text-gray-400 hover:text-blue-400 transition-colors"
+                aria-label="saheaty@gmail.com"
               >
-                <Facebook className="h-5 w-5" />
+                <Mail className="h-5 w-5" />
               </a>
             </div>
           </div>

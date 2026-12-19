@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
-import { useNavigate } from 'react-router-dom'
 import {
   Search, Star, MapPin, Clock, Calendar, Filter, Phone,
   Stethoscope, Heart, Brain, Eye, Bone, Baby,
@@ -60,7 +59,6 @@ const CITIES = ['القاهرة', 'الإسكندرية', 'الجيزة', 'ال�
 
 export default function DoctorsPage() {
   const { t } = useLanguage()
-  const navigate = useNavigate()
   const [doctors, setDoctors]                 = useState([])
   const [loading, setLoading]                 = useState(true)
   const [total, setTotal]                     = useState(0)
