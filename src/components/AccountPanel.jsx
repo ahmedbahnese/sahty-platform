@@ -25,7 +25,7 @@ const rowClass = 'flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-
 const rowStyle = { color: 'var(--text)' }
 const iconStyle = { color: 'var(--text-muted)' }
 
-export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyRole }) {
+export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyRole, placement = 'header' }) {
   const { user, logout, switchRole, isAdmin, roleLabel } = useAuth()
   const { lang, setLang, t } = useLanguage()
   const notifications = useNotifications()
@@ -66,11 +66,13 @@ export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyR
       aria-label={t('حسابي')}
       className="absolute z-20 overflow-y-auto rounded-2xl shadow-xl"
       style={{
-        top: 'calc(100% + 8px)',
+        // header: تحت الأفاتار؛ bottom: فوق عنصر «حسابي» في البوتوم ناف (المرحلة 7)
+        ...(placement === 'bottom'
+          ? { bottom: 'calc(100% + 8px)', maxHeight: 'calc(100dvh - 168px)' }
+          : { top: 'calc(100% + 8px)', maxHeight: 'calc(100dvh - 88px)' }),
         insetInlineEnd: 0,
         width: '20rem',
         maxWidth: 'calc(100vw - 32px)',
-        maxHeight: 'calc(100dvh - 88px)',
         background: 'var(--surface)',
         border: '1px solid var(--border)',
       }}

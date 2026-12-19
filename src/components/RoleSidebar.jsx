@@ -21,7 +21,6 @@ import {
   Stethoscope,
   Users,
   Video,
-  X,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -130,7 +129,7 @@ const NAVIGATION = {
   ],
 }
 
-function SidebarContent({ collapsed, onClose, mobile = false }) {
+function SidebarContent({ collapsed, onClose }) {
   const { user, roleLabel } = useAuth()
   const { t } = useLanguage()
   const location = useLocation()
@@ -154,16 +153,9 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
     <div className="flex h-full flex-col bg-white text-slate-700">
       {/* بلا لوجو: اللوجو الوحيد في الهيدر (المرحلة 2) — السايدبار يبدأ بأدواته ثم أول أيقونة تنقّل */}
       <div className={`flex items-center border-b px-3 py-2 ${collapsed ? 'justify-center' : 'justify-end'}`} style={{ borderColor: 'var(--border)' }}>
-        {mobile && (
-          <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label={t('إغلاق القائمة')}>
-            <X className="h-5 w-5" />
-          </button>
-        )}
-        {!mobile && (
-          <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label={collapsed ? t('توسيع القائمة') : t('تصغير القائمة')}>
-            <ChevronLeft className={`h-4 w-4 transition-transform ${collapsed ? 'rotate-180' : ''}`} />
-          </button>
-        )}
+        <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label={collapsed ? t('توسيع القائمة') : t('تصغير القائمة')}>
+          <ChevronLeft className={`h-4 w-4 transition-transform ${collapsed ? 'rotate-180' : ''}`} />
+        </button>
       </div>
 
       {!collapsed && (
@@ -230,51 +222,16 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
   )
 }
 
-function MobileBottomNavigation() {
-  const { user } = useAuth()
-  const { t } = useLanguage()
-  const location = useLocation()
-  const role = user?.user_type || 'patient'
-  const links = (NAVIGATION[role] || NAVIGATION.patient).slice(0, 5)
-  const isActive = path => location.pathname === path || (path === '/admin' && location.pathname.startsWith('/admin/'))
-
-  return (
-    <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_rgba(15,36,68,0.08)] backdrop-blur lg:hidden" aria-label={t('التنقل السريع')}>
-      <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
-        {links.map(([key, path, label, Icon]) => (
-          <Link
-            key={key}
-            to={path}
-            className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-bold transition active:scale-95 ${isActive(path) ? 'bg-blue-50 text-blue-700' : 'text-slate-400 hover:bg-slate-50 hover:text-blue-600'}`}
-            aria-current={isActive(path) ? 'page' : undefined}
-          >
-            <Icon className={`h-5 w-5 ${isActive(path) ? 'text-blue-600' : 'text-slate-400'}`} />
-            <span className="max-w-full truncate">{t(label)}</span>
-          </Link>
-        ))}
-      </div>
-    </nav>
-  )
-}
-
-export default function RoleSidebar({ open, onClose }) {
-  const { t } = useLanguage()
+// السايدبار للديسكتوب فقط (المرحلة 7): على الموبايل لا هامبرجر ولا درج —
+// كل وجهات السايدبار لكل دور موصولة من البوتوم ناف (5 عناصر) + لوحة
+// الحساب + داشبورد الدور + الفوتر/بانر الطوارئ (عدّ آلي قبل/بعد)،
+// فحذف الدرج لا يفقد أي وجهة.
+export default function RoleSidebar() {
   const [collapsed, setCollapsed] = useState(false)
 
   return (
-    <>
-      <aside className={`fixed bottom-0 left-0 top-16 z-40 hidden border-r border-slate-200 shadow-sm transition-all duration-200 lg:block ${collapsed ? 'w-20' : 'w-72'}`}>
-        <SidebarContent collapsed={collapsed} onClose={() => setCollapsed(value => !value)} />
-      </aside>
-      {open && (
-        <div className="fixed inset-0 top-16 z-[60] lg:hidden">
-          <button type="button" className="absolute inset-0 bg-slate-950/40" aria-label={t('إغلاق القائمة')} onClick={onClose} />
-          <aside className="relative h-full w-[min(86vw,21rem)] border-r border-slate-200 shadow-2xl">
-            <SidebarContent onClose={onClose} mobile />
-          </aside>
-        </div>
-      )}
-      <MobileBottomNavigation />
-    </>
+    <aside className={`fixed bottom-0 left-0 top-16 z-40 hidden border-r border-slate-200 shadow-sm transition-all duration-200 lg:block ${collapsed ? 'w-20' : 'w-72'}`}>
+      <SidebarContent collapsed={collapsed} onClose={() => setCollapsed(value => !value)} />
+    </aside>
   )
 }

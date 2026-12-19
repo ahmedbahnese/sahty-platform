@@ -13,7 +13,7 @@ export default function Footer() {
   const developerName = developerParts[0] || DEFAULT_SETTINGS.footer_developer
   const developerLinkText = developerParts[1] || 'تواصل مع المطور'
   return (
-    <footer className="bg-gray-900 text-white">
+    <footer className="bg-gray-900 pb-[calc(5rem+env(safe-area-inset-bottom))] text-white lg:pb-0">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           {/* معلومات الشركة */}
@@ -79,6 +79,11 @@ export default function Footer() {
               <li>
                 <Link to="/emergency" className="text-gray-300 hover:text-white transition-colors">
                   {t('الطوارئ')}
+                </Link>
+              </li>
+              <li>
+                <Link to="/medication-orders" className="text-gray-300 hover:text-white transition-colors">
+                  {t('طلب الأدوية')}
                 </Link>
               </li>
             </ul>

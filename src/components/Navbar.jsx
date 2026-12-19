@@ -9,21 +9,16 @@ import LanguageSwitcher from './LanguageSwitcher'
 import { useLanguage } from '../contexts/LanguageContext'
 import PwaInstallModal from './PwaInstallModal'
 import { usePwaInstall } from '../lib/pwaInstall'
-import { 
-  Menu, 
-  X, 
-  Heart, 
-  User, 
+import {
+  X,
+  Heart,
+  User,
   Stethoscope,
   Shield,
   Phone,
-  Droplets,
   ClipboardList,
   Calendar,
-  FileText,
-  FlaskConical,
-  Scan,
-  Pill,
+  AlertTriangle,
   ChevronDown,
   LayoutDashboard,
   Sun,
@@ -33,8 +28,8 @@ import {
 } from 'lucide-react'
 
 export default function Navbar() {
-  const [isOpen, setIsOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [accountSheetOpen, setAccountSheetOpen] = useState(false)
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
   const { installed: pwaInstalled } = usePwaInstall()
@@ -74,15 +69,18 @@ export default function Navbar() {
   // لوحة الحساب (المرحلة 5): تقفل بالضغط بره وبـEscape مع إرجاع التركيز
   // لزر الأفاتار — نفس نمط قائمة اللغة والجرس.
   useEffect(() => {
-    if (!userMenuOpen) return
+    if (!userMenuOpen && !accountSheetOpen) return
     const handler = (e) => {
+      if (e.target.closest?.('[data-account-panel],[data-account-toggle]')) return
       if (accountRef.current && !accountRef.current.contains(e.target)) {
         setUserMenuOpen(false)
       }
+      setAccountSheetOpen(false)
     }
     const onKey = (e) => {
       if (e.key === 'Escape') {
         setUserMenuOpen(false)
+        setAccountSheetOpen(false)
         avatarButtonRef.current?.focus()
       }
     }
@@ -94,7 +92,7 @@ export default function Navbar() {
       document.removeEventListener('touchstart', handler)
       document.removeEventListener('keydown', onKey)
     }
-  }, [userMenuOpen])
+  }, [userMenuOpen, accountSheetOpen])
 
   const submitRoleApplication = async (event) => {
     event.preventDefault()
@@ -110,23 +108,31 @@ export default function Navbar() {
 
   const isActive = (path) => location.pathname === path
 
-  const navLinks = [
+  // بوتوم ناف الموبايل (المرحلة 7 — بند 6): 5 عناصر فقط، وهو التنقّل
+  // الوحيد على الموبايل (لا هامبرجر ولا درج سايدبار): كل وجهات السايدبار
+  // لكل دور موصولة منه + لوحة الحساب + داشبورد الدور + الفوتر/البانر
+  // (عدّ آلي قبل/بعد — لا وجهة ضائعة). «حسابي» يفتح لوحة الحساب (المرحلة 5)
+  // فوق البوتوم ناف بكل وجهاتها. الضيف: الخدمات/الطوارئ بدل المواعيد/
+  // الملف الطبي (وجهات تحتاج حسابًا أصلًا) حتى لا تضيع وجهات قائمة الضيف.
+  const bottomNavItems = isAuthenticated ? [
+    { path: '/dashboard', label: 'الرئيسية', icon: LayoutDashboard },
     { path: '/doctors', label: 'الأطباء', icon: Stethoscope },
-    { path: '/hospitals', label: 'الدليل الطبي', icon: LayoutDashboard },
+    { path: '/appointments', label: 'المواعيد', icon: Calendar },
+    { path: '/medical-record', label: 'الملف الطبي', icon: ClipboardList },
+    { account: true, label: 'حسابي', icon: User },
+  ] : [
+    { path: '/', label: 'الرئيسية', icon: Heart },
+    { path: '/doctors', label: 'الأطباء', icon: Stethoscope },
     { path: '/services', label: 'الخدمات', icon: Shield },
-    { path: '/blood-bank', label: 'بنك الدم', icon: Droplets },
-    { path: '/emergency', label: 'الطوارئ', icon: Phone }
+    { path: '/emergency', label: 'الطوارئ', icon: AlertTriangle },
+    { path: '/login', label: 'دخول', icon: User },
   ]
-
-  // اختصارات قائمة الضيف على الموبايل فقط (الهيدر بلا بيلز — المرحلة 2)
-  const serviceShortcuts = [
-    { path: '/lab-requests', label: 'التحاليل', icon: FlaskConical },
-    { path: '/radiology', label: 'الأشعة', icon: Scan },
-    { path: '/medication-orders', label: 'الأدوية', icon: Pill },
-    { path: '/blood-bank', label: 'بنك الدم', icon: Droplets },
-  ]
+  const bottomItemActive = (item) => item.account
+    ? accountSheetOpen || isActive('/account-settings')
+    : isActive(item.path) || (item.path === '/dashboard' && location.pathname === '/')
 
   return (
+    <>
     <nav className="sticky top-0 z-50 shadow-sm" style={{ background: 'var(--surface)', borderBottom: '1px solid var(--border)' }}>
       <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
         {/* هيدر سطر واحد 64px (المرحلة 2): لوجو يمين (RTL) ← مساحة ←
@@ -219,73 +225,78 @@ export default function Navbar() {
             </div>
           )}
 
-          {/* قائمة الموبايل (سايدبار المسجل / قائمة الضيف) */}
-          {!isAdminPage && (
-            <button
-              type="button"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2) lg:hidden"
-              style={{ color: 'var(--text-muted)' }}
-              onClick={() => setIsOpen(!isOpen)}
-              aria-label={isOpen ? t('إغلاق القائمة') : t('فتح القائمة')}
-              aria-expanded={isOpen}
-            >
-              {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
-          )}
         </div>
       </div>
+    </nav>
 
-       {isAuthenticated && !isAdminPage && <RoleSidebar open={isOpen} onClose={() => setIsOpen(false)} />}
+    {isAuthenticated && !isAdminPage && <RoleSidebar />}
 
-       {/* Public mobile navigation remains available when no account is active. */}
-       {!isAuthenticated && isOpen && (
-         <div className="border-t border-gray-100 bg-white px-4 pb-4 pt-3 lg:hidden">
-           <div className="space-y-1">
-             {[...navLinks, ...serviceShortcuts.filter(x => x.path !== '/blood-bank')].map(link => {
-               const Icon = link.icon
-               return (
-                 <Link
-                   key={link.path}
-                   to={link.path}
-                   onClick={() => setIsOpen(false)}
-                   className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold ${
-                     isActive(link.path) ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-50'
-                   }`}
-                 >
-                   <Icon className="h-5 w-5" />
-                   {t(link.label)}
-                 </Link>
-               )
-             })}
-           </div>
-           <div className="mt-3 grid gap-2 border-t border-gray-100 pt-3">
-             <Link to="/login" onClick={() => setIsOpen(false)} className="rounded-xl border border-slate-200 px-4 py-3 text-center text-sm font-semibold text-slate-700">
-               {t('تسجيل الدخول')}
-             </Link>
-             <Link to="/register" onClick={() => setIsOpen(false)} className="rounded-xl bg-blue-700 px-4 py-3 text-center text-sm font-semibold text-white">
-               {t('إنشاء حساب جديد')}
-             </Link>
-           </div>
-         </div>
-       )}
+    {/* بانر الطوارئ (المرحلة 7): شريط أحمر sticky تحت الهيدر مباشرة —
+        في تدفق الصفحة فلا يحجب محتوى، وزر أبيض بنص أحمر مقروء يتصل
+        بالإسعاف 123، ورابط لصفحة الطوارئ. مخفي في /admin (لها تخطيطها). */}
+    {!isAdminPage && (
+      <div className="sticky top-16 z-40" role="region" aria-label={t('الطوارئ')}
+        style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}>
+        <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-3 py-1 text-sm font-bold sm:gap-3 sm:px-6 sm:py-1.5">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap">{t('حالة طوارئ؟')}</span>
+          <a href="tel:123" className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-sm font-black shadow-sm transition-opacity hover:opacity-90"
+            style={{ background: 'var(--brand-contrast)', color: 'var(--danger-solid)', minHeight: 36 }}>
+            <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('اتصل بالإسعاف')} <span dir="ltr">123</span>
+          </a>
+          <Link to="/emergency" className="whitespace-nowrap underline underline-offset-2 transition-opacity hover:opacity-90">
+            {t('صفحة الطوارئ')}
+          </Link>
+        </div>
+      </div>
+    )}
 
-       {/* App-style bottom navigation on small screens — مخفي في /admin لأن صفحة الإدارة لها شريطها السفلي الخاص */}
+       {/* بوتوم ناف الموبايل — 5 عناصر، مخفي في /admin (لها شريطها الخاص) */}
        {!isAdminPage && (
-       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/95 px-4 pb-[max(.55rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_30px_rgba(15,36,68,.08)] backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-950/95">
-         <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
-           {(isAuthenticated ? [
-             { path: '/dashboard', label: 'الرئيسية', icon: LayoutDashboard },
-             { path: '/doctors', label: 'الأطباء', icon: Stethoscope },
-             { path: '/appointments', label: 'المواعيد', icon: Calendar },
-             { path: '/account-settings', label: 'حسابي', icon: User },
-           ] : [
-             { path: '/', label: 'الرئيسية', icon: Heart },
-             { path: '/doctors', label: 'الأطباء', icon: Stethoscope },
-             { path: '/services', label: 'الخدمات', icon: Shield },
-             { path: '/login', label: 'دخول', icon: User },
-           ]).map(({ path, label, icon: Icon }) => <Link key={path} to={path} className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition ${isActive(path) || (path === '/dashboard' && location.pathname === '/') ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300' : 'text-slate-400 hover:bg-slate-50 dark:text-slate-500 dark:hover:bg-slate-900'}`}><Icon className="h-5 w-5" /><span>{t(label)}</span></Link>)}
+       <nav aria-label={t('التنقل السريع')} className="fixed inset-x-0 bottom-0 z-40 px-2 pb-[max(.55rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+         style={{ background: 'var(--surface)', borderTop: '1px solid var(--border)', boxShadow: '0 -8px 30px rgba(15,36,68,.08)' }}>
+         <div className="relative mx-auto grid max-w-md grid-cols-5 gap-1">
+           {bottomNavItems.map((item) => {
+             const Icon = item.icon
+             const active = bottomItemActive(item)
+             const itemClass = 'flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-0 text-[10px] font-bold transition active:scale-95'
+             const itemStyle = {
+               paddingTop: 0, paddingBottom: 0,
+               ...(active
+                 ? { background: 'var(--info-surface)', color: 'var(--brand)' }
+                 : { color: 'var(--text-muted)' }),
+             }
+             if (item.account) {
+               return (
+                 <div key="account" className="relative min-w-0">
+                   <button type="button" data-account-toggle
+                     onClick={() => { setAccountSheetOpen(v => !v); setUserMenuOpen(false) }}
+                     aria-label={t('حسابي')} aria-haspopup="menu" aria-expanded={accountSheetOpen}
+                     className={`${itemClass} w-full`} style={itemStyle}>
+                     <Icon className="h-5 w-5" /><span className="max-w-full truncate">{t(item.label)}</span>
+                   </button>
+                   {accountSheetOpen && (
+                     <AccountPanel
+                       placement="bottom"
+                       darkMode={darkMode}
+                       onToggleDark={() => setDarkMode(value => !value)}
+                       onClose={() => setAccountSheetOpen(false)}
+                       onApplyRole={() => { setRoleFormOpen(true); setAccountSheetOpen(false); setRoleMessage(null) }}
+                     />
+                   )}
+                 </div>
+               )
+             }
+             return (
+               <Link key={item.path} to={item.path} className={itemClass} style={itemStyle}
+                 aria-current={active ? 'page' : undefined}>
+                 <Icon className="h-5 w-5" /><span className="max-w-full truncate">{t(item.label)}</span>
+               </Link>
+             )
+           })}
          </div>
-       </div>
+       </nav>
        )}
 
       {roleFormOpen && (
@@ -327,6 +338,6 @@ export default function Navbar() {
         </div>
       )}
       {installOpen && <PwaInstallModal open={installOpen} onClose={() => setInstallOpen(false)} />}
-    </nav>
+    </>
   )
 }

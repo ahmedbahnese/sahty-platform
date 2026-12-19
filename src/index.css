@@ -127,8 +127,8 @@ textarea {
 }
 @media (max-width: 1023px) {
   :root {
-    --sehaty-fab-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
-    --sehaty-chat-max-height: calc(100dvh - 104px);
+    --sehaty-fab-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    --sehaty-chat-max-height: calc(100dvh - 88px);
   }
 }
 html, body {

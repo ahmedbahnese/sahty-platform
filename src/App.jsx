@@ -137,7 +137,7 @@ function AppContent() {
       <ConnectivityBanner />
       <Navbar />
       <InstallPrompt />
-      <main className="min-w-0 pb-20 lg:pb-0">
+      <main className="min-w-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0">
         <Suspense fallback={<Spinner />}>
           <Routes>
           {/* ── العامة ── */}

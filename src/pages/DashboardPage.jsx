@@ -77,6 +77,7 @@ const PROVIDER_QUICK_LINKS = {
   ],
   nurse: [
     { label: 'طلبات التمريض', desc: 'راجع واقبل زيارات المرضى', icon: Heart, color: 'green', to: '/nursing' },
+    { label: 'الاستشارات', desc: 'استشاراتك المرئية مع المرضى', icon: Video, color: 'blue', to: '/consultations' },
     { label: 'المواعيد', desc: 'راجع الزيارات المجدولة', icon: Clock3, color: 'blue', to: '/appointments' },
   ],
 }
