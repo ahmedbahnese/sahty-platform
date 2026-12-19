@@ -113,7 +113,7 @@ export default function MedicationOrderPage() {
     setLoading(true)
     try {
       const res = await fetch(`${API}/pharmacy-orders`, { headers: authHeader() })
-      if (res.ok) setOrders(await res.json())
+      if (res.ok) { const data = await res.json(); setOrders(Array.isArray(data) ? data : data.orders || []) }
     } finally { setLoading(false) }
   }
 
@@ -354,7 +354,7 @@ export default function MedicationOrderPage() {
                     <option value="">{t('-- اختر وصفة --')}</option>
                     {prescriptions.map(rx => (
                       <option key={rx.id} value={rx.id}>
-                        {t('وصفة #{id} — {count} دواء — {date}', { id: rx.id, count: rx.items?.length || '?', date: rx.created_at ? new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '' })}
+                        {t('وصفة #{id} — {count} دواء — {date}', { id: rx.id, count: rx.items?.length || '?', date: rx.created_at ? new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') : '' })}
                       </option>
                     ))}
                   </select>
@@ -474,7 +474,7 @@ export default function MedicationOrderPage() {
                       <p className="text-xs text-gray-500">
                         {t('{count} دواء', { count: order.medications?.length || 0 })}
                         {order.preferred_pharmacy_name && <> · {order.preferred_pharmacy_name}</>} · <a className="text-brand hover:underline" target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} href={`https://wa.me/?text=${encodeURIComponent(`طلب دواء من صحتي رقم #${order.id}`)}`}>{t('مشاركة واتساب')}</a>
-                        {' · '}{new Date(order.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}
+                        {' · '}{new Date(order.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
                       </p>
                     </div>
                   </div>
@@ -542,8 +542,8 @@ export default function MedicationOrderPage() {
               <p className="text-sm text-gray-600 mt-1">{t('المندوب: {name}', { name: selected.courier_name })}{selected.courier_phone && <> — {selected.courier_phone}</>}</p>
             )}
             {selected.courier_notes && <p className="text-sm text-gray-500 mt-1">{t('ملاحظات المندوب: {notes}', { notes: selected.courier_notes })}</p>}
-            {selected.out_for_delivery_at && <p className="text-xs text-gray-400 mt-1">{t('خرج للتوصيل في {date}', { date: new Date(selected.out_for_delivery_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>}
-            {selected.delivered_at && <p className="text-xs text-gray-400 mt-1">{t('تم التوصيل في {date}', { date: new Date(selected.delivered_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>}
+            {selected.out_for_delivery_at && <p className="text-xs text-gray-400 mt-1">{t('خرج للتوصيل في {date}', { date: new Date(selected.out_for_delivery_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
+            {selected.delivered_at && <p className="text-xs text-gray-400 mt-1">{t('تم التوصيل في {date}', { date: new Date(selected.delivered_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
           </div>
         )}
 
@@ -655,7 +655,7 @@ export default function MedicationOrderPage() {
             </button>
           )}
           {selected.dispensed_at && (
-            <span className="text-xs text-gray-400">{t('صُرف في {date}', { date: new Date(selected.dispensed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</span>
+            <span className="text-xs text-gray-400">{t('صُرف في {date}', { date: new Date(selected.dispensed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</span>
           )}
         </div>
           </div>

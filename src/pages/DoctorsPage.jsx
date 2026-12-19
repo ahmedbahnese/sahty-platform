@@ -329,6 +329,10 @@ export default function DoctorsPage() {
             <Stethoscope className="h-12 w-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500 font-medium">{t('لا يوجد أطباء مسجلون بعد')}</p>
             <p className="text-gray-400 text-sm mt-1">{t('سيظهر الأطباء هنا بعد تسجيلهم وتوثيقهم')}</p>
+            <button onClick={() => fetchDoctors()}
+              className="mt-4 rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: 'var(--brand)' }}>
+              {t('إعادة المحاولة')}
+            </button>
           </div>
         ) : doctors.length === 0 ? (
           <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">

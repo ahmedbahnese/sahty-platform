@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
-import AgeDobField from '../components/AgeDobField'
 import { formatDistance } from '../lib/location'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -382,7 +381,20 @@ export default function BloodBankPage() {
                   </Alert>
                 )}
                 {!reqLoading && !reqError && requests.length === 0 && (
-                  <p className="text-center text-gray-500 py-8">{t('لا توجد طلبات تطابق الفلتر المحدد')}</p>
+                  <div className="text-center py-8">
+                    <p className="text-gray-500">{t('لا توجد طلبات تطابق الفلتر المحدد')}</p>
+                    {(filterBlood || filterGov) ? (
+                      <button onClick={() => { setFilterBlood(''); setFilterGov('') }}
+                        className="mt-3 rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: 'var(--brand)' }}>
+                        {t('إلغاء الفلتر')}
+                      </button>
+                    ) : (
+                      <button onClick={() => setShowAddRequest(true)}
+                        className="mt-3 rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: 'var(--danger-solid)' }}>
+                        {t('إضافة طلب جديد')}
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {/* Request cards */}
@@ -401,7 +413,7 @@ export default function BloodBankPage() {
                               <div className="flex items-center gap-1"><Droplets className="h-3.5 w-3.5"/><span>{t('{count} وحدة', { count: req.units_needed })}</span></div>
                               <div className="flex items-center gap-1"><Building2 className="h-3.5 w-3.5"/><span>{req.hospital_name} · {req.city}</span></div>
                               <div className="flex items-center gap-1"><Phone className="h-3.5 w-3.5"/><span dir="ltr">{req.contact_phone}</span></div>
-                              <div className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5"/><span>{req.needed_by_date ? new Date(req.needed_by_date).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '—'}</span></div>
+                              <div className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5"/><span>{req.needed_by_date ? new Date(req.needed_by_date).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG') : '—'}</span></div>
                             </div>
                             {req.description && <p className="text-sm text-gray-700 mt-2">{req.description}</p>}
                           </div>
@@ -467,9 +479,8 @@ export default function BloodBankPage() {
                       <Input required type="number" min="50" value={donationForm.weight} onChange={e=>setDonationForm(f=>({...f,weight:e.target.value}))} placeholder="60" />
                     </div>
                     <div>
-                      <Label>{t('العمر / تاريخ الميلاد *')}</Label>
-                      <AgeDobField id="donor_age" mode="age" required minAge={18} maxAge={65}
-                        value={donationForm.age} onChange={v=>setDonationForm(f=>({...f,age:v}))} />
+                      <Label>{t('العمر *')}</Label>
+                      <Input required type="number" min="18" max="65" value={donationForm.age} onChange={e=>setDonationForm(f=>({...f,age:e.target.value}))} placeholder="30" />
                     </div>
                     <div className="col-span-2">
                       <Label>{t('المنطقة / الحي (اختياري)')}</Label>
@@ -602,7 +613,15 @@ function BloodBanksTab() {
         </Alert>
       )}
       {!loading && !error && filteredBanks.length === 0 && (
-        <p className="text-center text-gray-500 py-8">{t('لا توجد بنوك دم مطابقة للفلاتر الحالية.')}</p>
+        <div className="text-center py-8">
+          <p className="text-gray-500">{t('لا توجد بنوك دم مطابقة للفلاتر الحالية.')}</p>
+          {bankGov && (
+            <button onClick={() => setBankGov('')}
+              className="mt-3 rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: 'var(--brand)' }}>
+              {t('إلغاء الفلتر')}
+            </button>
+          )}
+        </div>
       )}
       {!loading && !error && filteredBanks.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

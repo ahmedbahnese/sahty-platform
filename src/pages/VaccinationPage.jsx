@@ -142,7 +142,11 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
       {filtered.length === 0 && (
         <div className="text-center py-10 text-gray-400 text-sm">
           <Syringe className="w-10 h-10 mx-auto mb-2 opacity-30" />
-          {t('لا توجد لقاحات مطابقة لهذه الفئة')}
+          <p>{t('لا توجد لقاحات مطابقة لهذه الفئة')}</p>
+          <button onClick={() => setScheduleFor(scheduleFor === 'adult' ? 'child' : 'adult')}
+            className="mt-3 rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: 'var(--brand)' }}>
+            {t(scheduleFor === 'adult' ? '👶 الأطفال' : '🧑 البالغون')}
+          </button>
         </div>
       )}
     </div>
