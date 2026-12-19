@@ -59,7 +59,7 @@ function isMandatory(item) {
 // ── ScheduleTab component ─────────────────────────────────────────────────────
 function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefill, setShowAdd }) {
   const { t } = useLanguage()
-  const [scheduleFor, setScheduleFor] = useState('adult') // 'adult' | 'child'
+  const [scheduleFor, setScheduleFor] = useState(() => new URLSearchParams(window.location.search).get('schedule') === 'child' ? 'child' : 'adult') // 'adult' | 'child'
 
   const filtered = schedule.filter(item =>
     scheduleFor === 'child' ? isChildVaccine(item) : !isChildVaccine(item)

@@ -282,7 +282,7 @@ export default function HomePage() {
             {features.map((f, i) => {
               const Icon = f.icon
               const card = (
-                <div key={i} className="group bg-white rounded-2xl p-8 border border-gray-100 hover:border-blue-200 hover:shadow-xl transition-all duration-300 hover:-translate-y-1 cursor-pointer">
+                <div key={i} className={`group bg-white rounded-2xl p-8 border border-gray-100 transition-all duration-300 ${f.link ? 'hover:border-blue-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer' : ''}`}>
                   <div className={`w-14 h-14 rounded-2xl ${f.color} bg-opacity-20 flex items-center justify-center mb-5`}
                     style={{ background: f.color.includes('blue') ? 'var(--tone-blue-surface)' : f.color.includes('indigo') ? 'var(--tone-indigo-surface)' : f.color.includes('red') ? 'var(--tone-red-surface)' : f.color.includes('cyan') ? 'var(--tone-cyan-surface)' : f.color.includes('green') ? 'var(--tone-green-surface)' : 'var(--tone-orange-surface)' }}>
                     <Icon className={`h-7 w-7 ${f.color.split(' ')[1]}`} />

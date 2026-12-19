@@ -36,6 +36,7 @@ export default function FamilyHealthPage() {
   const [editingGroupId, setEditingGroupId] = useState(null)
   const [editingRecordId, setEditingRecordId] = useState(null)
   const [memberReport, setMemberReport] = useState(null)
+  const [fixedGroup, setFixedGroup] = useState(null)  // أسرة محددة عند الإضافة من داخلها
 
   const [groupForm, setGroupForm] = useState({ name: '', description: '' })
   const [saving, setSaving] = useState(false)
@@ -121,6 +122,7 @@ export default function FamilyHealthPage() {
 
   const openMemberForm = (group) => {
     setEditingMemberId(null)
+    setFixedGroup(group || null)
     setMemberForm({
       group_id: group?.id || activeGroup?.id || groups[0]?.id || '',
       first_name: '', last_name: '', relationship: '', date_of_birth: '',
@@ -170,6 +172,7 @@ export default function FamilyHealthPage() {
   }
 
   const editMember = (member) => {
+    setFixedGroup(null)
     setEditingMemberId(member.id)
     setMemberForm({
       group_id: member.group_id || activeGroup?.id || '',
@@ -186,7 +189,7 @@ export default function FamilyHealthPage() {
     if (!window.confirm(t('حذف {name} من الأسرة؟', { name: member.full_name }))) return
     const res = await fetch(API(`/members/${member.id}`), { method: 'DELETE', headers: authHeader() })
     const data = await res.json()
-    if (data.success) { setMsg({ type: 'success', text: t('تم حذف الفرد') }); loadGroup(activeGroup) }
+    if (data.success) { setMsg({ type: 'success', text: t('تم حذف الفرد') }); loadGroup(activeGroup); fetchGroups() }
     else setMsg({ type: 'error', text: data.error || t('تعذر حذف الفرد') })
   }
 
@@ -273,8 +276,11 @@ export default function FamilyHealthPage() {
   const relationships = ['أب', 'أم', 'أخ', 'أخت', 'ابن', 'بنت', 'زوج', 'زوجة', 'جد', 'جدة', 'عم', 'خال', 'آخر']
   const recordTypes = [
     { value: 'checkup', label: 'فحص دوري' },
+    { value: 'disease', label: 'مرض / تشخيص' },
+    { value: 'surgery', label: 'عملية جراحية' },
     { value: 'vaccination', label: 'تطعيم' },
     { value: 'test', label: 'تحليل / فحص' },
+    { value: 'radiology', label: 'أشعة' },
     { value: 'medication', label: 'دواء' },
     { value: 'note', label: 'ملاحظة' },
   ]
@@ -284,6 +290,12 @@ export default function FamilyHealthPage() {
               <h3 className="font-bold text-gray-800 mb-4">{editingMemberId ? t('تعديل بيانات الفرد') : t('إضافة فرد جديد')}</h3>
               <form onSubmit={addMember} className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {fixedGroup ? (
+                    <div>
+                      <Label>{t('الأسرة')}</Label>
+                      <p className="rounded-md border px-3 py-2 text-sm font-bold" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}>{fixedGroup.name}</p>
+                    </div>
+                    ) : (
                     <div>
                       <Label>{t('الأسرة *')}</Label>
                       <select value={memberForm.group_id} onChange={e => setMemberForm(p => ({ ...p, group_id: e.target.value }))}
@@ -292,6 +304,7 @@ export default function FamilyHealthPage() {
                         {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
                       </select>
                     </div>
+                    )}
 
                   <div>
                     <Label>{t('الاسم الأول *')}</Label>
@@ -335,6 +348,16 @@ export default function FamilyHealthPage() {
                     <Label>{t('رقم الهاتف')}</Label>
                     <Input value={memberForm.phone} onChange={e => setMemberForm(p => ({ ...p, phone: e.target.value }))} />
                   </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {[['chronic_diseases', 'الأمراض المزمنة'], ['allergies', 'الحساسية'], ['current_medications', 'الأدوية الحالية']].map(([key, label]) => (
+                    <div key={key}>
+                      <Label>{t(label)}</Label>
+                      <Input value={(memberForm[key] || []).join('، ')}
+                        onChange={e => setMemberForm(p => ({ ...p, [key]: e.target.value.split(/[،,]/).map(v => v.trim()).filter(Boolean) }))}
+                        placeholder={t('افصل بينها بفاصلة')} />
+                    </div>
+                  ))}
                 </div>
                 <div>
                   <Label>{t('ملاحظات صحية')}</Label>
@@ -491,8 +514,8 @@ export default function FamilyHealthPage() {
                       <div className="flex gap-1 shrink-0">
                         <button onClick={(e) => { e.stopPropagation(); openMemberForm(g) }}
                           title={t('إضافة فرد لهذه الأسرة')}
-                          className="p-2 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors">
-                          <Plus size={16} />
+                          className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-green-700 hover:bg-green-50 transition-colors">
+                          <Plus size={14} /> {t('إضافة فرد')}
                         </button>
                         <button onClick={(e) => { e.stopPropagation(); editGroup(g) }}
                           title={t('تعديل الاسم والبيانات')}
@@ -561,6 +584,7 @@ export default function FamilyHealthPage() {
                         </div>
                       </div>
                       <div className="flex gap-1">
+                        <button onClick={e => { e.stopPropagation(); loadMember(m).then(() => setTimeout(() => document.getElementById('member-medical-file')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)) }} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50" title={t('الملف الطبي للفرد')}><FileText size={14} /> {t('ملفه الطبي')}</button>
                         <button onClick={e => { e.stopPropagation(); editMember(m) }} className="rounded-lg p-2 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title={t('تعديل')}><Pencil size={16} /></button>
                         <button onClick={e => { e.stopPropagation(); deleteMember(m) }} className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title={t('حذف')}><Trash2 size={16} /></button>
                       </div>
@@ -596,6 +620,30 @@ export default function FamilyHealthPage() {
                 <div><span className="text-gray-400 block">{t('الهاتف')}</span><span className="font-medium">{activeMember.phone || '—'}</span></div>
               </div>
               {activeMember.notes && <p className="mt-3 text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">📋 {activeMember.notes}</p>}
+            </div>
+
+            {memberFormBlock}
+            {/* الملف الطبي للفرد: نفس أقسام ملف المريض فوق بياناته وسجلاته */}
+            <div id="member-medical-file" className="mb-6 rounded-3xl border p-5 shadow-sm" style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 font-bold"><FileText size={18} /> {t('الملف الطبي للفرد')}</h3>
+                <Button type="button" variant="outline" onClick={() => editMember(activeMember)}>{t('تعديل بيانات الملف')}</Button>
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                {[['chronic_diseases', 'الأمراض المزمنة'], ['allergies', 'الحساسية'], ['current_medications', 'الأدوية الحالية']].map(([key, label]) => (
+                  <div key={key} className="rounded-2xl border p-4" style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}>
+                    <p className="mb-2 text-sm font-bold">{t(label)}</p>
+                    {(activeMember[key] || []).length ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeMember[key].map((v, i) => <span key={i} className="rounded-full px-2 py-1 text-xs font-semibold" style={{ background: 'var(--surface)', color: 'var(--text)' }}>{v}</span>)}
+                      </div>
+                    ) : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{t('لا يوجد مسجل')}</p>}
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                {t('أضف عمليات وتحاليل وأشعة وتطعيمات وزيارات من زر «إضافة سجل» وستظهر في سجلاته وتقريره الشامل.')}
+              </p>
             </div>
 
             {showRecordForm && (

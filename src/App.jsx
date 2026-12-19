@@ -18,6 +18,7 @@ const PrescriptionsPage = lazy(() => import('./pages/PrescriptionsPage'))
 const AIAssistantPage = lazy(() => import('./pages/AIAssistantPage'))
 const MedicationTrackingPage = lazy(() => import('./pages/MedicationTrackingPage'))
 const FamilyHealthPage = lazy(() => import('./pages/FamilyHealthPage'))
+const MaternityChildPage = lazy(() => import('./pages/MaternityChildPage'))
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
 const LabRequestsPage = lazy(() => import('./pages/LabRequestsPage'))
 const RadiologyRequestsPage = lazy(() => import('./pages/RadiologyRequestsPage'))
@@ -251,6 +252,7 @@ function AppContent() {
           <Route path="/clinical-summary" element={<Navigate to="/medical-record?report=1" replace />} />
           <Route path="/medical-record/report" element={<Navigate to="/medical-record?report=1" replace />} />
           <Route path="/family-health" element={<RoleRoute roles={['patient']}><FamilyHealthPage /></RoleRoute>} />
+          <Route path="/maternity-child" element={<MaternityChildPage />} />
           <Route path="/account-settings" element={<ProtectedRoute><AccountSettingsPage /></ProtectedRoute>} />
           <Route path="/vaccinations" element={<RoleRoute roles={['patient']}><VaccinationPage /></RoleRoute>} />
           <Route path="/symptom-checker" element={<SymptomCheckerPage />} />

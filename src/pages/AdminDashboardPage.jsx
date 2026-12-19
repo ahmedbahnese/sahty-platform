@@ -908,7 +908,7 @@ function UsersSection({ headers, onMessage }) {
             <div className="mt-3 flex items-center gap-2">
               <code className="min-w-0 flex-1 break-all rounded-xl border px-3 py-2 text-center font-bold" style={inputStyle} dir="ltr">{temporaryPassword}</code>
               <button type="button" className="rounded-xl border p-2.5" style={inputStyle} aria-label={t('نسخ كلمة السر المؤقتة')}
-                onClick={async () => { await navigator.clipboard?.writeText(temporaryPassword); onMessage(t('تم نسخ كلمة السر المؤقتة'), 'success') }}>
+                onClick={async () => { try { if (!navigator.clipboard) throw new Error('no clipboard'); await navigator.clipboard.writeText(temporaryPassword); onMessage(t('تم نسخ كلمة السر المؤقتة'), 'success') } catch { onMessage(t('تعذر النسخ التلقائي — انسخ كلمة السر يدويًا'), 'error') } }}>
                 <Copy className="h-4 w-4" />
               </button>
             </div>

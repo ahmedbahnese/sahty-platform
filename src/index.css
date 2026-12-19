@@ -136,3 +136,9 @@ textarea {
 html, body {
   overflow-x: clip;
 }
+
+
+/* تغذية راجعة فورية لأي زر: ضغطة محسوسة وتركيز واضح */
+button:not(:disabled):active, a:active { transform: scale(0.98); }
+button, a { -webkit-tap-highlight-color: transparent; }
+html { scroll-behavior: smooth; }

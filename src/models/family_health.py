@@ -26,7 +26,7 @@ class FamilyGroup(db.Model):
             'name': self.name,
             'owner_user_id': self.owner_user_id,
             'description': self.description,
-            'members_count': len(self.members),
+            'members_count': sum(1 for m in self.members if m.is_active),
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
 

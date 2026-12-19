@@ -61,6 +61,7 @@ export default function BloodBankPage() {
   const [activeTab, setActiveTab] = useState(
     initialPatientId ? 'requests' : 'banks'
   )
+  const [sharedReqId, setSharedReqId] = useState(null)
 
   /* stats */
   const [, setStats] = useState({ total_donors: 0, active_requests: 0, total_donations: 0, critical_requests: 0 })
@@ -423,8 +424,14 @@ export default function BloodBankPage() {
                                 <Heart className="h-3.5 w-3.5 ml-1"/> {t('اتصل للمساعدة')}
                               </Button>
                             </a>
-                            <Button size="sm" variant="outline" onClick={()=>navigator.share?.({title:t('طلب دم'),text:`${req.patient_name} — ${req.blood_type} — ${req.hospital_name}`,url:window.location.href})}>
-                              {t('مشاركة')}
+                            <Button size="sm" variant="outline" onClick={async () => {
+                              const shareData = { title: t('طلب دم'), text: `${req.patient_name} — ${req.blood_type} — ${req.hospital_name}`, url: window.location.href }
+                              try {
+                                if (navigator.share) await navigator.share(shareData)
+                                else { await navigator.clipboard.writeText(`${shareData.text} ${shareData.url}`); setSharedReqId(req.id) }
+                              } catch (e) { if (e?.name !== 'AbortError') setSharedReqId('error-' + req.id) }
+                            }}>
+                              {sharedReqId === req.id ? t('تم نسخ الرابط') : sharedReqId === 'error-' + req.id ? t('تعذرت المشاركة') : t('مشاركة')}
                             </Button>
                           </div>
                         </div>

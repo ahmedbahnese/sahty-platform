@@ -170,7 +170,7 @@ export default function Navbar() {
 
           {isAuthenticated && !isAdminPage && (
             <button ref={sidebarButtonRef} type="button"
-              onClick={() => setSidebarOpen(true)}
+              onClick={() => setSidebarOpen(v => !v)}
               aria-label={t('فتح القائمة الجانبية')} aria-haspopup="dialog" aria-expanded={sidebarOpen}
               title={t('القائمة الجانبية')}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"

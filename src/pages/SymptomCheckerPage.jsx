@@ -247,9 +247,9 @@ export default function SymptomCheckerPage() {
     const generation = generationRef.current
     const userContent = `الأعراض:\n${valid.map(s => `• ${s}`).join('\n')}${image ? '\n(+ صورة مرفقة)' : ''}`
     const msgId = nextId()
+    const imgFile = image
     replaceMessages([{ id: msgId, role: 'user', content: userContent, contextKind: imgFile ? 'attachment' : 'symptom', contextLabel: imgFile ? 'صورة المنطقة المصابة' : undefined, queueStatus: queue.running ? 'queued' : 'sending' }])
     setPhase('chat')
-    const imgFile = image
     queue.enqueue(msgId, signal => executeCheck(msgId, valid, imgFile, generation, signal))
   }
 
@@ -439,6 +439,9 @@ export default function SymptomCheckerPage() {
               <Stethoscope className="w-5 h-5 ml-2" />
               {t('ابدأ فحص الأعراض')}
             </Button>
+            {!symptoms.some(s => s.trim()) && (
+              <p className="mt-2 text-center text-xs" style={{ color: 'var(--text-muted)' }}>{t('اكتب عرضًا واحدًا على الأقل لتفعيل بدء الفحص')}</p>
+            )}
           </div>
         )}
 

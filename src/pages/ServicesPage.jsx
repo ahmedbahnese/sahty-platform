@@ -203,7 +203,7 @@ export default function ServicesPage() {
     4: '/blood-bank',
     5: '/ai-assistant',
     6: '/mental-health',
-    7: '/family-health',
+    7: '/maternity-child',
     8: '/ai-assistant',
     9: '/emergency',
     10: '/nursing?type=' + encodeURIComponent('زيارة طبيب منزلية'),

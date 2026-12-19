@@ -464,7 +464,7 @@ def family_ai_analysis(current_user, group_id):
 # ─────────────────────────────────────────
 def _get_member_or_404(current_user, member_id):
     member = FamilyMember.query.get(member_id)
-    if not member:
+    if not member or not member.is_active:
         return jsonify({'success': False, 'error': 'الفرد غير موجود'}), 404
     group = FamilyGroup.query.filter_by(id=member.group_id, owner_user_id=current_user.id).first()
     if not group:

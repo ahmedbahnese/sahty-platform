@@ -174,7 +174,7 @@ const NAVIGATION = {
   ],
 }
 
-function SidebarContent({ collapsed, onClose }) {
+function SidebarContent({ collapsed, onClose, floating = false }) {
   const { user, roleLabel } = useAuth()
   const { t } = useLanguage()
   const location = useLocation()
@@ -195,31 +195,31 @@ function SidebarContent({ collapsed, onClose }) {
   const initial = name.charAt(0).toUpperCase()
 
   return (
-    <div className="flex h-full flex-col bg-white text-slate-700">
+    <div className="flex h-full flex-col bg-surface text-ink">
       {/* بلا لوجو: اللوجو الوحيد في الهيدر (المرحلة 2) — السايدبار يبدأ بأدواته ثم أول أيقونة تنقّل */}
-      <div className={`flex items-center border-b px-3 py-2 ${collapsed ? 'justify-center' : 'justify-end'}`} style={{ borderColor: 'var(--border)' }}>
-        <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label={collapsed ? t('توسيع القائمة') : t('تصغير القائمة')}>
+      {!floating && (<div className={`flex items-center border-b px-3 py-2 ${collapsed ? 'justify-center' : 'justify-end'}`} style={{ borderColor: 'var(--border)' }}>
+        <button type="button" onClick={onClose} className="rounded-xl p-2 text-ink-muted hover:bg-surface-2" aria-label={collapsed ? t('توسيع القائمة') : t('تصغير القائمة')}>
           <ChevronLeft className={`h-4 w-4 transition-transform ${collapsed ? 'rotate-180' : ''}`} />
         </button>
-      </div>
+      </div>)}
 
       {!collapsed && (
         <div className="px-4 pt-4">
           <label className="relative block">
-            <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               value={query}
               onChange={event => setQuery(event.target.value)}
               placeholder={t('بحث في القائمة')}
               aria-label={t('بحث في القائمة')}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-9 pl-3 text-sm outline-none transition focus:border-blue-400 focus:bg-white"
+              className="w-full rounded-xl border border-line bg-surface-2 py-2.5 pr-9 pl-3 text-sm text-ink outline-none transition focus:border-(--brand) focus:bg-surface"
             />
           </label>
         </div>
       )}
 
       <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label={t('التنقل الرئيسي')}>
-        {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{t(ROLE_LABELS[role] || roleLabel)}</p>}
+        {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-ink-muted">{t(ROLE_LABELS[role] || roleLabel)}</p>}
         <div className="space-y-1">
           {visibleLinks.map(([key, path, label, Icon]) => (
             <Link
@@ -229,22 +229,22 @@ function SidebarContent({ collapsed, onClose }) {
               title={collapsed ? t(label) : undefined}
               className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                 isActive(path)
-                  ? 'bg-blue-50 text-blue-700 shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-blue-700'
+                  ? 'bg-info-surface text-brand shadow-sm'
+                  : 'text-ink-muted hover:bg-surface-2 hover:text-brand'
               } ${collapsed ? 'justify-center' : ''}`}
               aria-current={isActive(path) ? 'page' : undefined}
             >
-              <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive(path) ? 'text-blue-600' : 'text-slate-400'}`} />
+              <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive(path) ? 'text-brand' : 'text-ink-muted'}`} />
               {!collapsed && <span>{t(label)}</span>}
             </Link>
           ))}
-          {filteredLinks.length === 0 && <p className="px-3 py-4 text-center text-xs text-slate-400">{t('لا توجد نتائج')}</p>}
+          {filteredLinks.length === 0 && <p className="px-3 py-4 text-center text-xs text-ink-muted">{t('لا توجد نتائج')}</p>}
           {!collapsed && !query.trim() && filteredLinks.length > 6 && (
             <button
               type="button"
               onClick={() => setShowMore(v => !v)}
               aria-expanded={showMore}
-              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 px-3 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50"
+              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line px-3 py-2.5 text-sm font-bold text-ink-muted hover:bg-surface-2"
             >
               {showMore ? t('عرض أقل') : t('المزيد ({count})', { count: filteredLinks.length - 6 })}
             </button>
@@ -253,12 +253,12 @@ function SidebarContent({ collapsed, onClose }) {
       </nav>
 
       {!collapsed && (
-        <div className="border-t border-slate-100 p-3">
-          <Link to="/account-settings" onClick={onClose} className="flex items-center gap-3 rounded-xl p-2 hover:bg-slate-50">
+        <div className="border-t border-line p-3">
+          <Link to="/account-settings" onClick={onClose} className="flex items-center gap-3 rounded-xl p-2 hover:bg-surface-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-(--brand-ink) to-(--brand) text-sm font-bold text-white">{initial}</span>
             <span className="min-w-0">
-              <span className="block truncate text-sm font-bold text-slate-800">{name}</span>
-              <span className="block truncate text-xs text-slate-400">{t(roleLabel)}</span>
+              <span className="block truncate text-sm font-bold text-ink">{name}</span>
+              <span className="block truncate text-xs text-ink-muted">{t(roleLabel)}</span>
             </span>
           </Link>
         </div>
@@ -293,14 +293,14 @@ export default function RoleSidebar({ drawerOpen = false, onDrawerClose }) {
         <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
           <button type="button" aria-label="إغلاق القائمة" onClick={onDrawerClose}
             className="absolute inset-0 h-full w-full cursor-default" style={{ background: 'rgba(0,0,0,0.45)' }} />
-          <aside className="absolute bottom-0 top-0 w-72 max-w-[85vw] shadow-xl"
-            style={{ insetInlineStart: 0, background: 'var(--surface)', color: 'var(--text)' }}>
+          <aside className="sehaty-fade-up absolute bottom-3 top-[calc(4rem+0.5rem)] w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-3xl border shadow-2xl"
+            style={{ insetInlineStart: '0.75rem', background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--border)' }}>
             <button ref={closeRef} type="button" onClick={onDrawerClose} aria-label="إغلاق القائمة الجانبية"
               className="absolute top-2 z-10 flex h-9 w-9 items-center justify-center rounded-xl hover:bg-(--surface-2)"
               style={{ insetInlineEnd: 8, color: 'var(--text-muted)' }}>
               <X className="h-5 w-5" />
             </button>
-            <SidebarContent collapsed={false} onClose={onDrawerClose} />
+            <SidebarContent collapsed={false} onClose={onDrawerClose} floating />
           </aside>
         </div>
       )}

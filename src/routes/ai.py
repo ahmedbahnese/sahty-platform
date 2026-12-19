@@ -24,6 +24,7 @@ from src.services.ai_service import AIService, failure_dict
 from src.services.ai_orchestrator import record_safety_event
 from src.models.ai_ops import AIConversation, AIMessage, AIReviewRecord
 from src.models.patient import MedicalRecord
+from src.models.family_health import FamilyGroup, FamilyMember
 from src.services.ai_knowledge import (
     DrugInfoError, RAG_STATUS, ensure_ai_batch2_tables, lookup_drug_info,
     seed_knowledge_sources, valid_drug_name)
@@ -974,7 +975,8 @@ _ACTION_CATALOG = {
     'nursing': ('الزيارات والتمريض المنزلي', '/nursing'),
     'lab_requests': ('طلب تحاليل', '/lab-requests'),
     'radiology': ('طلب أشعة', '/radiology'),
-    'family_health': ('رعاية الأمومة والطفولة', '/family-health'),
+    'family_health': ('صحة الأسرة', '/family-health'),
+    'maternity_child': ('رعاية الأمومة والطفولة', '/maternity-child'),
     'ai_assistant': ('المساعد الذكي', '/ai-assistant'),
 }
 
@@ -1004,7 +1006,8 @@ _ACTION_PATTERNS = [
                      r'برنامج غذائي|انقاص الوزن|تخسيس'),
     ('lab_requests', r'تحاليل|تحليل دم|سحب عينه|معمل تحاليل|طلب تحليل'),
     ('radiology', r'اشعه|سونار|رنين|مقطعيه|اكس راي|x-ray'),
-    ('family_health', r'امومه|طفوله|حمل|حامل|متابعه الحمل|صحه الاسره|اطفالي'),
+    ('maternity_child', r'امومه|طفوله|حمل|حامل|متابعه الحمل'),
+    ('family_health', r'صحه الاسره|افراد الاسره|اسرتي|عائلتي|اطفالي'),
     ('consultations', r'استشاره عن بعد|استشارات عن بعد|مكالمه فيديو'),
     ('vaccinations', r'تطعيماتي|جدول التطعيم|التطعيمات'),
     ('appointments', r'مواعيدي|حجوزاتي|موعدي القادم'),
@@ -1036,7 +1039,7 @@ def _detect_actions(message):
         found.remove('doctors')
     # خدمة محددة (تمريض/تحاليل/أشعة/أمومة) تكفي وحدها من غير أزرار عامة
     if any(k in found for k in ('nursing', 'lab_requests', 'radiology',
-                                'family_health')) \
+                                'family_health', 'maternity_child')) \
             and not re.search(r'احجز|حجز|الدليل', text):
         found = [k for k in found if k not in ('doctors', 'directory')]
     if 'ai_assistant' in found and re.search(r'صوره|اشعه بالذكاء', text):
@@ -1190,6 +1193,69 @@ def _execute_record_request(current_user, proposal, message=''):
     }
 
 
+
+def _active_family_members(current_user):
+    """أفراد أسرة صاحب الحساب الحاليون فقط (المحذوفون مستبعدون)."""
+    if current_user is None:
+        return []
+    group_ids = [g.id for g in FamilyGroup.query.filter_by(
+        owner_user_id=current_user.id).all()]
+    if not group_ids:
+        return []
+    return (FamilyMember.query
+            .filter(FamilyMember.group_id.in_(group_ids),
+                    FamilyMember.is_active.is_(True))
+            .order_by(FamilyMember.id).all())
+
+
+def _family_members_context(current_user):
+    members = _active_family_members(current_user)
+    if not members:
+        return ''
+    lines = ['أفراد الأسرة المسجلون لدى صاحب الحساب (ليسوا صاحب الحساب نفسه، والمحذوفون غير موجودين):']
+    for m in members[:20]:
+        d = m.to_dict()
+        parts = [d['full_name'], f"الصلة: {d['relationship']}"]
+        if d.get('age') is not None:
+            parts.append(f"السن: {d['age']}")
+        if d.get('blood_type'):
+            parts.append(f"فصيلة الدم: {d['blood_type']}")
+        for key, label in (('chronic_diseases', 'أمراض مزمنة'),
+                           ('allergies', 'حساسية'),
+                           ('current_medications', 'أدوية حالية')):
+            if d.get(key):
+                parts.append(f"{label}: {'، '.join(map(str, d[key]))}")
+        lines.append('  • ' + ' — '.join(parts))
+    return '\n'.join(lines)
+
+
+_FAMILY_QUERY_RE = re.compile(
+    r'افراد.{0,20}(اسر|عائل)|'
+    r'(مين|من هم|كم|عدد).{0,20}(اسرتي|عائلتي|عيلتي)|'
+    r'اسرتي|عائلتي')
+
+
+def _family_query_reply(current_user, message):
+    """سؤال مباشر عن أفراد الأسرة: رد حتمي من البيانات الحالية بلا نموذج ولا حصة."""
+    if current_user is None or not _FAMILY_QUERY_RE.search(_norm_chat(message)):
+        return None
+    # لا نتدخل في طلبات الكتابة أو الأسئلة الطبية عن فرد بعينه
+    if any(v in message for v in _SAVE_VERBS):
+        return None
+    members = _active_family_members(current_user)
+    if not members:
+        text = 'لا يوجد أفراد أسرة مسجلون حاليًا في حسابك. تقدر تضيفهم من صفحة صحة الأسرة.'
+    else:
+        lines = [f'عندك {len(members)} فرد مسجل حاليًا في أسرتك:']
+        for m in members:
+            d = m.to_dict()
+            extra = f" — {d['age']} سنة" if d.get('age') is not None else ''
+            lines.append(f"• {d['full_name']} ({d['relationship']}){extra}")
+        text = '\n'.join(lines)
+    return {'success': True, 'response': text, 'actions': [
+        {'key': 'family_health', 'label': 'صحة الأسرة', 'path': '/family-health'}]}
+
+
 def _grounded_chat_response(current_user, message, history):
     """Chat grounded in the caller's OWN medical record when one exists.
 
@@ -1216,6 +1282,10 @@ def _grounded_chat_response(current_user, message, history):
                     lines.append(f"  • {name} — {appt.appointment_date.strftime('%Y-%m-%d %H:%M')} ({appt.status})")
                 record_context = (record_context or '') + '\n' + '\n'.join(lines)
             record_grounded = True
+    if current_user is not None:
+        fam = _family_members_context(current_user)
+        if fam:
+            record_context = (record_context or '') + '\n' + fam
     result = get_ai_service().voice_assistant(
         message,
         _build_chat_context(current_user),
@@ -1340,6 +1410,9 @@ def _chat_message_response(current_user, message, history):
     greeting = _greeting_reply(message)
     if greeting:
         return greeting
+    family_reply = _family_query_reply(current_user, message)
+    if family_reply:
+        return family_reply
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
