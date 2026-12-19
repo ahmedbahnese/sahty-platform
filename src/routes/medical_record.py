@@ -713,11 +713,8 @@ def get_medical_report(current_user):
     history = MedicalHistory.query.filter_by(patient_id=patient.id).first()
     from datetime import date as dt_date
     today = dt_date.today()
-    age = None
-    if patient.date_of_birth:
-        age = today.year - patient.date_of_birth.year - (
-            (today.month, today.day) < (patient.date_of_birth.month, patient.date_of_birth.day)
-        )
+    from src.services.age import calc_age
+    age = calc_age(patient.date_of_birth, today)
     return jsonify({
         'generated_at': datetime.utcnow().isoformat(),
         'patient': {
@@ -770,11 +767,8 @@ def get_clinical_summary(current_user):
 
     # ── حساب العمر ──
     today = dt_date.today()
-    age = None
-    if patient.date_of_birth:
-        age = today.year - patient.date_of_birth.year - (
-            (today.month, today.day) < (patient.date_of_birth.month, patient.date_of_birth.day)
-        )
+    from src.services.age import calc_age
+    age = calc_age(patient.date_of_birth, today)
 
     # ── التحاليل المكتملة فقط (لها قيمة نتيجة) ──
     completed_labs = LabTest.query.filter(
@@ -996,12 +990,8 @@ def get_public_report(token):
         Disease.status.in_(['active', 'chronic'])).all()
     medications = Medication.query.filter_by(
         patient_id=patient.id, is_active=True).all()
-    age = None
-    if patient.date_of_birth:
-        today = date.today()
-        age = today.year - patient.date_of_birth.year - (
-            (today.month, today.day)
-            < (patient.date_of_birth.month, patient.date_of_birth.day))
+    from src.services.age import calc_age
+    age = calc_age(patient.date_of_birth)
     return jsonify({
         'patient': {
             'name': f"{patient.first_name} {patient.last_name}",

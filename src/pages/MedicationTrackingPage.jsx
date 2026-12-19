@@ -11,7 +11,8 @@ import {
   Download, Bell, Users, BarChart3,
 } from 'lucide-react'
 
-const API = (path) => `/api/medications${path}`
+const API = (path) => `/api/medications${path === '/' ? '' : path}`
+const safeJson = async (res) => { try { return await res.json() } catch { return {} } }
 const authHeader = () => ({
   'Content-Type': 'application/json',
   Authorization: `Bearer ${localStorage.getItem('token')}`,
@@ -49,8 +50,8 @@ export default function MedicationTrackingPage() {
         fetch(API('/'), { headers: authHeader() }),
         fetch(API('/today-summary'), { headers: authHeader() })
       ])
-      const medsData = await medsRes.json()
-      const todayData = await todayRes.json()
+      const medsData = await safeJson(medsRes)
+      const todayData = await safeJson(todayRes)
       if (medsData.success) setMedications(medsData.medications)
       if (todayData.success) setTodaySummary(todayData.summary)
     } catch (e) { console.error(e) }
@@ -60,7 +61,7 @@ export default function MedicationTrackingPage() {
   const fetchStats = async () => {
     try {
       const res = await fetch(API('/adherence-stats'), { headers: authHeader() })
-      const data = await res.json()
+      const data = await safeJson(res)
       if (data.success) setAdherenceStats(data)
     } catch (e) { console.error(e) }
   }
@@ -68,7 +69,7 @@ export default function MedicationTrackingPage() {
   const fetchPrescriptions = async () => {
     try {
       const res = await fetch('/api/prescriptions?status=active', { headers: authHeader() })
-      const data = await res.json()
+      const data = await safeJson(res)
       if (Array.isArray(data)) setPrescriptions(data)
       else if (data.prescriptions) setPrescriptions(data.prescriptions)
     } catch (e) { console.error(e) }
@@ -81,14 +82,14 @@ export default function MedicationTrackingPage() {
         method: 'POST', headers: authHeader(),
         body: JSON.stringify({ ...form, schedule_times: form.schedule_times.filter(Boolean) })
       })
-      const data = await res.json()
+      const data = await safeJson(res)
       if (data.success) {
         setMsg({ type: 'success', text: t('تم إضافة الدواء بنجاح') })
         setShowAddForm(false)
         setForm({ name: '', dosage: '', frequency: '', start_date: '', end_date: '', form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'], notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3 })
         fetchData()
       } else setMsg({ type: 'error', text: data.error || t('حدث خطأ') })
-    } catch { setMsg({ type: 'error', text: t('خطأ في الاتصال') }) }
+    } catch { setMsg({ type: 'error', text: t('تعذّر الوصول للخادم — تأكد من الإنترنت وحاول مرة أخرى') }) }
   }
 
   const handleImportFromPrescription = async (prescriptionId) => {
@@ -98,13 +99,13 @@ export default function MedicationTrackingPage() {
         method: 'POST', headers: authHeader(),
         body: JSON.stringify(importOptions),
       })
-      const data = await res.json()
+      const data = await safeJson(res)
       if (data.success) {
         setMsg({ type: 'success', text: t('تم استيراد {count} دواء من الوصفة بنجاح', { count: data.imported }) })
         setShowImport(false)
         fetchData()
       } else setMsg({ type: 'error', text: data.error || t('حدث خطأ') })
-    } catch { setMsg({ type: 'error', text: t('خطأ في الاتصال') }) }
+    } catch { setMsg({ type: 'error', text: t('تعذّر الوصول للخادم — تأكد من الإنترنت وحاول مرة أخرى') }) }
     setImportBusy(false)
   }
 
@@ -114,7 +115,7 @@ export default function MedicationTrackingPage() {
         method: 'POST', headers: authHeader(),
         body: JSON.stringify({ status })
       })
-      const data = await res.json()
+      const data = await safeJson(res)
       if (data.success) {
         setMsg({ type: 'success', text: status === 'taken' ? t('تم تسجيل تناول الدواء ✓') : t('تم تسجيل تفويت الدواء') })
         fetchData()
@@ -133,7 +134,7 @@ export default function MedicationTrackingPage() {
     setAiLoading(true)
     try {
       const res = await fetch('/api/ai/medication-adherence', { headers: authHeader() })
-      const data = await res.json()
+      const data = await safeJson(res)
       if (data.success) setAiAnalysis(data.analysis)
       else setMsg({ type: 'error', text: data.error || t('لم يتمكن الذكاء الاصطناعي من التحليل') })
     } catch { setMsg({ type: 'error', text: t('خطأ في التحليل') }) }

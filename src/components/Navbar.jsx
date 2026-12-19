@@ -27,12 +27,15 @@ import {
   Sun,
   Moon,
   Download,
-  Check
+  Check,
+  Menu
 } from 'lucide-react'
 
 export default function Navbar() {
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [accountSheetOpen, setAccountSheetOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const sidebarButtonRef = useRef(null)
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
   const { installed: pwaInstalled } = usePwaInstall()
@@ -165,6 +168,17 @@ export default function Navbar() {
             بلا بيلز تنقّل: وجهاتها في السايدبار/البوتوم ناف/الفوتر. */}
         <div className="flex h-16 items-center gap-1 sm:gap-2">
 
+          {isAuthenticated && !isAdminPage && (
+            <button ref={sidebarButtonRef} type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label={t('فتح القائمة الجانبية')} aria-haspopup="dialog" aria-expanded={sidebarOpen}
+              title={t('القائمة الجانبية')}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+              style={{ color: 'var(--text)' }}>
+              <Menu className="h-5 w-5" />
+            </button>
+          )}
+
           {/* Logo — اللوجو الوحيد في الموقع */}
           <Link to="/" className="flex shrink-0 items-center gap-2" aria-label={t(cms?.identity?.site_name || 'صحتي')}>
             {cms?.identity?.logo_url ? (
@@ -275,7 +289,10 @@ export default function Navbar() {
       </div>
     </nav>
 
-    {isAuthenticated && !isAdminPage && <RoleSidebar />}
+    {isAuthenticated && !isAdminPage && (
+      <RoleSidebar drawerOpen={sidebarOpen}
+        onDrawerClose={() => { setSidebarOpen(false); sidebarButtonRef.current?.focus() }} />
+    )}
 
     {/* شريط الدور الحالي: يظهر لمدير المنصة فقط أثناء حساب دور آخر كامل،
         مع رجوع سريع لدور المدير. ألوان من متغيرات CSS فقط. */}

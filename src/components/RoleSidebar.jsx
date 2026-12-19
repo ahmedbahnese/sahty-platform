@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
   Activity,
@@ -22,6 +22,7 @@ import {
   Stethoscope,
   Users,
   Video,
+  X,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -46,7 +47,6 @@ const NAVIGATION = {
     ['doctors', '/doctors', 'الأطباء', Stethoscope],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['medical-record', '/medical-record', 'الملف الطبي', ClipboardList],
-    ['clinical-summary', '/clinical-summary', 'الملخص السريري', FileText],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
     ['medications', '/medications', 'الأدوية', Pill],
     ['medication-orders', '/medication-orders', 'طلب الأدوية', Pill],
@@ -271,12 +271,39 @@ function SidebarContent({ collapsed, onClose }) {
 // كل وجهات السايدبار لكل دور موصولة من البوتوم ناف (5 عناصر) + لوحة
 // الحساب + داشبورد الدور + الفوتر/بانر الطوارئ (عدّ آلي قبل/بعد)،
 // فحذف الدرج لا يفقد أي وجهة.
-export default function RoleSidebar() {
+export default function RoleSidebar({ drawerOpen = false, onDrawerClose }) {
   const [collapsed, setCollapsed] = useState(false)
+  const closeRef = useRef(null)
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    closeRef.current?.focus()
+    const onKey = (e) => { if (e.key === 'Escape') onDrawerClose?.() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [drawerOpen, onDrawerClose])
 
   return (
-    <aside className={`fixed bottom-0 left-0 top-16 z-40 hidden border-r border-slate-200 shadow-sm transition-all duration-200 lg:block ${collapsed ? 'w-20' : 'w-72'}`}>
-      <SidebarContent collapsed={collapsed} onClose={() => setCollapsed(value => !value)} />
-    </aside>
+    <>
+      <aside className={`fixed bottom-0 left-0 top-16 z-40 hidden border-r shadow-sm transition-all duration-200 lg:block ${collapsed ? 'w-20' : 'w-72'}`}
+        style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+        <SidebarContent collapsed={collapsed} onClose={() => setCollapsed(value => !value)} />
+      </aside>
+      {drawerOpen && (
+        <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
+          <button type="button" aria-label="إغلاق القائمة" onClick={onDrawerClose}
+            className="absolute inset-0 h-full w-full cursor-default" style={{ background: 'rgba(0,0,0,0.45)' }} />
+          <aside className="absolute bottom-0 top-0 w-72 max-w-[85vw] shadow-xl"
+            style={{ insetInlineStart: 0, background: 'var(--surface)', color: 'var(--text)' }}>
+            <button ref={closeRef} type="button" onClick={onDrawerClose} aria-label="إغلاق القائمة الجانبية"
+              className="absolute top-2 z-10 flex h-9 w-9 items-center justify-center rounded-xl hover:bg-(--surface-2)"
+              style={{ insetInlineEnd: 8, color: 'var(--text-muted)' }}>
+              <X className="h-5 w-5" />
+            </button>
+            <SidebarContent collapsed={false} onClose={onDrawerClose} />
+          </aside>
+        </div>
+      )}
+    </>
   )
 }

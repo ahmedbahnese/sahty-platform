@@ -82,7 +82,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
     if (!window.confirm(t('تأكيد إضافة {name} ({dosage}، {frequency}) مع تذكير يومي الساعة {time}؟', { name: med.name, dosage: med.dosage, frequency: t(med.frequency), time: med.time }))) return
     setBusy(true)
     try {
-      const res = await fetch('/api/medications/', {
+      const res = await fetch('/api/medications', {
         method: 'POST', headers,
         body: JSON.stringify({
           name: med.name.trim(), dosage: med.dosage.trim(), frequency: med.frequency,

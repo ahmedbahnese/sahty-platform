@@ -71,7 +71,8 @@ class FamilyMember(db.Model):
 
         age = None
         if self.date_of_birth:
-            age = (date.today() - self.date_of_birth).days // 365
+            from src.services.age import calc_age
+            age = calc_age(self.date_of_birth)
 
         def _safe_json(val):
             if not val:

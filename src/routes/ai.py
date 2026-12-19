@@ -247,7 +247,7 @@ def _build_chat_context(current_user):
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if patient:
             from datetime import date
-            age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+            age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth) if patient.date_of_birth else None
             context.update({'age': age, 'gender': patient.gender, 'blood_type': patient.blood_type})
     return context
 
@@ -1586,7 +1586,7 @@ def analyze_medical_image(current_user):
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if patient:
             from datetime import date
-            age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+            age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth) if patient.date_of_birth else None
             patient_info = {
                 'age': age,
                 'gender': patient.gender,
@@ -1708,7 +1708,7 @@ def symptom_checker(current_user):
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if patient:
             from datetime import date
-            age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+            age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth) if patient.date_of_birth else None
             patient_info = {
                 'age': age,
                 'gender': patient.gender,
@@ -1811,7 +1811,7 @@ def health_report(current_user):
         return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
 
     from datetime import date
-    age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+    age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth) if patient.date_of_birth else None
 
     meds = Medication.query.filter_by(patient_id=patient.id, is_active=True).all()
     med_names = [m.name for m in meds]
@@ -1872,7 +1872,7 @@ def analyze_medical_document(current_user):
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if patient:
             from datetime import date
-            age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+            age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth) if patient.date_of_birth else None
             patient_info = {'age': age, 'gender': patient.gender}
 
     compression = None
@@ -1942,7 +1942,7 @@ def extract_record(current_user):
         doc_type = 'general'
 
     from datetime import date
-    age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+    age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth) if patient.date_of_birth else None
     patient_info = {'age': age, 'gender': patient.gender}
 
     quota_error = _require_quota(current_user, 'image')
@@ -2055,7 +2055,7 @@ def symptom_checker_v2(current_user):
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if patient:
             from datetime import date
-            age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+            age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth) if patient.date_of_birth else None
             patient_info = {'age': age, 'gender': patient.gender, 'medical_history': medical_history}
 
     quota_error = _require_quota(current_user, 'symptom')
@@ -2091,7 +2091,7 @@ def health_tips(current_user):
     context = {}
     if patient:
         from datetime import date
-        age = (date.today() - patient.date_of_birth).days // 365 if patient.date_of_birth else None
+        age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth) if patient.date_of_birth else None
         context = {'age': age, 'gender': patient.gender, 'blood_type': patient.blood_type}
 
     gender_txt = 'ذكر' if context.get('gender') == 'male' else 'أنثى'
@@ -2383,7 +2383,7 @@ def _deidentified_record_context(patient):
     context = get_ai_service().build_record_context(summary)
     header = []
     if patient.date_of_birth:
-        age = (_date.today() - patient.date_of_birth).days // 365
+        age = __import__('src.services.age', fromlist=['calc_age']).calc_age(patient.date_of_birth)
         header.append(f'العمر: {age} سنة')
     if patient.gender:
         header.append(f'النوع: {patient.gender}')

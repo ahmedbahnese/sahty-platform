@@ -492,7 +492,7 @@ function PatientDashboard({ user }) {
         { label: 'مواعيدي', desc: 'مواعيدك المحجوزة وإدارتها', icon: Clock3, to: '/appointments' },
         { label: 'الاستشارات المرئية', desc: 'استشارة بالفيديو مع طبيبك', icon: Video, to: '/consultations' },
         { label: 'الملف الطبي', desc: 'الأمراض والعمليات والتحاليل والأشعة', icon: ClipboardList, to: '/medical-record' },
-        { label: 'التقرير الطبي الشامل', desc: 'تقرير شامل قابل للطباعة', icon: FileText, to: '/clinical-summary' },
+        { label: 'التقرير الطبي الشامل', desc: 'تقرير شامل قابل للطباعة', icon: FileText, to: '/medical-record?report=1' },
         { label: 'التمريض المنزلي', desc: 'اطلب زيارة تمريضية في المنزل وتابع طلباتك', icon: Heart, to: '/nursing' },
         { label: 'الدليل الطبي', desc: 'مستشفيات ومنشآت صحية قريبة منك', icon: Hospital, to: '/hospitals' },
       ],

@@ -133,6 +133,7 @@ def _get_patient_or_404(current_user):
 
 # ── تطعيمات البالغ (المريض نفسه) ────────────────────────────────────────────────
 
+@vaccination_bp.route('', methods=['GET'])
 @vaccination_bp.route('/', methods=['GET'])
 @token_required
 def list_vaccinations(current_user):
@@ -147,6 +148,7 @@ def list_vaccinations(current_user):
     return jsonify({'success': True, 'vaccinations': [v.to_dict() for v in vaccinations]})
 
 
+@vaccination_bp.route('', methods=['POST'])
 @vaccination_bp.route('/', methods=['POST'])
 @token_required
 def add_vaccination(current_user):

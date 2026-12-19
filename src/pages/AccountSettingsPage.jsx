@@ -21,7 +21,7 @@ const tabFromHash = (hash) => ({
 export default function AccountSettingsPage() {
   const { lang, setLang, t } = useLanguage()
   const location = useLocation()
-  const { user, logout, switchRole, isRealAdmin, isRoleSwitched, switchableRoles } = useAuth()
+  const { user, logout, switchRole, isRealAdmin, isRoleSwitched, switchableRoles, refreshUser } = useAuth()
   const navigate = useNavigate()
   const [phone, setPhone] = useState(user?.profile?.phone || '')
   const [personal, setPersonal] = useState({ first_name: user?.profile?.first_name || '', last_name: user?.profile?.last_name || '', date_of_birth: user?.profile?.date_of_birth || '', address: user?.profile?.address || '', email: user?.email || user?.profile?.email || '', gender: user?.profile?.gender || '', blood_type: user?.profile?.blood_type || '', height: user?.profile?.height || '', weight: user?.profile?.weight || '', emergency_contact_name: user?.profile?.emergency_contact_name || '', emergency_contact_phone: user?.profile?.emergency_contact_phone || '', insurance_provider: user?.profile?.insurance_provider || '', insurance_number: user?.profile?.insurance_number || '' })
@@ -59,6 +59,7 @@ export default function AccountSettingsPage() {
       const response = await fetch('/api/auth/profile', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ ...personal, phone }) })
       const data = await response.json()
       setMessage({ ok: response.ok, text: data.message || (response.ok ? 'تم تحديث البيانات الشخصية' : 'تعذر تحديث البيانات') })
+      if (response.ok) refreshUser()
     } catch { setMessage({ ok: false, text: 'تعذر الاتصال بالخادم' }) } finally { setBusy(false) }
   }
 

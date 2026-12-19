@@ -3,7 +3,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { printMedicalDocument } from '../lib/printDocument'
 import AgeDobField from '../components/AgeDobField'
-import { useNavigate } from 'react-router-dom'
+import { calcAge, formatDob } from '../lib/age'
+import { useSearchParams } from 'react-router-dom'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Button } from '../components/ui/button'
@@ -139,6 +140,7 @@ function ImageUpload({ label, value, onChange }) {
 // ── بطاقة المقاييس الحيوية للمريض ──
 function PatientVitalsCard({ api }) {
   const { t, lang } = useLanguage()
+  const { refreshUser } = useAuth()
   const [profile, setProfile] = useState(null)
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({})
@@ -155,6 +157,7 @@ function PatientVitalsCard({ api }) {
   const save = async () => {
     setLoading(true)
     await api.put('/patient-vitals', form)
+    refreshUser()
     setLoading(false)
     setEditing(false)
     load()
@@ -162,14 +165,7 @@ function PatientVitalsCard({ api }) {
 
   if (!profile) return null
 
-  const age = profile.date_of_birth ? (() => {
-    const dob = new Date(profile.date_of_birth)
-    const today = new Date()
-    let y = today.getFullYear() - dob.getFullYear()
-    const m = today.getMonth() - dob.getMonth()
-    if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) y--
-    return y
-  })() : null
+  const age = calcAge(profile.date_of_birth)
 
   const bmi = profile.height && profile.weight
     ? (profile.weight / Math.pow(profile.height / 100, 2)).toFixed(1)
@@ -214,7 +210,7 @@ function PatientVitalsCard({ api }) {
             {profile.date_of_birth && (
               <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
                 <CalendarDays className="w-4 h-4 text-violet-500" />
-                <span className="text-sm text-gray-700">{profile.date_of_birth ? profile.date_of_birth.split('-').reverse().join('/') : ''}</span>
+                <span className="text-sm text-gray-700">{formatDob(profile.date_of_birth)}</span>
               </div>
             )}
             {profile.phone && (
@@ -1307,123 +1303,154 @@ function MedicalHistoryTab({ api }) {
 // ══════════════════════════════════════════════
 // التقرير الطبي الشامل
 // ══════════════════════════════════════════════
+// التقرير الطبي الشامل الموحد: الملخص السريري + التقرير الشامل في مكان
+// واحد داخل الملف الطبي فقط، وبنفس QR بطاقة الطوارئ القابل للإلغاء/التجديد
+// الذي يفتح ملخص الملف للقراءة فقط. عرض وطباعة وإرسال وحفظ صورة وPDF.
 function MedicalReportModal({ api, open, onClose }) {
   const { t, lang } = useLanguage()
-  const [report, setReport] = useState(null)
+  const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [qrUrl, setQrUrl] = useState(null)
+  const [shareMsg, setShareMsg] = useState('')
 
   useEffect(() => {
     if (!open) return
     setLoading(true)
-    api.get('/report').then(d => { setReport(d); setLoading(false) })
+    Promise.all([
+      api.get('/clinical-summary'),
+      api.get('/report'),
+      api.get('/public-token'),
+    ]).then(([summary, report, tok]) => {
+      setData({ summary, report })
+      setQrUrl(tok?.enabled && tok?.token
+        ? `${window.location.origin}/public-record/${tok.token}` : null)
+    }).catch(() => setData(null)).finally(() => setLoading(false))
   }, [open, api])
 
   if (!open) return null
+  const summary = data?.summary
+  const report = data?.report
+  const patient = summary?.patient || {}
+  const age = calcAge(patient.date_of_birth || report?.patient?.date_of_birth)
+  const name = [patient.first_name, patient.last_name].filter(Boolean).join(' ')
+    || report?.patient?.name || '—'
+  const fmt = (iso) => iso
+    ? new Date(iso).toLocaleDateString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')
+    : '—'
+
+  const sections = summary ? [
+    { title: t('التاريخ المرضي'), emptyText: t('لا توجد أمراض مسجلة'),
+      items: (summary.diseases || []).map(d => ({ title: d.name, meta: fmt(d.diagnosis_date), body: [t(statusLabels[d.status] || d.status || ''), d.treating_doctor, d.notes].filter(Boolean).join(' · ') })) },
+    { title: t('العمليات الجراحية'), emptyText: t('لا توجد عمليات جراحية مسجلة'),
+      items: (summary.surgeries || []).map(s => ({ title: s.name, meta: fmt(s.surgery_date), body: [s.hospital, s.surgeon, s.outcome].filter(Boolean).join(' · ') })) },
+    { title: t('⚠ الحساسية'), emptyText: t('لا توجد حساسية مسجلة'),
+      items: (summary.allergies || []).map(a => ({ title: a.allergen, meta: t(severityLabels[a.severity] || a.severity || ''), body: a.reaction || '' })) },
+    { title: t('الأدوية الحالية'), emptyText: t('لا توجد أدوية حالية مسجلة'),
+      table: { headers: [t('الدواء'), t('الجرعة'), t('التكرار')], rows: (summary.current_medications || []).map(m => [m.name, m.dosage, m.frequency]) } },
+    { title: t('التطعيمات'), emptyText: t('لا توجد تطعيمات مسجلة'),
+      items: (report?.vaccinations || []).map(v => ({ title: v.vaccine_name || v.name || '—', meta: fmt(v.date_given || v.vaccination_date), body: v.notes || '' })) },
+    { title: t('التحاليل المخبرية'), emptyText: t('لا توجد تحاليل مكتملة مسجلة'),
+      table: { headers: [t('التحليل'), t('التاريخ'), t('النتيجة'), t('الحالة')], rows: (summary.lab_tests || []).map(l => [l.test_name, fmt(l.test_date), [l.result_value, l.unit].filter(Boolean).join(' '), t(statusLabels[l.status] || l.status || '')]) } },
+    { title: t('الأشعة والتصوير الطبي'), emptyText: t('لا توجد أشعة مكتملة مسجلة'),
+      items: (summary.radiology || []).map(r => ({ title: [t(scanTypeLabels[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '), meta: fmt(r.scan_date), body: [r.findings, r.impression].filter(Boolean).join(' · ') })) },
+    { title: t('زيارات الطبيب'), emptyText: t('لا توجد زيارات طبية مكتملة مسجلة'),
+      items: (summary.visits || []).map(v => ({ title: v.doctor?.name || t('طبيب'), meta: fmt(v.appointment_date), body: [v.doctor?.specialization, v.reason].filter(Boolean).join(' · ') })) },
+  ] : []
+
+  const patientRows = [
+    [t('الاسم'), name],
+    [t('تاريخ الميلاد'), formatDob(patient.date_of_birth || report?.patient?.date_of_birth)],
+    [t('العمر'), age !== null ? t('{count} سنة', { count: age }) : '—'],
+    [t('فصيلة الدم'), patient.blood_type || report?.patient?.blood_type || '—'],
+    [t('الهاتف'), patient.phone || report?.patient?.phone || '—'],
+    [t('الطول / الوزن'), t('{height} سم / {weight} كجم', { height: patient.height || '—', weight: patient.weight || '—' })],
+  ]
+
+  const printDoc = () => printMedicalDocument({
+    t, lang, title: t('التقرير الطبي الشامل'), patientRows, sections,
+    qrUrl, qrLabel: t('امسح لفتح ملخص الملف الطبي'),
+  })
+
+  const saveImage = () => {
+    const lines = [t('التقرير الطبي الشامل — صحتي'), '',
+      ...patientRows.map(([k, v]) => `${k}: ${v}`), '']
+    sections.forEach(s => {
+      lines.push(`— ${s.title}`)
+      const rows = s.items?.length
+        ? s.items.map(i => `${i.title}${i.meta ? ` (${i.meta})` : ''}${i.body ? ` — ${i.body}` : ''}`)
+        : s.table?.rows?.length ? s.table.rows.map(r => r.join(' · ')) : [s.emptyText]
+      rows.forEach(r => lines.push(`• ${r}`))
+      lines.push('')
+    })
+    if (qrUrl) lines.push(qrUrl)
+    const canvas = document.createElement('canvas')
+    canvas.width = 1080
+    canvas.height = Math.max(600, 90 + lines.length * 44)
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#2563eb'; ctx.fillRect(0, 0, canvas.width, 14)
+    ctx.fillStyle = '#111827'; ctx.font = '30px Tahoma, Arial'; ctx.textAlign = 'right'
+    lines.forEach((line, i) => ctx.fillText(String(line).slice(0, 90), canvas.width - 48, 80 + i * 44, canvas.width - 96))
+    const a = document.createElement('a')
+    a.href = canvas.toDataURL('image/png')
+    a.download = 'sahty-medical-report.png'
+    a.click()
+  }
+
+  const share = async () => {
+    const text = `${t('التقرير الطبي الشامل')} — ${name}`
+    try {
+      if (navigator.share) { await navigator.share({ title: text, text, url: qrUrl || window.location.href }); return }
+      await navigator.clipboard.writeText(qrUrl || window.location.href)
+      setShareMsg(t('تم نسخ رابط الملف الطبي'))
+    } catch { /* إلغاء المشاركة من المستخدم */ }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-3xl">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><FileDown className="w-5 h-5 text-blue-500" /> {t('التقرير الطبي الشامل')}</DialogTitle></DialogHeader>
         {loading ? (
           <div className="flex items-center justify-center py-12"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
-        ) : report ? (
-          <div className="space-y-4 py-2 max-h-[60vh] overflow-y-auto">
-            {/* بيانات المريض */}
-            <div className="bg-blue-50 rounded-xl p-4">
-              <h3 className="font-bold text-blue-800 mb-3">{t('بيانات المريض')}</h3>
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <FieldRow label={t('الاسم')} value={report.patient?.name} />
-                <FieldRow label={t('العمر')} value={report.patient?.age ? t('{count} سنة', { count: report.patient.age }) : '—'} />
-                <FieldRow label={t('فصيلة الدم')} value={report.patient?.blood_type || '—'} />
-                <FieldRow label={t('الطول / الوزن')} value={t('{height} سم / {weight} كجم', { height: report.patient?.height || '—', weight: report.patient?.weight || '—' })} />
-                {report.patient?.bmi && <FieldRow label={t('مؤشر الكتلة (BMI)')} value={report.patient.bmi} />}
+        ) : summary ? (
+          <div className="space-y-4 py-2 max-h-[65vh] overflow-y-auto">
+            <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl p-4" style={{ background: 'var(--surface-2)' }}>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                {patientRows.map(([k, v]) => <FieldRow key={k} label={k} value={v} />)}
               </div>
-            </div>
-            {/* الحساسية */}
-            {report.allergies?.length > 0 && (
-              <div className="bg-red-50 rounded-xl p-4">
-                <h3 className="font-bold text-red-800 mb-2">{t('⚠ الحساسية')}</h3>
-                <div className="flex flex-wrap gap-2">
-                  {report.allergies.map((a, i) => <Badge key={i} className="bg-red-100 text-red-800">{a.allergen} ({t(severityLabels[a.severity] || a.severity)})</Badge>)}
+              {qrUrl ? (
+                <div className="text-center">
+                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=168x168&data=${encodeURIComponent(qrUrl)}`}
+                    alt="QR" className="h-28 w-28 rounded-lg border" style={{ borderColor: 'var(--border)' }} />
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{t('نفس QR بطاقة الطوارئ — يفتح ملخص الملف')}</p>
                 </div>
+              ) : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{t('مشاركة الملف ملغاة من إعداداتك')}</p>}
+            </div>
+            {sections.map(s => (
+              <div key={s.title} className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
+                <h3 className="mb-2 font-bold">{s.title}</h3>
+                {(s.items?.length || s.table?.rows?.length) ? (
+                  <ul className="space-y-1 text-sm">
+                    {(s.items || s.table.rows.map(r => ({ title: r.join(' · ') }))).map((i, idx) => (
+                      <li key={idx}>{i.title}{i.meta ? ` — ${i.meta}` : ''}{i.body ? ` · ${i.body}` : ''}</li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{s.emptyText}</p>}
               </div>
-            )}
-            {/* الأمراض النشطة */}
-            {report.active_diseases?.length > 0 && (
-              <div className="bg-white border rounded-xl p-4">
-                <h3 className="font-bold text-gray-800 mb-2">{t('التاريخ المرضي')}</h3>
-                <ul className="space-y-1 text-sm">
-                  {report.active_diseases.map((d, i) => <li key={i} className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-400 inline-block" />{d.name} {d.severity && `(${t(severityLabels[d.severity] || d.severity)})`}</li>)}
-                </ul>
-              </div>
-            )}
-            {/* الأدوية الحالية */}
-            {report.current_medications?.length > 0 && (
-              <div className="bg-white border rounded-xl p-4">
-                <h3 className="font-bold text-gray-800 mb-2">{t('الأدوية الحالية')}</h3>
-                <ul className="space-y-1 text-sm">
-                  {report.current_medications.map((m, i) => <li key={i} className="flex items-center gap-2"><Pill className="w-3 h-3 text-green-500" />{m.name} — {m.dosage} — {m.frequency}</li>)}
-                </ul>
-              </div>
-            )}
-            {/* آخر التحاليل */}
-            {report.recent_lab_tests?.length > 0 && (
-              <div className="bg-white border rounded-xl p-4">
-                <h3 className="font-bold text-gray-800 mb-2">{t('آخر التحاليل')}</h3>
-                <ul className="space-y-1 text-sm">
-                  {report.recent_lab_tests.slice(0, 5).map((row, i) => <li key={i} className="flex items-center gap-2"><FlaskConical className="w-3 h-3 text-indigo-500" />{row.test_name} — {row.result_value}{row.unit && ` ${row.unit}`} <Badge className={`text-xs ${statusColors[row.status] || 'bg-gray-100'}`}>{t(statusLabels[row.status])}</Badge></li>)}
-                </ul>
-              </div>
-            )}
-            <p className="text-xs text-gray-400 text-center">{t('تم إنشاء هذا التقرير في {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>
+            ))}
+            {shareMsg && <p className="text-center text-sm text-green-600">{shareMsg}</p>}
           </div>
-        ) : null}
-        <DialogFooter>
+        ) : <p className="py-8 text-center text-sm">{t('تعذّر تحميل التقرير')}</p>}
+        <DialogFooter className="flex-wrap gap-2">
           <Button variant="outline" onClick={onClose}>{t('إغلاق')}</Button>
-          {report && (
-            <Button onClick={() => printMedicalDocument({
-              t, lang,
-              title: t('التقرير الطبي الشامل'),
-              issuedLabel: t('تم إنشاء هذا التقرير في {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }),
-              patientRows: [
-                [t('الاسم'), report.patient?.name],
-                [t('العمر'), report.patient?.age ? t('{count} سنة', { count: report.patient.age }) : '—'],
-                [t('فصيلة الدم'), report.patient?.blood_type || '—'],
-                [t('الطول / الوزن'), t('{height} سم / {weight} كجم', { height: report.patient?.height || '—', weight: report.patient?.weight || '—' })],
-                ...(report.patient?.bmi ? [[t('مؤشر الكتلة (BMI)'), report.patient.bmi]] : []),
-              ],
-              sections: [
-                ...(report.allergies?.length ? [{
-                  title: t('⚠ الحساسية'),
-                  items: report.allergies.map(a => ({ title: a.allergen, meta: t(severityLabels[a.severity] || a.severity || '') })),
-                }] : []),
-                ...(report.active_diseases?.length ? [{
-                  title: t('التاريخ المرضي'),
-                  items: report.active_diseases.map(d => ({ title: d.name, meta: d.severity ? t(severityLabels[d.severity]) : '' })),
-                }] : []),
-                ...(report.current_medications?.length ? [{
-                  title: t('الأدوية الحالية'),
-                  table: {
-                    headers: [t('الدواء'), t('الجرعة'), t('التكرار')],
-                    rows: report.current_medications.map(m => [m.name, m.dosage, m.frequency]),
-                  },
-                }] : []),
-                ...(report.recent_lab_tests?.length ? [{
-                  title: t('آخر التحاليل'),
-                  table: {
-                    headers: [t('التحليل'), t('النتيجة'), t('الحالة')],
-                    rows: report.recent_lab_tests.slice(0, 5).map(row => [
-                      row.test_name,
-                      [row.result_value, row.unit].filter(Boolean).join(' '),
-                      t(statusLabels[row.status] || row.status || ''),
-                    ]),
-                  },
-                }] : []),
-              ],
-            })} className="bg-blue-600 hover:bg-blue-700 gap-2">
+          {summary && <>
+            <Button variant="outline" onClick={share}>{t('إرسال')}</Button>
+            <Button variant="outline" onClick={saveImage}>{t('حفظ كصورة')}</Button>
+            <Button variant="outline" onClick={printDoc}>{t('حفظ PDF')}</Button>
+            <Button onClick={printDoc} className="bg-blue-600 hover:bg-blue-700 gap-2">
               <FileDown className="w-4 h-4" /> {t('طباعة التقرير')}
             </Button>
-          )}
+          </>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1691,7 +1718,8 @@ function ECGTab({ api }) {
 export default function MedicalRecordPage() {
   const { token } = useAuth()
   const { t } = useLanguage()
-  const navigate  = useNavigate()
+  const [searchParams] = useSearchParams()
+  const [reportOpen, setReportOpen] = useState(searchParams.get('report') === '1')
   const api = useApi(token)
 
   const tabs = [
@@ -1722,7 +1750,7 @@ export default function MedicalRecordPage() {
             </div>
           </div>
           <Button
-            onClick={() => navigate('/medical-record/report')}
+            onClick={() => setReportOpen(true)}
             variant="outline"
             className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
           >
@@ -1732,6 +1760,7 @@ export default function MedicalRecordPage() {
 
         {/* المقاييس الحيوية */}
         <PatientVitalsCard api={api} />
+        <MedicalReportModal api={api} open={reportOpen} onClose={() => setReportOpen(false)} />
 
         {/* التبويبات */}
         <Tabs defaultValue="diseases">

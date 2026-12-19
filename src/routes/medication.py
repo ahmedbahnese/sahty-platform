@@ -80,6 +80,7 @@ def _notify_family_missed(med, patient):
 # ─────────────────────────────────────────
 # الأدوية
 # ─────────────────────────────────────────
+@medication_bp.route('', methods=['GET'])
 @medication_bp.route('/', methods=['GET'])
 @token_required
 def get_medications(current_user):
@@ -112,6 +113,7 @@ def get_medications(current_user):
     return jsonify({'success': True, 'medications': result})
 
 
+@medication_bp.route('', methods=['POST'])
 @medication_bp.route('/', methods=['POST'])
 @token_required
 def add_medication(current_user):
@@ -120,7 +122,7 @@ def add_medication(current_user):
     if not patient:
         return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
 
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     required = ['name', 'dosage', 'frequency', 'start_date']
     for field in required:
         if not data.get(field):
@@ -169,7 +171,11 @@ def add_medication(current_user):
             except Exception:
                 pass
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': 'تعذّر حفظ الدواء في قاعدة البيانات — حاول مرة أخرى'}), 500
     return jsonify({'success': True, 'medication': med.to_dict()}), 201
 
 

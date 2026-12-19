@@ -256,6 +256,7 @@ export function AuthProvider({ children }) {
     applyRole,
     logout,
     changePassword,
+    refreshUser: () => fetchUserProfile(),
     isAuthenticated: !!user,
     isOwner: user?.is_owner || false,
     isAdmin: user?.user_type === 'admin' || user?.user_type === 'super_admin',

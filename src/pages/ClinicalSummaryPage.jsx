@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { printMedicalDocument } from '../lib/printDocument'
+import { calcAge as calcAgeFromDob } from '../lib/age'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -344,7 +345,7 @@ export default function ClinicalSummaryPage() {
   const { patient, diseases = [], surgeries = [], allergies = [], current_medications = [],
     lab_tests = [], radiology = [], visits = [] } = summary
 
-  const age = patient.age ?? calcAge(patient.date_of_birth)
+  const age = calcAgeFromDob(patient.date_of_birth)
 
   // Print a clean standalone document (not the whole app page).
   const handlePrint = () => {
