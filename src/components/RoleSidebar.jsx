@@ -94,14 +94,16 @@ const NAVIGATION = {
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
+  // لوحة الصيدلية (مرحلة 6): بلا ملف طبي/أطباء — مخزون بفئات وتوصيل.
   pharmacy: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
-    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
-    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
-    ['directory', '/directory', 'الدليل الطبي', Building2],
+    ['provider', '/provider?tab=profile', 'بروفايل الصيدلية', Building2],
+    ['provider-services', '/provider?tab=services', 'المخزون والمنتجات', ClipboardList],
+    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', CalendarDays],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق طلبات الأدوية', Inbox],
+    ['medication-orders', '/medication-orders', 'طلبات الأدوية والصرف', Pill],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
-    ['medication-orders', '/medication-orders', 'طلبات الأدوية', Pill],
-    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   // لوحة المعمل (مرحلة 5): بلا ملف طبي/أطباء — تحاليل ومزارع وسحب.

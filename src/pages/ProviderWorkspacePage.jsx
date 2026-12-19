@@ -68,6 +68,15 @@ const LAB_PLACES = [
   ['facility', 'سحب بالمعمل'], ['home', 'سحب منزلي'],
   ['other', 'موقع آخر'],
 ]
+// مرحلة 6 — الصيدلية: فئات المنتجات والمخزون والتوصيل
+const PHARMACY_CATEGORIES = [
+  ['medicines', 'أدوية'], ['personal_care', 'عناية شخصية'],
+  ['baby', 'أطفال'], ['supplies', 'مستلزمات'], ['other', 'أخرى'],
+]
+const PHARMACY_PLACES = [
+  ['pickup', 'استلام من الصيدلية'], ['delivery', 'توصيل'],
+  ['other', 'موقع آخر'],
+]
 const STATUS_LABELS = {
   new: 'جديد', under_review: 'قيد المراجعة', accepted: 'مقبول',
   rejected: 'مرفوض', completed: 'مكتمل', cancelled: 'ملغي',
@@ -134,6 +143,7 @@ export default function ProviderWorkspacePage() {
   const isDoctor = user?.user_type === 'doctor'
   const isHospital = user?.user_type === 'hospital'
   const isLab = user?.user_type === 'lab'
+  const isPharmacy = user?.user_type === 'pharmacy'
   const tabs = isDoctor ? [
     ['profile', 'بروفايل الطبيب', Stethoscope],
     ['clinics', 'عياداتي', Building2],
@@ -155,6 +165,11 @@ export default function ProviderWorkspacePage() {
     ['services', 'أنواع التحاليل والمزارع', ClipboardList],
     ['hours', 'ساعات العمل', CalendarClock],
     ['inbox', 'صندوق طلبات التحاليل', Inbox],
+  ] : isPharmacy ? [
+    ['profile', 'بروفايل الصيدلية', Building2],
+    ['services', 'المخزون والمنتجات', ClipboardList],
+    ['hours', 'ساعات العمل', CalendarClock],
+    ['inbox', 'صندوق طلبات الأدوية', Inbox],
   ] : isNurse ? [
     ['profile', 'بروفايل التمريض', Heart],
     ['services', 'خدمات التمريض وأسعارها', ClipboardList],
@@ -174,6 +189,7 @@ export default function ProviderWorkspacePage() {
         {isDoctor ? t('لوحة الطبيب')
           : isHospital ? t('لوحة المستشفى')
             : isLab ? t('لوحة المعمل')
+              : isPharmacy ? t('لوحة الصيدلية')
             : isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
       </h1>
       <p className="mt-1 text-sm" style={muted}>
@@ -183,8 +199,10 @@ export default function ProviderWorkspacePage() {
             ? t('بروفايل المستشفى واستقبال طلبات الأقسام ومستخدموها وصلاحياتهم في مكان واحد — بلا ملف طبي عام.')
             : isLab
               ? t('بروفايل معملك وأنواع التحاليل والمزارع بأسعارك ومتطلباتها والسحب المنزلي وطلباتك في مكان واحد — بلا ملف طبي عام.')
-              : isNurse
-                ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
+              : isPharmacy
+                ? t('بروفايل صيدليتك ومخزونك بفئاته وأسعاره وتوصيلك وطلبات الأدوية في مكان واحد — بلا ملف طبي عام ولا صرف آلي.')
+                : isNurse
+                  ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
             : t('ملفك المهني وخدماتك وأوقات عملك وطلبات جهتك في مكان واحد.')}
       </p>
 
@@ -538,6 +556,8 @@ function ServicesTab({ api, notify, fail, user }) {
   const isNurse = user?.user_type === 'nurse'
   const isDoctor = user?.user_type === 'doctor'
   const isLab = user?.user_type === 'lab'
+  const isPharmacy = user?.user_type === 'pharmacy'
+  const [categoryFilter, setCategoryFilter] = useState('')
   const [details, setDetails] = useState({})
   const [durationValue, setDurationValue] = useState('')
   const [durationUnit, setDurationUnit] = useState('minutes')
@@ -553,7 +573,7 @@ function ServicesTab({ api, notify, fail, user }) {
     const unitMinutes = { minutes: 1, hours: 60, days: 24 * 60 }[durationUnit]
     const payload = {
       ...form,
-      ...(isLab ? { details } : {}),
+      ...((isLab || isPharmacy) ? { details } : {}),
       price: form.price === '' ? null : Number(form.price),
       duration_minutes: durationValue === ''
         ? null : Number(durationValue) * unitMinutes,
@@ -656,14 +676,16 @@ function ServicesTab({ api, notify, fail, user }) {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
           </Field>
-          {(isNurse || isDoctor || isLab) && (
-            <Field label={isDoctor ? 'نوع الخدمة' : isLab ? 'فئة التحليل' : 'تصنيف الخدمة'}>
+          {(isNurse || isDoctor || isLab || isPharmacy) && (
+            <Field label={isDoctor ? 'نوع الخدمة' : isLab ? 'فئة التحليل'
+              : isPharmacy ? 'فئة المنتج' : 'تصنيف الخدمة'}>
               <select value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
                 className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
                 <option value="">{t('اختر التصنيف')}</option>
                 {(isDoctor ? DOCTOR_CATEGORIES
-                  : isLab ? LAB_CATEGORIES : NURSING_CATEGORIES)
+                  : isLab ? LAB_CATEGORIES
+                    : isPharmacy ? PHARMACY_CATEGORIES : NURSING_CATEGORIES)
                   .map(([key, label]) => (
                     <option key={key} value={key}>{t(label)}</option>
                   ))}
@@ -757,10 +779,61 @@ function ServicesTab({ api, notify, fail, user }) {
             )}
           </div>
         )}
+        {isPharmacy && (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label="كمية المخزون الحالية">
+              <input type="number" min="0" value={details.stock_quantity ?? ''}
+                onChange={(e) => setDetails({ ...details, stock_quantity: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <Field label="وحدة المخزون">
+              <input value={details.stock_unit || ''}
+                onChange={(e) => setDetails({ ...details, stock_unit: e.target.value })}
+                placeholder={t('مثال: علبة / شريط / قطعة')}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={Boolean(details.requires_prescription)}
+                onChange={(e) => setDetails({ ...details, requires_prescription: e.target.checked })} />
+              {t('يتطلب مراجعة وصفة قبل الصرف')}
+            </label>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={Boolean(details.delivery_enabled)}
+                onChange={(e) => setDetails({ ...details, delivery_enabled: e.target.checked })} />
+              {t('خدمة التوصيل متاحة لهذا المنتج')}
+            </label>
+            {details.delivery_enabled && (
+              <>
+                <Field label="مناطق التوصيل (افصل بفاصلة)">
+                  <input value={Array.isArray(details.delivery_zones)
+                    ? details.delivery_zones.join('، ') : (details.delivery_zones || '')}
+                    onChange={(e) => setDetails({ ...details, delivery_zones: e.target.value })}
+                    className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+                </Field>
+                <Field label="رسوم التوصيل">
+                  <input type="number" min="0" step="any" value={details.delivery_fee ?? ''}
+                    onChange={(e) => setDetails({ ...details, delivery_fee: e.target.value })}
+                    className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+                </Field>
+                <Field label="أوقات التوصيل (افصل بفاصلة)">
+                  <input value={Array.isArray(details.delivery_times)
+                    ? details.delivery_times.join('، ') : (details.delivery_times || '')}
+                    onChange={(e) => setDetails({ ...details, delivery_times: e.target.value })}
+                    placeholder={t('مثال: 10ص-10م')}
+                    className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+                </Field>
+              </>
+            )}
+            <p className="text-sm sm:col-span-2" style={muted}>
+              {t('حدّث كمية المخزون باستمرار: المخزون الصفري أو غير المحدَّث منذ أكثر من 7 أيام لا يظهر للمرضى كمتوفر.')}
+            </p>
+          </div>
+        )}
         <p className="mt-4 text-sm font-semibold">{t('أماكن التقديم')}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {(isDoctor ? DOCTOR_PLACES : isNurse ? NURSING_PLACES
-            : isLab ? LAB_PLACES : PLACES).map(([key, label]) => {
+            : isLab ? LAB_PLACES : isPharmacy ? PHARMACY_PLACES
+              : PLACES).map(([key, label]) => {
             const active = form.delivery_places.includes(key)
             return (
               <button key={key} type="button" aria-pressed={active}
@@ -799,6 +872,20 @@ function ServicesTab({ api, notify, fail, user }) {
         </div>
       </section>
 
+      {isPharmacy && services.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setCategoryFilter('')}
+            className="rounded-full px-3 py-1.5 text-sm font-bold"
+            style={!categoryFilter ? primaryBtn : ghostBtn}>{t('كل الفئات')}</button>
+          {PHARMACY_CATEGORIES.map(([key, label]) => (
+            <button key={key} type="button" onClick={() => setCategoryFilter(key)}
+              className="rounded-full px-3 py-1.5 text-sm font-bold"
+              style={categoryFilter === key ? primaryBtn : ghostBtn}>
+              {t(label)} ({services.filter((x) => x.category === key).length})
+            </button>
+          ))}
+        </div>
+      )}
       {services.length === 0 && (
         <section className="rounded-2xl p-6 text-center shadow-sm" style={card}>
           <p className="font-bold">{t('لا خدمات بعد')}</p>
@@ -807,7 +894,8 @@ function ServicesTab({ api, notify, fail, user }) {
           </p>
         </section>
       )}
-      {services.map((service) => (
+      {services.filter((service) => !isPharmacy || !categoryFilter
+        || service.category === categoryFilter).map((service) => (
         <section key={service.id} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -816,7 +904,7 @@ function ServicesTab({ api, notify, fail, user }) {
                 {service.price != null
                   ? `${service.price} ${t('جنيه')}` : t('السعر يحدد عند الطلب')}
                 {service.category
-                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES, ...LAB_CATEGORIES].find(
+                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES, ...LAB_CATEGORIES, ...PHARMACY_CATEGORIES].find(
                     ([k]) => k === service.category)?.[1] || service.category)}`
                   : ''}
                 {service.duration_minutes
@@ -845,6 +933,14 @@ function ServicesTab({ api, notify, fail, user }) {
                     service.details.home_collection
                       ? `${t('سحب منزلي')}${service.details.home_fee != null
                         ? ` (${t('رسوم زيارة')} ${service.details.home_fee} ${t('جنيه')})` : ''}` : '',
+                    service.details.stock_quantity != null
+                      ? `${t('المخزون')}: ${service.details.stock_quantity} ${service.details.stock_unit || ''}` : '',
+                    service.details.requires_prescription
+                      ? t('يتطلب مراجعة وصفة') : '',
+                    service.details.delivery_enabled
+                      ? `${t('توصيل متاح')}${service.details.delivery_fee != null
+                        ? ` (${service.details.delivery_fee} ${t('جنيه')})` : ''}`
+                      : '',
                   ].filter(Boolean).join(' · ')}
                 </p>
               )}

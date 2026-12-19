@@ -72,13 +72,20 @@ LAB_SERVICE_CATEGORIES = (
     'hematology', 'chemistry', 'hormones', 'immunology',
     'microbiology_cultures', 'urine_stool', 'pathology', 'other')
 SERVICE_CATEGORIES_BY_ROLE['lab'] = LAB_SERVICE_CATEGORIES
+# مرحلة 6 — الصيدلية: منتجات مقسمة فئات (تعديل أحمد) + مخزون وتوصيل
+PHARMACY_SERVICE_CATEGORIES = (
+    'medicines', 'personal_care', 'baby', 'supplies', 'other')
+SERVICE_CATEGORIES_BY_ROLE['pharmacy'] = PHARMACY_SERVICE_CATEGORIES
+# مخزون لم يُحدَّث منذ أكثر من 7 أيام لا يُعرض كمتوفر للمرضى
+STOCK_STALE_DAYS = 7
 # مفاتيح تفاصيل الخدمة التخصصية المسموحة (كلها بإدخال المزود)
 SERVICE_DETAIL_KEYS = (
     'fasting_hours', 'sample_type', 'result_duration', 'restrictions',
     'home_collection', 'home_fee', 'service_areas', 'culture_type',
     'preparation', 'contrast', 'delivery_enabled', 'delivery_zones',
     'delivery_fee', 'delivery_times', 'stock_quantity', 'stock_unit',
-    'requires_prescription', 'blood_type', 'component', 'conditions')
+    'requires_prescription', 'blood_type', 'component', 'conditions',
+    'stock_updated_at')
 
 
 @provider_foundation_bp.before_request
@@ -532,6 +539,8 @@ def _service_payload(data, row=None):
         if not isinstance(details, dict):
             return None, 'تفاصيل الخدمة غير صالحة'
         cleaned = {}
+        details = {k: v for k, v in details.items()
+                   if k != 'stock_updated_at'}
         for key in SERVICE_DETAIL_KEYS:
             if key not in details or details[key] in (None, ''):
                 continue
@@ -568,6 +577,8 @@ def _service_payload(data, row=None):
         # رسوم السحب المنزلي منفصلة عن سعر الفحص ولا تُخترع
         if cleaned.get('home_collection') is False:
             cleaned.pop('home_fee', None)
+        if 'stock_quantity' in cleaned:
+            cleaned['stock_updated_at'] = datetime.utcnow().isoformat()
         row.details = cleaned
     if 'is_active' in data:
         row.is_active = bool(data['is_active'])
@@ -1003,9 +1014,33 @@ def public_profile(role, user_id):
         public['is_verified'] = bool(verification.get('is_verified'))
         public['clinics'] = [
             c for c in (profile.get('clinics') or []) if c.get('is_active')]
+    service_dicts = []
+    for svc in services:
+        payload = svc.to_dict()
+        details = payload.get('details') or {}
+        available = True
+        if role == 'pharmacy':
+            qty = details.get('stock_quantity')
+            if qty is not None and qty <= 0:
+                available = False
+            stamp = details.get('stock_updated_at')
+            if stamp:
+                try:
+                    updated = datetime.fromisoformat(str(stamp))
+                    if (datetime.utcnow() - updated).days > STOCK_STALE_DAYS:
+                        available = False
+                        payload['stock_stale'] = True
+                except ValueError:
+                    pass
+        payload['available'] = available
+        service_dicts.append(payload)
+    category_filter = request.args.get('category')
+    if category_filter:
+        service_dicts = [d for d in service_dicts
+                         if d.get('category') == category_filter]
     return jsonify({
         'profile': public,
-        'services': [s.to_dict() for s in services],
+        'services': service_dicts,
         'working_hours': _hours_dicts(user_id, role),
         'closures': [c.to_dict() for c in upcoming_closures],
         'reviews': _public_reviews(user_id, role),
@@ -1379,6 +1414,9 @@ def inbox_transition(current_user, entity_type, entity_id):
         _audit(item.hospital_user_id, 'hospital', current_user,
                f'hospital_request_{target}', 'hospital_request', item.id, note)
     elif entity_type == 'pharmacy_order':
+        if target in ('rejected', 'cancelled') and not note:
+            return jsonify({'message': (
+                'سبب الرفض مطلوب (غير متوفر / يحتاج مراجعة وصفة / غيره)')}), 400
         if target == 'completed':
             item.dispensed_at = datetime.utcnow()
         if target in ('rejected', 'cancelled'):
