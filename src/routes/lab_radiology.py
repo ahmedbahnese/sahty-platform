@@ -166,6 +166,23 @@ SERVICE_REQUEST_ROLES = {
 }
 
 
+def _provider_center_names(current_user):
+    regs = ProviderRegistration.query.filter_by(
+        user_id=current_user.id, status='approved').all()
+    return [r.legal_name.strip() for r in regs if r.legal_name and r.legal_name.strip()]
+
+def _center_matches(center_name, names):
+    center = (center_name or '').strip()
+    if not center:
+        return False
+    return any(center == name or center in name or name in center for name in names)
+
+def _notify_center(center_name, title, message, ref_type, ref_id):
+    regs = ProviderRegistration.query.filter_by(status='approved').all()
+    for reg in regs:
+        if reg.legal_name and _center_matches(center_name, [reg.legal_name.strip()]):
+            _notify(reg.user_id, title, message, ref_type, ref_id)
+
 def _can_access_request(current_user, item):
     if _can_access_patient_record(
         current_user,
@@ -179,7 +196,13 @@ def _can_access_request(current_user, item):
         ),
     ):
         return True
-    return getattr(g, 'current_role', current_user.user_type) in SERVICE_REQUEST_ROLES
+    role = getattr(g, 'current_role', current_user.user_type)
+    if role in ('admin', 'super_admin'):
+        return True
+    if role in ('lab', 'laboratory', 'radiology', 'radiology_center', 'hospital'):
+        center = getattr(item, 'lab_center_name', None) or getattr(item, 'radiology_center_name', None)
+        return _center_matches(center, _provider_center_names(current_user))
+    return False
 
 
 def _authorize_request_file_access(current_user, item, uploader_ids=(), allowed_roles=()):
@@ -419,6 +442,9 @@ def create_lab_request(current_user):
 
     db.session.commit()
 
+    _notify_center(lab_req.lab_center_name, 'طلب تحليل جديد',
+                   f'وصلك طلب تحليل جديد رقم #{lab_req.id} على صحتي.',
+                   'lab_request', lab_req.id)
     # إشعار المريض بتأكيد الطلب
     _notify(
         patient.user_id,
@@ -505,8 +531,13 @@ def list_lab_requests(current_user):
         if not patient:
             return jsonify([]), 200
         requests_q = LabRequest.query.filter_by(patient_id=patient.id)
-    elif getattr(g, 'current_role', current_user.user_type) in SERVICE_REQUEST_ROLES:
+    elif role in ('admin', 'super_admin'):
         requests_q = LabRequest.query
+    elif role in ('lab', 'laboratory', 'hospital'):
+        names = _provider_center_names(current_user)
+        requests_q = LabRequest.query.filter(
+            or_(*[LabRequest.lab_center_name.ilike(f'%{n}%') for n in names])
+        ) if names else LabRequest.query.filter_by(id=-1)
     else:
         requests_q = LabRequest.query.filter_by(requesting_user_id=current_user.id)
 
@@ -787,6 +818,9 @@ def create_radiology_request(current_user):
 
     db.session.commit()
 
+    _notify_center(rad_req.radiology_center_name, 'طلب أشعة جديد',
+                   f'وصلك طلب أشعة جديد رقم #{rad_req.id} على صحتي.',
+                   'radiology_request', rad_req.id)
     # إشعار المريض بتأكيد الطلب
     _notify(
         patient.user_id,
@@ -849,8 +883,13 @@ def list_radiology_requests(current_user):
         if not patient:
             return jsonify([]), 200
         q = RadiologyRequest.query.filter_by(patient_id=patient.id)
-    elif getattr(g, 'current_role', current_user.user_type) in SERVICE_REQUEST_ROLES:
+    elif role in ('admin', 'super_admin'):
         q = RadiologyRequest.query
+    elif role in ('radiology', 'radiology_center', 'hospital'):
+        names = _provider_center_names(current_user)
+        q = RadiologyRequest.query.filter(
+            or_(*[RadiologyRequest.radiology_center_name.ilike(f'%{n}%') for n in names])
+        ) if names else RadiologyRequest.query.filter_by(id=-1)
     else:
         q = RadiologyRequest.query.filter_by(requesting_user_id=current_user.id)
 
