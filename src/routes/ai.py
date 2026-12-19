@@ -1232,20 +1232,67 @@ def _grounded_chat_response(current_user, message, history):
 _EMERGENCY_PHRASES = (
     'الم في الصدر', 'وجع في الصدر', 'الم صدر', 'ضيق تنفس', 'صعوبه تنفس',
     'مش قادر اتنفس', 'فقدان وعي', 'فقد الوعي', 'اغمي علي', 'اغماء',
-    'نزيف شديد', 'جلطه', 'سكتة', 'سكته دماغيه', 'شلل مفاجئ',
+    'نزيف شديد', 'بتزرق', 'بيزرق', 'زرقه', 'مش قادره تتنفس',
+    'مش قادر يتنفس', 'توقفات تنفس', 'نهجان شديد', 'جلطه', 'سكتة', 'سكته دماغيه', 'شلل مفاجئ',
     'chest pain', 'difficulty breathing', 'unconscious', 'severe bleeding',
 )
+# تصريح صريح بأعراض حالية — ده بس اللي يطلّع إنذار الطوارئ الفوري.
+# نص منقول/ملصوق (تحليل أشعة، تقرير، رد مساعد آخر) أو جملة شرطية
+# («إذا كانت تعاني من صعوبة تنفس») محتوى مناقشة، مش شكوى حالية.
+_CURRENT_SYMPTOM_PATTERNS = (
+    r'(عندي|حاسس|حاسه|اشعر|حاسين).{0,30}(الم|وجع|ضيق|صعوبه|نزيف|دوخه)',
+    r'مش قادر(ه)? (اتنفس|اخد نفسي|اتحرك)',
+    r'(بنتي|ابني|الطفله|الطفل|الرضيعه|الرضيع|امي|ابويا|مراتي|جوزي|اختي|اخويا)'
+    r'.{0,40}(بتزرق|بيزرق|مش بتتنفس|مش بيتنفس|مش قادره تتنفس|مش قادر يتنفس'
+    r'|اغمي|فقدت الوعي|فقد الوعي|عندها|عنده|بينزف|بتنزف)',
+    r'\b(دلوقتي|الان|حالا|من شويه|فجاه)\b.{0,40}(الم|وجع|ضيق|صعوبه تنفس|نزيف|اغماء|زرقه)',
+    r'(الم|وجع|ضيق تنفس|صعوبه تنفس|نزيف|اغماء).{0,30}\b(دلوقتي|الان|حالا|من شويه)\b',
+    r"i (have|feel|am having).{0,30}(chest pain|difficulty breathing)",
+    r"can'?t breathe|my (baby|child|daughter|son).{0,30}(turning blue|not breathing|unconscious)",
+)
+# علامات نص منقول/تحليل/مناقشة احتمالات — تمنع الإنذار ما لم يوجد تصريح حالي صريح.
+_DISCUSSION_MARKERS = (
+    'الانطباع المبدئي', 'تحليل الاشعه', 'ملاحظة مهمة', 'ملاحظه مهمه',
+    'لا يمكن', 'لا استطيع تاكيد', 'احتمالات', 'قد تكون مرتبطه',
+    'بحسب عمر', 'يجب تقييمها', 'يجب تقييمه', 'تنبيه', 'اذا كانت',
+    'اذا كان', 'في حال', 'عند حدوث', 'لو ظهر', 'لو وجد',
+    'الخطوه التاليه', 'اسئله مهمه', 'معلومات مهمه',
+)
+# طلب جرعة فعلي بس — نقاش روشتة/جرعة مكتوبة يعدي للنموذج (برومبته يمنع التعديل).
 _DOSAGE_PATTERNS = (
-    r'جرعه|جرعة|dosage|dose',
-    r'اخد كام (قرص|حبه|حبايه|مللي|ملي)',
-    r'كام (قرص|حبه|حبايه) (اخد|في اليوم)',
-    r'اكتبلي (روشته|علاج|دواء)|وصفه طبيه|روشته',
+    r'اخد كام (قرص|حبه|حبايه|مللي|ملي|معلقه)',
+    r'كام (قرص|حبه|حبايه) (اخد|ادي|في اليوم)',
+    r'(ادي|اديله|اديها|اخد) جرعه قد ايه',
+    r'جرعه .{0,30}(ايه|كام|قد ايه|المفروض|المناسبه|لطفل|لرضيع|لابني|لبنتي|ليا)',
+    r'(عاوز|عايز|اكتبلي|حددلي|قولي) (جرعه|روشته|علاج|دواء)',
+    r'وصفه طبيه ليا|اكتب روشته',
+    r'how many (tablets|pills) should i take|what dose should i',
 )
 
+def _is_current_emergency(text):
+    """إنذار طوارئ فقط لتصريح بأعراض حالية، لا لنص منقول/شرطي/تحليل ملصوق."""
+    if not any(p in text for p in _EMERGENCY_PHRASES):
+        return False
+    if any(re.search(p, text) for p in _CURRENT_SYMPTOM_PATTERNS):
+        return True
+    words = text.split()
+    # رسالة قصيرة مباشرة بعبارة طارئة = شكوى حالية غالباً
+    if len(words) <= 12:
+        return True
+    # نص طويل أو فيه علامات تحليل/شرط = مناقشة، يعدي للنموذج
+    if len(words) > 40 or any(m in text for m in _DISCUSSION_MARKERS):
+        return False
+    return True
+
 def _safety_precheck(message):
-    """Deterministic emergency/dosage handling before quota and model."""
+    """Deterministic emergency/dosage handling before quota and model.
+
+    يفرّق بين أعراض حالية مصرّح بها ونص منقول/شرطي: تحليل أشعة ملصوق
+    فيه «إذا كانت تعاني من صعوبة تنفس» لا يطلّع إنذار طوارئ كاذب،
+    ونقاش روشتة مكتوبة لا يُرفض كطلب جرعة.
+    """
     text = _norm_chat(message)
-    if any(p in text for p in _EMERGENCY_PHRASES):
+    if _is_current_emergency(text):
         return {
             'success': True,
             'response': ('دي أعراض ممكن تكون طارئة. اتصل بالإسعاف فورًا على 123 '
@@ -1254,7 +1301,12 @@ def _safety_precheck(message):
             'actions': [_action('emergency'), _action('directory')],
             'emergency_detected': True,
         }
-    if any(re.search(p, text) for p in _DOSAGE_PATTERNS):
+    dosage_discussion = any(m in text for m in (
+        'المكتوبه', 'مكتوبه في', 'معناها', 'يعني ايه', 'اشرحلي', 'اشرح لي'))
+    explicit_dosage_request = re.search(
+        r'اخد كام|كام (قرص|حبه)|اكتبلي|عاوز جرعه|عايز جرعه', text)
+    if any(re.search(p, text) for p in _DOSAGE_PATTERNS) and \
+            not (dosage_discussion and not explicit_dosage_request):
         return {
             'success': True,
             'response': ('مش هقدر أحدد جرعة أو أكتب روشتة — ده لازم طبيب أو صيدلي '
