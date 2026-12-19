@@ -79,7 +79,7 @@ def _patient_emergency_info(patient: Patient) -> dict:
         'chronic_diseases': [d.name for d in Disease.query.filter_by(patient_id=patient.id).filter(Disease.status.in_(['active', 'chronic'])).all()][:5],
         'ec_name':     patient.emergency_contact_name  or '—',
         'ec_phone':    patient.emergency_contact_phone or '—',
-        'national_id': patient.national_id,
+        # الرقم القومي لا يخرج في بطاقة/QR الطوارئ أبدًا.
     }
 
 
@@ -203,32 +203,91 @@ def _card_summary(patient):
 # QR — بطاقة الطوارئ
 # ─────────────────────────────────────────────────────────
 
+def _share_payload(patient):
+    from src.services.emergency_share import current_token, get_or_create_share
+    row = get_or_create_share(patient.id)
+    token = current_token(row)
+    public_url = f"{request.host_url.rstrip('/')}/public-record/{token}" if token else None
+    return row, {
+        'enabled': token is not None,
+        'public_url': public_url,
+        'rotated_at': row.rotated_at.isoformat() if row.rotated_at else None,
+    }
+
+
 @emergency_bp.route('/emergency/qr', methods=['GET'])
 @token_required
 def get_emergency_qr(current_user):
-    """يُولّد QR يحتوي بيانات الطوارئ الأساسية للمريض."""
+    """QR كارت الطوارئ: رابط آمن يفتح ملخص الملف الطبي للقراءة فقط.
+
+    البيانات الأساسية تبقى مطبوعة على الكارت نفسه لو مفيش إنترنت،
+    ولو المريض ألغى المشاركة يرجع QR نصيًا بالبيانات الأساسية فقط.
+    """
     patient = Patient.query.filter_by(user_id=current_user.id).first()
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
 
     info = _patient_emergency_info(patient)
+    _row, share = _share_payload(patient)
 
-    # النص المشفّر في QR — ملخص نصي يمكن قراءته بأي هاتف
-    qr_text = (
-        f"🆘 بطاقة طوارئ طبية\n"
-        f"الاسم: {info['name']}\n"
-        f"فصيلة الدم: {info['blood_type']}\n"
-        f"تاريخ الميلاد: {info['dob']}\n"
-        f"الهاتف: {info['phone']}\n"
-        f"الحساسية: {', '.join(info['allergies']) if info['allergies'] else 'لا يوجد'}\n"
-        f"الأدوية: {', '.join(info['medications']) if info['medications'] else 'لا يوجد'}\n"
-        f"اتصال الطوارئ: {info['ec_name']} — {info['ec_phone']}"
-    )
+    if share['public_url']:
+        qr_content = share['public_url']
+    else:
+        qr_content = (
+            f"🆘 بطاقة طوارئ طبية — صحتي\n"
+            f"الاسم: {info['name']}\n"
+            f"فصيلة الدم: {info['blood_type']}\n"
+            f"تاريخ الميلاد: {info['dob']}\n"
+            f"الهاتف: {info['phone']}\n"
+            f"الحساسية: {', '.join(info['allergies']) if info['allergies'] else 'لا يوجد'}\n"
+            f"الأمراض المزمنة: {', '.join(info['chronic_diseases']) if info['chronic_diseases'] else 'لا يوجد'}\n"
+            f"الأدوية: {', '.join(info['medications']) if info['medications'] else 'لا يوجد'}\n"
+            f"اتصال الطوارئ: {info['ec_name']} — {info['ec_phone']}"
+        )
 
     return jsonify({
-        'qr_base64': _qr_base64(qr_text),
+        'qr_base64': _qr_base64(qr_content),
         'card':      info,
+        'share':     share,
     }), 200
+
+
+@emergency_bp.route('/emergency/share-token', methods=['GET'])
+@token_required
+def get_share_token(current_user):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    _row, share = _share_payload(patient)
+    return jsonify({'share': share}), 200
+
+
+@emergency_bp.route('/emergency/share-token/<action>', methods=['POST'])
+@token_required
+def change_share_token(current_user, action):
+    """تجديد/إلغاء/تفعيل رمز QR — القديم يبطل فورًا عند التجديد والإلغاء."""
+    from src.services.emergency_share import (
+        enable_share, get_or_create_share, revoke_share, rotate_share,
+    )
+    if action not in ('rotate', 'revoke', 'enable'):
+        return jsonify({'message': 'إجراء غير معروف'}), 400
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    row = get_or_create_share(patient.id)
+    if action == 'rotate':
+        rotate_share(row)
+    elif action == 'revoke':
+        revoke_share(row)
+    else:
+        enable_share(row)
+    _row, share = _share_payload(patient)
+    messages = {
+        'rotate': 'تم تجديد رمز QR — الكارت القديم لم يعد يعمل، اطبع الكارت الجديد',
+        'revoke': 'تم إلغاء مشاركة الملف — أي QR مطبوع لم يعد يفتح ملفك',
+        'enable': 'تم تفعيل مشاركة الملف برمز QR جديد',
+    }
+    return jsonify({'message': messages[action], 'share': share}), 200
 
 
 # ─────────────────────────────────────────────────────────

@@ -978,15 +978,74 @@ def delete_ecg(current_user, rid):
 # ──────────────────────────────────────────────
 @medical_record_bp.route('/public/<string:token>', methods=['GET'])
 def get_public_report(token):
-    """Disabled until explicit, expiring, revocable consent tokens are implemented."""
-    return jsonify({'message': 'مشاركة السجل الطبي العامة معطلة مؤقتاً لحماية الخصوصية'}), 410
+    """ملخص ملف للقراءة فقط عبر رمز كارت الطوارئ القابل للإلغاء/التجديد.
+
+    الملغي والغلط يرجعان نفس الرسالة الآمنة من غير أي بيانات، ولا
+    تخرج معرفات داخلية أو رقم قومي أو عنوان.
+    """
+    from src.services.emergency_share import find_share_by_token
+    row = find_share_by_token(token)
+    if row is None:
+        return jsonify({'message': 'هذا الرابط غير صالح أو تم إلغاؤه'}), 404
+    patient = db.session.get(Patient, row.patient_id)
+    if patient is None:
+        return jsonify({'message': 'هذا الرابط غير صالح أو تم إلغاؤه'}), 404
+
+    allergies = Allergy.query.filter_by(patient_id=patient.id).all()
+    diseases = Disease.query.filter_by(patient_id=patient.id).filter(
+        Disease.status.in_(['active', 'chronic'])).all()
+    medications = Medication.query.filter_by(
+        patient_id=patient.id, is_active=True).all()
+    age = None
+    if patient.date_of_birth:
+        today = date.today()
+        age = today.year - patient.date_of_birth.year - (
+            (today.month, today.day)
+            < (patient.date_of_birth.month, patient.date_of_birth.day))
+    return jsonify({
+        'patient': {
+            'name': f"{patient.first_name} {patient.last_name}",
+            'age': age,
+            'gender': getattr(patient, 'gender', None),
+            'blood_type': patient.blood_type or '—',
+            'phone': patient.phone,
+            'emergency_contact_name': patient.emergency_contact_name or '—',
+            'emergency_contact_phone': patient.emergency_contact_phone or '—',
+        },
+        'allergies': [
+            {'allergen': a.allergen, 'severity': a.severity} for a in allergies],
+        'active_diseases': [
+            {'name': d.name, 'status': d.status} for d in diseases],
+        'current_medications': [
+            {'name': m.name, 'dosage': m.dosage, 'frequency': m.frequency}
+            for m in medications],
+        'summary': (
+            f"فصيلة الدم: {patient.blood_type or 'غير مسجلة'} — "
+            f"الحساسية: {', '.join(a.allergen for a in allergies) or 'لا يوجد مسجل'} — "
+            f"الأمراض المزمنة: {', '.join(d.name for d in diseases) or 'لا يوجد مسجل'} — "
+            f"الأدوية الحالية: {', '.join(m.name for m in medications) or 'لا يوجد مسجل'}"
+        ),
+        'read_only': True,
+    }), 200
 
 
 @medical_record_bp.route('/public-token', methods=['GET'])
 @token_required
 def get_public_token(current_user):
-    """Do not mint permanent bearer links to a patient's full medical history."""
-    return jsonify({'message': 'مشاركة السجل الطبي العامة معطلة مؤقتاً'}), 410
+    """رمز مشاركة المريض نفسه الحالي (نفس رمز كارت الطوارئ)."""
+    from src.services.emergency_share import current_token, get_or_create_share
+    patient, err, code = _get_patient(current_user)
+    if err:
+        return err, code
+    row = get_or_create_share(patient.id)
+    token = current_token(row)
+    if not token:
+        return jsonify({'message': 'مشاركة الملف ملغاة من إعداداتك', 'enabled': False}), 200
+    return jsonify({
+        'token': token,
+        'enabled': True,
+        'public_url': f"{request.host_url.rstrip('/')}/public-record/{token}",
+    }), 200
 
 
 @medical_record_bp.route('/visits/<int:appointment_id>', methods=['GET'])

@@ -34,6 +34,7 @@ export default function AccountSettingsPage() {
     } catch (error) { setPhotoNote(null); setMessage({ ok: false, text: error.message }) }
   }
   const [passwords, setPasswords] = useState({ current_password: '', new_password: '', confirmation: '' })
+  const [share, setShare] = useState(null)
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
   const [doctorProfile, setDoctorProfile] = useState({ clinic_name: user?.profile?.clinic_name || '', clinic_address: user?.profile?.clinic_address || '', specialization: user?.profile?.specialization || '', consultation_duration: user?.profile?.consultation_duration || 30 })
@@ -127,6 +128,24 @@ export default function AccountSettingsPage() {
     } finally { setBusy(false) }
   }
 
+  useEffect(() => {
+    fetch('/api/emergency/share-token', { headers: authHeaders() })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d?.share) setShare(d.share) })
+      .catch(() => {})
+  }, [])
+
+  const changeShare = async (action, confirmText) => {
+    if (confirmText && !window.confirm(t(confirmText))) return
+    setBusy(true)
+    try {
+      const response = await fetch(`/api/emergency/share-token/${action}`, { method: 'POST', headers: authHeaders() })
+      const data = await response.json().catch(() => ({}))
+      setMessage({ ok: response.ok, text: data.message || 'تعذر تنفيذ الإجراء' })
+      if (response.ok && data.share) setShare(data.share)
+    } catch { setMessage({ ok: false, text: 'تعذر الاتصال بالخادم' }) } finally { setBusy(false) }
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 py-8">
       <div className="mx-auto max-w-3xl px-4">
@@ -199,6 +218,32 @@ export default function AccountSettingsPage() {
             <button disabled={busy} className="mt-1 flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-60"><LockKeyhole className="h-4 w-4" /> {t('تغيير كلمة المرور')}</button>
           </form>
         </div>
+        {share && (
+          <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5">
+            <h2 className="flex items-center gap-2 font-bold text-amber-900">
+              <img src="/icons/icon.svg" alt="" className="h-7 w-7 rounded-lg" />
+              {t('رمز QR كارت الطوارئ')}
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-amber-800">
+              {share.enabled
+                ? t('من يمسح QR كارت الطوارئ يرى ملخص ملفك الطبي للقراءة فقط من غير تسجيل دخول (الاسم وفصيلة الدم والحساسية والأمراض والأدوية وجهة اتصال الطوارئ). التجديد أو الإلغاء يبطل الكارت المطبوع القديم فورًا.')
+                : t('مشاركة الملف ملغاة: أي QR مطبوع لا يفتح ملفك حاليًا.')}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {share.enabled ? (
+                <>
+                  <button type="button" disabled={busy} onClick={() => changeShare('rotate', 'تجديد الرمز يبطل الكارت المطبوع الحالي فورًا وستحتاج طباعة كارت جديد. متأكد؟')}
+                    className="rounded-xl border border-amber-300 bg-white px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60">{t('تجديد رمز QR')}</button>
+                  <button type="button" disabled={busy} onClick={() => changeShare('revoke', 'إلغاء المشاركة يبطل أي QR مطبوع فورًا ولن يفتح ملفك. متأكد؟')}
+                    className="rounded-xl border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60">{t('إلغاء مشاركة الملف')}</button>
+                </>
+              ) : (
+                <button type="button" disabled={busy} onClick={() => changeShare('enable')}
+                  className="rounded-xl border border-emerald-300 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60">{t('تفعيل مشاركة الملف برمز جديد')}</button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="mt-5 rounded-2xl border border-red-100 bg-red-50 p-5">
           <button type="button" onClick={async () => { await logout(); navigate('/login', { replace: true }) }} className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"><LogOut className="h-4 w-4" /> {t('تسجيل الخروج')}</button>
           <div className="mt-5 border-t border-red-100 pt-4">

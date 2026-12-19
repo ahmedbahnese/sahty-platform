@@ -13,45 +13,6 @@ import { accuracyQuality, formatDistance, getAccuratePosition } from '../lib/loc
 
 const API = '/api'
 
-// ── QR التقرير الطبي الشامل ──
-function PublicMedicalQR() {
-  const { t } = useLanguage()
-  const { token } = useAuth()
-  const [publicUrl, setPublicUrl] = useState(null)
-  const [loading, setLoading]     = useState(true)
-
-  useEffect(() => {
-    if (!token) return
-    fetch('/api/medical-record/public-token', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.ok ? r.json() : null)
-      .then(d => {
-        if (d?.token) setPublicUrl(`${window.location.origin}/public-record/${d.token}`)
-      })
-      .finally(() => setLoading(false))
-  }, [token])
-
-  if (loading || !publicUrl) return null
-
-  return (
-    <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-xl">
-      <p className="text-sm font-semibold text-blue-800 mb-3 flex items-center gap-2">{t('📋 QR التقرير الطبي الشامل')} </p>
-      <div className="flex items-center gap-4">
-        <img
-          src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(publicUrl)}`}
-          alt={t('QR التقرير الطبي')}
-          className="w-28 h-28 rounded-lg border border-blue-100 bg-white"
-        />
-        <div className="flex-1 text-xs text-blue-700 space-y-1">
-          <p>{t('امسح هذا الرمز لفتح')} <strong>{t('تقريرك الطبي الكامل')}</strong> {t('(للقراءة فقط)')}</p>
-          <p className="text-blue-500">{t('يشمل: الأمراض، الأدوية، التحاليل، الأشعة، التطعيمات')}</p>
-          <a href={publicUrl} target="_blank" rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 mt-2 underline text-blue-600 hover:text-blue-800">{t('فتح الرابط مباشرة ↗')} </a>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 /* ──────────────── helpers ──────────────── */
 const SEVERITY_CFG = {
   critical: { label: 'حرج — يهدد الحياة',       color: 'text-red-700',    bg: 'bg-red-100'    },
@@ -739,7 +700,7 @@ export default function EmergencyPage() {
                   </div>
                 )}
               </div>
-              <p className="text-xs text-gray-500 mb-4">{t('يحتوي QR على بياناتك الطارئة — يمكن لأي هاتف قراءته فوراً')}</p>
+              <p className="text-xs text-gray-500 mb-4">{t('مسح QR يفتح ملخص ملفك الطبي للقراءة فقط من غير تسجيل دخول — أي شخص يمسح الكارت سيرى هذه البيانات، وتقدر تلغي الرمز أو تجدده في أي وقت فيبطل الكارت القديم فورًا')}</p>
 
               {!isAuthenticated ? (
                 <p className="text-center text-gray-500 text-sm py-8">{t('سجّل دخولك لعرض بطاقتك')}</p>
@@ -813,16 +774,22 @@ export default function EmergencyPage() {
                   <div id="emergency-print-card">
                     {/* QR Image */}
                     <div className="flex flex-col items-center bg-gray-50 rounded-2xl p-5">
+                      <div className="mb-3 flex items-center gap-2">
+                        <img src="/icons/icon.svg" alt={t('شعار صحتي')} className="h-10 w-10 rounded-xl" />
+                        <span className="text-xl font-black text-gray-900">{t('صحتي')}</span>
+                      </div>
                       <img src={`data:image/png;base64,${qrData.qr_base64}`} alt={t('QR طوارئ')}
                         className="w-48 h-48 rounded-xl shadow-sm" />
-                      <p className="text-xs text-gray-400 mt-2">{t('امسح بأي هاتف في حالة الطوارئ')}</p>
+                      <p className="text-xs text-gray-400 mt-2">{qrData.share?.enabled
+                        ? t('امسح بأي هاتف لفتح ملخص الملف الطبي في حالة الطوارئ')
+                        : t('المشاركة ملغاة — QR يعرض البيانات الأساسية فقط')}</p>
                     </div>
 
                     {/* بيانات البطاقة */}
                     <div className="border border-red-100 rounded-xl overflow-hidden mt-4">
                       <div className="bg-red-600 text-white px-4 py-2.5 flex items-center gap-2">
-                        <Heart size={14}/>
-                        <span className="font-semibold text-sm">{t('بيانات الطوارئ — صحتك في أمان')}</span>
+                        <img src="/icons/icon.svg" alt="" className="h-6 w-6 rounded-md bg-white" />
+                        <span className="font-semibold text-sm">{t('صحتي')} — {t('بيانات الطوارئ — صحتك في أمان')}</span>
                       </div>
                       <div className="p-3 space-y-2 text-sm">
                         {[
@@ -844,8 +811,49 @@ export default function EmergencyPage() {
                     </div>
                   </div>
 
-                  {/* QR التقرير الطبي الشامل */}
-                  <PublicMedicalQR />
+
+                  {/* التحكم في رمز المشاركة */}
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+                    <p>{qrData.share?.enabled
+                      ? t('من يمسح QR الكارت يرى: الاسم وفصيلة الدم والحساسية والأمراض المزمنة والأدوية وجهة اتصال الطوارئ وملخص الملف — للقراءة فقط ومن غير رقم قومي.')
+                      : t('مشاركة الملف ملغاة حاليًا: أي QR مطبوع قديم لا يفتح ملفك، والبيانات الأساسية على الكارت نفسه فقط.')}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {qrData.share?.enabled ? (
+                        <>
+                          <button disabled={busy} onClick={async () => {
+                            if (!window.confirm(t('تجديد الرمز يبطل الكارت المطبوع الحالي فورًا وستحتاج طباعة كارت جديد. متأكد؟'))) return
+                            setBusy(true)
+                            try {
+                              const res = await fetch(`${API}/emergency/share-token/rotate`, { method: 'POST', headers: hdr })
+                              const d = await res.json().catch(() => ({}))
+                              showToast(d.message || t('حدث خطأ'), res.ok ? 'success' : 'error')
+                              if (res.ok) loadQR()
+                            } finally { setBusy(false) }
+                          }} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold hover:bg-amber-100 disabled:opacity-60">{t('تجديد رمز QR')}</button>
+                          <button disabled={busy} onClick={async () => {
+                            if (!window.confirm(t('إلغاء المشاركة يبطل أي QR مطبوع فورًا ولن يفتح ملفك. متأكد؟'))) return
+                            setBusy(true)
+                            try {
+                              const res = await fetch(`${API}/emergency/share-token/revoke`, { method: 'POST', headers: hdr })
+                              const d = await res.json().catch(() => ({}))
+                              showToast(d.message || t('حدث خطأ'), res.ok ? 'success' : 'error')
+                              if (res.ok) loadQR()
+                            } finally { setBusy(false) }
+                          }} className="rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60">{t('إلغاء مشاركة الملف')}</button>
+                        </>
+                      ) : (
+                        <button disabled={busy} onClick={async () => {
+                          setBusy(true)
+                          try {
+                            const res = await fetch(`${API}/emergency/share-token/enable`, { method: 'POST', headers: hdr })
+                            const d = await res.json().catch(() => ({}))
+                            showToast(d.message || t('حدث خطأ'), res.ok ? 'success' : 'error')
+                            if (res.ok) loadQR()
+                          } finally { setBusy(false) }
+                        }} className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60">{t('تفعيل مشاركة الملف برمز جديد')}</button>
+                      )}
+                    </div>
+                  </div>
 
                   <div className="flex gap-2">
                     <button onClick={loadQR} className="flex-1 text-sm text-blue-600 border border-blue-200 rounded-lg py-2 hover:bg-blue-50">{t('تحديث البيانات')}</button>

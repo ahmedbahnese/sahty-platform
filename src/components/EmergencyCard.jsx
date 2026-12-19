@@ -170,7 +170,8 @@ export default function EmergencyCard() {
       <div className="overflow-hidden rounded-2xl border-2 border-red-200 bg-white shadow-sm">
         <div className="flex items-center justify-between bg-red-600 px-5 py-3 text-white">
           <h3 className="flex items-center gap-2 text-lg font-black">
-            <ShieldCheck className="h-6 w-6" /> {t('بطاقة الطوارئ')} </h3>
+            <img src="/icons/icon.svg" alt={t('شعار صحتي')} className="h-8 w-8 rounded-lg bg-white" />
+            {t('صحتي')} — {t('بطاقة الطوارئ')} </h3>
           <button type="button" onClick={() => setEditing(v => !v)}
             className="rounded-lg bg-white/20 px-3 py-1.5 text-xs font-bold hover:bg-white/30">
             {editing ? t('إغلاق') : t('تعديل')}

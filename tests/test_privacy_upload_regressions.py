@@ -7,9 +7,11 @@ from types import SimpleNamespace
 from werkzeug.datastructures import FileStorage
 
 
-def test_public_medical_share_is_disabled(client):
+def test_public_medical_share_rejects_invalid_token(client):
+    # المشاركة مفعّلة برمز كارت طوارئ قابل للإلغاء/التجديد، لكن أي رمز
+    # غلط أو ملغي يرجع رسالة آمنة موحدة من غير أي بيانات.
     response = client.get('/api/medical-record/public/1:invalid')
-    assert response.status_code == 410
+    assert response.status_code == 404
     assert 'patient' not in (response.get_json() or {})
 
 

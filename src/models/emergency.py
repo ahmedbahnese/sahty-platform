@@ -90,3 +90,21 @@ class FamilyContact(db.Model):
             'family_member_id': self.family_member_id,
             'created_at':   self.created_at.isoformat() if self.created_at else None,
         }
+
+
+class EmergencyShareToken(db.Model):
+    """رمز مشاركة كارت الطوارئ (QR يفتح ملخص الملف للقراءة فقط).
+
+    لا يُحفظ الرمز نفسه — تجزئته SHA-256 فقط، مع رقم نسخة يرتفع عند
+    التجديد/الإلغاء فيبطل أي QR مطبوع قديم فورًا.
+    """
+    __tablename__ = 'emergency_share_tokens'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patients.id'),
+                           nullable=False, unique=True, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    version    = db.Column(db.Integer, nullable=False, default=1)
+    revoked_at = db.Column(db.DateTime)
+    rotated_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)

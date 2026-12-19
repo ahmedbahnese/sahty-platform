@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
-import { Activity, AlertTriangle, FileText, Heart, Loader2, Lock, Pill, RadioTower, Syringe } from 'lucide-react'
+import { Activity, AlertTriangle, FileText, Loader2, Lock, Pill, RadioTower, Syringe } from 'lucide-react'
 
 const statusLabels = { active: 'نشط', chronic: 'مزمن', resolved: 'شُفي' }
 const severityLabels = { mild: 'خفيف', moderate: 'متوسط', severe: 'شديد' }
@@ -54,9 +54,14 @@ export default function PublicMedicalRecordPage() {
         <div className="print:hidden rounded-2xl bg-gradient-to-l from-blue-700 to-indigo-700 p-6 text-white shadow-lg">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="mb-3 flex items-center gap-2 text-blue-100"><Heart className="h-5 w-5" /> {t('صحتك في أمان')}</div>
-              <h1 className="text-2xl font-bold">{t('التقرير الطبي الشامل')}</h1>
-              <p className="mt-2 text-sm text-blue-100">{t('للقراءة فقط — تمت مشاركته عبر رمز QR')}</p>
+              <div className="mb-3 flex items-center gap-2 text-blue-100">
+                <img src="/icons/icon.svg" alt={t('شعار صحتي')} className="h-9 w-9 rounded-xl bg-white" />
+                <span className="text-lg font-black text-white">{t('صحتي')}</span>
+                <span>— {t('صحتك في أمان')}</span>
+              </div>
+              <h1 className="text-2xl font-bold">{t('ملخص الملف الطبي — بطاقة طوارئ')}</h1>
+              <p className="mt-2 text-sm text-blue-100">{t('للقراءة فقط — تمت مشاركته عبر رمز QR كارت الطوارئ')}</p>
+              {record.summary && <p className="mt-3 rounded-xl bg-white/10 p-3 text-sm leading-relaxed">{record.summary}</p>}
             </div>
             <FileText className="h-10 w-10 text-blue-200" />
           </div>
@@ -66,7 +71,7 @@ export default function PublicMedicalRecordPage() {
 
         <Section title="بيانات المريض" icon={FileText}>
           <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-            {[['العمر', patient?.age ? t('{age} سنة', { age: patient.age }) : '—'], ['الجنس', patient?.gender === 'male' ? t('ذكر') : patient?.gender === 'female' ? t('أنثى') : '—'], ['فصيلة الدم', patient?.blood_type || '—'], ['الهاتف', patient?.phone || '—'], ['العنوان', patient?.address || '—'], ['طوارئ', patient?.emergency_contact_phone || '—'], ['BMI', patient?.bmi || '—']].map(([label, value]) => (
+            {[['العمر', patient?.age ? t('{age} سنة', { age: patient.age }) : '—'], ['الجنس', patient?.gender === 'male' ? t('ذكر') : patient?.gender === 'female' ? t('أنثى') : '—'], ['فصيلة الدم', patient?.blood_type || '—'], ['الهاتف', patient?.phone || '—'], ['العنوان', patient?.address || '—'], ['جهة اتصال الطوارئ', patient?.emergency_contact_name || '—'], ['هاتف الطوارئ', patient?.emergency_contact_phone || '—'], ['BMI', patient?.bmi || '—']].map(([label, value]) => (
               <div key={label} className="rounded-xl bg-gray-50 p-3"><p className="text-xs text-gray-400">{t(label)}</p><p className="mt-1 font-semibold">{value}</p></div>
             ))}
           </div>

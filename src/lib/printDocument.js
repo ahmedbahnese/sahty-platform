@@ -87,6 +87,8 @@ const PRINT_CSS = `
     background: #dc2626; color: #fff; display: flex; justify-content: space-between;
     align-items: center; padding: 4mm 6mm;
   }
+  #${ROOT_ID} .ec-brand { display: flex; align-items: center; gap: 3.5mm; }
+  #${ROOT_ID} .ec-logo { width: 13mm; height: 13mm; border-radius: 3mm; background: #fff; }
   #${ROOT_ID} .ec-head-title { font-size: 21px; font-weight: 800; margin: 0; }
   #${ROOT_ID} .ec-head-sub { font-size: 12px; opacity: .92; margin: 1mm 0 0; }
   #${ROOT_ID} .ec-123 {
@@ -207,9 +209,12 @@ export function buildEmergencyCardPrintHtml({ t, lang = 'ar', card = {}, qrBase6
 <div dir="${dir}" lang="${lang === 'en' ? 'en' : 'ar'}" class="ec-wrap">
   <div class="ec-card">
     <div class="ec-head">
-      <div>
-        <h1 class="ec-head-title">🆘 ${escapeHtml(t('بطاقة طوارئ طبية'))}</h1>
-        <p class="ec-head-sub">${escapeHtml(t('منصة صحتي — امسح QR لقراءة بيانات الطوارئ'))}</p>
+      <div class="ec-brand">
+        <img class="ec-logo" src="/icons/icon.svg" alt="" />
+        <div>
+          <h1 class="ec-head-title">${escapeHtml(t('صحتي'))} — 🆘 ${escapeHtml(t('بطاقة طوارئ طبية'))}</h1>
+          <p class="ec-head-sub">${escapeHtml(t('امسح QR لفتح ملخص الملف الطبي للقراءة فقط'))}</p>
+        </div>
       </div>
       <div class="ec-123">123</div>
     </div>
