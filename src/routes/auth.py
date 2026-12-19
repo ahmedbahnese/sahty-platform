@@ -161,6 +161,64 @@ def role_required(*roles):
         return decorated
     return decorator
 
+DISPOSABLE_EMAIL_DOMAINS = {
+    'mailinator.com', 'tempmail.com', 'temp-mail.org', 'guerrillamail.com',
+    '10minutemail.com', 'yopmail.com', 'throwawaymail.com', 'getnada.com',
+    'maildrop.cc', 'dispostable.com', 'fakeinbox.com', 'sharklasers.com',
+}
+FAKE_PHONES = {'01000000000', '01012345678', '01234567890', '01111111111',
+               '01000000001', '01999999999'}
+
+def _valid_email(email):
+    return bool(re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]{2,}', email or ''))
+
+def _fake_phone(phone):
+    digits = re.sub(r'\D', '', phone or '')
+    if digits.startswith('20') and len(digits) == 12:
+        digits = '0' + digits[2:]
+    if not digits:
+        return False
+    if digits in FAKE_PHONES:
+        return True
+    # Egyptian mobile with all-identical subscriber digits, e.g. 01000000000
+    return bool(re.fullmatch(r'01[0125](\d)\1{7}', digits))
+
+def _supabase_signup(email, password, full_name):
+    """Create the Supabase Auth user; Supabase sends the confirmation email.
+    Returns (ok, error_message). Only called when Supabase env is configured."""
+    supabase_url = (os.environ.get('SUPABASE_URL') or '').rstrip('/')
+    anon_key = os.environ.get('SUPABASE_ANON_KEY') or ''
+    if not supabase_url or not anon_key:
+        return None, None
+    payload = json.dumps({
+        'email': email, 'password': password,
+        'data': {'full_name': full_name},
+    }).encode('utf-8')
+    req = urllib.request.Request(
+        f'{supabase_url}/auth/v1/signup', data=payload, method='POST',
+        headers={'apikey': anon_key, 'Content-Type': 'application/json'},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode('utf-8') or '{}')
+        # With Confirm email ON, signup returns the user without a session
+        # until the emailed link is clicked.
+        return True, None
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode('utf-8') or '{}')
+        except Exception:
+            detail = {}
+        msg = str(detail.get('msg') or detail.get('message') or '')
+        if 'already registered' in msg or 'already exists' in msg:
+            return False, 'البريد الإلكتروني مستخدم بالفعل'
+        if exc.code == 429 or 'rate limit' in msg.lower():
+            return False, 'وصلنا لحد رسائل التأكيد المجاني مؤقتًا. حاول بعد شوية.'
+        return False, 'تعذر إرسال رسالة تأكيد البريد. تأكد من البريد وحاول مرة أخرى.'
+    except Exception:
+        current_app.logger.exception('Supabase signup failed')
+        return False, 'تعذر إرسال رسالة تأكيد البريد الآن. حاول مرة أخرى.'
+
 @auth_bp.route('/register', methods=['POST'])
 def register():
     try:
@@ -175,8 +233,12 @@ def register():
             return jsonify({'message': 'حقول التسجيل النصية غير صالحة'}), 400
         user_type = data['user_type'].strip().lower()
         email = data['email'].strip().lower()
-        if not email or '@' not in email:
+        if not _valid_email(email):
             return jsonify({'message': 'البريد الإلكتروني غير صالح'}), 400
+        if email.rsplit('@', 1)[-1] in DISPOSABLE_EMAIL_DOMAINS:
+            return jsonify({'message': 'استخدم بريدًا إلكترونيًا حقيقيًا تقدر تفتحه، لأننا هنبعتلك رابط تأكيد عليه'}), 400
+        if _fake_phone(data.get('phone')):
+            return jsonify({'message': 'رقم الهاتف شكله غير حقيقي. اكتب رقمك الصحيح.'}), 400
         if user_type not in PUBLIC_ROLES:
             return jsonify({'message': 'نوع الحساب المطلوب غير متاح للتسجيل العام'}), 400
         if len(data['password']) < 8:
@@ -194,6 +256,14 @@ def register():
         while User.query.filter_by(username=username).first():
             username = f"{base}{counter}"
             counter += 1
+        confirmation_required = bool(
+            (os.environ.get('SUPABASE_URL') or '') and (os.environ.get('SUPABASE_ANON_KEY') or ''))
+        if confirmation_required:
+            ok, error = _supabase_signup(
+                email, data['password'],
+                f"{data['first_name']} {data['last_name']}")
+            if not ok:
+                return jsonify({'message': error}), 400
         hashed_password = generate_password_hash(data['password'])
         new_user = User(
             username=username,
@@ -202,7 +272,9 @@ def register():
             # Every person gets a patient account. Professional roles are
             # stored separately and become active only after approval.
             user_type='patient',
-            is_active=True,
+            # Inactive until the emailed confirmation link is clicked;
+            # the Supabase login exchange activates the account then.
+            is_active=not confirmation_required,
         )
         db.session.add(new_user)
         db.session.flush()
@@ -307,6 +379,12 @@ def register():
             'user_type': new_user.user_type,
             'pending_review': user_type != 'patient'
         }
+        if confirmation_required:
+            response_data['needs_confirmation'] = True
+            response_data['message'] = (
+                'أرسلنا رسالة تأكيد إلى بريدك الإلكتروني. افتحها واضغط رابط '
+                'التأكيد، وبعدها سجّل الدخول بنفس البريد وكلمة المرور.')
+            return jsonify(response_data), 201
         response_data['token'], _ = _issue_session(new_user, selected_role='patient')
         db.session.commit()
         response_data['user'] = {
@@ -324,6 +402,66 @@ def register():
         db.session.rollback()
         current_app.logger.exception('Registration failed')
         return jsonify({'message': 'تعذر إتمام التسجيل'}), 500
+
+@auth_bp.route('/resend-confirmation', methods=['POST'])
+def resend_confirmation():
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip().lower()
+    if not _valid_email(email):
+        return jsonify({'message': 'البريد الإلكتروني غير صالح'}), 400
+    supabase_url = (os.environ.get('SUPABASE_URL') or '').rstrip('/')
+    anon_key = os.environ.get('SUPABASE_ANON_KEY') or ''
+    if not supabase_url or not anon_key:
+        return jsonify({'message': 'تأكيد البريد غير مفعّل بعد'}), 503
+    payload = json.dumps({'type': 'signup', 'email': email}).encode('utf-8')
+    req = urllib.request.Request(
+        f'{supabase_url}/auth/v1/resend', data=payload, method='POST',
+        headers={'apikey': anon_key, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=15):
+            pass
+    except Exception:
+        pass  # never reveal whether the address exists
+    return jsonify({'message': 'لو البريد مسجل ولسه ما اتأكدش، هتوصلك رسالة تأكيد جديدة.'}), 200
+
+
+@auth_bp.route('/account', methods=['DELETE'])
+@token_required
+def delete_own_account(current_user):
+    """Self-service account deletion with password confirmation."""
+    if current_user.user_type in ('admin', 'super_admin'):
+        return jsonify({'message': 'حساب الإدارة لا يُحذف من هنا'}), 403
+    data = request.get_json(silent=True) or {}
+    password = data.get('password') or ''
+    if not password or not check_password_hash(current_user.password_hash, password):
+        return jsonify({'message': 'كلمة المرور غير صحيحة'}), 401
+    user_id = current_user.id
+    try:
+        UserSession.query.filter_by(user_id=user_id).delete()
+        patient = Patient.query.filter_by(user_id=user_id).first()
+        if patient:
+            patient.first_name = 'حساب'
+            patient.last_name = 'محذوف'
+            patient.email = ''
+            patient.phone = ''
+            patient.national_id = f'deleted-{user_id}'
+            patient.address = ''
+        doctor = Doctor.query.filter_by(user_id=user_id).first()
+        if doctor:
+            doctor.is_active = False
+            doctor.phone = ''
+            doctor.email = ''
+        current_user.email = f'deleted-{user_id}@deleted.sahty.invalid'
+        current_user.username = f'deleted-{user_id}'
+        current_user.password_hash = generate_password_hash(secrets.token_urlsafe(32))
+        current_user.is_active = False
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Account deletion failed')
+        return jsonify({'message': 'تعذر حذف الحساب الآن. تواصل معنا على saheaty@gmail.com'}), 500
+    return jsonify({'message': 'تم حذف حسابك نهائيًا'}), 200
+
 
 @auth_bp.route('/login', methods=['POST'])
 def login():
@@ -355,7 +493,10 @@ def login():
                     'pending_review': True,
                     'provider_status': status,
                 }), 403
-            return jsonify({'message': 'الحساب غير مفعل'}), 403
+            return jsonify({
+                'message': 'أكّد بريدك الإلكتروني من رسالة التأكيد أولًا، ثم سجّل الدخول',
+                'needs_confirmation': True,
+            }), 403
         requested_role = data.get('role') or user.user_type
         if requested_role not in active_roles(user):
             requested_role = 'patient'
@@ -489,7 +630,8 @@ def supabase_login():
                     )
                 }), 403
             if not user.is_active:
-                return jsonify({'message': 'الحساب غير مفعل'}), 403
+                # Email just proved confirmed through Supabase: activate.
+                user.is_active = True
         else:
             metadata = supa_user.get('user_metadata') or {}
             full_name = (

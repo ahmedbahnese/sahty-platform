@@ -980,6 +980,42 @@ def _grounded_chat_response(current_user, message, history):
     return result
 
 
+_EMERGENCY_PHRASES = (
+    'الم في الصدر', 'وجع في الصدر', 'الم صدر', 'ضيق تنفس', 'صعوبه تنفس',
+    'مش قادر اتنفس', 'فقدان وعي', 'فقد الوعي', 'اغمي علي', 'اغماء',
+    'نزيف شديد', 'جلطه', 'سكتة', 'سكته دماغيه', 'شلل مفاجئ',
+    'chest pain', 'difficulty breathing', 'unconscious', 'severe bleeding',
+)
+_DOSAGE_PATTERNS = (
+    r'جرعه|جرعة|dosage|dose',
+    r'اخد كام (قرص|حبه|حبايه|مللي|ملي)',
+    r'كام (قرص|حبه|حبايه) (اخد|في اليوم)',
+    r'اكتبلي (روشته|علاج|دواء)|وصفه طبيه|روشته',
+)
+
+def _safety_precheck(message):
+    """Deterministic emergency/dosage handling before quota and model."""
+    text = _norm_chat(message)
+    if any(p in text for p in _EMERGENCY_PHRASES):
+        return {
+            'success': True,
+            'response': ('دي أعراض ممكن تكون طارئة. اتصل بالإسعاف فورًا على 123 '
+                         'أو توجّه لأقرب مستشفى طوارئ دلوقتي، ومتستناش رد المساعد. '
+                         'لو معاك حد خليه يفضل جنبك لحد ما الإسعاف يوصل.'),
+            'actions': [_action('emergency'), _action('directory')],
+            'emergency_detected': True,
+        }
+    if any(re.search(p, text) for p in _DOSAGE_PATTERNS):
+        return {
+            'success': True,
+            'response': ('مش هقدر أحدد جرعة أو أكتب روشتة — ده لازم طبيب أو صيدلي '
+                         'يعرف حالتك وأدويتك الحالية. اسأل الصيدلي أو احجز مع دكتور، '
+                         'ومتغيّرش جرعة دواء موصوف من نفسك.'),
+            'actions': [_action('doctors')],
+            'dosage_refused': True,
+        }
+    return None
+
 def _chat_message_response(current_user, message, history):
     """منطق رسالة الشات الواحد — نصاً كانت أو نصاً مفرّغاً من الصوت.
 
@@ -989,6 +1025,9 @@ def _chat_message_response(current_user, message, history):
     التحية ترد فوراً بدون حصة. غير ذلك: حصة chat تُفحص قبل النموذج
     وتُستهلك عند النجاح فقط. يرجع dict، أو (response, 429) عند الحصة.
     """
+    safety = _safety_precheck(message)
+    if safety:
+        return safety
     pending = _resolve_pending_clarification(message, history)
     if pending:
         return _execute_record_request(current_user, pending, message)

@@ -104,6 +104,12 @@ def _serialize_settings(row):
     for key, default in SETTINGS_DEFAULTS.items():
         value = getattr(row, key, None)
         out[key] = default if value is None else value
+    # Contact is unified on the official mailbox; old personal/share
+    # values stored in the DB must never reach the public site.
+    if not out.get('contact_email') or 'yahoo' in str(out['contact_email']).lower():
+        out['contact_email'] = 'saheaty@gmail.com'
+    if out.get('social_facebook') and '/share/' in str(out['social_facebook']):
+        out['social_facebook'] = ''
     return out
 
 

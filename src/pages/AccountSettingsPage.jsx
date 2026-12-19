@@ -23,7 +23,7 @@ export default function AccountSettingsPage() {
     if (!image) return
     const formData = new FormData()
     formData.append('image', image)
-    setPhotoNote(t('جارٍ الرفع والضغط...'))
+    setPhotoNote(t('جارٍ الرفع...'))
     try {
       const response = await fetch('/api/auth/profile-image', { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, body: formData })
       const data = await response.json()
@@ -199,7 +199,29 @@ export default function AccountSettingsPage() {
             <button disabled={busy} className="mt-1 flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-60"><LockKeyhole className="h-4 w-4" /> {t('تغيير كلمة المرور')}</button>
           </form>
         </div>
-        <div className="mt-5 rounded-2xl border border-red-100 bg-red-50 p-5"><button type="button" onClick={async () => { await logout(); navigate('/login', { replace: true }) }} className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"><LogOut className="h-4 w-4" /> {t('تسجيل الخروج')}</button></div>
+        <div className="mt-5 rounded-2xl border border-red-100 bg-red-50 p-5">
+          <button type="button" onClick={async () => { await logout(); navigate('/login', { replace: true }) }} className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"><LogOut className="h-4 w-4" /> {t('تسجيل الخروج')}</button>
+          <div className="mt-5 border-t border-red-100 pt-4">
+            <h2 className="font-bold text-red-800">{t('حذف الحساب نهائيًا')}</h2>
+            <p className="mt-1 text-sm text-red-700">{t('هيتمسح حسابك وبياناتك الشخصية ومش هتقدر ترجع له. اكتب كلمة المرور للتأكيد.')}</p>
+            <form className="mt-3 flex flex-wrap gap-2" onSubmit={async (event) => {
+              event.preventDefault()
+              const password = new FormData(event.currentTarget).get('delete_password')
+              if (!window.confirm(t('متأكد؟ حذف الحساب نهائي ومفيش رجوع.'))) return
+              setBusy(true)
+              try {
+                const response = await fetch('/api/auth/account', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ password }) })
+                const data = await response.json()
+                if (!response.ok) { setMessage({ ok: false, text: data.message || 'تعذر حذف الحساب' }); return }
+                await logout(); navigate('/', { replace: true })
+              } catch { setMessage({ ok: false, text: 'تعذر الاتصال بالخادم' }) } finally { setBusy(false) }
+            }}>
+              <input type="password" name="delete_password" required placeholder={t('كلمة المرور')} aria-label={t('كلمة المرور')}
+                className="rounded-xl border border-red-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-400" />
+              <button disabled={busy} className="rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60">{t('حذف حسابي نهائيًا')}</button>
+            </form>
+          </div>
+        </div>
       </div>
     </div>
   )

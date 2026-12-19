@@ -53,7 +53,9 @@ export default function AuthCallbackPage() {
             : t('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.'),
           t('تم تسجيل الدخول')
         )
-        navigate('/dashboard', { replace: true })
+        const returnTo = sessionStorage.getItem('sahty_return_to')
+        sessionStorage.removeItem('sahty_return_to')
+        navigate(returnTo && !returnTo.startsWith('/login') ? returnTo : '/dashboard', { replace: true })
       } else {
         setError(result.message || 'تعذر إتمام تسجيل الدخول، حاول مرة أخرى')
       }

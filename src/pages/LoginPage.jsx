@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,7 +12,6 @@ import {
   supabaseAzureEnabled,
   startOAuthSignIn,
   signInWithSupabaseEmail,
-  signUpWithSupabaseEmail,
 } from '../lib/supabaseAuth'
 
 // شعارات جوجل وميكروسوفت الرسمية بألوانها (SVG مضمّن، بلا صور خارجية)
@@ -47,16 +46,18 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  // الدخول بالبريد عبر Supabase Auth (نموذج منفصل عن نموذج صحتي العادي)
-  const [showSupabaseEmail, setShowSupabaseEmail] = useState(false)
-  const [supabaseEmailMode, setSupabaseEmailMode] = useState('signin')
-  const [supabaseForm, setSupabaseForm] = useState({ name: '', email: '', password: '' })
-  const [supabaseLoading, setSupabaseLoading] = useState(false)
-  const [supabaseNotice, setSupabaseNotice] = useState('')
+  const [notice, setNotice] = useState('')
   
   const { login, loginWithSupabase } = useAuth()
   const notifications = useNotifications()
   const navigate = useNavigate()
+  const location = useLocation()
+  const returnTo = location.state?.from || sessionStorage.getItem('sahty_return_to') || ''
+  const goAfterLogin = (user) => {
+    sessionStorage.removeItem('sahty_return_to')
+    if (returnTo && !returnTo.startsWith('/login')) navigate(returnTo, { replace: true })
+    else navigate(user?.user_type === 'admin' || user?.user_type === 'super_admin' ? '/admin' : '/dashboard', { replace: true })
+  }
   const demoAccounts = [
     { email: 'doctor@sehaty.com', label: 'الطبيب', icon: Stethoscope, className: 'border-blue-100 text-blue-700' },
     { email: 'nurse@sehaty.com', label: 'التمريض', icon: HeartPulse, className: 'border-rose-100 text-rose-700' },
@@ -85,81 +86,51 @@ export default function LoginPage() {
     e.preventDefault()
     setLoading(true)
     setError('')
-
+    setNotice('')
     try {
       const result = await login(formData.identifier, formData.password)
-
       if (result.success) {
-        notifications.success(t('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.'), t('تم تسجيل الدخول'))
-        const type = result.user?.user_type
-        if (type === 'admin' || type === 'super_admin') {
-          navigate('/admin')
-        } else {
-          navigate('/dashboard')
-        }
-      } else if (result.pending_review) {
-        // الحساب موجود لكنه بانتظار اعتماد الإدارة أو مرفوض
-        navigate('/pending', { state: { status: result.provider_status || 'pending' } })
-      } else {
-        setError(result.message)
-        notifications.error(result.message ? t(result.message) : t('تحقق من بيانات الدخول وحاول مرة أخرى.'), t('لم يتم تسجيل الدخول'))
+        notifications.success(t('تم تسجيل الدخول بنجاح.'), t('تم تسجيل الدخول'))
+        goAfterLogin(result.user)
+        return
       }
+      if (result.pending_review) {
+        navigate('/pending', { state: { status: result.provider_status || 'pending' } })
+        return
+      }
+      // Same single form: an email account created through email sign-up
+      // signs in through the email service behind the scenes.
+      if (supabaseAuthConfigured && formData.identifier.includes('@')) {
+        const emailResult = await signInWithSupabaseEmail(formData.identifier.trim(), formData.password)
+        if (emailResult.success) {
+          const exchanged = await loginWithSupabase(emailResult.accessToken)
+          if (exchanged.success) {
+            notifications.success(t('تم تسجيل الدخول بنجاح.'), t('تم تسجيل الدخول'))
+            goAfterLogin(exchanged.user)
+            return
+          }
+          setError(exchanged.message || result.message)
+          return
+        }
+      }
+      setError(result.message || 'بيانات الدخول غير صحيحة')
     } catch {
-      setError('حدث خطأ غير متوقع')
-      notifications.error(t('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.'), t('لم يتم تسجيل الدخول'))
+      setError('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.')
     } finally {
       setLoading(false)
     }
   }
 
-  const finishSupabaseSignIn = async (accessToken) => {
-    const result = await loginWithSupabase(accessToken)
-    if (result.success) {
-      notifications.success(t('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.'), t('تم تسجيل الدخول'))
-      navigate('/dashboard')
-    } else {
-      setError(result.message)
-      notifications.error(result.message ? t(result.message) : t('تحقق من بيانات الدخول وحاول مرة أخرى.'), t('لم يتم تسجيل الدخول'))
-    }
-  }
-
-  const handleSupabaseEmailSubmit = async (e) => {
-    e.preventDefault()
-    setSupabaseLoading(true)
-    setError('')
-    setSupabaseNotice('')
+  const resendConfirmation = async () => {
+    if (!formData.identifier.includes('@')) { setError('اكتب بريدك الإلكتروني أولًا عشان نبعت رسالة التأكيد'); return }
     try {
-      if (supabaseEmailMode === 'signup') {
-        const result = await signUpWithSupabaseEmail(
-          supabaseForm.email.trim(),
-          supabaseForm.password,
-          supabaseForm.name.trim()
-        )
-        if (!result.success) {
-          setError(result.message)
-        } else if (result.needsConfirmation) {
-          setSupabaseNotice('تم إنشاء الحساب. أرسلنا رسالة تأكيد إلى بريدك — افتحها واضغط رابط التأكيد وسيتم تسجيل دخولك تلقائيًا.')
-          setSupabaseEmailMode('signin')
-        } else {
-          await finishSupabaseSignIn(result.accessToken)
-        }
-      } else {
-        const result = await signInWithSupabaseEmail(
-          supabaseForm.email.trim(),
-          supabaseForm.password
-        )
-        if (!result.success) {
-          setError(result.message)
-        } else {
-          await finishSupabaseSignIn(result.accessToken)
-        }
-      }
-    } catch {
-      setError('حدث خطأ غير متوقع')
-      notifications.error(t('تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.'), t('لم يتم تسجيل الدخول'))
-    } finally {
-      setSupabaseLoading(false)
-    }
+      const res = await fetch('/api/auth/resend-confirmation', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: formData.identifier.trim() }),
+      })
+      const data = await res.json()
+      setNotice(data.message || 'لو البريد مسجل ولسه ما اتأكدش، هتوصلك رسالة تأكيد جديدة.')
+    } catch { setError('تعذر إرسال رسالة التأكيد الآن') }
   }
 
   return (
@@ -181,7 +152,9 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <p className="sr-only" aria-live="assertive">{t(error)}</p>
+          {location.state?.message && <p className="mb-4 rounded-xl bg-blue-50 p-3 text-sm text-blue-800" role="status">{t(location.state.message)}</p>}
+          {error && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">{t(error)}</p>}
+          {notice && <p className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{t(notice)}</p>}
 
           {showDemoAccounts && <section className="mb-6 rounded-2xl border border-cyan-100 bg-cyan-50/70 p-4" aria-label={t('حسابات التجربة')}>
             <div className="mb-3 flex items-center justify-between"><div><h3 className="font-bold text-cyan-950">{t('تجربة الخدمات حسب الدور')}</h3><p className="mt-1 text-xs text-cyan-700">{t('اختر دورًا لملء بيانات الدخول تلقائيًا')}</p></div><span className="rounded-full bg-white px-2 py-1 text-[10px] font-bold text-cyan-700">{t('بيئة اختبار')}</span></div>
@@ -249,10 +222,13 @@ export default function LoginPage() {
                 </label>
               </div>
 
-              <div className="text-sm">
+              <div className="text-sm flex flex-col items-end gap-1">
                 <Link to="/forgot-password" className="font-medium text-blue-600 hover:text-blue-500">
                   {t('نسيت كلمة المرور؟')}
                 </Link>
+                <button type="button" onClick={resendConfirmation} className="font-medium text-blue-600 hover:text-blue-500">
+                  {t('إعادة إرسال رسالة تأكيد البريد')}
+                </button>
               </div>
             </div>
 
@@ -282,7 +258,7 @@ export default function LoginPage() {
               <div className={`mt-4 grid grid-cols-1 gap-3 ${supabaseAzureEnabled ? 'sm:grid-cols-2' : ''}`}>
                 <button
                   type="button"
-                  onClick={() => startOAuthSignIn('google')}
+                  onClick={() => { if (returnTo) sessionStorage.setItem('sahty_return_to', returnTo); startOAuthSignIn('google') }}
                   className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <GoogleIcon />
@@ -291,7 +267,7 @@ export default function LoginPage() {
                 {supabaseAzureEnabled && (
                   <button
                     type="button"
-                    onClick={() => startOAuthSignIn('azure')}
+                    onClick={() => { if (returnTo) sessionStorage.setItem('sahty_return_to', returnTo); startOAuthSignIn('azure') }}
                     className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <MicrosoftIcon />
@@ -300,74 +276,6 @@ export default function LoginPage() {
                 )}
               </div>
 
-              {!showSupabaseEmail ? (
-                <button
-                  type="button"
-                  onClick={() => setShowSupabaseEmail(true)}
-                  className="mt-3 w-full text-center text-sm font-medium text-blue-600 hover:text-blue-500"
-                >
-                  {t('الدخول بالبريد الإلكتروني عبر Supabase')}
-                </button>
-              ) : (
-                <form onSubmit={handleSupabaseEmailSubmit} className="mt-4 space-y-3 rounded-2xl border border-gray-200 bg-gray-50 p-4">
-                  <p className="text-sm font-semibold text-gray-700">
-                    {supabaseEmailMode === 'signup'
-                      ? t('إنشاء حساب بالبريد الإلكتروني')
-                      : t('الدخول بالبريد الإلكتروني')}
-                  </p>
-                  {supabaseEmailMode === 'signup' && (
-                    <Input
-                      type="text"
-                      value={supabaseForm.name}
-                      onChange={(e) => setSupabaseForm({ ...supabaseForm, name: e.target.value })}
-                      placeholder={t('الاسم الكامل')}
-                      aria-label={t('الاسم الكامل')}
-                    />
-                  )}
-                  <Input
-                    type="email"
-                    required
-                    value={supabaseForm.email}
-                    onChange={(e) => setSupabaseForm({ ...supabaseForm, email: e.target.value })}
-                    placeholder={t('البريد الإلكتروني')}
-                    aria-label={t('البريد الإلكتروني')}
-                  />
-                  <Input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={supabaseForm.password}
-                    onChange={(e) => setSupabaseForm({ ...supabaseForm, password: e.target.value })}
-                    placeholder={t('كلمة المرور (8 أحرف على الأقل)')}
-                    aria-label={t('كلمة المرور')}
-                  />
-                  {supabaseNotice && (
-                    <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">
-                      {t(supabaseNotice)}
-                    </p>
-                  )}
-                  <Button type="submit" className="w-full" disabled={supabaseLoading}>
-                    {supabaseLoading
-                      ? t('جارٍ التنفيذ…')
-                      : supabaseEmailMode === 'signup'
-                        ? t('إنشاء الحساب')
-                        : t('تسجيل الدخول بالبريد')}
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSupabaseEmailMode(supabaseEmailMode === 'signup' ? 'signin' : 'signup')
-                      setError('')
-                      setSupabaseNotice('')
-                    }}
-                    className="w-full text-center text-sm font-medium text-blue-600 hover:text-blue-500"
-                  >
-                    {supabaseEmailMode === 'signup'
-                      ? t('لديك حساب بالفعل؟ سجّل الدخول')
-                      : t('ليس لديك حساب بريد؟ أنشئ حسابًا')}
-                  </button>
-                </form>
-              )}
             </div>
           )}
 

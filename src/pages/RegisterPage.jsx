@@ -559,6 +559,11 @@ export default function RegisterPage() {
       return
     }
 
+    if (result.needsConfirmation) {
+      notifications.success(t(result.message), t('أكّد بريدك الإلكتروني'))
+      navigate('/login')
+      return
+    }
     notifications.success(
       PROFESSIONAL_TYPES.has(selectedRole)
         ? t('تم إرسال طلبك للمراجعة، وسيظهر الحساب بعد اعتماد الإدارة الطبية.')

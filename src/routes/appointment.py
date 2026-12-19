@@ -172,7 +172,8 @@ def book_appointment(current_user):
     if data['appointment_type'] not in ('in_person', 'telemedicine'):
         return jsonify({'message': 'نوع الموعد غير مدعوم'}), 400
     doctor = Doctor.query.get(doctor_id)
-    if not doctor or not doctor.is_active:
+    if not doctor or not doctor.is_active or (doctor.phone or '') == '01012345678' \
+            or (doctor.email or '').lower().endswith(('@sahty.app', '@sehaty.com')):
         return jsonify({'message': 'الطبيب غير موجود أو غير نشط'}), 404
 
     try:
@@ -192,6 +193,19 @@ def book_appointment(current_user):
     ).filter(Appointment.status.in_(['scheduled', 'confirmed'])).first()
     if existing:
         return jsonify({'message': 'هذا الموعد لم يعد متاحاً، يرجى اختيار وقت آخر'}), 409
+    # If the doctor published availability, bookings must fall inside it.
+    from src.models.doctor import DoctorAvailability
+    avail = DoctorAvailability.query.filter_by(
+        doctor_id=doctor.id, is_available=True).all()
+    if avail:
+        # Python weekday Mon=0 matches stored day_of_week convention.
+        slot_ok = any(
+            a.day_of_week == appt_date.weekday()
+            and (a.start_time is None or a.start_time <= appt_date.time())
+            and (a.end_time is None or appt_date.time() < a.end_time)
+            for a in avail)
+        if not slot_ok:
+            return jsonify({'message': 'الموعد خارج مواعيد توفر الطبيب المعلنة. اختر وقتًا من الأوقات المتاحة.'}), 400
 
     # ── دعم الحجز لفرد من الأسرة ──────────────────────────────────────────────
     for_member_id = data.get('for_family_member_id')
@@ -260,8 +274,16 @@ def book_appointment(current_user):
         except Exception:
             pass
 
+    _notify(
+        patient.user_id,
+        'تم استلام طلب الحجز',
+        f'رقم حجزك #{appt.id} عند د. {doctor.first_name} {doctor.last_name} '
+        f'بتاريخ {appt_date.strftime("%d/%m/%Y %H:%M")} — بانتظار تأكيد الطبيب. '
+        'تقدر تتابع أو تلغي من صفحة مواعيدي.',
+        ref_id=appt.id,
+    )
     db.session.commit()
-    return jsonify({'message': 'تم حجز الموعد بنجاح', 'appointment': _enrich(appt)}), 201
+    return jsonify({'message': f'تم حجز الموعد بنجاح. رقم حجزك #{appt.id}', 'appointment': _enrich(appt)}), 201
 
 
 # ──────────────────────────────────────────────
@@ -321,6 +343,12 @@ def reschedule_appointment(current_user, appt_id):
             return jsonify({'message': 'صيغة التاريخ غير صحيحة'}), 400
         if new_date < datetime.utcnow():
             return jsonify({'message': 'لا يمكن تحديد موعد في الماضي'}), 400
+        conflict = Appointment.query.filter_by(
+            doctor_id=appt.doctor_id, appointment_date=new_date,
+        ).filter(Appointment.status.in_(['scheduled', 'confirmed']),
+                 Appointment.id != appt.id).first()
+        if conflict:
+            return jsonify({'message': 'هذا الموعد لم يعد متاحاً، يرجى اختيار وقت آخر'}), 409
         appt.appointment_date = new_date
 
     if 'appointment_type' in data:

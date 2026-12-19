@@ -140,7 +140,7 @@ export function AuthProvider({ children }) {
           setUser(data.user)
           localStorage.setItem('token', data.token)
         }
-        return { success: true, message: data.message }
+        return { success: true, message: data.message, needsConfirmation: Boolean(data.needs_confirmation) }
       } else {
         return { success: false, message: data.message }
       }

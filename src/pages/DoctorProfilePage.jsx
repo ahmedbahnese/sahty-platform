@@ -505,7 +505,8 @@ export default function DoctorProfilePage() {
                           <p className="font-bold">{t('د.')} {doctor.first_name} {doctor.last_name}</p>
                           <p className="mt-1">{doctor.specialization}</p>
                           <p className="mt-1">{formatDate(confirmedAppointment.appointment_date)} — {new Date(confirmedAppointment.appointment_date).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</p>
-                          <p className="mt-1">{t('الحالة: بانتظار تأكيد الطبيب')}</p>
+                          <p className="mt-1 font-bold">{t('رقم الحجز')} #{confirmedAppointment.id}</p>
+                          <p className="mt-1">{t('الحالة: بانتظار تأكيد الطبيب — تقدر تتابع أو تلغي أو تعدّل من صفحة مواعيدي')}</p>
                         </div>
                       )}
                       <p className="text-xs text-gray-500 mt-2">{t('تم إرسال إشعار إلى الطبيب')}</p>

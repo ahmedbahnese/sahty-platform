@@ -82,16 +82,18 @@ function PublicRoute({ children }) {
 // ── Require login ──────────────────────────────────────────────────────────────
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
+  const location = useLocation()
   if (loading) return <Spinner />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search, message: 'سجّل دخولك أولًا للمتابعة، وهنرجعك لنفس الصفحة.' }} />
   return children
 }
 
 // ── Require specific roles — redirect others to their own dashboard ────────────
 function RoleRoute({ children, roles }) {
   const { user, loading } = useAuth()
+  const location = useLocation()
   if (loading) return <Spinner />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search, message: 'سجّل دخولك أولًا للمتابعة، وهنرجعك لنفس الصفحة.' }} />
   if (!roles.includes(user.user_type)) return <Navigate to={getDashboardPath(user)} replace />
   return children
 }
