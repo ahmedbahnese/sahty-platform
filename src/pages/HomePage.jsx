@@ -34,7 +34,11 @@ import {
 export default function HomePage() {
   const { t } = useLanguage()
   const { isAuthenticated } = useAuth()
-  const { settings } = useSettings()
+  const { settings, cms } = useSettings()
+  const cmsHome = cms?.home
+  const sectionCfg = (id) => (cmsHome?.sections || []).find((sec) => sec.id === id)
+  const sectionOrder = (id) => { const i = (cmsHome?.sections || []).findIndex((sec) => sec.id === id); return i === -1 ? 99 : i }
+  const sectionVisible = (id) => sectionCfg(id)?.visible !== false
   const [featuredDoctors, setFeaturedDoctors] = useState([])
 
   useEffect(() => {
@@ -69,7 +73,8 @@ export default function HomePage() {
     })
   }, [])
 
-  const features = [
+  const cmsFeatureCards = sectionCfg('features')?.cards
+  const features = (cmsFeatureCards?.length ? cmsFeatureCards.map((c, i) => ({ icon: [Calendar, Stethoscope, Droplets, Bot, Shield, Phone][i % 6], title: c.title, description: c.text, color: 'bg-blue-50 text-blue-700', link: c.link || null, image_url: c.image_url })) : [
     {
       icon: Calendar,
       title: 'حجز المواعيد',
@@ -112,7 +117,7 @@ export default function HomePage() {
       color: 'bg-orange-50 text-orange-600',
       link: '/emergency'
     }
-  ]
+  ])
 
   const fallbackStats = { hospitals: 38, pharmacies: 31, labs: 24, radiology: 59 }
   const s = directoryStats || fallbackStats
@@ -123,14 +128,15 @@ export default function HomePage() {
     { number: String(s.radiology ?? '—'), label: 'مركز أشعة', icon: Scan }
   ]
 
-  const services = [
+  const cmsServiceCards = sectionCfg('services')?.cards
+  const services = (cmsServiceCards?.length ? cmsServiceCards.map((c, i) => ({ icon: [FlaskConical, Scan, Pill, FileText, Activity, Users][i % 6], title: c.title, desc: c.text, link: c.link || '/services', image_url: c.image_url })) : [
     { icon: FlaskConical, title: 'التحاليل المخبرية', desc: 'طلب التحاليل وعرض النتائج', link: '/lab-requests' },
     { icon: Scan, title: 'الأشعة والتصوير', desc: 'طلبات الأشعة ومتابعة النتائج', link: '/radiology' },
     { icon: Pill, title: 'متابعة الأدوية', desc: 'جدولة الأدوية والتذكير', link: '/dashboard' },
     { icon: FileText, title: 'الوصفات الطبية', desc: 'عرض وإدارة وصفاتك الطبية', link: '/dashboard' },
     { icon: Activity, title: 'الملف الطبي', desc: 'سجلاتك الطبية كاملةً في مكان واحد', link: '/dashboard' },
     { icon: Users, title: 'صحة الأسرة', desc: 'متابعة الصحة لجميع أفراد العائلة', link: '/dashboard' },
-  ]
+  ])
 
   const [feedbackForm, setFeedbackForm] = useState({ name: '', email: '', phone: '', type: 'inquiry', subject: '', message: '' })
   const [feedbackLoading, setFeedbackLoading] = useState(false)
@@ -169,10 +175,13 @@ export default function HomePage() {
   }
 
   return (
-    <div className="home-page min-h-screen pb-20 lg:pb-0" style={{ background: 'var(--bg)' }}>
+    <div className="home-page flex min-h-screen flex-col pb-20 lg:pb-0" style={{ background: 'var(--bg)' }}>
       {/* Hero */}
       <section className="home-hero relative mx-auto max-w-7xl overflow-hidden rounded-b-[2rem] px-4 py-10 sm:px-8 sm:py-16 lg:mt-6 lg:rounded-[2rem] lg:px-12 lg:py-24"
         style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, color-mix(in srgb, var(--brand-ink) 65%, var(--brand)) 40%, color-mix(in srgb, var(--brand-ink) 40%, var(--brand)) 100%)' }}>
+        {cms?.identity?.hero_image_url && (
+          <img src={cms.identity.hero_image_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />
+        )}
         <div className="absolute inset-0 opacity-10">
           <div className="absolute top-20 left-20 w-64 h-64 rounded-full bg-blue-400 blur-3xl"></div>
           <div className="absolute bottom-10 right-10 w-96 h-96 rounded-full bg-indigo-300 blur-3xl"></div>
@@ -182,14 +191,14 @@ export default function HomePage() {
             <div className="space-y-8">
               <div className="inline-flex items-center gap-2 bg-white/10 text-blue-200 rounded-full px-4 py-2 text-sm font-medium backdrop-blur-sm border border-white/20">
                 <Activity className="h-4 w-4" />
-                <span>{t(settings.hero_badge || DEFAULT_SETTINGS.hero_badge)}</span>
+                <span>{t(cmsHome?.hero_badge || settings.hero_badge || DEFAULT_SETTINGS.hero_badge)}</span>
               </div>
               <h1 className="text-4xl font-extrabold leading-[1.2] text-white sm:text-5xl md:text-6xl lg:text-7xl">
-                {t(settings.hero_title_line1 || DEFAULT_SETTINGS.hero_title_line1)}<br />
-                <span style={{ color: '#60a5fa' }}>{t(settings.hero_title_line2 || DEFAULT_SETTINGS.hero_title_line2)}</span>
+                {t(cmsHome?.hero_title_line1 || settings.hero_title_line1 || DEFAULT_SETTINGS.hero_title_line1)}<br />
+                <span style={{ color: '#60a5fa' }}>{t(cmsHome?.hero_title_line2 || settings.hero_title_line2 || DEFAULT_SETTINGS.hero_title_line2)}</span>
               </h1>
               <p className="text-lg md:text-xl text-blue-100 leading-relaxed max-w-lg">
-                {t(settings.hero_subtitle || DEFAULT_SETTINGS.hero_subtitle)}
+                {t(cmsHome?.hero_subtitle || settings.hero_subtitle || DEFAULT_SETTINGS.hero_subtitle)}
               </p>
               <div className="flex flex-col sm:flex-row gap-4">
                 {isAuthenticated ? (
@@ -200,17 +209,17 @@ export default function HomePage() {
                     </button>
                   </Link>
                 ) : (
-                  <Link to="/register">
+                  <Link to={cmsHome?.hero_primary_link || '/register'}>
                     <button className="group flex items-center gap-3 bg-white text-blue-900 font-bold px-8 py-4 rounded-2xl hover:bg-blue-50 transition-all shadow-xl hover:shadow-2xl hover:-translate-y-0.5 text-base">
-                      <span>{t('ابدأ مجاناً الآن')}</span>
+                      <span>{t(cmsHome?.hero_primary_label || 'ابدأ مجاناً الآن')}</span>
                       <ChevronLeft className="h-5 w-5 group-hover:-translate-x-1 transition-transform" />
                     </button>
                   </Link>
                 )}
-                <Link to="/doctors">
+                <Link to={cmsHome?.hero_secondary_link || '/doctors'}>
                   <button className="flex items-center gap-3 border-2 border-white/30 text-white font-semibold px-8 py-4 rounded-2xl hover:bg-white/10 transition-all backdrop-blur-sm text-base">
                     <Stethoscope className="h-5 w-5" />
-                    <span>{t('تصفح الأطباء')}</span>
+                    <span>{t(cmsHome?.hero_secondary_label || 'تصفح الأطباء')}</span>
                   </button>
                 </Link>
               </div>
@@ -235,11 +244,11 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Mobile-style search and specialties */}
-      <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
+      {sectionVisible('specialties') && (
+      <section className="mx-auto w-full max-w-7xl px-4 pt-6 sm:px-6 lg:px-8" style={{ order: sectionOrder('specialties') }}>
         <UnifiedSearch />
         <div className="mt-7 flex items-center justify-between">
-          <h2 className="text-lg font-extrabold text-slate-900">{t('ابحث حسب التخصص')}</h2>
+          <h2 className="text-lg font-extrabold text-slate-900">{t(sectionCfg('specialties')?.title || 'ابحث حسب التخصص')}</h2>
           <Link to="/doctors" className="text-xs font-bold text-indigo-600">{t('عرض الكل')}</Link>
         </div>
         <div className="mt-4 grid grid-cols-4 gap-3 sm:grid-cols-7">
@@ -255,17 +264,18 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Features */}
-      <section className="py-24 bg-white">
+      )}
+      {sectionVisible('features') && (
+      <section className="py-24" style={{ background: 'var(--surface)', order: sectionOrder('features') }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
             <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 rounded-full px-4 py-2 text-sm font-medium mb-4">
               <CheckCircle className="h-4 w-4" />
               <span>{t('ميزاتنا المتميزة')}</span>
             </div>
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('لماذا تختار صحتي؟')}</h2>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t(sectionCfg('features')?.title || 'لماذا تختار صحتي؟')}</h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">
-              {t('نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية')}
+              {t(sectionCfg('features')?.subtitle || 'نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية')}
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -293,12 +303,13 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Services */}
-      <section className="py-24" style={{ background: 'var(--bg)' }}>
+      )}
+      {sectionVisible('services') && (
+      <section className="py-24" style={{ background: 'var(--bg)', order: sectionOrder('services') }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('خدماتنا الطبية')}</h2>
-            <p className="text-lg text-gray-500">{t('كل ما تحتاجه في مكان واحد')}</p>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t(sectionCfg('services')?.title || 'خدماتنا الطبية')}</h2>
+            <p className="text-lg text-gray-500">{t(sectionCfg('services')?.subtitle || 'كل ما تحتاجه في مكان واحد')}</p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             {services.map((s, i) => {
@@ -319,10 +330,11 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Featured doctors */}
-      <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-20">
+      )}
+      {sectionVisible('doctors') && (
+      <section className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-20" style={{ order: sectionOrder('doctors') }}>
         <div className="mb-5 flex items-center justify-between">
-          <div><p className="text-xs font-bold uppercase tracking-wider text-indigo-500">{t('رعاية موثوقة')}</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">{t('أفضل الأطباء')}</h2></div>
+          <div><p className="text-xs font-bold uppercase tracking-wider text-indigo-500">{t(sectionCfg('doctors')?.subtitle || 'رعاية موثوقة')}</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">{t(sectionCfg('doctors')?.title || 'أفضل الأطباء')}</h2></div>
           <Link to="/doctors" className="flex items-center gap-1 text-xs font-bold text-indigo-600">{t('عرض الكل')} <ChevronLeft className="h-4 w-4" /></Link>
         </div>
         {featuredDoctors.length > 0 ? <div className="grid gap-4 md:grid-cols-3">{featuredDoctors.map(doctor => {
@@ -332,17 +344,18 @@ export default function HomePage() {
         })}</div> : <Link to="/doctors" className="block rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/40 p-6 text-center text-sm font-bold text-indigo-700">{t('استعرض الأطباء المتاحين واحجز موعدك الآن')}</Link>}
       </section>
 
-      {/* Feedback / Customer Service */}
-      <section className="py-24 bg-white" id="contact">
+      )}
+      {sectionVisible('contact') && (
+      <section className="py-24" style={{ background: 'var(--surface)', order: sectionOrder('contact') }} id="contact">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-14">
             <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 rounded-full px-4 py-2 text-sm font-medium mb-4">
               <MessageSquare className="h-4 w-4" />
               <span>{t('تواصل معنا')}</span>
             </div>
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('خدمة العملاء والشكاوى والاقتراحات')}</h2>
+            <h2 className="text-4xl font-bold text-gray-900 mb-4">{t(sectionCfg('contact')?.title || 'خدمة العملاء والشكاوى والاقتراحات')}</h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">
-              {t('رأيك يهمنا — نتابع جميع الرسائل ونرد عليها في أقرب وقت')}
+              {t(sectionCfg('contact')?.subtitle || 'رأيك يهمنا — نتابع جميع الرسائل ونرد عليها في أقرب وقت')}
             </p>
           </div>
 
@@ -479,15 +492,16 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="py-24" style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, color-mix(in srgb, var(--brand-ink) 65%, var(--brand)) 100%)' }}>
+      )}
+      {sectionVisible('cta') && (
+      <section className="py-24" style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, color-mix(in srgb, var(--brand-ink) 65%, var(--brand)) 100%)', order: sectionOrder('cta') }}>
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center mx-auto mb-6">
             <Heart className="h-8 w-8 text-white" />
           </div>
-          <h2 className="text-4xl font-bold text-white mb-4">{t('ابدأ رحلتك الصحية اليوم')}</h2>
+          <h2 className="text-4xl font-bold text-white mb-4">{t(sectionCfg('cta')?.title || 'ابدأ رحلتك الصحية اليوم')}</h2>
           <p className="text-xl text-blue-200 mb-10 max-w-2xl mx-auto leading-relaxed">
-            {t('انضم إلى آلاف المرضى والأطباء الذين يثقون في منصة صحتي')}
+            {t(sectionCfg('cta')?.subtitle || 'أنشئ حسابك وتابع ملفك الطبي ومواعيدك من مكان واحد')}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             {!isAuthenticated && (
@@ -506,6 +520,7 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      )}
     </div>
   )
 }

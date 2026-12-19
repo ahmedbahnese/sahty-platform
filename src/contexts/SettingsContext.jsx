@@ -20,7 +20,7 @@ export const DEFAULT_SETTINGS = {
   theme_primary: 'oklch(0.55 0.18 245)',
   theme_primary_dark: 'oklch(0.55 0.18 245)',
   default_theme: 'light',
-  hero_badge: 'منصة الرعاية الصحية الشاملة رقم #1',
+  hero_badge: 'منصة الرعاية الصحية الشاملة',
   hero_title_line1: 'صحتك',
   hero_title_line2: 'في أمان',
   hero_subtitle: 'منصة طبية شاملة تجمع بين أفضل الأطباء والخدمات الصحية المتطورة — احجز مواعيدك واحصل على استشاراتك فورياً',
@@ -130,6 +130,8 @@ function applyAll(settings) {
 }
 
 export function SettingsProvider({ children }) {
+  const [cms, setCms] = useState(null)
+  const [cmsPreview, setCmsPreview] = useState(false)
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const [loading, setLoading] = useState(true)
   const startedRef = useRef(false)
@@ -153,6 +155,20 @@ export function SettingsProvider({ children }) {
     }
   }, [])
 
+  const fetchCms = useCallback(async () => {
+    try {
+      const preview = new URLSearchParams(window.location.search).get('cms_preview') === '1'
+      const token = localStorage.getItem('token')
+      const response = preview && token
+        ? await fetch('/api/admin/cms/preview', { headers: { Authorization: `Bearer ${token}` } })
+        : await fetch('/api/public/cms')
+      if (!response.ok) return null
+      const data = await response.json()
+      if (data?.cms) { setCms(data.cms); setCmsPreview(Boolean(data.preview)) }
+      return data?.cms || null
+    } catch { return null }
+  }, [])
+
   const refresh = useCallback(async () => {
     const next = await fetchSettings()
     if (next) {
@@ -168,9 +184,26 @@ export function SettingsProvider({ children }) {
   }, [settings])
 
   useEffect(() => {
+    const ident = cms?.identity
+    if (!ident) return
+    if (ident.favicon_url) {
+      let link = document.querySelector("link[rel='icon']")
+      if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link) }
+      link.href = ident.favicon_url
+    }
+    const isDark = document.documentElement.classList.contains('dark')
+    const primary = isDark ? ident.theme_primary_dark : ident.theme_primary
+    if (primary) {
+      document.documentElement.style.setProperty('--brand', primary)
+      document.documentElement.style.setProperty('--primary', primary)
+    }
+  }, [cms])
+
+  useEffect(() => {
     if (startedRef.current) return
     startedRef.current = true
     let cancelled = false
+    fetchCms()
     fetchSettings().then((next) => {
       if (cancelled) return
       if (next) {
@@ -202,8 +235,8 @@ export function SettingsProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ settings, loading, refresh }),
-    [settings, loading, refresh]
+    () => ({ settings, cms, cmsPreview, loading, refresh }),
+    [settings, cms, cmsPreview, loading, refresh]
   )
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>

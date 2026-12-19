@@ -11,14 +11,15 @@ import { useLanguage } from '../contexts/LanguageContext'
 // وبطاقة الداشبورد (مقيّد بالدور أصلًا). لا لوجو هنا — اسم الموقع نصًا فقط
 // حتى لا يتكرر لوجو الهيدر. كل الألوان من متغيرات CSS.
 export default function Footer() {
-  const { settings } = useSettings()
+  const { settings, cms } = useSettings()
+  const cmsFooter = cms?.footer
   const { t } = useLanguage()
-  const siteName = settings.site_name || DEFAULT_SETTINGS.site_name
-  const facebookUrl = settings.social_facebook || DEFAULT_SETTINGS.social_facebook
-  const contactEmail = settings.contact_email || DEFAULT_SETTINGS.contact_email
-  const contactPhone = settings.contact_phone || DEFAULT_SETTINGS.contact_phone
+  const siteName = cms?.identity?.site_name || settings.site_name || DEFAULT_SETTINGS.site_name
+  const facebookUrl = cmsFooter?.social_facebook ?? settings.social_facebook
+  const contactEmail = cmsFooter?.contact_email || settings.contact_email || DEFAULT_SETTINGS.contact_email
+  const contactPhone = cmsFooter?.contact_phone ?? settings.contact_phone
   // سطر المطوّر بصيغة «النص | نص الرابط» — نفصل نص الرابط عن بقية السطر.
-  const developerParts = (settings.footer_developer || DEFAULT_SETTINGS.footer_developer).split('|').map((s) => s.trim())
+  const developerParts = (cmsFooter?.developer || settings.footer_developer || DEFAULT_SETTINGS.footer_developer).split('|').map((s) => s.trim())
   const developerName = developerParts[0] || DEFAULT_SETTINGS.footer_developer
   const developerLinkText = developerParts[1] || 'تواصل مع المطور'
   const linkClass = 'inline-flex items-center gap-1.5 whitespace-nowrap transition-colors hover:opacity-80'
@@ -29,9 +30,16 @@ export default function Footer() {
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-4 py-3 text-[13px] sm:px-6 lg:px-8">
         <span className="font-bold" style={{ color: 'var(--text)' }}>{t(siteName)}</span>
-        <span>{t(settings.footer_copyright || DEFAULT_SETTINGS.footer_copyright)}</span>
-        <Link to="/privacy" className={linkClass}>{t('سياسة الخصوصية')}</Link>
-        <Link to="/terms" className={linkClass}>{t('شروط الاستخدام')}</Link>
+        <span>{t(cmsFooter?.copyright || settings.footer_copyright || DEFAULT_SETTINGS.footer_copyright)}</span>
+        {(cmsFooter?.legal_links?.filter((l) => l.visible) || [
+          { label: 'سياسة الخصوصية', link: '/privacy' },
+          { label: 'الشروط والأحكام', link: '/terms' },
+        ]).map((l) => (
+          <Link key={l.link + l.label} to={l.link} className={linkClass}>{t(l.label)}</Link>
+        ))}
+        {(cmsFooter?.links || []).filter((l) => l.visible).map((l) => (
+          <Link key={l.link + l.label} to={l.link} className={linkClass}>{t(l.label)}</Link>
+        ))}
         <a href="tel:123" className={`${linkClass} font-bold`} style={{ color: 'var(--danger)' }}>
           <Siren className="h-4 w-4" />
           {t('الطوارئ')} <span dir="ltr">123</span>
@@ -48,8 +56,13 @@ export default function Footer() {
         )}
         <span className={linkClass}>
           <MapPin className="h-4 w-4" />
-          {t(settings.footer_address || DEFAULT_SETTINGS.footer_address)}
+          {t(cmsFooter?.address || settings.footer_address || DEFAULT_SETTINGS.footer_address)}
         </span>
+        {[['X', cmsFooter?.social_x], ['Instagram', cmsFooter?.social_instagram],
+          ['YouTube', cmsFooter?.social_youtube], ['WhatsApp', cmsFooter?.social_whatsapp]]
+          .filter(([, url]) => url).map(([label, url]) => (
+            <a key={label} href={url} target="_blank" rel="noopener noreferrer" className={`${linkClass} font-bold`} aria-label={label}>{label}</a>
+          ))}
         {facebookUrl && (
           <a href={facebookUrl} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label="Facebook">
             <Facebook className="h-4 w-4" />

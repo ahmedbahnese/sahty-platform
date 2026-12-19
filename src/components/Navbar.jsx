@@ -7,6 +7,7 @@ import AccountPanel from './AccountPanel'
 import RoleSidebar from './RoleSidebar'
 import LanguageSwitcher from './LanguageSwitcher'
 import { useLanguage } from '../contexts/LanguageContext'
+import { useSettings } from '../contexts/SettingsContext'
 import PwaInstallModal from './PwaInstallModal'
 import { usePwaInstall } from '../lib/pwaInstall'
 import {
@@ -42,6 +43,7 @@ export default function Navbar() {
   const [roleMessage, setRoleMessage] = useState(null)
   const location = useLocation()
   const { t } = useLanguage()
+  const { cms } = useSettings()
 
   // صفحة الإدارة لها شريطها الجانبي وشريطها السفلي الخاصان بها —
   // إخفاء الشريط العام هنا يمنع ازدواج الشريطين على /admin.
@@ -141,13 +143,28 @@ export default function Navbar() {
         <div className="flex h-16 items-center gap-1 sm:gap-2">
 
           {/* Logo — اللوجو الوحيد في الموقع */}
-          <Link to="/" className="flex shrink-0 items-center gap-2" aria-label={t('صحتي')}>
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl sm:h-9 sm:w-9"
-              style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
-              <Heart className="h-5 w-5" style={{ color: 'var(--brand-contrast)' }} />
-            </div>
-            <span className="whitespace-nowrap text-base font-bold sm:text-lg" style={{ color: 'var(--text)' }}>{t('صحتي')}</span>
+          <Link to="/" className="flex shrink-0 items-center gap-2" aria-label={t(cms?.identity?.site_name || 'صحتي')}>
+            {cms?.identity?.logo_url ? (
+              <img src={cms.identity.logo_url} alt="" className="h-9 w-9 rounded-xl object-contain" />
+            ) : (
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl sm:h-9 sm:w-9"
+                style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
+                <Heart className="h-5 w-5" style={{ color: 'var(--brand-contrast)' }} />
+              </div>
+            )}
+            <span className="whitespace-nowrap text-base font-bold sm:text-lg" style={{ color: 'var(--text)' }}>{t(cms?.identity?.site_name || 'صحتي')}</span>
           </Link>
+
+          {/* روابط القائمة العلوية من CMS — ديسكتوب فقط، الموبايل بوتوم ناف */}
+          <nav aria-label={t('القائمة العلوية')} className="hidden min-w-0 items-center gap-1 lg:flex">
+            {(cms?.nav?.links || []).filter((l) => l.visible).slice(0, 6).map((l) => (
+              <Link key={l.link + l.label} to={l.link}
+                className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)"
+                style={{ color: location.pathname === l.link ? 'var(--brand)' : 'var(--text)' }}>
+                {t(l.label)}
+              </Link>
+            ))}
+          </nav>
 
           <div className="min-w-0 flex-1" />
 

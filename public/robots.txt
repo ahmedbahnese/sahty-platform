@@ -1,4 +1,27 @@
 User-agent: *
 Allow: /
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /medical-record
+Disallow: /clinical-summary
+Disallow: /account-settings
+Disallow: /appointments
+Disallow: /consultations
+Disallow: /prescriptions
+Disallow: /medications
+Disallow: /medication-orders
+Disallow: /lab-requests
+Disallow: /radiology-orders
+Disallow: /family-health
+Disallow: /vaccinations
+Disallow: /mental-health/chat
+Disallow: /doctor/
+Disallow: /public-record
+Disallow: /auth/
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /pending
+Disallow: /nursing
 
 Sitemap: https://sahty-platform.vercel.app/sitemap.xml

@@ -33,7 +33,9 @@ body {
 
 @media (prefers-reduced-motion: no-preference) {
   main {
-    animation: sehaty-fade-up var(--sehaty-motion-standard) ease-out both;
+    /* backwards لا both: إبقاء transform النهائي يجعل main حاوية احتواء
+     فيكسر position:fixed داخلها (شريط إدارة الموبايل كان أسفل المستند). */
+    animation: sehaty-fade-up var(--sehaty-motion-standard) ease-out backwards;
   }
 
   :where(a, button) {
