@@ -91,6 +91,11 @@ class NursingServiceRequest(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     patient_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     nurse_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    # مرحلة 2: طلب موجّه لممرض/خدمة بعينها — لا يراه غيره في الصندوق،
+    # والسعر لقطة وقت الطلب كما أعلنه المزود (None = يحدد عند الطلب).
+    requested_nurse_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    provider_service_id = db.Column(db.Integer)
+    price_snapshot = db.Column(db.Float)
     requested_by_user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     doctor_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     requester_role = db.Column(db.String(30), nullable=False, default="patient")
@@ -111,6 +116,13 @@ class NursingServiceRequest(db.Model):
             "id": self.id,
             "patient_id": self.patient_id,
             "nurse_id": self.nurse_id,
+            "requested_nurse_id": self.requested_nurse_id,
+            "provider_service_id": self.provider_service_id,
+            "price_snapshot": self.price_snapshot,
+            "price_label": (
+                f"{self.price_snapshot:g} جنيه"
+                if self.price_snapshot is not None
+                else "السعر يحدد عند الطلب"),
             "requested_by_user_id": self.requested_by_user_id,
             "doctor_id": self.doctor_id,
             "requester_role": self.requester_role,

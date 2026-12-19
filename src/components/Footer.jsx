@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Phone, Mail, MapPin, Facebook, Siren } from 'lucide-react'
 import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { useAuth } from '../contexts/AuthContext'
 
 // فوتر سطر واحد (مواصفة الواجهة بند 10): روابط قانونية + رقم الطوارئ +
 // بيانات التواصل مرة واحدة. حُذف تكرار «خدماتنا» والروابط السريعة لأن كل
@@ -14,6 +15,7 @@ export default function Footer() {
   const { settings, cms } = useSettings()
   const cmsFooter = cms?.footer
   const { t } = useLanguage()
+  const { user } = useAuth()
   const siteName = cms?.identity?.site_name || settings.site_name || DEFAULT_SETTINGS.site_name
   const facebookUrl = cmsFooter?.social_facebook ?? settings.social_facebook
   const contactEmail = cmsFooter?.contact_email || settings.contact_email || DEFAULT_SETTINGS.contact_email
@@ -37,7 +39,10 @@ export default function Footer() {
         ]).map((l) => (
           <Link key={l.link + l.label} to={l.link} className={linkClass}>{t(l.label)}</Link>
         ))}
-        {(cmsFooter?.links || []).filter((l) => l.visible).map((l) => (
+        {(cmsFooter?.links || []).filter((l) => l.visible
+          && !(user?.user_type === 'nurse'
+            && ['/doctors', '/medical-record', '/directory', '/hospitals'].includes(l.link)))
+          .map((l) => (
           <Link key={l.link + l.label} to={l.link} className={linkClass}>{t(l.label)}</Link>
         ))}
         <a href="tel:123" className={`${linkClass} font-bold`} style={{ color: 'var(--danger)' }}>

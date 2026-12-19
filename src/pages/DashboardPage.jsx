@@ -1336,6 +1336,84 @@ function RadiologyHub({ user, token }) {
   )
 }
 
+
+// ── لوحة التمريض (مرحلة 2) ──────────────────────────────────────────
+// بلا روابط دليل الأطباء ولا الملف الطبي. أرقام حقيقية من صندوق
+// الطلبات الموحد وتقييمات الخدمة — لا أرقام مخترعة.
+function NurseHub({ user, token }) {
+  const { t } = useLanguage()
+  const [counts, setCounts] = useState(null)
+  const [rating, setRating] = useState(null)
+  useEffect(() => {
+    let cancelled = false
+    const headers = { Authorization: `Bearer ${token}` }
+    fetch('/api/provider/inbox', { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (!cancelled && data) setCounts(data.counts) })
+      .catch(() => {})
+    fetch('/api/provider/reviews', { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setRating(data.rating_summary)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [token])
+
+  const links = [
+    ['/provider?tab=profile', 'بروفايل التمريض', 'صورة وبيانات مهنية ومناطق خدمة وطرق تواصل', Heart],
+    ['/provider?tab=services', 'خدمات التمريض وأسعارها', 'رعاية وإقامة منزلية وزيارات ومهام رعاية بأسعارك', ClipboardList],
+    ['/provider?tab=hours', 'أيام وساعات العمل', 'جدولك وإغلاقاتك — الحجز خارجها مرفوض', Clock3],
+    ['/provider?tab=inbox', 'صندوق الطلبات والحجوزات', 'طلبات المرضى بحالات موحدة وسجل تغيير', FileText],
+    ['/nursing', 'طلبات التمريض', 'قبول وإتمام الزيارات المسندة إليك', Heart],
+    ['/provider?tab=reviews', 'تقييمات الخدمة', 'رد على التقييمات أو أبلغ عن المخالف', ShieldCheck],
+  ]
+  const cardStyle = {
+    background: 'var(--surface)', border: '1px solid var(--border)',
+    color: 'var(--text)',
+  }
+  return (
+    <div className="grid min-w-0 gap-4">
+      <section className="rounded-2xl p-5 shadow-sm" style={cardStyle}>
+        <h2 className="text-lg font-black">{t('لوحة التمريض')}</h2>
+        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+          {user.profile?.full_name || user.email}
+          {' · '}
+          {rating?.count
+            ? `${t('متوسط التقييم')} ${rating.average} ${t('من 5')} (${rating.count})`
+            : t('لا تقييمات بعد')}
+        </p>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            ['new', 'طلبات جديدة'], ['under_review', 'قيد المراجعة'],
+            ['accepted', 'مقبولة'], ['completed', 'مكتملة'],
+          ].map(([key, label]) => (
+            <Link key={key} to="/provider?tab=inbox"
+              className="rounded-2xl px-4 py-3 text-center"
+              style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>
+              <span className="block text-2xl font-black">
+                {counts ? (counts[key] || 0) : '—'}
+              </span>
+              <span className="text-sm font-semibold">{t(label)}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {links.map(([path, label, desc, Icon]) => (
+          <Link key={path} to={path} style={cardStyle}
+            className="rounded-2xl p-4 shadow-sm">
+            <Icon className="mb-2 h-6 w-6" style={{ color: 'var(--brand)' }} />
+            <span className="block font-black">{t(label)}</span>
+            <span className="mt-1 block text-sm"
+              style={{ color: 'var(--text-muted)' }}>{t(desc)}</span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function DashboardPage() {
   const { t } = useLanguage()
   const { user, token, isAdmin, roleLabel } = useAuth()
@@ -1353,9 +1431,13 @@ export default function DashboardPage() {
             className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4 shadow-sm"
             style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)' }}>
             <span>
-              <span className="block font-black">{t('مساحة مقدّم الخدمة')}</span>
+              <span className="block font-black">
+                {role === 'nurse' ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
+              </span>
               <span className="mt-0.5 block text-sm" style={{ color: 'var(--text-muted)' }}>
-                {t('الملف المهني والخدمات وأوقات العمل وصندوق الطلبات')}
+                {role === 'nurse'
+                  ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
+                  : t('الملف المهني والخدمات وأوقات العمل وصندوق الطلبات')}
               </span>
             </span>
             <span className="rounded-xl px-4 py-2 text-sm font-bold"
@@ -1370,6 +1452,7 @@ export default function DashboardPage() {
           : role === 'pharmacy' ? <PharmacyHub user={user} token={token} />
           : role === 'lab' ? <LabHub user={user} token={token} />
           : role === 'radiology_center' ? <RadiologyHub user={user} token={token} />
+          : role === 'nurse' ? <NurseHub user={user} token={token} />
           : <ProviderDashboard user={user} token={token} />}
       </div>
     </div>

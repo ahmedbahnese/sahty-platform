@@ -74,12 +74,16 @@ const NAVIGATION = {
     ['ai-assistant', '/ai-assistant', 'المساعد الذكي', Bot],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
+  // لوحة التمريض (مرحلة 2): بلا روابط دليل الأطباء ولا الملف الطبي —
+  // الوظائف باقية في المنصة لأصحابها، لا تُحذف أي بيانات أو صفحة.
   nurse: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
-    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
-    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
-    ['directory', '/directory', 'الدليل الطبي', Building2],
-    ['nursing', '/nursing', 'خدمات التمريض', Heart],
+    ['provider', '/provider?tab=profile', 'بروفايل التمريض', Heart],
+    ['provider-services', '/provider?tab=services', 'خدمات التمريض وأسعارها', ClipboardList],
+    ['provider-hours', '/provider?tab=hours', 'أيام وساعات العمل', CalendarDays],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات والحجوزات', Inbox],
+    ['nursing', '/nursing', 'طلبات التمريض', Heart],
+    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Activity],
     ['consultations', '/consultations', 'الاستشارات', Video],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],

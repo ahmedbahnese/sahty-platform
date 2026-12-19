@@ -94,6 +94,11 @@ class ProviderProfile(db.Model):
     longitude = db.Column(db.Float)
     location_accuracy_m = db.Column(db.Float)
     phones = db.Column(db.JSON, default=list)  # أرقام تواصل كما كتبها المزود
+    # مرحلة 2 (التمريض): مناطق الخدمة وطرق تواصل إضافية وبيانات
+    # مهنية (خبرة/لغات...) — كلها بإدخال المزود نفسه، لا اختراع.
+    service_areas = db.Column(db.JSON, default=list)
+    contact_methods = db.Column(db.JSON, default=dict)
+    professional_details = db.Column(db.JSON, default=dict)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(
         db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
@@ -119,6 +124,9 @@ class ProviderProfile(db.Model):
             'has_precise_location': self.latitude is not None and self.longitude is not None,
             'location_accuracy_m': self.location_accuracy_m,
             'phones': self.phones or [],
+            'service_areas': self.service_areas or [],
+            'contact_methods': self.contact_methods or {},
+            'professional_details': self.professional_details or {},
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }
 
@@ -134,6 +142,7 @@ class ProviderService(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
     role = db.Column(db.String(40), nullable=False)
     name = db.Column(db.String(200), nullable=False)
+    category = db.Column(db.String(60), default='')  # تصنيف الخدمة (تمريض...)
     description = db.Column(db.Text, default='')
     price = db.Column(db.Float)  # None = السعر يحدد عند الطلب
     requirements = db.Column(db.Text, default='')
@@ -151,6 +160,7 @@ class ProviderService(db.Model):
             'user_id': self.user_id,
             'role': self.role,
             'name': self.name,
+            'category': self.category or '',
             'description': self.description or '',
             'price': self.price,
             'price_label': (
@@ -247,11 +257,89 @@ class ProviderRequestEvent(db.Model):
         }
 
 
+class ProviderReview(db.Model):
+    """تقييم خدمة من مريض بعد اكتمال طلبه (مرحلة 2: التمريض).
+
+    الخصوصية صارمة: لا يُعرض للعامة إلا الاسم الأول وحرف من الأخير
+    والتقييم والتعليق ورد المزود — لا عنوان ولا تفاصيل حالة ولا
+    وسيلة تواصل. المزود يرد أو يُبلّغ عن تقييم مخالف؛ المُبلَّغ عنه
+    يختفي من العرض العام حتى تراجعه الإدارة (restore/hide).
+    """
+
+    __tablename__ = 'provider_reviews'
+
+    id = db.Column(db.Integer, primary_key=True)
+    provider_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    provider_role = db.Column(db.String(40), nullable=False, default='nurse')
+    patient_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False)
+    entity_type = db.Column(db.String(40), nullable=False)
+    entity_id = db.Column(db.Integer, nullable=False)
+    service_name = db.Column(db.String(200), default='')
+    rating = db.Column(db.Integer, nullable=False)  # 1..5
+    comment = db.Column(db.Text, default='')
+    reply = db.Column(db.Text, default='')
+    replied_at = db.Column(db.DateTime)
+    # visible | reported | hidden
+    status = db.Column(db.String(20), nullable=False, default='visible')
+    report_reason = db.Column(db.Text, default='')
+    reported_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            'entity_type', 'entity_id', name='uq_provider_review_entity'),
+    )
+
+
+
 _MODELS = (
     ProviderProfile, ProviderService, ProviderWorkingHours,
-    ProviderClosure, ProviderRequestEvent,
+    ProviderClosure, ProviderRequestEvent, ProviderReview,
 )
 _ensured_engines = set()
+
+
+# أعمدة أُضيفت بعد إنشاء الجداول في الإنتاج (مرحلة 2): تُضاف ذاتيًا
+# بنفس نمط المشروع لأن التطبيق لا يشغّل Alembic عند الإقلاع.
+_EXTRA_COLUMNS = {
+    'provider_profiles': {
+        'service_areas': 'JSON', 'contact_methods': 'JSON',
+        'professional_details': 'JSON',
+    },
+    'provider_services': {'category': "VARCHAR(60) DEFAULT ''"},
+    'nursing_service_requests': {
+        'requested_nurse_id': 'INTEGER',
+        'provider_service_id': 'INTEGER',
+        'price_snapshot': 'FLOAT',
+    },
+}
+
+
+def _ensure_extra_columns():
+    from sqlalchemy import inspect, text
+    inspector = inspect(db.engine)
+    is_sqlite = db.engine.dialect.name == 'sqlite'
+    for table, columns in _EXTRA_COLUMNS.items():
+        if not inspector.has_table(table):
+            continue
+        existing = {c['name'] for c in inspector.get_columns(table)}
+        missing = {k: v for k, v in columns.items() if k not in existing}
+        if not missing:
+            continue
+        with db.engine.begin() as conn:
+            for name, ddl in missing.items():
+                if is_sqlite:
+                    conn.execute(text(
+                        f'ALTER TABLE {table} ADD COLUMN {name} {ddl}'))
+                else:
+                    conn.execute(text(
+                        f'ALTER TABLE {table} '
+                        f'ADD COLUMN IF NOT EXISTS {name} {ddl}'))
 
 
 def ensure_provider_foundation_tables():
@@ -265,6 +353,7 @@ def ensure_provider_foundation_tables():
     try:
         for model in _MODELS:
             model.__table__.create(db.engine, checkfirst=True)
+        _ensure_extra_columns()
         _ensured_engines.add(engine_key)
     except Exception:
         try:

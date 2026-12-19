@@ -82,7 +82,7 @@ from src.routes.consultation import consultation_bp
 from src.routes.provider_foundation import provider_foundation_bp
 from src.models.provider_foundation import (  # noqa: F401 — أساس مقدّمي الخدمات مرحلة 1
     ProviderProfile, ProviderService, ProviderWorkingHours,
-    ProviderClosure, ProviderRequestEvent,
+    ProviderClosure, ProviderRequestEvent, ProviderReview,
 )
 from src.database.egypt_healthcare_seed import (
     GOVERNORATES,

@@ -15,6 +15,14 @@ from src.routes.auth import role_required, token_required
 nursing_bp = Blueprint("nursing", __name__, url_prefix="/api/nursing")
 
 
+@nursing_bp.before_request
+def _ensure_nursing_tables():
+    from src.models.provider_foundation import (
+        ensure_provider_foundation_tables)
+    ensure_provider_foundation_tables()
+    return None
+
+
 def _notify(user_id, title, message, reference_id=None):
     db.session.add(Notification(
         user_id=user_id, title=title, message=message, type="nursing",
@@ -34,6 +42,55 @@ def _change_status(item, status, user_id, note=None):
         changed_by=db.session.get(User, user_id) if user_id else None,
         from_status=previous if previous != status else None,
         provider_user_id=item.nurse_id, provider_role="nurse", note=note)
+
+
+def _request_dict(item, viewer_id=None, viewer_role=None):
+    """خصوصية صارمة: ممرض غير مسند وغير موجَّه له الطلب لا يرى
+    تفاصيل الحالة ولا ملاحظات الزيارة قبل القبول."""
+    data = item.to_dict()
+    if viewer_role == "nurse" and item.nurse_id != viewer_id \
+            and item.requested_nurse_id != viewer_id \
+            and item.patient_id != viewer_id:
+        data["description"] = None
+        data["visit_notes"] = None
+        data["address"] = ""
+    return data
+
+
+@nursing_bp.route("/nurses", methods=["GET"])
+def public_nurses():
+    """ممرضون معتمدون منشورون + خدماتهم المفعّلة فقط + تقييماتهم.
+
+    بلا رقم ترخيص ولا بيانات حساسة؛ حساب المدير التجريبي غير
+    المنشور لا يظهر. السعر كما أدخله المزود أو «يحدد عند الطلب».
+    """
+    from src.models.provider_foundation import ProviderService
+    from src.routes.provider_foundation import (
+        _merged_profile, _public_reviews, _rating_summary)
+    nurses = []
+    for nurse in NurseProfile.query.filter_by(is_active=True).all():
+        profile = _merged_profile(nurse.user_id, "nurse")
+        if not profile["approved"] or not profile["published"]:
+            continue
+        services = ProviderService.query.filter_by(
+            user_id=nurse.user_id, role="nurse", is_active=True) \
+            .order_by(ProviderService.name).all()
+        nurses.append({
+            "user_id": nurse.user_id,
+            "display_name": profile["display_name"],
+            "qualification": profile["specialty"],
+            "description": profile["description"],
+            "image_url": profile["image_url"],
+            "city": profile["city"],
+            "service_areas": profile["service_areas"],
+            "phones": profile["phones"],
+            "contact_methods": profile["contact_methods"],
+            "professional_details": profile["professional_details"],
+            "services": [svc.to_dict() for svc in services],
+            "rating_summary": _rating_summary(nurse.user_id, "nurse"),
+            "reviews": _public_reviews(nurse.user_id, "nurse"),
+        })
+    return jsonify({"nurses": nurses})
 
 
 @nursing_bp.route("/role-request", methods=["POST"])
@@ -102,6 +159,49 @@ def nursing_requests(current_user):
                 scheduled_at = datetime.fromisoformat(data["scheduled_at"].replace("Z", "+00:00"))
             except ValueError:
                 return jsonify({"message": "موعد الزيارة غير صالح"}), 400
+        # طلب موجّه لممرض/خدمة بعينها (مرحلة 2) — اختياري؛ بدونه
+        # يبقى الطلب العام في الصندوق كما كان.
+        requested_nurse_id = None
+        provider_service_id = None
+        price_snapshot = None
+        service_type = data["service_type"]
+        if data.get("nurse_id") or data.get("provider_service_id"):
+            from src.models.provider_foundation import (
+                ProviderService, booking_block_reason)
+            try:
+                requested_nurse_id = int(data.get("nurse_id"))
+            except (TypeError, ValueError):
+                return jsonify({"message": "الممرض المطلوب غير صالح"}), 400
+            nurse = NurseProfile.query.filter_by(
+                user_id=requested_nurse_id, is_active=True).first()
+            creds = nurse.credentials if nurse and isinstance(
+                nurse.credentials, dict) else {}
+            if not nurse or not creds.get("published", True):
+                return jsonify({"message": "الممرض غير متاح للطلبات"}), 404
+            if requested_nurse_id == current_user.id:
+                return jsonify({"message": "لا يمكنك طلب خدمة من نفسك"}), 400
+            duration = None
+            if data.get("provider_service_id"):
+                try:
+                    provider_service_id = int(data["provider_service_id"])
+                except (TypeError, ValueError):
+                    return jsonify({"message": "الخدمة غير صالحة"}), 400
+                service = ProviderService.query.filter_by(
+                    id=provider_service_id, user_id=requested_nurse_id,
+                    role="nurse", is_active=True).first()
+                if not service:
+                    return jsonify({
+                        "message": "الخدمة غير مفعّلة أو لا تخص هذا الممرض"}), 404
+                service_type = service.name
+                price_snapshot = service.price
+                duration = service.duration_minutes
+            if scheduled_at:
+                # ساعات/إغلاقات الممرض تُفحص خادميًا (أساس مرحلة 1)
+                naive = scheduled_at.replace(tzinfo=None)
+                reason = booking_block_reason(
+                    requested_nurse_id, "nurse", naive, duration)
+                if reason:
+                    return jsonify({"message": reason}), 400
         item = NursingServiceRequest(
             patient_id=target_patient_id,
             nurse_id=None,
@@ -110,7 +210,10 @@ def nursing_requests(current_user):
             requester_role=requester_role,
             provider_role=data.get("provider_role", "nurse"),
             request_type=data.get("request_type", "home_visit"),
-            service_type=data["service_type"],
+            service_type=service_type,
+            requested_nurse_id=requested_nurse_id,
+            provider_service_id=provider_service_id,
+            price_snapshot=price_snapshot,
             description=data.get("description"), address=data["address"],
             scheduled_at=scheduled_at,
         )
@@ -119,6 +222,10 @@ def nursing_requests(current_user):
         _change_status(item, "PENDING", current_user.id)
         if target_patient_id != current_user.id:
             _notify(target_patient_id, "طلب زيارة منزلية جديد", "تم إنشاء طلب زيارة منزلية لحسابك من مقدم رعاية.", item.id)
+        if requested_nurse_id:
+            _notify(requested_nurse_id, "طلب تمريض جديد موجّه إليك",
+                    f"وصلك طلب {service_type} — راجعه من صندوق الطلبات.",
+                    item.id)
         db.session.commit()
         return jsonify({"message": "تم إرسال طلب الزيارة المنزلية", "request": item.to_dict()}), 201
 
@@ -127,13 +234,30 @@ def nursing_requests(current_user):
         rows = NursingServiceRequest.query.filter(
             (NursingServiceRequest.patient_id == current_user.id) |
             (NursingServiceRequest.nurse_id == current_user.id) |
+            (NursingServiceRequest.requested_nurse_id == current_user.id) |
             (NursingServiceRequest.status.in_(("PENDING", "UNDER_REVIEW")))
         ).order_by(NursingServiceRequest.created_at.desc()).all()
+        # طلب موجّه لممرض آخر لا يظهر عندي إطلاقًا.
+        rows = [r for r in rows if not (
+            r.requested_nurse_id
+            and r.requested_nurse_id != current_user.id
+            and r.nurse_id != current_user.id
+            and r.patient_id != current_user.id)]
     else:
         rows = NursingServiceRequest.query.filter_by(
             patient_id=current_user.id
         ).order_by(NursingServiceRequest.created_at.desc()).all()
-    return jsonify({"requests": [row.to_dict() for row in rows]})
+    # هل قيّمتُ كل طلب مكتمل؟ (لإظهار نموذج التقييم مرة واحدة)
+    from src.models.provider_foundation import ProviderReview
+    reviewed = {r.entity_id for r in ProviderReview.query.filter_by(
+        entity_type="nursing_request",
+        patient_user_id=current_user.id).all()}
+    result = []
+    for row in rows:
+        data = _request_dict(row, current_user.id, role)
+        data["has_review"] = row.id in reviewed
+        result.append(data)
+    return jsonify({"requests": result})
 
 
 @nursing_bp.route("/requests/<int:request_id>/accept", methods=["POST"])
@@ -144,7 +268,9 @@ def accept_request(current_user, request_id):
     if not nurse:
         return jsonify({"message": "لا يمكن إلا للممرض المعتمد قبول الطلبات"}), 403
     item = db.session.get(NursingServiceRequest, request_id)
-    if not item or item.status not in ("PENDING", "UNDER_REVIEW"):
+    if not item or item.status not in ("PENDING", "UNDER_REVIEW") or (
+            item.requested_nurse_id
+            and item.requested_nurse_id != current_user.id):
         return jsonify({"message": "الطلب غير متاح للقبول"}), 404
     item.nurse_id = current_user.id
     _change_status(item, "ACCEPTED", current_user.id)
@@ -161,7 +287,9 @@ def reject_request(current_user, request_id):
     if not nurse:
         return jsonify({"message": "الممرض غير معتمد"}), 403
     item = db.session.get(NursingServiceRequest, request_id)
-    if not item or item.status not in ("PENDING", "UNDER_REVIEW"):
+    if not item or item.status not in ("PENDING", "UNDER_REVIEW") or (
+            item.requested_nurse_id
+            and item.requested_nurse_id != current_user.id):
         return jsonify({"message": "الطلب غير متاح للرفض"}), 404
     note = (request.get_json(silent=True) or {}).get("reason")
     _change_status(item, "REJECTED", current_user.id, note)
@@ -176,10 +304,49 @@ def reject_request(current_user, request_id):
 @role_required("nurse")
 def complete_request(current_user, request_id):
     item = db.session.get(NursingServiceRequest, request_id)
-    if not item or item.nurse_id != current_user.id:
+    if not item or item.nurse_id != current_user.id or item.status not in (
+            "ACCEPTED", "SCHEDULED", "IN_PROGRESS"):
         return jsonify({"message": "الطلب غير موجود أو غير مسند إليك"}), 404
     item.visit_notes = (request.get_json(silent=True) or {}).get("visit_notes")
     _change_status(item, "COMPLETED", current_user.id, item.visit_notes)
     _notify(item.patient_id, "اكتملت زيارة التمريض", "تم توثيق زيارة التمريض بنجاح.", item.id)
     db.session.commit()
     return jsonify({"request": item.to_dict()})
+
+@nursing_bp.route("/requests/<int:request_id>/review", methods=["POST"])
+@token_required
+def review_request(current_user, request_id):
+    """تقييم المريض لخدمة تمريض مكتملة — مرة واحدة لكل طلب."""
+    from src.models.provider_foundation import ProviderReview
+    item = db.session.get(NursingServiceRequest, request_id)
+    if not item or item.patient_id != current_user.id:
+        return jsonify({"message": "الطلب غير موجود"}), 404
+    if item.status != "COMPLETED" or not item.nurse_id:
+        return jsonify({
+            "message": "التقييم متاح بعد اكتمال الخدمة فقط"}), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        rating = int(data.get("rating"))
+    except (TypeError, ValueError):
+        return jsonify({"message": "اختر تقييمًا من 1 إلى 5"}), 400
+    if rating < 1 or rating > 5:
+        return jsonify({"message": "اختر تقييمًا من 1 إلى 5"}), 400
+    existing = ProviderReview.query.filter_by(
+        entity_type="nursing_request", entity_id=item.id).first()
+    if existing:
+        return jsonify({"message": "قيّمت هذا الطلب من قبل"}), 409
+    review = ProviderReview(
+        provider_user_id=item.nurse_id, provider_role="nurse",
+        patient_user_id=current_user.id,
+        entity_type="nursing_request", entity_id=item.id,
+        service_name=item.service_type, rating=rating,
+        comment=str(data.get("comment") or "").strip()[:2000])
+    db.session.add(review)
+    db.session.flush()
+    _notify(item.nurse_id, "تقييم جديد لخدمتك",
+            f"قيّم مريض خدمة {item.service_type} بـ{rating} من 5.",
+            item.id)
+    db.session.commit()
+    from src.routes.provider_foundation import _review_dict
+    return jsonify({"message": "شكرًا، تم نشر تقييمك",
+                    "review": _review_dict(review)}), 201

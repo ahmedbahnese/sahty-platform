@@ -35,7 +35,8 @@ from src.models.professional import (
 from src.models.provider import PROVIDER_ROLES, ProviderRegistration
 from src.models.provider_foundation import (
     PROVIDER_FOUNDATION_ROLES, ProviderClosure, ProviderProfile,
-    ProviderRequestEvent, ProviderService, ProviderWorkingHours,
+    ProviderRequestEvent, ProviderReview, ProviderService,
+    ProviderWorkingHours,
     ensure_provider_foundation_tables, record_request_event, unified_status)
 from src.models.user import User, db
 from src.routes.auth import token_required
@@ -46,7 +47,12 @@ provider_foundation_bp = Blueprint(
 ROLE_LABELS = {
     'doctor': 'طبيب', 'nurse': 'تمريض', **PROVIDER_ROLES,
 }
-DELIVERY_PLACES = ('clinic', 'facility', 'home', 'online', 'delivery', 'pickup')
+DELIVERY_PLACES = ('clinic', 'facility', 'home', 'online', 'delivery',
+                   'pickup', 'other')
+# تصنيفات خدمات التمريض (مرحلة 2) — مهام الرعاية يعتمدها المشروع
+# كتصنيف، والاسم/السعر/المدة/المتطلبات بإدخال المزود نفسه.
+NURSING_SERVICE_CATEGORIES = (
+    'home_care_stay', 'home_visit', 'care_task', 'other')
 
 
 @provider_foundation_bp.before_request
@@ -82,6 +88,8 @@ def _underlying_defaults(user_id, role):
         'image_url': None, 'address': '', 'city': '',
         'latitude': None, 'longitude': None,
         'location_accuracy_m': None, 'phones': [],
+        'service_areas': [], 'contact_methods': {},
+        'professional_details': {}, 'license_number': '',
         'approved': False, 'published': False,
     }
     if role == 'doctor':
@@ -108,6 +116,10 @@ def _underlying_defaults(user_id, role):
                 specialty=nurse.qualification or '',
                 description=str(creds.get('description') or ''),
                 phones=[str(creds['phone'])] if creds.get('phone') else [],
+                service_areas=creds.get('service_areas') or [],
+                contact_methods=creds.get('contact_methods') or {},
+                professional_details=creds.get('professional_details') or {},
+                license_number=nurse.license_number or '',
                 approved=bool(nurse.is_active),
                 published=bool(nurse.is_active and creds.get('published', True)),
             )
@@ -145,7 +157,8 @@ def _merged_profile(user_id, role):
         saved = row.to_dict()
         for key in ('display_name', 'description', 'specialty', 'image_url',
                     'address', 'city', 'latitude', 'longitude',
-                    'location_accuracy_m', 'phones'):
+                    'location_accuracy_m', 'phones', 'service_areas',
+                    'contact_methods', 'professional_details'):
             value = saved.get(key)
             if value not in (None, '', []):
                 merged[key] = value
@@ -189,6 +202,9 @@ def _sync_underlying(user_id, role, profile):
             creds['description'] = profile.description or ''
             if profile.phones:
                 creds['phone'] = str(profile.phones[0])
+            creds['service_areas'] = profile.service_areas or []
+            creds['contact_methods'] = profile.contact_methods or {}
+            creds['professional_details'] = profile.professional_details or {}
             nurse.credentials = creds
     elif role in PROVIDER_ROLES:
         reg = ProviderRegistration.query.filter_by(
@@ -263,6 +279,40 @@ def update_profile(current_user):
                     if data.get('location_accuracy_m') not in (None, '') else None
             except (TypeError, ValueError):
                 row.location_accuracy_m = None
+    if 'service_areas' in data:
+        areas = data['service_areas']
+        if isinstance(areas, str):
+            areas = [a.strip() for a in areas.replace('،', ',').split(',')]
+        if not isinstance(areas, list):
+            return jsonify({'message': 'مناطق الخدمة يجب أن تكون قائمة'}), 400
+        row.service_areas = [
+            str(a).strip()[:100] for a in areas if str(a).strip()][:20]
+    if 'contact_methods' in data:
+        methods = data['contact_methods']
+        if not isinstance(methods, dict):
+            return jsonify({'message': 'طرق التواصل غير صالحة'}), 400
+        row.contact_methods = {
+            key: str(methods.get(key) or '').strip()[:200]
+            for key in ('whatsapp', 'email', 'phone_note')
+            if str(methods.get(key) or '').strip()}
+    if 'professional_details' in data:
+        details = data['professional_details']
+        if not isinstance(details, dict):
+            return jsonify({'message': 'البيانات المهنية غير صالحة'}), 400
+        cleaned = {}
+        if str(details.get('experience_years') or '').strip():
+            try:
+                years = int(details['experience_years'])
+            except (TypeError, ValueError):
+                return jsonify({'message': 'سنوات الخبرة يجب أن تكون رقمًا'}), 400
+            if years < 0 or years > 70:
+                return jsonify({'message': 'سنوات خبرة غير معقولة'}), 400
+            cleaned['experience_years'] = years
+        for key in ('languages', 'certificates', 'gender'):
+            value = str(details.get(key) or '').strip()[:500]
+            if value:
+                cleaned[key] = value
+        row.professional_details = cleaned
     if 'image_url' in data:
         image_url = str(data['image_url'] or '').strip()
         if image_url and not image_url.startswith(
@@ -348,7 +398,7 @@ def _service_payload(data, row=None):
                 duration = int(raw)
             except (TypeError, ValueError):
                 return None, 'المدة يجب أن تكون عدد دقائق'
-            if duration <= 0 or duration > 24 * 60:
+            if duration <= 0 or duration > 30 * 24 * 60:
                 return None, 'مدة غير معقولة'
             row.duration_minutes = duration
     if 'delivery_places' in data:
@@ -357,6 +407,8 @@ def _service_payload(data, row=None):
                 p not in DELIVERY_PLACES for p in places):
             return None, 'أماكن تقديم غير صالحة'
         row.delivery_places = places
+    if 'category' in data:
+        row.category = str(data['category'] or '').strip()[:60]
     if 'is_active' in data:
         row.is_active = bool(data['is_active'])
     return row, None
@@ -381,6 +433,9 @@ def create_service(current_user):
     if denial:
         return denial
     data = request.get_json(silent=True) or {}
+    if role == 'nurse' and data.get('category') not in (
+            None, '', *NURSING_SERVICE_CATEGORIES):
+        return jsonify({'message': 'تصنيف خدمة تمريض غير صالح'}), 400
     row, error = _service_payload(data)
     if error:
         return jsonify({'message': error}), 400
@@ -406,6 +461,9 @@ def update_service(current_user, service_id):
         db.session.commit()
         return jsonify({'message': 'تم حذف الخدمة'})
     data = request.get_json(silent=True) or {}
+    if role == 'nurse' and data.get('category') not in (
+            None, '', *NURSING_SERVICE_CATEGORIES):
+        return jsonify({'message': 'تصنيف خدمة تمريض غير صالح'}), 400
     row, error = _service_payload(data, row)
     if error:
         return jsonify({'message': error}), 400
@@ -557,15 +615,19 @@ def public_profile(role, user_id):
         ProviderClosure.role == role,
         ProviderClosure.end_date >= today,
     ).order_by(ProviderClosure.start_date).all()
+    # لا رقم ترخيص ولا بيانات حساسة في العرض العام أبدًا.
     public = {k: profile[k] for k in (
         'user_id', 'role', 'role_label', 'display_name', 'description',
         'specialty', 'image_url', 'address', 'city', 'latitude',
-        'longitude', 'has_precise_location', 'phones')}
+        'longitude', 'has_precise_location', 'phones', 'service_areas',
+        'contact_methods', 'professional_details')}
     return jsonify({
         'profile': public,
         'services': [s.to_dict() for s in services],
         'working_hours': _hours_dicts(user_id, role),
         'closures': [c.to_dict() for c in upcoming_closures],
+        'reviews': _public_reviews(user_id, role),
+        'rating_summary': _rating_summary(user_id, role),
     })
 
 
@@ -632,6 +694,8 @@ def _allowed_transitions(entity_type, raw_status, item, current_user, role):
     elif entity_type == 'nursing_request':
         mine = item.nurse_id == current_user.id
         if raw_status in ('PENDING', 'UNDER_REVIEW') and not mine:
+            if getattr(item, 'requested_nurse_id', None) == current_user.id:
+                return ['under_review', 'accepted', 'rejected']
             return ['under_review', 'accepted']
         if mine and raw_status in ('UNDER_REVIEW', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'):
             return ['accepted', 'completed', 'rejected', 'cancelled'] \
@@ -694,15 +758,29 @@ def _collect_inbox(current_user, role):
     elif role == 'nurse':
         rows = NursingServiceRequest.query.filter(or_(
             NursingServiceRequest.nurse_id == current_user.id,
+            NursingServiceRequest.requested_nurse_id == current_user.id,
             NursingServiceRequest.status.in_(('PENDING', 'UNDER_REVIEW')),
         )).order_by(NursingServiceRequest.created_at.desc()).limit(200).all()
         for row in rows:
             if row.patient_id == current_user.id and row.nurse_id != current_user.id:
                 continue  # طلبي كمريض لا يدخل صندوقي كمقدّم
+            # طلب موجّه لممرض آخر لا يظهر في صندوقي إطلاقًا.
+            if (row.requested_nurse_id
+                    and row.requested_nurse_id != current_user.id
+                    and row.nurse_id != current_user.id):
+                continue
+            mine = row.nurse_id == current_user.id
+            targeted = row.requested_nurse_id == current_user.id
+            # خصوصية: قبل القبول (طلب عام غير مسند) الاسم الأول فقط
+            # وبلا عنوان تفصيلي؛ التفاصيل بعد الإسناد/التوجيه لي.
+            patient_name = _user_display(row.patient_id)
+            if not mine and not targeted:
+                patient_name = patient_name.split(' ')[0] if patient_name else ''
             items.append(_inbox_item(
                 'nursing_request', row, current_user, role,
-                row.service_type, row.address,
-                _user_display(row.patient_id), row.scheduled_at))
+                row.service_type,
+                row.address if (mine or targeted) else '',
+                patient_name, row.scheduled_at))
     elif role in ('lab', 'hospital'):
         names = _center_names(current_user.id, role)
         if names:
@@ -951,3 +1029,174 @@ def inbox_history(current_user, entity_type, entity_id):
         if not row.get('changed_by_name') and row.get('changed_by_user_id'):
             row['changed_by_name'] = _user_display(row['changed_by_user_id'])
     return jsonify({'history': history})
+
+
+# ── تقييمات الخدمة (مرحلة 2: التمريض) ────────────────────────────────
+# خصوصية صارمة: العرض العام بالاسم الأول وحرف من الأخير فقط، بلا
+# عنوان/تفاصيل حالة/تواصل. المزود يرد أو يُبلّغ؛ المُبلَّغ يختفي من
+# العام حتى تراجعه الإدارة.
+
+def _reviewer_display(patient_user_id):
+    name = _user_display(patient_user_id)
+    parts = [p for p in name.split(' ') if p]
+    if not parts:
+        return 'مريض'
+    if len(parts) == 1:
+        return parts[0]
+    return f'{parts[0]} {parts[-1][0]}.'
+
+
+def _review_dict(review, public=True):
+    data = {
+        'id': review.id,
+        'rating': review.rating,
+        'comment': review.comment or '',
+        'reply': review.reply or '',
+        'service_name': review.service_name or '',
+        'reviewer_name': _reviewer_display(review.patient_user_id),
+        'created_at': review.created_at.isoformat()
+        if review.created_at else None,
+        'replied_at': review.replied_at.isoformat()
+        if review.replied_at else None,
+    }
+    if not public:
+        data.update(status=review.status,
+                    report_reason=review.report_reason or '')
+    return data
+
+
+def _public_reviews(user_id, role):
+    rows = ProviderReview.query.filter_by(
+        provider_user_id=user_id, provider_role=role, status='visible') \
+        .order_by(ProviderReview.created_at.desc()).limit(50).all()
+    return [_review_dict(r) for r in rows]
+
+
+def _rating_summary(user_id, role):
+    rows = ProviderReview.query.filter_by(
+        provider_user_id=user_id, provider_role=role,
+        status='visible').all()
+    if not rows:
+        return {'average': None, 'count': 0}
+    return {
+        'average': round(sum(r.rating for r in rows) / len(rows), 1),
+        'count': len(rows),
+    }
+
+
+@provider_foundation_bp.route('/reviews', methods=['GET'])
+@token_required
+def my_reviews(current_user):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    rows = ProviderReview.query.filter_by(
+        provider_user_id=current_user.id, provider_role=role) \
+        .order_by(ProviderReview.created_at.desc()).limit(200).all()
+    return jsonify({
+        'reviews': [_review_dict(r, public=False) for r in rows],
+        'rating_summary': _rating_summary(current_user.id, role),
+    })
+
+
+def _own_review(current_user, role, review_id):
+    return ProviderReview.query.filter_by(
+        id=review_id, provider_user_id=current_user.id,
+        provider_role=role).first()
+
+
+@provider_foundation_bp.route('/reviews/<int:review_id>/reply',
+                              methods=['POST'])
+@token_required
+def reply_review(current_user, review_id):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    review = _own_review(current_user, role, review_id)
+    if not review:
+        return jsonify({'message': 'التقييم غير موجود'}), 404
+    reply = str((request.get_json(silent=True) or {}).get('reply')
+                or '').strip()[:2000]
+    if not reply:
+        return jsonify({'message': 'اكتب الرد أولًا'}), 400
+    review.reply = reply
+    review.replied_at = datetime.utcnow()
+    _notify(review.patient_user_id, 'رد على تقييمك',
+            'رد مقدّم الخدمة على تقييمك.', 'provider_review', review.id)
+    db.session.commit()
+    return jsonify({'message': 'تم نشر الرد',
+                    'review': _review_dict(review, public=False)})
+
+
+@provider_foundation_bp.route('/reviews/<int:review_id>/report',
+                              methods=['POST'])
+@token_required
+def report_review(current_user, review_id):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    review = _own_review(current_user, role, review_id)
+    if not review:
+        return jsonify({'message': 'التقييم غير موجود'}), 404
+    if review.status == 'reported':
+        return jsonify({'message': 'هذا التقييم مُبلَّغ عنه بالفعل '
+                                   'وبانتظار مراجعة الإدارة'}), 409
+    reason = str((request.get_json(silent=True) or {}).get('reason')
+                 or '').strip()[:1000]
+    if not reason:
+        return jsonify({'message': 'اذكر سبب الإبلاغ'}), 400
+    review.status = 'reported'
+    review.report_reason = reason
+    review.reported_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({
+        'message': 'تم الإبلاغ — اختفى التقييم من العرض العام '
+                   'حتى تراجعه الإدارة',
+        'review': _review_dict(review, public=False)})
+
+
+def _require_admin(current_user):
+    real_role = current_user.user_type
+    if real_role not in ('admin', 'super_admin'):
+        return (jsonify({'message': 'للإدارة فقط'}), 403)
+    return None
+
+
+@provider_foundation_bp.route('/reviews/reported', methods=['GET'])
+@token_required
+def reported_reviews(current_user):
+    denial = _require_admin(current_user)
+    if denial:
+        return denial
+    rows = ProviderReview.query.filter_by(status='reported') \
+        .order_by(ProviderReview.reported_at.desc()).limit(200).all()
+    return jsonify({'reviews': [
+        {**_review_dict(r, public=False),
+         'provider_user_id': r.provider_user_id,
+         'provider_role': r.provider_role,
+         'provider_name': _user_display(r.provider_user_id)}
+        for r in rows]})
+
+
+@provider_foundation_bp.route('/reviews/<int:review_id>/moderate',
+                              methods=['POST'])
+@token_required
+def moderate_review(current_user, review_id):
+    denial = _require_admin(current_user)
+    if denial:
+        return denial
+    review = db.session.get(ProviderReview, review_id)
+    if not review:
+        return jsonify({'message': 'التقييم غير موجود'}), 404
+    action = (request.get_json(silent=True) or {}).get('action')
+    if action == 'restore':
+        review.status = 'visible'
+        review.report_reason = ''
+        review.reported_at = None
+    elif action == 'hide':
+        review.status = 'hidden'
+    else:
+        return jsonify({'message': 'إجراء غير صالح'}), 400
+    db.session.commit()
+    return jsonify({'message': 'تم تحديث حالة التقييم',
+                    'review': _review_dict(review, public=False)})
