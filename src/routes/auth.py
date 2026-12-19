@@ -39,10 +39,10 @@ ROLE_LABELS = {
     'super_admin': 'مدير النظام',
 }
 ADMIN_ROLES = ('admin', 'super_admin')
-# أدوار يعاينها مدير المنصة فقط (طلب أحمد): مستخدم/طبيب/تمريض/مستشفى/معمل/
-# مركز أشعة/بنك دم + الصيدلية القائمة. المعاينة ليست انتحالًا: الحساب يظل
-# حساب المدير نفسه وبياناته، ولا تُمنح أي صلاحية على بيانات مستخدم آخر.
-ADMIN_PREVIEW_ROLES = [
+# أدوار يبدّل إليها مدير المنصة كحساب دور كامل (طلب أحمد): مستخدم/طبيب/
+# تمريض/مستشفى/معمل/مركز أشعة/بنك دم + الصيدلية القائمة. ليست معاينة:
+# سجل دور خاص بالمدير نفسه بصلاحيات الدور، ولا انتحال لحساب شخص آخر.
+ADMIN_SWITCH_ROLES = [
     'patient', 'doctor', 'nurse', 'hospital', 'lab',
     'radiology_center', 'blood_bank', 'pharmacy',
 ]
@@ -61,52 +61,60 @@ def active_roles(user):
 def switchable_roles(user):
     """Roles this account may switch its interface to.
 
-    Platform admins additionally preview every existing role; everyone else
-    only their own active roles. The server is the authority — the UI merely
-    renders this list.
+    Platform admins may switch to every existing role as a full role
+    account of their own; everyone else only their own active roles.
     """
     if user.user_type in ADMIN_ROLES:
-        return [user.user_type, *ADMIN_PREVIEW_ROLES]
+        return [user.user_type, *ADMIN_SWITCH_ROLES]
     return active_roles(user)
 
 
-def _profile_data(user):
-    if user.user_type == 'patient':
+def _profile_data(user, role=None):
+    role = role or user.user_type
+    if role == 'patient':
         patient = Patient.query.filter_by(user_id=user.id).first()
         if patient:
             data = patient.to_dict()
             data['profile_image_url'] = _get_profile_image(patient.id)
             return data
-    elif user.user_type == 'doctor':
+    elif role == 'doctor':
         doctor = Doctor.query.filter_by(user_id=user.id).first()
         if doctor:
             return doctor.to_dict()
-    elif user.user_type in ADMIN_ROLES:
+    elif role in ADMIN_ROLES:
         admin = Admin.query.filter_by(user_id=user.id).first()
         if admin:
             return admin.to_dict()
-    elif user.user_type in PUBLIC_ROLES - {'patient', 'doctor'}:
-        provider = ProviderRegistration.query.filter_by(user_id=user.id).first()
+    elif role == 'nurse':
+        nurse = NurseProfile.query.filter_by(user_id=user.id).first()
+        if nurse:
+            return nurse.to_dict()
+    elif role in PUBLIC_ROLES - {'patient', 'doctor'}:
+        provider = ProviderRegistration.query.filter_by(
+            user_id=user.id, provider_type=role).first()
         if provider:
             return provider.to_dict()
     return {}
 
 
-def _user_payload(user, current_role=None, preview_role=None, profile_data=None):
+def _user_payload(user, current_role=None, switched_role=None, profile_data=None):
     return {
         'id': user.id,
         'username': user.username,
         'email': user.email,
         'user_type': current_role or user.user_type,
         'real_role': user.user_type,
-        'is_role_preview': bool(preview_role),
-        'preview_role': preview_role,
+        'is_role_switched': bool(switched_role),
+        'switched_role': switched_role,
+        # توافق خلفي لعملاء أقدم
+        'is_role_preview': bool(switched_role),
+        'preview_role': switched_role,
         'active_roles': active_roles(user),
         'switchable_roles': switchable_roles(user),
         'is_active': user.is_active,
         'must_change_password': bool(getattr(user, 'must_change_password', False)),
         'last_login': user.last_login.isoformat() if user.last_login else None,
-        'profile': _profile_data(user) if profile_data is None else profile_data,
+        'profile': _profile_data(user, current_role) if profile_data is None else profile_data,
     }
 
 
@@ -114,24 +122,23 @@ def _hash_token(token):
     return hashlib.sha256(token.encode('utf-8')).hexdigest()
 
 
-def _issue_session(user, selected_role=None, preview_role=None):
+def _issue_session(user, selected_role=None, switched_role=None):
     """Create a signed token and a server-side session record.
 
-    A preview session is only ever issued to a platform admin previewing a
-    role as themselves; the claim is re-validated against the account's real
-    role on every request in token_required.
+    A switched-role session is only issued to a platform admin acting in a
+    full role account of their own; re-validated on every request.
     """
     session_id = secrets.token_urlsafe(32)
     expires_at = datetime.datetime.utcnow() + SESSION_TTL
     token_payload = {
         'user_id': user.id,
         'email': user.email,
-        'user_type': preview_role or selected_role or user.user_type,
+        'user_type': switched_role or selected_role or user.user_type,
         'jti': session_id,
         'exp': expires_at,
     }
-    if preview_role:
-        token_payload['preview_role'] = preview_role
+    if switched_role:
+        token_payload['switched_role'] = switched_role
         token_payload['real_role'] = user.user_type
     token = jwt.encode(token_payload, JWT_SECRET, algorithm='HS256')
     user_session = UserSession(
@@ -168,27 +175,25 @@ def token_required(f):
             if not current_user.is_active:
                 return jsonify({'message': 'الحساب غير مفعل'}), 401
             requested_role = data.get('user_type') or current_user.user_type
-            preview_role = data.get('preview_role')
-            # Never trust the role claim by itself. The role must still be
-            # active in the server-side role assignments for this user; a
-            # preview claim additionally requires the account's real role to
-            # still be a platform admin right now.
-            if preview_role:
+            switched_role = data.get('switched_role') or data.get('preview_role')
+            # Never trust the role claim by itself: a switched-role claim
+            # requires the account's real role to still be platform admin.
+            if switched_role:
                 if (
                     current_user.user_type not in ADMIN_ROLES
-                    or preview_role not in ADMIN_PREVIEW_ROLES
-                    or requested_role != preview_role
+                    or switched_role not in ADMIN_SWITCH_ROLES
+                    or requested_role != switched_role
                 ):
                     return jsonify({'message': 'وضع تبديل الدور متاح لمدير المنصة فقط'}), 403
             elif requested_role not in active_roles(current_user):
                 return jsonify({'message': 'الدور غير معتمد لحسابك'}), 403
             g.current_role = requested_role
             g.real_role = current_user.user_type
-            g.preview_role = preview_role
-            g.role_preview = bool(preview_role)
-            g.preview_user_id = current_user.id if preview_role else None
-            if preview_role:
-                blocked = _preview_blocked_reason()
+            g.switched_role = switched_role
+            g.role_switched = bool(switched_role)
+            g.switched_user_id = current_user.id if switched_role else None
+            if switched_role:
+                blocked = _switched_blocked_reason()
                 if blocked:
                     return jsonify({'message': blocked}), 403
             if getattr(current_user, 'must_change_password', False):
@@ -227,60 +232,49 @@ def optional_token(f):
                     token_hash=_hash_token(token), user_id=data['user_id']
                 ).first()
                 requested_role = data.get('user_type') or (user.user_type if user else None)
-                preview_role = data.get('preview_role')
-                preview_ok = (
+                switched_role = data.get('switched_role') or data.get('preview_role')
+                switch_ok = (
                     user
                     and user.user_type in ADMIN_ROLES
-                    and preview_role in ADMIN_PREVIEW_ROLES
-                    and requested_role == preview_role
+                    and switched_role in ADMIN_SWITCH_ROLES
+                    and requested_role == switched_role
                 )
                 if (
                     user
                     and session
                     and session.is_valid
                     and user.is_active
-                    and (preview_ok if preview_role else requested_role in active_roles(user))
+                    and (switch_ok if switched_role else requested_role in active_roles(user))
                 ):
                     current_user = user
                     g.current_role = requested_role
                     g.real_role = user.user_type
-                    g.preview_role = preview_role
-                    g.role_preview = bool(preview_role)
+                    g.switched_role = switched_role
+                    g.role_switched = bool(switched_role)
             except Exception:
                 pass
         return f(current_user, *args, **kwargs)
     return decorated
 
 
-def _preview_blocked_reason():
-    """Sensitive actions stay behind the explicit admin role.
+def _switched_blocked_reason():
+    """Only platform-administration surfaces require the admin role.
 
-    While previewing another role the admin may browse and act as that role
-    on their own account data (audited), but admin endpoints, user
-    management, hospital administration, approvals/rejections, deletions
-    and password changes require returning to the admin role first.
+    In a switched role the admin acts with that role's full permissions
+    (approve/reject/delete/change own password included); managing the
+    platform itself (/api/admin, user management) requires switching back.
     """
     path = request.path
-    method = request.method
     if path.startswith('/api/admin/') or path == '/api/admin':
-        return 'إجراءات الإدارة متاحة من دور المدير فقط — ارجع لدور المدير أولًا'
+        return 'إجراءات إدارة المنصة متاحة من دور المدير فقط — ارجع لدور المدير أولًا'
     if path.startswith('/api/users'):
         return 'إدارة المستخدمين متاحة من دور المدير فقط — ارجع لدور المدير أولًا'
-    if path == '/api/auth/change-password':
-        return 'تغيير كلمة المرور متاح من دور المدير فقط — ارجع لدور المدير أولًا'
-    if path.endswith('/approve') or path.endswith('/reject'):
-        return 'الاعتماد والرفض متاحان من دور المدير فقط — ارجع لدور المدير أولًا'
-    if method == 'DELETE':
-        return 'الحذف متاح من دور المدير فقط — ارجع لدور المدير أولًا'
-    if path.startswith('/api/hospitals') and method not in ('GET', 'HEAD', 'OPTIONS'):
-        return 'إدارة المستشفيات متاحة من دور المدير فقط — ارجع لدور المدير أولًا'
     return None
-
 
 def admin_required(f):
     @wraps(f)
     def decorated(current_user, *args, **kwargs):
-        if current_user.user_type not in ADMIN_ROLES or getattr(g, 'role_preview', False):
+        if getattr(g, 'current_role', current_user.user_type) not in ADMIN_ROLES:
             return jsonify({'message': 'غير مصرح لك بالوصول'}), 403
         return f(current_user, *args, **kwargs)
     return decorated
@@ -980,15 +974,17 @@ def get_profile(current_user):
             admin = Admin.query.filter_by(user_id=current_user.id).first()
             if admin:
                 profile_data = admin.to_dict()
-        elif current_user.user_type in PUBLIC_ROLES - {'patient', 'doctor'}:
-            provider = ProviderRegistration.query.filter_by(user_id=current_user.id).first()
+        elif getattr(g, 'current_role', current_user.user_type) in PUBLIC_ROLES - {'patient', 'doctor'}:
+            provider = ProviderRegistration.query.filter_by(
+                user_id=current_user.id,
+                provider_type=getattr(g, 'current_role', current_user.user_type)).first()
             if provider:
                 profile_data = provider.to_dict()
         return jsonify({
             'user': _user_payload(
                 current_user,
                 current_role=getattr(g, 'current_role', current_user.user_type),
-                preview_role=getattr(g, 'preview_role', None),
+                switched_role=getattr(g, 'switched_role', None),
                 profile_data=profile_data,
             )
         }), 200
@@ -1034,41 +1030,120 @@ def upload_profile_image(current_user):
     }), 200
 
 
+def _ensure_admin_role_profile(user, role):
+    """Create/link the admin's own approved record for a switched role.
+
+    Full role account, not a preview: the record is what role endpoints
+    act on (requests, appointments, facility edits). Facility/doctor
+    records start unpublished — they never appear in the public directory,
+    booking or order choices until the admin publishes them explicitly
+    with real data (see /role-profile/publish).
+    """
+    name = (user.username or 'مدير المنصة').strip()
+    parts = name.split(None, 1)
+    first, last = parts[0], (parts[1] if len(parts) > 1 else '')
+    if role == 'patient':
+        if not Patient.query.filter_by(user_id=user.id).first():
+            db.session.add(Patient(
+                user_id=user.id, first_name=first, last_name=last or first,
+                date_of_birth=datetime.date(1990, 1, 1), gender='unspecified',
+                national_id=f'ADMIN-{user.id}', phone='', email=user.email,
+            ))
+    elif role == 'doctor':
+        doctor = Doctor.query.filter_by(user_id=user.id).first()
+        if not doctor:
+            db.session.add(Doctor(
+                user_id=user.id, first_name=first, last_name=last or first,
+                phone='', email=user.email,
+                license_number=f'ADMIN-ROLE-{user.id}',
+                specialization='عام', is_verified=True, is_active=True,
+            ))
+        else:
+            doctor.is_active = True
+            doctor.is_verified = True
+    elif role == 'nurse':
+        nurse = NurseProfile.query.filter_by(user_id=user.id).first()
+        if not nurse:
+            db.session.add(NurseProfile(
+                user_id=user.id, full_name=name, qualification='',
+                license_number=f'ADMIN-ROLE-{user.id}',
+                credentials={'admin_role_account': True, 'published': False},
+                is_active=True,
+            ))
+        else:
+            nurse.is_active = True
+    elif role in PROVIDER_ROLES:
+        from src.models.provider import ensure_provider_location_columns
+        ensure_provider_location_columns()
+        reg = ProviderRegistration.query.filter_by(
+            user_id=user.id, provider_type=role).first()
+        if not reg:
+            db.session.add(ProviderRegistration(
+                user_id=user.id, provider_type=role,
+                legal_name=f"{PROVIDER_ROLES[role]} {name}",
+                license_number=f'ADMIN-ROLE-{user.id}-{role}',
+                phone='', address='', city='',
+                details={'admin_role_account': True, 'published': False},
+                status='approved', reviewed_by=user.id,
+                reviewed_at=datetime.datetime.utcnow(),
+            ))
+        elif reg.status != 'approved':
+            reg.status = 'approved'
+    # UserRole assignment so active_roles() reflects the full role too.
+    if role not in ('patient',) + ADMIN_ROLES:
+        role_row = Role.query.filter_by(name=role).first()
+        if not role_row:
+            role_row = Role(name=role, label_ar=ROLE_LABELS.get(role, role))
+            db.session.add(role_row)
+            db.session.flush()
+        assignment = UserRole.query.filter_by(
+            user_id=user.id, role_id=role_row.id).first()
+        if not assignment:
+            db.session.add(UserRole(
+                user_id=user.id, role_id=role_row.id, status='ACTIVE',
+                activated_at=datetime.datetime.utcnow(),
+            ))
+        elif assignment.status != 'ACTIVE':
+            assignment.status = 'ACTIVE'
+
+
 @auth_bp.route('/switch-role', methods=['POST'])
 @token_required
 def switch_role(current_user):
-    """Switch the interface role of the caller's own account.
+    """Switch to a full role account of the caller's own.
 
     Regular accounts may only pick one of their active roles. A platform
-    admin may additionally preview any existing role as themselves (same
-    account, own data only — never another user's identity); returning to
-    the admin role ends the preview. Every admin switch is audited.
+    admin switches to any role as a complete role account (own approved
+    record, that role's permissions — not a preview, never another user's
+    identity). Platform administration still requires the admin role.
+    Every admin switch is audited.
     """
     requested_role = (request.get_json(silent=True) or {}).get('role')
     is_admin = current_user.user_type in ADMIN_ROLES
-    preview_role = None
-    if is_admin and requested_role in ADMIN_PREVIEW_ROLES:
-        preview_role = requested_role
+    switched_role = None
+    if is_admin and requested_role in ADMIN_SWITCH_ROLES:
+        switched_role = requested_role
+        _ensure_admin_role_profile(current_user, requested_role)
     elif requested_role not in active_roles(current_user):
         return jsonify({'message': 'هذا الدور غير معتمد لحسابك'}), 403
     token, _ = _issue_session(
-        current_user, selected_role=requested_role, preview_role=preview_role,
+        current_user, selected_role=requested_role, switched_role=switched_role,
     )
     if is_admin:
         db.session.add(AuditLog(
             user_id=current_user.id,
             user_email=current_user.email,
             user_type=current_user.user_type,
-            action='admin_role_preview_start' if preview_role else 'admin_role_preview_end',
-            resource='role_preview',
+            action='admin_role_switch_start' if switched_role else 'admin_role_switch_end',
+            resource='role_switch',
             description=(
-                f'مدير المنصة بدّل واجهته لمعاينة دور {ROLE_LABELS.get(requested_role, requested_role)}'
-                if preview_role else
+                f'مدير المنصة بدّل لحساب دور {ROLE_LABELS.get(requested_role, requested_role)} الكامل'
+                if switched_role else
                 f'مدير المنصة رجع لدور {ROLE_LABELS.get(requested_role, requested_role)}'
             ),
             new_values={
                 'real_role': current_user.user_type,
-                'preview_role': preview_role,
+                'switched_role': switched_role,
                 'current_role': requested_role,
             },
             ip_address=request.remote_addr,
@@ -1078,8 +1153,72 @@ def switch_role(current_user):
     return jsonify({
         'token': token,
         'user': _user_payload(
-            current_user, current_role=requested_role, preview_role=preview_role,
+            current_user, current_role=requested_role, switched_role=switched_role,
         ),
+    })
+
+
+@auth_bp.route('/role-profile/publish', methods=['PUT'])
+@token_required
+def publish_role_profile(current_user):
+    """Publish/unpublish the admin's own switched-role record.
+
+    Unpublished records work fully inside the role account but never show
+    in the public directory, booking or order choices. Publishing a doctor
+    requires entering the real license number.
+    """
+    role = getattr(g, 'current_role', current_user.user_type)
+    if current_user.user_type not in ADMIN_ROLES or role not in ADMIN_SWITCH_ROLES:
+        return jsonify({'message': 'متاح لمدير المنصة أثناء تبديل الدور فقط'}), 403
+    data = request.get_json(silent=True) or {}
+    published = bool(data.get('published'))
+    if role == 'doctor':
+        doctor = Doctor.query.filter_by(user_id=current_user.id).first()
+        if not doctor:
+            return jsonify({'message': 'لا يوجد سجل طبيب'}), 404
+        if published:
+            license_number = (data.get('license_number') or '').strip()
+            if not license_number or license_number.startswith('ADMIN-ROLE-'):
+                return jsonify({'message': 'أدخل رقم ترخيص حقيقي قبل نشر حساب الطبيب'}), 400
+            doctor.license_number = license_number
+        else:
+            doctor.license_number = f'ADMIN-ROLE-{current_user.id}'
+        profile = doctor.to_dict()
+    elif role == 'nurse':
+        nurse = NurseProfile.query.filter_by(user_id=current_user.id).first()
+        if not nurse:
+            return jsonify({'message': 'لا يوجد سجل تمريض'}), 404
+        credentials = dict(nurse.credentials or {})
+        credentials['published'] = published
+        nurse.credentials = credentials
+        profile = nurse.to_dict()
+    elif role in PROVIDER_ROLES:
+        reg = ProviderRegistration.query.filter_by(
+            user_id=current_user.id, provider_type=role).first()
+        if not reg:
+            return jsonify({'message': 'لا يوجد سجل منشأة لهذا الدور'}), 404
+        if published and not (reg.phone and reg.address):
+            return jsonify({'message': 'املأ هاتف المنشأة وعنوانها الحقيقيين قبل النشر'}), 400
+        details = dict(reg.details or {})
+        details['published'] = published
+        reg.details = details
+        profile = reg.to_dict()
+    else:
+        return jsonify({'message': 'هذا الدور لا يحتاج نشرًا'}), 400
+    db.session.add(AuditLog(
+        user_id=current_user.id, user_email=current_user.email,
+        user_type=current_user.user_type,
+        action='admin_role_profile_publish' if published else 'admin_role_profile_unpublish',
+        resource='role_switch',
+        description=f"{'نشر' if published else 'إلغاء نشر'} سجل دور {ROLE_LABELS.get(role, role)} الخاص بمدير المنصة",
+        new_values={'switched_role': role, 'published': published},
+        ip_address=request.remote_addr,
+        user_agent=request.headers.get('User-Agent'),
+    ))
+    db.session.commit()
+    return jsonify({
+        'message': 'تم نشر سجل الدور للعامة' if published else 'أُلغي نشر سجل الدور — يعمل داخل حسابك فقط',
+        'published': published, 'profile': profile,
     })
 
 
@@ -1173,7 +1312,11 @@ def provider_location(current_user):
 
     به تُرتب المنشأة للمرضى بالمسافة الفعلية. لا يُحفظ موقع مريض هنا.
     """
-    provider = ProviderRegistration.query.filter_by(user_id=current_user.id).first()
+    role = getattr(g, 'current_role', current_user.user_type)
+    query = ProviderRegistration.query.filter_by(user_id=current_user.id)
+    if role in PROVIDER_ROLES:
+        query = query.filter_by(provider_type=role)
+    provider = query.first()
     if not provider:
         return jsonify({'message': 'لا توجد منشأة مسجلة لهذا الحساب'}), 404
     if request.method == 'DELETE':
@@ -1216,8 +1359,8 @@ def logout(current_user):
                 action='user_logout',
                 description=(
                     'تسجيل خروج أثناء وضع تبديل الدور '
-                    f'({ROLE_LABELS.get(getattr(g, "preview_role", None), "")}) — انتهت المعاينة'
-                    if getattr(g, 'role_preview', False) else 'تسجيل خروج'
+                    f'({ROLE_LABELS.get(getattr(g, "switched_role", None), "")}) — انتهى تبديل الدور'
+                    if getattr(g, 'role_switched', False) else 'تسجيل خروج'
                 ),
                 ip_address=request.remote_addr,
                 user_agent=request.headers.get('User-Agent')

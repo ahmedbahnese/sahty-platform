@@ -300,7 +300,7 @@ def get_appointment(current_user, appt_id):
     is_owner = (
         (patient and appt.patient_id == patient.id) or
         (doctor  and appt.doctor_id  == doctor.id)  or
-        (current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False))
+        (current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_switched', False))
     )
     if not is_owner:
         return jsonify({'message': 'غير مصرح'}), 403
@@ -390,7 +390,7 @@ def cancel_appointment(current_user, appt_id):
     is_patient_owner = patient and appt.patient_id == patient.id
     is_doctor_owner  = doctor  and appt.doctor_id  == doctor.id
 
-    is_admin = current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False)
+    is_admin = current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_switched', False)
     if not (is_patient_owner or is_doctor_owner or is_admin):
         return jsonify({'message': 'غير مصرح'}), 403
 

@@ -66,6 +66,11 @@ def _ensure_return_columns():
 
 DEMO_EMAIL_DOMAINS = ('@sahty.app', '@sehaty.com', '@example.com')
 
+def _is_unpublished_admin_registration(reg):
+    details = reg.details if isinstance(reg.details, dict) else {}
+    return bool(details.get('admin_role_account')) and not details.get('published')
+
+
 def _is_demo_registration(reg):
     owner = User.query.get(reg.user_id) if reg else None
     email = (owner.email or '').strip().lower() if owner else ''
@@ -141,7 +146,7 @@ def list_pharmacy_providers(current_user):
         provider_type='pharmacy',
         status='approved',
     ).order_by(ProviderRegistration.legal_name.asc()).all()
-    rows = [r for r in rows if not _is_demo_registration(r)]
+    rows = [r for r in rows if not _is_demo_registration(r) and not _is_unpublished_admin_registration(r)]
 
     query = (request.args.get('q') or '').strip().lower()
     if query:
@@ -288,7 +293,8 @@ def create_pharmacy_order(current_user):
         reg = ProviderRegistration.query.filter_by(
             id=preferred_pharmacy_id, provider_type='pharmacy', status='approved',
         ).first()
-        if not reg or _is_demo_registration(reg):
+        if not reg or _is_demo_registration(reg) or (
+            _is_unpublished_admin_registration(reg) and reg.user_id != current_user.id):
             return jsonify({'message': 'الصيدلية المختارة غير متاحة لاستقبال الطلبات. اختر صيدلية حقيقية مسجلة على المنصة أو تواصل من الدليل.'}), 400
 
     fulfillment_method = data.get('fulfillment_method', 'pickup')

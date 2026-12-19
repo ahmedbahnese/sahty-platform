@@ -27,7 +27,7 @@ const rowStyle = { color: 'var(--text)' }
 const iconStyle = { color: 'var(--text-muted)' }
 
 export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyRole, placement = 'header' }) {
-  const { user, logout, switchRole, isAdmin, isRealAdmin, isRolePreview, switchableRoles, roleLabel } = useAuth()
+  const { user, logout, switchRole, isAdmin, isRealAdmin, isRoleSwitched, switchableRoles, roleLabel } = useAuth()
   const navigate = useNavigate()
   const { lang, setLang, t } = useLanguage()
   const notifications = useNotifications()
@@ -97,7 +97,7 @@ export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyR
           <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>{user?.email}</p>
           <p className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--brand)' }}>
             {t(roleLabel)}
-            {isRolePreview && (
+            {isRoleSwitched && (
               <span className="ms-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
                 style={{ background: 'var(--warning-surface)', color: 'var(--warning)' }}>
                 {t('وضع تبديل الدور')}
@@ -115,12 +115,12 @@ export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyR
           </Link>
         ))}
 
-        {/* تبديل الدور: أدوار الحساب الفعلية، ولمدير المنصة كل الأدوار
-            للمعاينة بحسابه هو (الخادم يقرر القائمة switchable_roles). */}
+        {/* تبديل الدور: أدوار الحساب الفعلية، ولمدير المنصة حساب كامل
+            لكل دور بسجله الخاص (الخادم يقرر القائمة switchable_roles). */}
         {switchableRoles.length > 1 && (
           <div className="px-4 py-2.5" style={{ borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
             <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-              {isRealAdmin ? t('تبديل الدور (معاينة المدير)') : t('تبديل الدور')}
+              {t('تبديل الدور')}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {switchableRoles.map(role => (
@@ -140,7 +140,7 @@ export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyR
             </div>
             {isRealAdmin && (
               <p className="mt-2 text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                {t('المعاينة بحسابك وبياناتك أنت فقط، والإجراءات الحساسة من دور المدير.')}
+                {t('كل دور حساب كامل بسجله الخاص وصلاحياته. سجل المنشأة أو الطبيب لا يظهر للعامة إلا إذا نشرته بنفسك من الإعدادات بعد ملء بياناته الحقيقية، وإدارة المنصة من دور المدير.')}
               </p>
             )}
           </div>

@@ -52,6 +52,8 @@ def list_doctors():
     per_page       = min(request.args.get('per_page', 20, type=int), 50)
 
     query = Doctor.query.filter_by(is_active=True)
+    # سجل طبيب مدير المنصة غير المنشور (ترخيص مؤقت) لا يظهر للعامة
+    query = query.filter(~Doctor.license_number.like('ADMIN-ROLE-%'))
     # Demo/test doctor accounts stay usable for Ahmed's testing but are
     # never shown to the public directory.
     query = query.filter(~Doctor.phone.in_(DEMO_DOCTOR_PHONES))
@@ -118,7 +120,7 @@ def _get_availability_days(doctor_id):
 def get_doctor(doctor_id):
     """الملف الشخصي الكامل للطبيب"""
     doctor = Doctor.query.get_or_404(doctor_id)
-    if not doctor.is_active or _is_demo_doctor(doctor):
+    if not doctor.is_active or _is_demo_doctor(doctor) or (doctor.license_number or '').startswith('ADMIN-ROLE-'):
         return jsonify({'error': 'الطبيب غير متاح'}), 404
 
     # آخر تقييمات

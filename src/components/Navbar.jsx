@@ -34,7 +34,7 @@ export default function Navbar() {
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
   const { installed: pwaInstalled } = usePwaInstall()
-  const { user, applyRole, isAuthenticated, isRolePreview, switchRole, roleLabel } = useAuth()
+  const { user, applyRole, isAuthenticated, isRoleSwitched, switchRole, roleLabel } = useAuth()
   const navigate = useNavigate()
   const accountRef = useRef(null)
   const avatarButtonRef = useRef(null)
@@ -249,15 +249,15 @@ export default function Navbar() {
 
     {isAuthenticated && !isAdminPage && <RoleSidebar />}
 
-    {/* شارة وضع تبديل الدور: تظهر لمدير المنصة فقط أثناء معاينة دور آخر،
+    {/* شريط الدور الحالي: يظهر لمدير المنصة فقط أثناء حساب دور آخر كامل،
         مع رجوع سريع لدور المدير. ألوان من متغيرات CSS فقط. */}
-    {isRolePreview && !isAdminPage && (
+    {isRoleSwitched && !isAdminPage && (
       <div role="status"
         style={{ background: 'var(--warning-surface)', color: 'var(--warning)', borderBottom: '1px solid var(--border)' }}>
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm font-bold sm:px-6">
           <span className="inline-flex items-center gap-1.5">
             <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {t('أنت تعاين دور {role} بحساب المدير', { role: t(roleLabel) })}
+            {t('أنت الآن بحساب دور {role}', { role: t(roleLabel) })}
           </span>
           <button type="button"
             onClick={async () => {

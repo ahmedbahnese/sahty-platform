@@ -141,34 +141,34 @@ app.config['SAHTY_CLINICAL_AI_ENABLED'] = os.environ.get(
 ).strip().lower() in ('1', 'true', 'yes')
 
 # ── تدقيق إجراءات وضع تبديل الدور ─────────────────────────────────────────────
-# أي إجراء منفّذ (غير القراءة) أثناء معاينة المدير لدور آخر يُسجَّل تدقيقيًا
+# أي إجراء منفّذ (غير القراءة) أثناء تبديل المدير لدور آخر يُسجَّل تدقيقيًا
 # إنه المدير نفسه في وضع تبديل الدور. تبديل الدور والخروج لهما سجلّهما
 # الخاص في auth.py فلا يُكرَّران هنا.
 @app.after_request
-def audit_role_preview_actions(response):
+def audit_role_switch_actions(response):
     try:
         if (
-            getattr(g, 'role_preview', False)
+            getattr(g, 'role_switched', False)
             and flask_request.path.startswith('/api/')
             and flask_request.method not in ('GET', 'HEAD', 'OPTIONS')
             and flask_request.path not in ('/api/auth/switch-role', '/api/auth/logout')
             and response.status_code < 400
         ):
-            user = db.session.get(User, g.preview_user_id) if getattr(g, 'preview_user_id', None) else None
+            user = db.session.get(User, g.switched_user_id) if getattr(g, 'switched_user_id', None) else None
             if user is not None:
                 db.session.add(AuditLog(
                     user_id=user.id,
                     user_email=user.email,
                     user_type=user.user_type,
-                    action='admin_role_preview_action',
+                    action='admin_role_switch_action',
                     resource=flask_request.path,
                     description=(
                         f'إجراء {flask_request.method} {flask_request.path} '
-                        f'نفّذه مدير المنصة أثناء معاينة دور {g.preview_role}'
+                        f'نفّذه مدير المنصة بحساب دور {g.switched_role}'
                     ),
                     new_values={
                         'real_role': getattr(g, 'real_role', user.user_type),
-                        'preview_role': g.preview_role,
+                        'switched_role': g.switched_role,
                         'method': flask_request.method,
                         'path': flask_request.path,
                         'status': response.status_code,

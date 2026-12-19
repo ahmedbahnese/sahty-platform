@@ -96,7 +96,7 @@ def _upload_path_matches(stored_path, subdir, requested_path):
 
 def _can_access_patient_record(current_user, patient_id, requesting_user_id=None, uploader_ids=()):
     """Authorize a medical file through its owning patient or explicit actor."""
-    if current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False):
+    if current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_switched', False):
         return True
     if current_user.id == requesting_user_id or current_user.id in set(uploader_ids):
         return True
@@ -169,8 +169,12 @@ SERVICE_REQUEST_ROLES = {
 
 
 def _provider_center_names(current_user):
-    regs = ProviderRegistration.query.filter_by(
-        user_id=current_user.id, status='approved').all()
+    role = getattr(g, 'current_role', current_user.user_type)
+    query = ProviderRegistration.query.filter_by(
+        user_id=current_user.id, status='approved')
+    if role in ('lab', 'radiology_center'):
+        query = query.filter_by(provider_type=role)
+    regs = query.all()
     return [r.legal_name.strip() for r in regs if r.legal_name and r.legal_name.strip()]
 
 def _center_matches(center_name, names):
@@ -182,6 +186,9 @@ def _center_matches(center_name, names):
 def _notify_center(center_name, title, message, ref_type, ref_id):
     regs = ProviderRegistration.query.filter_by(status='approved').all()
     for reg in regs:
+        details = reg.details if isinstance(reg.details, dict) else {}
+        if details.get('admin_role_account') and not details.get('published'):
+            continue  # سجل دور مدير غير منشور لا يستقبل طلبات عامة
         if reg.legal_name and _center_matches(center_name, [reg.legal_name.strip()]):
             _notify(reg.user_id, title, message, ref_type, ref_id)
 

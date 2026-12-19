@@ -19,7 +19,7 @@ class ProviderRegistration(db.Model):
     __tablename__ = 'provider_registrations'
 
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, unique=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     provider_type = db.Column(db.String(40), nullable=False)
     legal_name = db.Column(db.String(200), nullable=False)
     license_number = db.Column(db.String(100), nullable=False)
@@ -45,7 +45,12 @@ class ProviderRegistration(db.Model):
         nullable=False,
     )
 
-    user = db.relationship('User', foreign_keys=[user_id], backref=db.backref('provider_registration', uselist=False))
+    # سجل واحد لكل (مستخدم، نوع منشأة): مدير المنصة يملك سجلًا لكل دور.
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'provider_type', name='uq_provider_user_type'),
+    )
+
+    user = db.relationship('User', foreign_keys=[user_id], backref='provider_registrations')
     reviewer = db.relationship('User', foreign_keys=[reviewed_by])
 
     @property
@@ -118,6 +123,22 @@ def ensure_provider_location_columns():
         if not inspector.has_table('provider_registrations'):
             _location_columns_ready = True
             return
+        if db.engine.dialect.name == 'postgresql':
+            with db.engine.begin() as conn:
+                legacy = conn.execute(text(
+                    "SELECT conname FROM pg_constraint "
+                    "WHERE conrelid = 'provider_registrations'::regclass "
+                    "AND contype = 'u' AND array_length(conkey, 1) = 1 "
+                    "AND conkey[1] = (SELECT attnum FROM pg_attribute "
+                    "WHERE attrelid = 'provider_registrations'::regclass "
+                    "AND attname = 'user_id')"
+                )).scalars().all()
+                for conname in legacy:
+                    conn.execute(text(
+                        f'ALTER TABLE provider_registrations DROP CONSTRAINT "{conname}"'))
+                conn.execute(text(
+                    'CREATE UNIQUE INDEX IF NOT EXISTS uq_provider_user_type '
+                    'ON provider_registrations (user_id, provider_type)'))
         existing = {c['name'] for c in inspector.get_columns('provider_registrations')}
         missing = {k: v for k, v in _LOCATION_COLUMNS.items() if k not in existing}
         if missing:

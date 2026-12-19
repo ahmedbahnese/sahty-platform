@@ -231,7 +231,7 @@ def list_users(current_user):
     users = User.query.order_by(User.created_at.desc()).all()
     return jsonify([{
         **user.to_dict(),
-        'provider': user.provider_registration.to_dict() if user.provider_registration else None,
+        'provider': user.provider_registrations[0].to_dict() if user.provider_registrations else None,
     } for user in users])
 
 

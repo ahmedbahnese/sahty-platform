@@ -20,7 +20,7 @@ const tabFromHash = (hash) => ({
 export default function AccountSettingsPage() {
   const { lang, setLang, t } = useLanguage()
   const location = useLocation()
-  const { user, logout, switchRole, isRealAdmin, switchableRoles } = useAuth()
+  const { user, logout, switchRole, isRealAdmin, isRoleSwitched, switchableRoles } = useAuth()
   const navigate = useNavigate()
   const [phone, setPhone] = useState(user?.profile?.phone || '')
   const [personal, setPersonal] = useState({ first_name: user?.profile?.first_name || '', last_name: user?.profile?.last_name || '', date_of_birth: user?.profile?.date_of_birth || '', address: user?.profile?.address || '', email: user?.email || user?.profile?.email || '', gender: user?.profile?.gender || '', blood_type: user?.profile?.blood_type || '', height: user?.profile?.height || '', weight: user?.profile?.weight || '', emergency_contact_name: user?.profile?.emergency_contact_name || '', emergency_contact_phone: user?.profile?.emergency_contact_phone || '', insurance_provider: user?.profile?.insurance_provider || '', insurance_number: user?.profile?.insurance_number || '' })
@@ -392,13 +392,42 @@ export default function AccountSettingsPage() {
             </div>
             {switchableRoles.length > 1 && (
               <div className={cardClass}>
-                <h2 className="mb-3 font-bold text-ink">{isRealAdmin ? t('تبديل الدور (معاينة المدير)') : t('التبديل بين الأدوار')}</h2>
+                <h2 className="mb-3 font-bold text-ink">{t('تبديل الدور')}</h2>
                 <div className="flex flex-wrap gap-2">{switchableRoles.map(role => <button key={role} aria-pressed={user.user_type === role} onClick={async () => { const result = await switchRole(role); if (result.success) navigate(['admin', 'super_admin'].includes(role) ? '/admin' : '/dashboard') }}
                   className="rounded-xl px-3 py-2 text-sm font-semibold"
                   style={user.user_type === role
                     ? { background: 'var(--brand)', color: 'var(--brand-contrast)' }
                     : { background: 'var(--surface-2)', color: 'var(--brand)' }}>{t({ patient: 'مستخدم', doctor: 'طبيب', nurse: 'تمريض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'مركز أشعة', hospital: 'مستشفى', blood_bank: 'بنك دم', admin: 'مدير', super_admin: 'مدير' }[role] || role)}</button>)}</div>
-                {isRealAdmin && <p className="mt-2 text-xs text-ink-muted">{t('المعاينة بحسابك وبياناتك أنت فقط، والإجراءات الحساسة من دور المدير.')}</p>}
+                {isRealAdmin && isRoleSwitched && ['doctor', 'nurse', 'pharmacy', 'lab', 'radiology_center', 'hospital', 'blood_bank'].includes(user.user_type) && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-ink-muted">
+                      {t((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.license_number && !String(user.profile.license_number).startsWith('ADMIN-ROLE-')))
+                        ? 'سجل الدور منشور للعامة' : 'سجل الدور غير منشور — يعمل داخل حسابك فقط')}
+                    </span>
+                    <button type="button" className="rounded-xl px-3 py-2 text-sm font-semibold"
+                      style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}
+                      onClick={async () => {
+                        const isPublished = Boolean(user.profile?.details?.published || user.profile?.credentials?.published
+                          || (user.user_type === 'doctor' && user.profile?.license_number && !String(user.profile.license_number).startsWith('ADMIN-ROLE-')))
+                        const body = { published: !isPublished }
+                        if (!isPublished && user.user_type === 'doctor') {
+                          const license = window.prompt(t('أدخل رقم الترخيص الحقيقي قبل النشر'))
+                          if (!license) return
+                          body.license_number = license
+                        }
+                        const response = await fetch('/api/auth/role-profile/publish', {
+                          method: 'PUT', headers: authHeaders(), body: JSON.stringify(body),
+                        })
+                        const data = await response.json().catch(() => ({}))
+                        setMessage({ ok: response.ok, text: data.message || '' })
+                        if (response.ok) window.location.reload()
+                      }}>
+                      {t((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.license_number && !String(user.profile.license_number).startsWith('ADMIN-ROLE-')))
+                        ? 'إلغاء نشر سجل الدور' : 'نشر سجل الدور للعامة')}
+                    </button>
+                  </div>
+                )}
+                {isRealAdmin && <p className="mt-2 text-xs text-ink-muted">{t('كل دور حساب كامل بسجله الخاص وصلاحياته. سجل المنشأة أو الطبيب لا يظهر للعامة إلا إذا نشرته بنفسك بعد ملء بياناته الحقيقية، وإدارة المنصة من دور المدير.')}</p>}
               </div>
             )}
             <div className={cardClass}>
