@@ -156,12 +156,14 @@ export default function DoctorsPage() {
           </p>
         </div>
 
-        {/* Symptom box: العنوان يفتح فاحص الأعراض الكامل، والسهم يفتح
-            التحليل السريع داخل الصفحة (وظيفتان، لا حذف لأيٍّ منهما). */}
+        {/* Symptom box: العنوان يفتح تحليل الأعراض داخل الصفحة نفسها
+            (لا يفتح فاحص الأعراض الذكي مباشرة)، وبعد معرفة التخصص
+            يظهر اقتراح التأكد بالفاحص الذكي. */}
         <div className="bg-surface rounded-2xl border border-line shadow-sm mb-6 overflow-hidden">
           <div className="flex items-center gap-4 p-4">
-            <Link to="/symptom-checker" className="flex min-w-0 flex-1 items-center gap-4"
-              aria-label={t('افتح فاحص الأعراض')}>
+            <button type="button" onClick={() => setShowSymptomBox(v => !v)}
+              aria-expanded={showSymptomBox}
+              className="flex min-w-0 flex-1 items-center gap-4 text-start">
               <span className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 bg-brand text-brand-contrast">
                 <Sparkles className="h-5 w-5" />
               </span>
@@ -170,9 +172,9 @@ export default function DoctorsPage() {
                 <span className="block text-xs text-ink-muted">{t('اكتب أعراضك وسأساعدك في تحديد التخصص المناسب')}</span>
               </span>
               <span className="hidden shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-brand-contrast sm:inline-block">
-                {t('افتح فاحص الأعراض')}
+                {t('حلّل أعراضك هنا')}
               </span>
-            </Link>
+            </button>
             <button type="button" onClick={() => setShowSymptomBox(v => !v)}
               aria-expanded={showSymptomBox} aria-label={t('اكتب أعراضك وسأساعدك في تحديد التخصص المناسب')}
               className="shrink-0 rounded-lg p-1.5 text-ink-muted hover:bg-surface-2">
@@ -212,6 +214,14 @@ export default function DoctorsPage() {
                   <button type="button" onClick={() => { setDetectedSpec(null); setSymptoms(''); setSelectedSpec('') }}
                     className="text-ink-muted hover:text-ink"><X className="h-4 w-4" /></button>
                 </div>
+              )}
+              {(detectedSpec || selectedSpec) && (
+                <p className="mt-3 rounded-xl bg-surface border border-line px-4 py-3 text-sm text-ink">
+                  {t('لو عاوز تتأكد من التخصص، استخدم فاحص الأعراض الذكي.')}{' '}
+                  <Link to="/symptom-checker" className="font-semibold text-brand hover:underline">
+                    {t('فاحص الأعراض الذكي')}
+                  </Link>
+                </p>
               )}
               {symptomNoMatch && (
                 <p className="mt-3 rounded-xl bg-surface border border-line px-4 py-3 text-sm text-ink">

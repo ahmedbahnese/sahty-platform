@@ -1385,16 +1385,32 @@ function MedicalReportModal({ api, open, onClose }) {
     if (qrUrl) lines.push(qrUrl)
     const canvas = document.createElement('canvas')
     canvas.width = 1080
-    canvas.height = Math.max(600, 90 + lines.length * 44)
+    canvas.height = Math.max(720, 230 + lines.length * 44)
     const ctx = canvas.getContext('2d')
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.fillStyle = '#2563eb'; ctx.fillRect(0, 0, canvas.width, 14)
-    ctx.fillStyle = '#111827'; ctx.font = '30px Tahoma, Arial'; ctx.textAlign = 'right'
-    lines.forEach((line, i) => ctx.fillText(String(line).slice(0, 90), canvas.width - 48, 80 + i * 44, canvas.width - 96))
-    const a = document.createElement('a')
-    a.href = canvas.toDataURL('image/png')
-    a.download = 'sahty-medical-report.png'
-    a.click()
+    const grad = ctx.createLinearGradient(0, 0, canvas.width, 0)
+    grad.addColorStop(0, '#0f2444'); grad.addColorStop(1, '#2563eb')
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, 120)
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 44px Tahoma, Arial'; ctx.textAlign = 'right'
+    ctx.fillText(t('صحتي'), canvas.width - 48, 58)
+    ctx.font = '24px Tahoma, Arial'; ctx.fillStyle = '#bfdbfe'
+    ctx.fillText('sahty-platform.vercel.app', canvas.width - 48, 94)
+    const finish = () => {
+      ctx.fillStyle = '#111827'; ctx.font = '30px Tahoma, Arial'; ctx.textAlign = 'right'
+      lines.forEach((line, i) => ctx.fillText(String(line).slice(0, 90), canvas.width - 48, 185 + i * 44, canvas.width - 96))
+      const fy = canvas.height - 70
+      ctx.fillStyle = '#2563eb'; ctx.fillRect(48, fy - 34, canvas.width - 96, 3)
+      ctx.fillStyle = '#4b5563'; ctx.font = '24px Tahoma, Arial'; ctx.textAlign = 'center'
+      ctx.fillText(`${t('صحتي')} — sahty-platform.vercel.app · ${t('هذا التقرير سري وخاص بالمريض')}`, canvas.width / 2, fy + 8)
+      const a = document.createElement('a')
+      a.href = canvas.toDataURL('image/png')
+      a.download = 'sahty-medical-report.png'
+      a.click()
+    }
+    const logo = new Image()
+    logo.onload = () => { ctx.drawImage(logo, 48, 18, 84, 84); finish() }
+    logo.onerror = finish
+    logo.src = '/icons/icon.svg?v=2'
   }
 
   const share = async () => {
@@ -1409,7 +1425,17 @@ function MedicalReportModal({ api, open, onClose }) {
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="max-w-3xl">
-        <DialogHeader><DialogTitle className="flex items-center gap-2"><FileDown className="w-5 h-5 text-blue-500" /> {t('التقرير الطبي الشامل')}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <div className="flex items-center gap-3 rounded-2xl p-4 text-white"
+            style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
+            <img src="/icons/icon.svg?v=2" alt="" className="h-12 w-12 rounded-xl bg-white" />
+            <div>
+              <div className="text-lg font-extrabold leading-tight">{t('صحتي')}</div>
+              <div className="text-xs opacity-80" dir="ltr">sahty-platform.vercel.app</div>
+              <DialogTitle className="mt-1 flex items-center gap-2 text-base"><FileDown className="w-5 h-5" /> {t('التقرير الطبي الشامل')}</DialogTitle>
+            </div>
+          </div>
+        </DialogHeader>
         {loading ? (
           <div className="flex items-center justify-center py-12"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
         ) : summary ? (
@@ -1439,6 +1465,13 @@ function MedicalReportModal({ api, open, onClose }) {
               </div>
             ))}
             {shareMsg && <p className="text-center text-sm text-green-600">{shareMsg}</p>}
+            <footer className="border-t-2 pt-3 text-center text-xs" style={{ borderColor: 'var(--brand)', color: 'var(--text-muted)' }}>
+              <span className="inline-flex items-center gap-2 font-extrabold" style={{ color: 'var(--text)' }}>
+                <img src="/icons/icon.svg?v=2" alt="" className="h-6 w-6 rounded-md" /> {t('صحتي')}
+              </span>
+              <span dir="ltr"> — sahty-platform.vercel.app</span>
+              <div className="mt-1">{t('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية')}</div>
+            </footer>
           </div>
         ) : <p className="py-8 text-center text-sm">{t('تعذّر تحميل التقرير')}</p>}
         <DialogFooter className="flex-wrap gap-2">

@@ -64,7 +64,11 @@ export default function InstallPrompt() {
 
   const install = async () => {
     const outcome = await promptInstall()
-    if (outcome === 'accepted') return // installed=true hides the banner
+    if (outcome === 'accepted') {
+      // مع تثبيت التطبيق بشكل عام يُطلب إذن الإشعارات مباشرة.
+      if (notificationPermission() === 'default') await enableNotifications()
+      return // installed=true hides the banner
+    }
     if (outcome === 'dismissed') setDeclined(true)
   }
 
@@ -109,7 +113,7 @@ export default function InstallPrompt() {
         <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><Download className="h-5 w-5" /></div>
         <div className="flex-1 text-sm">
           <p className="font-bold text-gray-900">{t('ثبّت تطبيق صحتي على جهازك')}</p>
-          <p className="mt-1 text-gray-600">{t('يظهر على شاشتك الرئيسية ويعمل بدون إنترنت، مع وصول سريع للطوارئ والدليل الطبي.')}</p>
+          <p className="mt-1 text-gray-600">{t('يظهر على شاشتك الرئيسية ويعمل بدون إنترنت، ومع التثبيت سنطلب تفعيل الإشعارات لتصلك تنبيهات الطوارئ والحجز والأدوية.')}</p>
           <div className="mt-3 flex gap-2">
             <button onClick={install} className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">{t('تثبيت التطبيق')}</button>
             <button onClick={dismiss} className="rounded-xl border border-gray-200 px-4 py-2 text-xs text-gray-600 hover:bg-gray-50">{t('لاحقاً')}</button>

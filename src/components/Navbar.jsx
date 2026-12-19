@@ -28,13 +28,19 @@ import {
   Moon,
   Download,
   Check,
-  Menu
+  Menu,
+  Compass,
+  Pill,
+  FlaskConical,
+  ScanLine,
+  LayoutGrid
 } from 'lucide-react'
 
 export default function Navbar() {
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [accountSheetOpen, setAccountSheetOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [servicesSheetOpen, setServicesSheetOpen] = useState(false)
   const sidebarButtonRef = useRef(null)
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
@@ -143,11 +149,15 @@ export default function Navbar() {
     { path: '/provider', label: 'مساحتي', icon: Building2 },
     { account: true, label: 'حسابي', icon: User },
   ] : isAuthenticated ? [
+    // ترتيب أحمد للمريض: الرئيسية، الدليل، الأطباء، المواعيد،
+    // الخدمات (قائمة عائمة لأعلى)، الملف الطبي. «حسابي» باقية في
+    // الأفاتار والقائمة الجانبية فلا وجهة تضيع.
     { path: '/dashboard', label: 'الرئيسية', icon: LayoutDashboard },
+    { path: '/directory', label: 'الدليل', icon: Compass },
     { path: '/doctors', label: 'الأطباء', icon: Stethoscope },
     { path: '/appointments', label: 'المواعيد', icon: Calendar },
+    { services: true, label: 'الخدمات', icon: LayoutGrid },
     { path: '/medical-record', label: 'الملف الطبي', icon: ClipboardList },
-    { account: true, label: 'حسابي', icon: User },
   ] : [
     { path: '/', label: 'الرئيسية', icon: Heart },
     { path: '/doctors', label: 'الأطباء', icon: Stethoscope },
@@ -157,7 +167,16 @@ export default function Navbar() {
   ]
   const bottomItemActive = (item) => item.account
     ? accountSheetOpen || isActive('/account-settings')
-    : isActive(item.path.split('?')[0]) || (item.path === '/dashboard' && location.pathname === '/')
+    : item.services
+      ? servicesSheetOpen || ['/prescriptions', '/medication-orders', '/radiology', '/lab-requests', '/services']
+        .some((path) => location.pathname.startsWith(path))
+      : isActive(item.path.split('?')[0]) || (item.path === '/dashboard' && location.pathname === '/')
+  const patientServiceLinks = [
+    { path: '/medication-orders', label: 'الصيدلية', icon: Pill },
+    { path: '/radiology', label: 'الأشعة', icon: ScanLine },
+    { path: '/lab-requests', label: 'المعمل', icon: FlaskConical },
+    { path: '/services', label: 'خدمات أخرى', icon: LayoutGrid },
+  ]
 
   return (
     <>
@@ -343,7 +362,7 @@ export default function Navbar() {
        {!isAdminPage && (
        <nav aria-label={t('التنقل السريع')} className="fixed inset-x-0 bottom-0 z-40 px-2 pb-[max(.55rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
          style={{ background: 'var(--surface)', borderTop: '1px solid var(--border)', boxShadow: '0 -8px 30px rgba(15,36,68,.08)' }}>
-         <div className="relative mx-auto grid max-w-md grid-cols-5 gap-1">
+         <div className={`relative mx-auto grid max-w-md gap-1 ${bottomNavItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'}`}>
            {bottomNavItems.map((item) => {
              const Icon = item.icon
              const active = bottomItemActive(item)
@@ -354,7 +373,45 @@ export default function Navbar() {
                  ? { background: 'var(--info-surface)', color: 'var(--brand)' }
                  : { color: 'var(--text-muted)' }),
              }
-             if (item.account) {
+             if (item.services) {
+              return (
+                <div key="services" className="relative min-w-0">
+                  <button type="button" data-services-toggle
+                    onClick={() => { setServicesSheetOpen(v => !v); setAccountSheetOpen(false) }}
+                    aria-label={t('الخدمات')} aria-haspopup="menu" aria-expanded={servicesSheetOpen}
+                    className={`${itemClass} w-full`} style={itemStyle}>
+                    <Icon className="h-5 w-5" />
+                    <span className="max-w-full truncate">{t(item.label)}</span>
+                    <ChevronDown className={`h-3 w-3 transition-transform ${servicesSheetOpen ? '' : 'rotate-180'}`} />
+                  </button>
+                  {servicesSheetOpen && (
+                    <>
+                      <button type="button" aria-label={t('إغلاق')} className="fixed inset-0 z-0 cursor-default"
+                        onClick={() => setServicesSheetOpen(false)} />
+                      <div role="menu" aria-label={t('الخدمات')}
+                        className="fixed inset-x-4 bottom-24 z-10 mx-auto w-auto max-w-sm rounded-3xl border p-2 shadow-2xl"
+                        style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
+                        {patientServiceLinks.map((link) => {
+                          const LinkIcon = link.icon
+                          return (
+                            <Link key={link.path} to={link.path} role="menuitem"
+                              onClick={() => setServicesSheetOpen(false)}
+                              className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold transition hover:bg-(--surface-2) active:scale-[0.98]">
+                              <span className="flex h-9 w-9 items-center justify-center rounded-xl"
+                                style={{ background: 'var(--info-surface)', color: 'var(--brand)' }}>
+                                <LinkIcon className="h-5 w-5" />
+                              </span>
+                              {t(link.label)}
+                            </Link>
+                          )
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            }
+            if (item.account) {
                return (
                  <div key="account" className="relative min-w-0">
                    <button type="button" data-account-toggle

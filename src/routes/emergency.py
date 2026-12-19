@@ -483,6 +483,21 @@ def resolve_alert(current_user, alert_id):
     return jsonify(alert.to_dict()), 200
 
 
+@emergency_bp.route('/emergency/alerts/<int:alert_id>', methods=['DELETE'])
+@token_required
+def delete_alert(current_user, alert_id):
+    """حذف إشعار من السجل بعد غلقه فقط — النشط يُغلق أولًا."""
+    alert = EmergencyAlert.query.filter_by(
+        id=alert_id, user_id=current_user.id).first()
+    if not alert:
+        return jsonify({'message': 'التنبيه غير موجود'}), 404
+    if alert.status != 'resolved':
+        return jsonify({'message': 'أغلق التنبيه أولًا ثم احذفه من السجل'}), 400
+    db.session.delete(alert)
+    db.session.commit()
+    return jsonify({'message': 'تم حذف الإشعار من السجل'}), 200
+
+
 @emergency_bp.route('/emergency/alerts/<int:alert_id>', methods=['PUT'])
 @token_required
 def update_alert(current_user, alert_id):

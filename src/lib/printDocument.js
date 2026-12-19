@@ -23,7 +23,9 @@ export function escapeHtml(value) {
 const PRINT_CSS = `
 #${ROOT_ID} { display: none; }
 @media print {
-  @page { size: A4; margin: 16mm 14mm 18mm 14mm; }
+  @page { size: A4; margin: 16mm 14mm 18mm 14mm;
+    @bottom-center { content: "صحتي — sahty-platform.vercel.app · صفحة " counter(page) " من " counter(pages);
+      font-family: Tahoma, Arial, sans-serif; font-size: 9.5px; color: #6b7280; } }
   body.${BODY_CLASS} > *:not(#${ROOT_ID}) { display: none !important; }
   body.${BODY_CLASS} { background: #fff !important; }
   #${ROOT_ID} {
@@ -37,23 +39,25 @@ const PRINT_CSS = `
   }
   #${ROOT_ID} .pd-header {
     display: flex; justify-content: space-between; align-items: flex-start;
-    gap: 16px; border-bottom: 2.5px solid #2563eb; padding-bottom: 12px; margin-bottom: 16px;
+    gap: 16px; border-bottom: 3px solid #2563eb; padding-bottom: 12px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #0f2444 0%, #2563eb 100%);
+    color: #fff; border-radius: 12px; padding: 16px 18px;
   }
   #${ROOT_ID} .pd-brand { display: flex; align-items: center; gap: 10px; }
-  #${ROOT_ID} .pd-logo {
-    width: 42px; height: 42px; border-radius: 10px; background: #2563eb; color: #fff;
-    display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700;
-  }
+  #${ROOT_ID} .pd-logo { width: 52px; height: 52px; border-radius: 13px; background: #fff; }
+  #${ROOT_ID} .pd-brand-name { font-size: 22px; font-weight: 800; line-height: 1.1; }
+  #${ROOT_ID} .pd-brand-tag { color: #bfdbfe; font-size: 11px; margin-top: 2px; }
   #${ROOT_ID} .pd-title { font-size: 19px; font-weight: 700; margin: 0; }
-  #${ROOT_ID} .pd-subtitle { color: #4b5563; font-size: 12px; margin: 2px 0 0; }
-  #${ROOT_ID} .pd-issued { color: #6b7280; font-size: 11px; margin-top: 6px; }
+  #${ROOT_ID} .pd-subtitle { color: #dbeafe; font-size: 12.5px; margin: 4px 0 0; font-weight: 600; }
+  #${ROOT_ID} .pd-issued { color: #bfdbfe; font-size: 11px; margin-top: 6px; }
   #${ROOT_ID} .pd-qr { text-align: center; }
   #${ROOT_ID} .pd-qr img { width: 84px; height: 84px; border: 1px solid #e5e7eb; border-radius: 8px; }
   #${ROOT_ID} .pd-qr p { color: #6b7280; font-size: 10px; margin: 3px 0 0; }
-  #${ROOT_ID} .pd-section { margin-bottom: 16px; break-inside: avoid-page; }
+  #${ROOT_ID} .pd-section { margin-bottom: 16px; }
   #${ROOT_ID} .pd-section-title {
     font-size: 14px; font-weight: 700; color: #1e40af;
     border-bottom: 1.5px solid #bfdbfe; padding-bottom: 5px; margin: 0 0 9px;
+    break-after: avoid-page;
   }
   #${ROOT_ID} .pd-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   #${ROOT_ID} .pd-field { background: #f8fafc; border: 1px solid #eef2f7; border-radius: 8px; padding: 7px 10px; }
@@ -74,9 +78,12 @@ const PRINT_CSS = `
   #${ROOT_ID} .pd-item-body { color: #374151; margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
   #${ROOT_ID} .pd-empty { color: #9ca3af; }
   #${ROOT_ID} .pd-footer {
-    border-top: 1.5px solid #e5e7eb; margin-top: 20px; padding-top: 9px;
-    color: #6b7280; font-size: 11px; text-align: center;
+    border-top: 2.5px solid #2563eb; margin-top: 22px; padding-top: 10px;
+    color: #6b7280; font-size: 11px; text-align: center; break-inside: avoid-page;
   }
+  #${ROOT_ID} .pd-footer-brand { display: flex; align-items: center; justify-content: center; gap: 8px;
+    color: #0f2444; font-weight: 800; font-size: 13px; margin-bottom: 4px; }
+  #${ROOT_ID} .pd-footer-logo { width: 24px; height: 24px; border-radius: 6px; }
   /* Emergency wallet card: one card on one page, dashed cut guide. */
   #${ROOT_ID} .ec-wrap { display: flex; flex-direction: column; align-items: center; }
   #${ROOT_ID} .ec-card {
@@ -171,8 +178,10 @@ export function buildMedicalPrintHtml({
   <header class="pd-header">
     <div>
       <div class="pd-brand">
-        <div class="pd-logo">+</div>
+        <img class="pd-logo" src="/icons/icon.svg?v=2" alt="" />
         <div>
+          <div class="pd-brand-name">${escapeHtml(t('صحتي'))}</div>
+          <div class="pd-brand-tag">sahty-platform.vercel.app</div>
           <h1 class="pd-title">${escapeHtml(title)}</h1>
           <p class="pd-subtitle">${escapeHtml(subtitle || t('منصة صحتي'))}</p>
         </div>
@@ -184,6 +193,7 @@ export function buildMedicalPrintHtml({
   ${patientRows.length ? sectionHtml({ title: t('بيانات المريض'), rows: patientRows }) : ''}
   ${sections.map(sectionHtml).join('')}
   <footer class="pd-footer">
+    <div class="pd-footer-brand"><img class="pd-footer-logo" src="/icons/icon.svg?v=2" alt="" /> ${escapeHtml(t('صحتي'))} — sahty-platform.vercel.app</div>
     <p>${escapeHtml(footerNote || t('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية'))}</p>
     <p>${escapeHtml(t('تاريخ الطباعة: {date}', { date: new Date().toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }))}</p>
   </footer>

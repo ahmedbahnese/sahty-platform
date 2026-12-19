@@ -8,6 +8,13 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 const LanguageContext = createContext({ lang: 'ar', setLang: () => {}, t: (s) => s })
 
 const EN = {
+  'حلّل أعراضك هنا': 'Analyze your symptoms here',
+  'لو عاوز تتأكد من التخصص، استخدم فاحص الأعراض الذكي.': 'To double-check the specialty, use the smart symptom checker.',
+  'خدمات أخرى': 'More services',
+  'حذف هذا الإشعار من السجل؟': 'Delete this notification from the history?',
+  'تم حذف الإشعار من السجل': 'Notification deleted from history',
+  'تعذر حذف الإشعار — أغلقه أولًا ثم حاول مرة أخرى': 'Could not delete — close it first, then try again',
+  'يظهر على شاشتك الرئيسية ويعمل بدون إنترنت، ومع التثبيت سنطلب تفعيل الإشعارات لتصلك تنبيهات الطوارئ والحجز والأدوية.': 'It appears on your home screen and works offline; with installation we will ask to enable notifications for emergency, booking and medication alerts.',
   'قيد المعالجة': 'In progress',
   'جاهز': 'Ready',
   'الأسرة *': 'Family *',

@@ -310,31 +310,6 @@ export default function EmergencyCard() {
         )}
       </div>
 
-      {/* شاشة القفل */}
-      <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <h3 className="text-lg font-bold text-gray-900">{t('بطاقتك على شاشة قفل موبايلك')}</h3>
-        <p className="mt-1 text-sm leading-relaxed text-gray-600">{t('الموقع نفسه لا يمكن أن يظهر على شاشة القفل — هذه إعدادات الموبايل نفسه. فعّلها مرة واحدة لتصل فرق الإسعاف لبياناتك حتى وموبايلك مقفل:')} </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 text-sm leading-relaxed text-gray-700">
-          <div className="rounded-xl bg-gray-50 p-4">
-            <p className="font-bold text-gray-900">{t('آيفون — الهوية الطبية Medical ID')}</p>
-            <ol className="mt-2 list-decimal space-y-1 pr-5">
-              <li>{t('افتح تطبيق «صحتي» Health في الآيفون.')}</li>
-              <li>{t('اضغط صورتك أعلى الشاشة ثم «الهوية الطبية».')}</li>
-              <li>{t('املأ فصيلة الدم والحساسية والأدوية وجهة اتصال الطوارئ.')}</li>
-              <li>{t('فعّل «إظهار عند القفل» Show When Locked ثم احفظ.')}</li>
-            </ol>
-          </div>
-          <div className="rounded-xl bg-gray-50 p-4">
-            <p className="font-bold text-gray-900">{t('أندرويد — معلومات الطوارئ')}</p>
-            <ol className="mt-2 list-decimal space-y-1 pr-5">
-              <li>{t('افتح «الإعدادات» ثم «الأمان وحالات الطوارئ» (أو ابحث عن «معلومات الطوارئ»).')}</li>
-              <li>{t('املأ المعلومات الطبية وجهات اتصال الطوارئ.')}</li>
-              <li>{t('فعّل إظهارها على شاشة القفل إن وُجد الخيار في جهازك.')}</li>
-              <li>{t('ثبّت تطبيق صحتي وافتحه من الأيقونة لتصلك الإشعارات.')}</li>
-            </ol>
-          </div>
-        </div>
-      </div>
     </div>
   )
 }

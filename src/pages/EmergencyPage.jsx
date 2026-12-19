@@ -4,9 +4,8 @@ import { useAuth } from '../contexts/AuthContext'
 import {
   AlertTriangle, Ambulance, Phone, MapPin, Navigation, Heart,
   Zap, Shield, QrCode, Users, Plus, Trash2, CheckCircle,
-  Clock, Activity, Bell, X, ChevronDown, ChevronUp, Download
+  Clock, Activity, Bell, X, ChevronDown, ChevronUp
 } from 'lucide-react'
-import { subscribeEmergencyPush } from '../lib/push'
 import EmergencyCard from '../components/EmergencyCard'
 import { printEmergencyCard } from '../lib/printDocument'
 import { accuracyQuality, formatDistance, getAccuratePosition, reverseGeocodePlace } from '../lib/location'
@@ -42,7 +41,6 @@ export default function EmergencyPage() {
 
   /* SOS */
   const [sosActive, setSosActive]     = useState(false)
-  const [notifState, setNotifState]   = useState('')
   const [sosResult, setSosResult]     = useState(null)
   const [sosMessage, setSosMessage]   = useState('')
   const [sosLocInfo, setSosLocInfo]   = useState(null)
@@ -319,6 +317,13 @@ export default function EmergencyPage() {
     const res = await fetch(`${API}/emergency/alerts/${id}/resolve`, { method:'PUT', headers: hdr })
     if (res.ok) { showToast(t('تم إغلاق التنبيه')); loadAlerts() }
   }
+  // حذف إشعار من السجل بعد غلقه فقط (النشط يُغلق أولًا).
+  const deleteAlert = async id => {
+    if (!window.confirm(t('حذف هذا الإشعار من السجل؟'))) return
+    const res = await fetch(`${API}/emergency/alerts/${id}`, { method:'DELETE', headers: hdr })
+    if (res.ok) { setAlerts(list => list.filter(a => a.id !== id)); showToast(t('تم حذف الإشعار من السجل')) }
+    else showToast(t('تعذر حذف الإشعار — أغلقه أولًا ثم حاول مرة أخرى'), 'error')
+  }
 
   useEffect(() => { loadContacts(); loadAlerts(); loadFamilyMembers() }, [loadContacts, loadAlerts, loadFamilyMembers])
 
@@ -331,40 +336,6 @@ export default function EmergencyPage() {
     return () => { if (link && previous) link.setAttribute('href', previous) }
   }, [])
 
-  const installEmergencyApp = async () => {
-    const promptEvent = window.__sahtyInstallPrompt
-    if (promptEvent) {
-      promptEvent.prompt()
-      const choice = await promptEvent.userChoice.catch(() => null)
-      if (choice && choice.outcome === 'accepted') showToast(t('جارٍ تثبيت تطبيق الطوارئ على شاشتك'))
-      else showToast(t('يمكنك التثبيت من قائمة المتصفح (إضافة إلى الشاشة الرئيسية)'), 'error')
-      window.__sahtyInstallPrompt = null
-    } else if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
-      showToast(t('من زر المشاركة اختر «إضافة إلى الشاشة الرئيسية» لتثبيت تطبيق الطوارئ'))
-    } else {
-      showToast(t('من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»'))
-    }
-  }
-
-  const enableEmergencyNotifications = async () => {
-    if (!('Notification' in window)) { showToast(t('المتصفح لا يدعم الإشعارات'), 'error'); return }
-    const permission = await Notification.requestPermission()
-    if (permission !== 'granted') { showToast(t('لم يتم منح إذن الإشعارات — يمكنك تفعيلها لاحقاً من إعدادات المتصفح'), 'error'); return }
-    setNotifState('loading')
-    const result = await subscribeEmergencyPush()
-    setNotifState(result.ok ? 'on' : '')
-    if (result.ok) {
-      showToast(t('تم تفعيل إشعارات الطوارئ على هذا الجهاز — ستصلك تنبيهات الطوارئ'))
-      try {
-        const registration = await navigator.serviceWorker.ready
-        registration.showNotification(t('إشعارات الطوارئ مفعّلة'), { body: t('سيصلك تنبيه هنا عند وجود طارئ.'), icon: '/icons/emergency.svg' })
-      } catch {
-        // إشعار التأكيد اختياري — الاشتراك نفسه نجح
-      }
-    } else {
-      showToast(result.reason || t('تعذر تفعيل الإشعارات'), 'error')
-    }
-  }
   useEffect(() => { if (tab === 'qr') loadQR() }, [tab, loadQR])
   useEffect(() => () => clearInterval(sosTimer.current), [])
 
@@ -415,24 +386,8 @@ export default function EmergencyPage() {
         </div>
       </div>
 
-      {/* ── تثبيت تطبيق الطوارئ + إشعارات ── */}
-      <div className="max-w-2xl mx-auto px-4">
-        <div className="grid gap-3 sm:grid-cols-2 -mt-4 mb-5 relative">
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
-            <div className="flex items-center gap-2 mb-1"><Download size={18} className="text-red-600" /><h2 className="font-bold text-sm">{t('تطبيق الطوارئ على شاشتك')}</h2></div>
-            <p className="text-xs text-gray-500 mb-3">{t('ثبّت صفحة الطوارئ كتطبيق منفصل يفتح مباشرة من شاشتك الرئيسية.')}</p>
-            <button onClick={installEmergencyApp} className="w-full rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700">{t('تثبيت تطبيق الطوارئ')}</button>
-          </div>
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
-            <div className="flex items-center gap-2 mb-1"><Bell size={18} className="text-red-600" /><h2 className="font-bold text-sm">{t('إشعارات الطوارئ')}</h2></div>
-            <p className="text-xs text-gray-500 mb-3">{t('فعّل الإشعارات ليصلك تنبيه على جهازك عند وجود طارئ.')}</p>
-            <button onClick={enableEmergencyNotifications} disabled={notifState === 'loading'} className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50">{notifState === 'on' ? t('إشعارات الطوارئ مفعّلة ✓') : notifState === 'loading' ? t('جارٍ التفعيل...') : t('تفعيل إشعارات الطوارئ')}</button>
-          </div>
-        </div>
-      </div>
-
       {/* ── تبويبات ── */}
-      <div className="max-w-2xl mx-auto px-4">
+      <div className="max-w-2xl mx-auto px-4 pt-5">
         <div className="flex gap-2 bg-white rounded-2xl p-1.5 shadow-sm border border-gray-100 mb-5 relative">
           <TabBtn id="sos"      label="SOS"      icon={AlertTriangle} />
           <TabBtn id="ambulance"label={t('إسعاف')}    icon={Ambulance}    />
@@ -1082,6 +1037,12 @@ export default function EmergencyPage() {
                                   className="flex items-center gap-1 rounded-lg border border-blue-200 px-2.5 py-1.5 text-xs text-blue-700 hover:bg-blue-50">
                                   <Activity size={11}/> {t('تعديل البيانات')} </button>
                               </>
+                            )}
+                            {a.status === 'resolved' && (
+                              <button type="button" onClick={() => deleteAlert(a.id)} disabled={busy}
+                                aria-label={t('حذف الإشعار')} title={t('حذف الإشعار')}
+                                className="flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60">
+                                <Trash2 size={12}/> {t('حذف')} </button>
                             )}
                           </div>
                         </div>
