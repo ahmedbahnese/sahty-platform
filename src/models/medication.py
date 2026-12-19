@@ -184,6 +184,15 @@ class PharmacyOrder(db.Model):
     out_for_delivery_at = db.Column(db.DateTime)
     delivered_at = db.Column(db.DateTime)
 
+    # الاسترجاع: none → requested → approved/rejected → completed
+    # (التسوية المالية مع الصيدلية مباشرة — لا دفع إلكتروني في المنصة)
+    return_status = db.Column(db.String(30), default='none')
+    return_reason = db.Column(db.Text)
+    return_requested_at = db.Column(db.DateTime)
+    return_decision_note = db.Column(db.Text)
+    return_decided_at = db.Column(db.DateTime)
+    return_completed_at = db.Column(db.DateTime)
+
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -217,6 +226,12 @@ class PharmacyOrder(db.Model):
             'courier_notes': self.courier_notes,
             'out_for_delivery_at': self.out_for_delivery_at.isoformat() if self.out_for_delivery_at else None,
             'delivered_at': self.delivered_at.isoformat() if self.delivered_at else None,
+            'return_status': self.return_status or 'none',
+            'return_reason': self.return_reason,
+            'return_requested_at': self.return_requested_at.isoformat() if self.return_requested_at else None,
+            'return_decision_note': self.return_decision_note,
+            'return_decided_at': self.return_decided_at.isoformat() if self.return_decided_at else None,
+            'return_completed_at': self.return_completed_at.isoformat() if self.return_completed_at else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }

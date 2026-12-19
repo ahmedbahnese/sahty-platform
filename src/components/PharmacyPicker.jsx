@@ -1,0 +1,119 @@
+import { useState, useEffect, useCallback } from 'react'
+import { useLanguage } from '../contexts/LanguageContext'
+import { Building2, MapPin, Search } from 'lucide-react'
+
+const API = '/api'
+
+/**
+ * اختيار صيدلية مشتركة/منصة معتمدة: بحث بالاسم أو المدينة، أو الأقرب
+ * للموقع (ترتيب بالمسافة لمن سجّلت إحداثياتها فقط — رسالة صادقة لو لا).
+ */
+export default function PharmacyPicker({ token, value, onChange }) {
+  const { t } = useLanguage()
+  const [pharmacies, setPharmacies] = useState(null) // null = جاري التحميل
+  const [search, setSearch] = useState('')
+  const [nearest, setNearest] = useState(false)
+  const [locating, setLocating] = useState(false)
+  const [locationNote, setLocationNote] = useState('')
+
+  const authHeaders = useCallback(
+    () => ({ Authorization: `Bearer ${token || localStorage.getItem('token')}` }),
+    [token],
+  )
+
+  const load = useCallback((coords) => {
+    const params = coords ? `?lat=${coords.lat}&lng=${coords.lng}` : ''
+    fetch(`${API}/pharmacies/providers${params}`, { headers: authHeaders() })
+      .then(r => (r.ok ? r.json() : []))
+      .then(d => setPharmacies(Array.isArray(d) ? d : []))
+      .catch(() => setPharmacies([]))
+  }, [authHeaders])
+
+  useEffect(() => { load() }, [load])
+
+  const findNearest = () => {
+    if (!navigator.geolocation) {
+      setLocationNote(t('المتصفح لا يدعم تحديد الموقع — ابحث بالاسم أو المدينة.'))
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setLocating(false)
+        setNearest(true)
+        load({ lat: coords.latitude, lng: coords.longitude })
+      },
+      () => {
+        setLocating(false)
+        setLocationNote(t('تعذر تحديد الموقع. تحقق من إذن الموقع، أو ابحث بالاسم أو المدينة.'))
+      },
+    )
+  }
+
+  const query = search.trim().toLowerCase()
+  const visible = (pharmacies || []).filter(p =>
+    !query || `${p.name} ${p.city || ''} ${p.address || ''}`.toLowerCase().includes(query))
+  const anyDistance = visible.some(p => p.distance_km != null)
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <label className="flex items-center gap-1 text-sm font-medium text-gray-700">
+          <Building2 size={13} /> {t('الصيدلية المشتركة *')}
+        </label>
+        <button type="button" onClick={findNearest} disabled={locating}
+          className="flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-60">
+          <MapPin size={12} />
+          {locating ? t('جاري تحديد الموقع…') : t('الأقرب لموقعي')}
+        </button>
+      </div>
+
+      {pharmacies === null ? (
+        <p className="text-sm text-gray-500">{t('جاري تحميل الصيدليات…')}</p>
+      ) : pharmacies.length === 0 ? (
+        <div className="bg-amber-50 text-amber-800 rounded-xl p-3 text-sm space-y-2">
+          <p>{t('لا توجد صيدليات مسجلة على المنصة حالياً.')}</p>
+          <a className="inline-block font-semibold text-emerald-700 hover:underline" href="/pharmacies">
+            {t('تصفح دليل الصيدليات للاتصال أو واتساب')}
+          </a>
+        </div>
+      ) : (
+        <>
+          <div className="relative mb-2">
+            <Search size={14} className="absolute top-1/2 -translate-y-1/2 start-3 text-gray-400" />
+            <input value={search} onChange={e => setSearch(e.target.value)}
+              placeholder={t('ابحث باسم الصيدلية أو المدينة…')}
+              className="w-full border border-gray-200 rounded-lg ps-9 pe-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+          <div className="space-y-2 max-h-56 overflow-y-auto">
+            {visible.length === 0 && (
+              <p className="text-sm text-gray-500 py-2">{t('لا توجد صيدلية مطابقة لبحثك.')}</p>
+            )}
+            {visible.map(p => (
+              <label key={p.id}
+                className={`flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors ${String(value) === String(p.id) ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                <input type="radio" name="platform_pharmacy" value={p.id}
+                  checked={String(value) === String(p.id)}
+                  onChange={() => onChange(String(p.id), p)}
+                  className="mt-1 accent-emerald-600" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-gray-800 break-words">{p.name}</span>
+                  <span className="block text-xs text-gray-500 break-words">
+                    {[p.city, p.address].filter(Boolean).join(' — ')}
+                    {p.distance_km != null && <> · {t('على بعد {distance} كم', { distance: p.distance_km })}</>}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {nearest && !anyDistance && (
+            <p className="text-xs text-amber-700 mt-1">
+              {t('الصيدليات المشتركة لم تسجّل إحداثيات موقعها بعد، فلا يمكن ترتيبها بالمسافة — اختر بالاسم أو المدينة.')}
+            </p>
+          )}
+        </>
+      )}
+      {locationNote && <p className="text-xs text-amber-700 mt-1">{locationNote}</p>}
+    </div>
+  )
+}

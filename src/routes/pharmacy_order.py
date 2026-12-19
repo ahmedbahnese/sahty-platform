@@ -13,10 +13,12 @@ PUT    /api/pharmacy-orders/<id>/cancel          — إلغاء الطلب
 """
 import os
 import json
+import math
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Blueprint, request, jsonify, send_from_directory, g
+from sqlalchemy import inspect, text
 from werkzeug.utils import secure_filename
 
 from src.models.user import db, User
@@ -27,6 +29,38 @@ from src.models.notification import Notification
 from src.routes.auth import token_required
 
 pharmacy_order_bp = Blueprint('pharmacy_order', __name__)
+
+RETURN_WINDOW_DAYS = 14
+
+_RETURN_COLUMNS = {
+    'return_status': "VARCHAR(30) DEFAULT 'none'",
+    'return_reason': 'TEXT',
+    'return_requested_at': 'TIMESTAMP',
+    'return_decision_note': 'TEXT',
+    'return_decided_at': 'TIMESTAMP',
+    'return_completed_at': 'TIMESTAMP',
+}
+_return_columns_ready = False
+
+
+@pharmacy_order_bp.before_request
+def _ensure_return_columns():
+    """إصلاح ذاتي: أعمدة الاسترجاع قد لا تكون في قاعدة الإنتاج بعد
+    (التطبيق لا يشغّل migrations عند الإقلاع على Vercel)."""
+    global _return_columns_ready
+    if _return_columns_ready:
+        return None
+    try:
+        existing = {c['name'] for c in inspect(db.engine).get_columns('pharmacy_orders')}
+        for name, ddl in _RETURN_COLUMNS.items():
+            if name not in existing:
+                db.session.execute(text(
+                    f'ALTER TABLE pharmacy_orders ADD COLUMN {name} {ddl}'))
+        db.session.commit()
+        _return_columns_ready = True
+    except Exception:
+        db.session.rollback()
+    return None
 
 
 DEMO_EMAIL_DOMAINS = ('@sahty.app', '@sehaty.com', '@example.com')
@@ -92,18 +126,91 @@ def _notify(user_id, title, message, ref_id=None):
 # صيدليات المنصة المعتمدة (لاختيار الصيدلية عند إنشاء الطلب)
 # ─────────────────────────────────────────
 
+def _registration_coords(reg):
+    """إحداثيات الصيدلية إن سجّلتها في بيانات تسجيلها — لا اختراع لموقع."""
+    details = reg.details if isinstance(reg.details, dict) else {}
+    for lat_key, lng_key in (('latitude', 'longitude'), ('lat', 'lng')):
+        try:
+            lat, lng = float(details.get(lat_key)), float(details.get(lng_key))
+        except (TypeError, ValueError):
+            continue
+        if -90 <= lat <= 90 and -180 <= lng <= 180:
+            return lat, lng
+    return None
+
+
+def _distance_km(lat1, lng1, lat2, lng2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = (math.sin(math.radians(lat2 - lat1) / 2) ** 2
+         + math.cos(p1) * math.cos(p2)
+         * math.sin(math.radians(lng2 - lng1) / 2) ** 2)
+    return round(6371 * 2 * math.asin(math.sqrt(a)), 1)
+
+
 @pharmacy_order_bp.route('/pharmacies/providers', methods=['GET'])
 @token_required
 def list_pharmacy_providers(current_user):
-    """صيدليات المنصة المعتمدة فقط: id التسجيل + الاسم القانوني + المدينة."""
+    """صيدليات المنصة المعتمدة فقط، مع بحث بالاسم/المدينة وترتيب
+    بالأقرب عند تمرير lat/lng (لمن سجّلت إحداثياتها فقط)."""
     rows = ProviderRegistration.query.filter_by(
         provider_type='pharmacy',
         status='approved',
     ).order_by(ProviderRegistration.legal_name.asc()).all()
-    return jsonify([
-        {'id': r.id, 'name': r.legal_name, 'city': r.city or ''}
-        for r in rows if not _is_demo_registration(r)
-    ]), 200
+    rows = [r for r in rows if not _is_demo_registration(r)]
+
+    query = (request.args.get('q') or '').strip().lower()
+    if query:
+        rows = [r for r in rows if query in ' '.join(
+            [r.legal_name or '', r.city or '', r.address or '']).lower()]
+
+    try:
+        user_lat = float(request.args['lat'])
+        user_lng = float(request.args['lng'])
+        has_location = -90 <= user_lat <= 90 and -180 <= user_lng <= 180
+    except (KeyError, TypeError, ValueError):
+        has_location = False
+
+    result = []
+    for r in rows:
+        coords = _registration_coords(r)
+        result.append({
+            'id': r.id, 'name': r.legal_name, 'city': r.city or '',
+            'address': r.address or '',
+            'has_coordinates': coords is not None,
+            'distance_km': (_distance_km(user_lat, user_lng, *coords)
+                            if has_location and coords else None),
+        })
+    if has_location:
+        result.sort(key=lambda p: (p['distance_km'] is None,
+                                   p['distance_km'] if p['distance_km'] is not None else 0,
+                                   p['name']))
+    return jsonify(result), 200
+
+
+def _normalize_medications(meds):
+    """بنود الطلب الحر: اسم + تركيز + شكل + كمية + ملاحظات، بحدود واضحة.
+    يرجع (قائمة منظفة, رسالة خطأ أو None)."""
+    if not isinstance(meds, list):
+        return None, 'قائمة الأدوية غير صالحة'
+    if len(meds) > 20:
+        return None, 'الحد الأقصى 20 دواء في الطلب الواحد'
+    cleaned = []
+    for item in meds:
+        if not isinstance(item, dict):
+            return None, 'بيانات دواء غير صالحة في الطلب'
+        name = str(item.get('name') or '').strip()
+        if not name:
+            continue
+        concentration = str(item.get('concentration') or item.get('dosage') or '').strip()
+        cleaned.append({
+            'name': name[:200],
+            'concentration': concentration[:100],
+            'dosage': concentration[:100],
+            'form': str(item.get('form') or '').strip()[:50],
+            'quantity': str(item.get('quantity') or '').strip()[:100],
+            'notes': str(item.get('notes') or '').strip()[:500],
+        })
+    return cleaned, None
 
 
 # ─────────────────────────────────────────
@@ -177,6 +284,10 @@ def create_pharmacy_order(current_user):
                 'notes': i.instructions or '',
             } for i in items]
 
+    if order_type != 'from_prescription':
+        meds, meds_error = _normalize_medications(meds)
+        if meds_error:
+            return jsonify({'message': meds_error}), 400
     if not meds and order_type != 'paper_prescription':
         return jsonify({'message': 'يجب تحديد دواء واحد على الأقل'}), 400
 
@@ -403,11 +514,113 @@ def cancel_pharmacy_order(current_user, order_id):
     order = PharmacyOrder.query.get_or_404(order_id)
     if not _can_access_order(current_user, order):
         return jsonify({'message': 'غير مصرح'}), 403
-    if order.status in ('dispensed', 'delivered'):
-        return jsonify({'message': 'لا يمكن إلغاء طلب تم صرفه أو توصيله'}), 400
+    if order.status not in ('pending', 'confirmed'):
+        return jsonify({'message': 'لا يمكن إلغاء الطلب بعد بدء تنفيذه. للطلب المستلم يمكنك طلب استرجاع.'}), 400
     data = request.get_json(silent=True) or {}
     order.status = 'cancelled'
     order.cancelled_reason = data.get('reason', '')
     order.updated_at = datetime.utcnow()
     db.session.commit()
+
+    role = getattr(g, 'current_role', current_user.user_type)
+    if role == 'patient':
+        reg = ProviderRegistration.query.get(order.preferred_pharmacy_id) \
+            if order.preferred_pharmacy_id else None
+        if reg:
+            _notify(reg.user_id, 'إلغاء طلب دواء',
+                    f'ألغى المريض طلب الدواء رقم #{order.id}.', order.id)
+            db.session.commit()
+    else:
+        patient = Patient.query.get(order.patient_id)
+        if patient:
+            _notify(patient.user_id, 'إلغاء طلب الدواء',
+                    f'تم إلغاء طلب الدواء رقم #{order.id}.', order.id)
+            db.session.commit()
+    return jsonify(order.to_dict()), 200
+
+
+# ─────────────────────────────────────────
+# الاسترجاع (خلال 14 يومًا من الاستلام)
+# ─────────────────────────────────────────
+
+@pharmacy_order_bp.route('/pharmacy-orders/<int:order_id>/return-request', methods=['POST'])
+@token_required
+def request_return(current_user, order_id):
+    role = getattr(g, 'current_role', current_user.user_type)
+    order = PharmacyOrder.query.get_or_404(order_id)
+    if role != 'patient' or not _can_access_order(current_user, order):
+        return jsonify({'message': 'غير مصرح'}), 403
+    if order.status not in ('dispensed', 'delivered'):
+        return jsonify({'message': 'الاسترجاع للطلبات المستلمة فقط'}), 400
+    received_at = order.delivered_at or order.dispensed_at
+    if not received_at or datetime.utcnow() - received_at > timedelta(days=RETURN_WINDOW_DAYS):
+        return jsonify({'message': f'انتهت مدة الاسترجاع ({RETURN_WINDOW_DAYS} يومًا من الاستلام)'}), 400
+    if (order.return_status or 'none') in ('requested', 'approved', 'completed'):
+        return jsonify({'message': 'يوجد طلب استرجاع قائم لهذا الطلب بالفعل'}), 400
+    data = request.get_json(silent=True) or {}
+    reason = (data.get('reason') or '').strip()
+    if not reason:
+        return jsonify({'message': 'اكتب سبب الاسترجاع أولًا'}), 400
+    order.return_status = 'requested'
+    order.return_reason = reason[:1000]
+    order.return_requested_at = datetime.utcnow()
+    order.return_decision_note = None
+    order.return_decided_at = None
+    order.updated_at = datetime.utcnow()
+    db.session.commit()
+
+    reg = ProviderRegistration.query.get(order.preferred_pharmacy_id) \
+        if order.preferred_pharmacy_id else None
+    if reg:
+        _notify(reg.user_id, 'طلب استرجاع دواء',
+                f'طلب المريض استرجاع طلب الدواء رقم #{order.id}. السبب: {reason[:200]}',
+                order.id)
+        db.session.commit()
+    return jsonify(order.to_dict()), 200
+
+
+@pharmacy_order_bp.route('/pharmacy-orders/<int:order_id>/return-decision', methods=['PUT'])
+@token_required
+def decide_return(current_user, order_id):
+    role = getattr(g, 'current_role', current_user.user_type)
+    if role not in ('admin', 'super_admin', 'pharmacy'):
+        return jsonify({'message': 'غير مصرح'}), 403
+    order = PharmacyOrder.query.get_or_404(order_id)
+    if role == 'pharmacy' and not _can_access_order(current_user, order):
+        return jsonify({'message': 'غير مصرح'}), 403
+    data = request.get_json(silent=True) or {}
+    decision = data.get('decision')
+    note = (data.get('note') or '').strip()
+    if decision in ('approved', 'rejected'):
+        if order.return_status != 'requested':
+            return jsonify({'message': 'لا يوجد طلب استرجاع بانتظار القرار'}), 400
+        if decision == 'rejected' and not note:
+            return jsonify({'message': 'اكتب سبب رفض الاسترجاع'}), 400
+        order.return_status = decision
+        order.return_decision_note = note[:1000] or None
+        order.return_decided_at = datetime.utcnow()
+    elif decision == 'completed':
+        if order.return_status != 'approved':
+            return jsonify({'message': 'يُستكمل الاسترجاع بعد موافقة الصيدلية فقط'}), 400
+        order.return_status = 'completed'
+        order.return_completed_at = datetime.utcnow()
+        if note:
+            order.return_decision_note = note[:1000]
+    else:
+        return jsonify({'message': 'قرار الاسترجاع غير صالح'}), 400
+    order.updated_at = datetime.utcnow()
+    db.session.commit()
+
+    patient = Patient.query.get(order.patient_id)
+    if patient:
+        titles = {'approved': 'تمت الموافقة على الاسترجاع',
+                  'rejected': 'تم رفض طلب الاسترجاع',
+                  'completed': 'اكتمل الاسترجاع'}
+        message = f'طلب الدواء رقم #{order.id}: {titles[decision]}.'
+        if note:
+            message += f' {note[:200]}'
+        if decision == 'approved':
+            message += ' التسوية المالية تتم مع الصيدلية مباشرة.'
+        _notify(patient.user_id, titles[decision], message, order.id)
+        db.session.commit()
     return jsonify(order.to_dict()), 200

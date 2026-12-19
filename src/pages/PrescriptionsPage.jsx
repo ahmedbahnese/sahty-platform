@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import PharmacyPicker from '../components/PharmacyPicker'
 import {
   FileText, Plus, Send, CheckCircle, XCircle, Clock,
   Pill, RefreshCw, ChevronDown, User, Stethoscope,
@@ -312,36 +313,40 @@ function CreatePrescriptionModal({ onClose, onCreated, token, initialPatientId =
   )
 }
 
-// ── طلب شراء دواء الوصفة (المريض) — بنفس نمط طلبات المعمل والأشعة ──
+// ── طلب شراء دواء (المريض): من وصفة نشطة كما هي، أو طلب حر بالاسم والتركيز ──
 function OrderMedicineModal({ rx, onClose, token }) {
   const { t } = useLanguage()
-  const [pharmacies, setPharmacies] = useState(null) // null = جاري التحميل
   const [pharmacyId, setPharmacyId] = useState('')
   const [fulfillment, setFulfillment] = useState('pickup')
   const [address, setAddress] = useState('')
   const [notes, setNotes] = useState('')
+  const [meds, setMeds] = useState([{ name: '', concentration: '', form: '', quantity: '', notes: '' }])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [order, setOrder] = useState(null)
 
-  useEffect(() => {
-    fetch(`${API}/pharmacies/providers`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.ok ? r.json() : [])
-      .then(d => setPharmacies(Array.isArray(d) ? d : []))
-      .catch(() => setPharmacies([]))
-  }, [token])
+  const setMed = (i, k, v) => setMeds(prev => prev.map((m, idx) => idx === i ? { ...m, [k]: v } : m))
 
   const submit = async () => {
     if (!pharmacyId) { setError(t('اختر صيدلية مسجلة على المنصة أولًا')); return }
     if (fulfillment === 'delivery' && !address.trim()) { setError(t('اكتب عنوان التوصيل أولًا')); return }
+    const validMeds = meds.filter(m => m.name.trim())
+    if (!rx && validMeds.length === 0) { setError(t('اكتب اسم دواء واحد على الأقل')); return }
     setLoading(true); setError('')
     try {
       const res = await fetch(`${API}/pharmacy-orders`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: JSON.stringify(rx ? {
           order_type: 'from_prescription',
           source_prescription_id: rx.id,
+          preferred_pharmacy_id: parseInt(pharmacyId),
+          fulfillment_method: fulfillment,
+          delivery_address: fulfillment === 'delivery' ? address.trim() : '',
+          notes: notes.trim(),
+        } : {
+          order_type: 'manual',
+          medications_json: JSON.stringify(validMeds),
           preferred_pharmacy_id: parseInt(pharmacyId),
           fulfillment_method: fulfillment,
           delivery_address: fulfillment === 'delivery' ? address.trim() : '',
@@ -361,7 +366,11 @@ function OrderMedicineModal({ rx, onClose, token }) {
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg my-8">
         <div className="p-6 border-b">
           <h2 className="text-xl font-bold text-gray-900">{t('طلب شراء الدواء')}</h2>
-          <p className="text-sm text-gray-500 mt-1">{t('أدوية الوصفة كما هي من غير أي تعديل، والسعر يحدد عند الطلب.')}</p>
+          <p className="text-sm text-gray-500 mt-1">
+            {rx
+              ? t('أدوية الوصفة كما هي من غير أي تعديل، والسعر يحدد عند الطلب.')
+              : t('اطلب دواءً بالاسم والتركيز من صيدلية مشتركة. السعر يحدد عند الطلب، والتوفر تؤكده الصيدلية.')}
+          </p>
         </div>
         {order ? (
           <div className="p-6 space-y-4 text-center">
@@ -385,41 +394,55 @@ function OrderMedicineModal({ rx, onClose, token }) {
             <div className="p-6 space-y-4">
               {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{t(error)}</div>}
 
-              {/* أدوية الوصفة — قراءة فقط */}
-              <div className="space-y-2">
-                <p className="text-sm font-semibold text-gray-800">{t('الأدوية الموصوفة:')}</p>
-                {rx.items?.map(item => (
-                  <div key={item.id} className="bg-gray-50 rounded-xl p-3 text-sm">
-                    <p className="font-medium text-gray-900">{item.drug_name}{item.generic_name ? ` — ${item.generic_name}` : ''}</p>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {[item.dosage, item.form ? t(item.form) : '', t(item.frequency), item.duration, item.quantity].filter(Boolean).join(' · ')}
-                    </p>
-                    {item.instructions && <p className="text-xs text-gray-500 mt-1 italic">{item.instructions}</p>}
+              {rx ? (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-gray-800">{t('الأدوية الموصوفة:')}</p>
+                  {rx.items?.map(item => (
+                    <div key={item.id} className="bg-gray-50 rounded-xl p-3 text-sm">
+                      <p className="font-medium text-gray-900">{item.drug_name}{item.generic_name ? ` — ${item.generic_name}` : ''}</p>
+                      <p className="text-xs text-gray-600 mt-1">
+                        {[item.dosage, item.form ? t(item.form) : '', t(item.frequency), item.duration, item.quantity].filter(Boolean).join(' · ')}
+                      </p>
+                      {item.instructions && <p className="text-xs text-gray-500 mt-1 italic">{item.instructions}</p>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-gray-800">{t('الأدوية المطلوبة *')}</p>
+                    <button type="button" onClick={() => setMeds(prev => [...prev, { name: '', concentration: '', form: '', quantity: '', notes: '' }])}
+                      className="text-xs text-emerald-600 hover:text-emerald-800 flex items-center gap-1">
+                      <Plus className="w-3.5 h-3.5" /> {t('إضافة دواء')}
+                    </button>
                   </div>
-                ))}
-              </div>
+                  {meds.map((m, i) => (
+                    <div key={i} className="bg-gray-50 rounded-xl p-3 space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input value={m.name} onChange={e => setMed(i, 'name', e.target.value)} placeholder={t('اسم الدواء *')} />
+                        <Input value={m.concentration} onChange={e => setMed(i, 'concentration', e.target.value)} placeholder={t('التركيز (مثال: 500 مجم)')} />
+                        <select value={m.form} onChange={e => setMed(i, 'form', e.target.value)}
+                          className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                          <option value="">{t('الشكل الدوائي')}</option>
+                          {DRUG_FORMS.map(f => <option key={f} value={f}>{t(f)}</option>)}
+                        </select>
+                        <Input value={m.quantity} onChange={e => setMed(i, 'quantity', e.target.value)} placeholder={t('الكمية (مثال: علبة)')} />
+                      </div>
+                      <div className="flex gap-2">
+                        <Input value={m.notes} onChange={e => setMed(i, 'notes', e.target.value)} placeholder={t('ملاحظات على الدواء')} />
+                        {meds.length > 1 && (
+                          <button type="button" onClick={() => setMeds(prev => prev.filter((_, idx) => idx !== i))}
+                            className="p-2 text-red-400 hover:text-red-600 shrink-0">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('الصيدلية *')}</label>
-                {pharmacies === null ? (
-                  <p className="text-sm text-gray-500">{t('جاري تحميل الصيدليات…')}</p>
-                ) : pharmacies.length === 0 ? (
-                  <div className="bg-amber-50 text-amber-800 rounded-xl p-3 text-sm space-y-2">
-                    <p>{t('لا توجد صيدليات مسجلة على المنصة حالياً.')}</p>
-                    <a className="inline-block font-semibold text-emerald-700 hover:underline" href="/pharmacies">
-                      {t('تصفح دليل الصيدليات للاتصال أو واتساب')}
-                    </a>
-                  </div>
-                ) : (
-                  <select value={pharmacyId} onChange={e => setPharmacyId(e.target.value)}
-                    className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                    <option value="">{t('اختر صيدلية مسجلة على المنصة…')}</option>
-                    {pharmacies.map(p => (
-                      <option key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ''}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
+              <PharmacyPicker token={token} value={pharmacyId} onChange={setPharmacyId} />
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">{t('طريقة الاستلام')}</label>
@@ -445,7 +468,7 @@ function OrderMedicineModal({ rx, onClose, token }) {
             </div>
             <div className="p-6 border-t flex gap-3 justify-end">
               <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
-              <Button onClick={submit} disabled={loading || !pharmacies?.length}
+              <Button onClick={submit} disabled={loading || !pharmacyId}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5">
                 <Send className="w-3.5 h-3.5" />
                 {loading ? t('جاري الإرسال…') : t('إرسال طلب الشراء')}
@@ -600,6 +623,18 @@ export default function PrescriptionsPage() {
                 <Plus className="w-4 h-4" /> {t('وصفة جديدة')}
               </Button>
             )}
+            {!isDoctor && !isPharmacy && (
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setModal({ type: 'order-free' })}
+                  className="bg-white text-purple-700 hover:bg-purple-50 font-semibold flex items-center gap-2">
+                  <Pill className="w-4 h-4" /> {t('طلب شراء دواء')}
+                </Button>
+                <a href="/medication-orders"
+                  className="inline-flex items-center gap-2 bg-white/15 hover:bg-white/25 text-white font-semibold px-4 py-2 rounded-lg text-sm">
+                  {t('متابعة طلباتي')}
+                </a>
+              </div>
+            )}
           </div>
 
           {/* إحصائيات */}
@@ -644,6 +679,16 @@ export default function PrescriptionsPage() {
                 {t('أنشئ وصفة الآن')}
               </Button>
             )}
+            {!isDoctor && !isPharmacy && (
+              <div className="mt-4 flex flex-wrap gap-3 justify-center">
+                <Button onClick={() => setModal({ type: 'order-free' })} className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5">
+                  <Pill className="w-4 h-4" /> {t('طلب شراء دواء')}
+                </Button>
+                <a href="/medication-orders" className="inline-flex items-center border border-gray-200 hover:bg-gray-50 text-sm font-medium px-4 py-2 rounded-xl">
+                  {t('متابعة طلباتي')}
+                </a>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
@@ -661,6 +706,9 @@ export default function PrescriptionsPage() {
       )}
       {modal?.type === 'order' && (
         <OrderMedicineModal token={token} rx={modal.rx} onClose={() => setModal(null)} />
+      )}
+      {modal?.type === 'order-free' && (
+        <OrderMedicineModal token={token} rx={null} onClose={() => setModal(null)} />
       )}
       {modal?.type === 'send' && (
         <SendPharmacyModal token={token} rx={modal.rx} onClose={() => setModal(null)}

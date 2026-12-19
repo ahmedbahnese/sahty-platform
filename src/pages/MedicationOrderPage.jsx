@@ -8,6 +8,7 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import PharmacyPicker from '../components/PharmacyPicker'
 import {
   ShoppingBag, Plus, Upload, FileText, Pill, Building2,
   ChevronDown, ChevronUp, CheckCircle, Clock, XCircle, Trash2, Truck,
@@ -34,6 +35,36 @@ const authHeader = () => ({
   Authorization: `Bearer ${localStorage.getItem('token')}`,
 })
 
+
+const RETURN_LABELS = {
+  requested: 'استرجاع مطلوب — بانتظار قرار الصيدلية',
+  approved: 'تمت الموافقة على الاسترجاع',
+  rejected: 'تم رفض طلب الاسترجاع',
+  completed: 'اكتمل الاسترجاع',
+}
+
+function OrderSteps({ order }) {
+  const { t } = useLanguage()
+  if (order.status === 'cancelled') return null
+  const steps = order.fulfillment_method === 'delivery'
+    ? ['pending', 'confirmed', 'out_for_delivery', 'delivered']
+    : ['pending', 'confirmed', 'dispensed']
+  const labels = { pending: 'قيد الانتظار', confirmed: 'مؤكَّد', out_for_delivery: 'خرج للتوصيل', delivered: 'تم التوصيل', dispensed: 'تم الصرف' }
+  const current = steps.indexOf(order.status)
+  return (
+    <div className="flex items-center gap-1 mb-3" aria-label={t('مراحل معالجة الطلب')}>
+      {steps.map((step, i) => (
+        <div key={step} className="flex items-center gap-1 flex-1 last:flex-none">
+          <span className={`text-[11px] px-2 py-0.5 rounded-full whitespace-nowrap ${i <= current ? 'bg-emerald-600 text-white font-medium' : 'bg-gray-100 text-gray-500'}`}>
+            {t(labels[step])}
+          </span>
+          {i < steps.length - 1 && <span className={`h-0.5 flex-1 rounded ${i < current ? 'bg-emerald-500' : 'bg-gray-200'}`} />}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function MedicationOrderPage() {
   const { t } = useLanguage()
   const { user } = useAuth()
@@ -50,16 +81,14 @@ export default function MedicationOrderPage() {
   const [orderType, setOrderType] = useState('manual')
   const [prescriptionImage, setPrescriptionImage] = useState(null)
   const [selectedPrescriptionId, setSelectedPrescriptionId] = useState('')
-  const [medications, setMedications] = useState([{ name: '', dosage: '', quantity: '', notes: '' }])
+  const [medications, setMedications] = useState([{ name: '', concentration: '', form: '', quantity: '', notes: '' }])
   const [preferredPharmacy, setPreferredPharmacy] = useState('')
   const [selectedPharmacyId, setSelectedPharmacyId] = useState('')
-  const [platformPharmacies, setPlatformPharmacies] = useState([])
   const [fulfillmentMethod, setFulfillmentMethod] = useState('pickup')
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [orderNotes, setOrderNotes] = useState('')
   const [courierInputs, setCourierInputs] = useState({})
-  const [location, setLocation] = useState(null)
-  const [locationLoading, setLocationLoading] = useState(false)
+  const [returnInputs, setReturnInputs] = useState({})
 
   const isPharmacy = ['pharmacy', 'admin', 'super_admin'].includes(user?.user_type)
 
@@ -87,51 +116,10 @@ export default function MedicationOrderPage() {
   }
 
   useEffect(() => { load(); loadPrescriptions() }, [])
-  // صيدليات المنصة المعتمدة فقط — اختيارها يربط الطلب بتسجيل المزوّد
-  // (id منشأة الدليل العام لا يصلح: مساحة id مختلفة).
-  useEffect(() => {
-    fetch(`${API}/pharmacies/providers`, { headers: authHeader() })
-      .then(response => response.ok ? response.json() : null)
-      .then(data => setPlatformPharmacies(Array.isArray(data) ? data : data?.pharmacies || []))
-      .catch(() => setPlatformPharmacies([]))
-  }, [])
-
-  const findNearestPharmacy = () => {
-    if (!navigator.geolocation) {
-      showToast(t('المتصفح لا يدعم تحديد الموقع'), 'error')
-      return
-    }
-    setLocationLoading(true)
-    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
-      const nextLocation = { lat: coords.latitude, lng: coords.longitude }
-      setLocation(nextLocation)
-      try {
-        const res = await fetch(`/api/facilities?type=pharmacy&per_page=100&nearest=1&lat=${coords.latitude}&lng=${coords.longitude}`)
-        const data = await res.json()
-        const nearest = data?.facilities?.[0]
-        if (nearest) {
-          // الأقرب يملأ الاسم فقط (بلا id تسجيل): الطلب لن يصل إلى
-          // صيدلية محددة على المنصة ما لم تُختر من قائمة المنصة.
-          setSelectedPharmacyId('')
-          setPreferredPharmacy(nearest.name_ar)
-          showToast(t('تم اختيار أقرب صيدلية: {name} — اختر صيدلية من قائمة المنصة ليصلها الطلب مباشرة', { name: nearest.name_ar }))
-        } else {
-          showToast(t('لم نعثر على صيدلية قريبة'), 'error')
-        }
-      } catch {
-        showToast(t('تعذر البحث عن الصيدلية الأقرب'), 'error')
-      } finally {
-        setLocationLoading(false)
-      }
-    }, () => {
-      setLocationLoading(false)
-      showToast(t('تعذر تحديد الموقع. تحقق من إذن الموقع.'), 'error')
-    })
-  }
 
   const filtered = orders.filter(o => tab === 'all' || o.status === tab)
 
-  const addMed = () => setMedications(m => [...m, { name: '', dosage: '', quantity: '', notes: '' }])
+  const addMed = () => setMedications(m => [...m, { name: '', concentration: '', form: '', quantity: '', notes: '' }])
   const removeMed = i => setMedications(m => m.filter((_, j) => j !== i))
   const updateMed = (i, field, val) => setMedications(m => m.map((item, j) => j === i ? { ...item, [field]: val } : item))
 
@@ -167,7 +155,7 @@ export default function MedicationOrderPage() {
       if (res.ok) {
         showToast(`${t('تم إرسال طلب الدواء بنجاح')} — ${t('رقم الطلب')} #${data.id}`)
         setShowForm(false)
-        setMedications([{ name: '', dosage: '', quantity: '', notes: '' }])
+        setMedications([{ name: '', concentration: '', form: '', quantity: '', notes: '' }])
         setPrescriptionImage(null)
         setSelectedPrescriptionId('')
         setPreferredPharmacy('')
@@ -246,6 +234,37 @@ export default function MedicationOrderPage() {
         body: JSON.stringify({ reason: 'إلغاء من قِبَل المريض' }),
       })
       if (res.ok) { showToast(t('تم إلغاء الطلب')); load() }
+    } finally { setBusy(false) }
+  }
+
+
+  const handleReturnRequest = async (orderId) => {
+    const reason = (returnInputs[orderId]?.reason || '').trim()
+    if (!reason) { showToast(t('اكتب سبب الاسترجاع أولًا'), 'error'); return }
+    setBusy(true)
+    try {
+      const res = await fetch(`${API}/pharmacy-orders/${orderId}/return-request`, {
+        method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      })
+      const data = await res.json()
+      if (res.ok) { showToast(t('تم إرسال طلب الاسترجاع إلى الصيدلية')); load() }
+      else showToast(data.message || t('حدث خطأ'), 'error')
+    } finally { setBusy(false) }
+  }
+
+  const handleReturnDecision = async (orderId, decision) => {
+    const note = (returnInputs[orderId]?.note || '').trim()
+    if (decision === 'rejected' && !note) { showToast(t('اكتب سبب رفض الاسترجاع'), 'error'); return }
+    setBusy(true)
+    try {
+      const res = await fetch(`${API}/pharmacy-orders/${orderId}/return-decision`, {
+        method: 'PUT', headers: { ...authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, note }),
+      })
+      const data = await res.json()
+      if (res.ok) { showToast(t('تم تحديث حالة الاسترجاع')); load() }
+      else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
 
@@ -357,11 +376,16 @@ export default function MedicationOrderPage() {
                 <div className="space-y-2">
                   {medications.map((m, i) => (
                     <div key={i} className="bg-gray-50 rounded-xl p-3 space-y-2">
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
                         <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                           value={m.name} onChange={e => updateMed(i, 'name', e.target.value)} placeholder={t('اسم الدواء')} />
                         <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                          value={m.dosage} onChange={e => updateMed(i, 'dosage', e.target.value)} placeholder={t('الجرعة')} />
+                          value={m.concentration} onChange={e => updateMed(i, 'concentration', e.target.value)} placeholder={t('التركيز (مثال: 500 مجم)')} />
+                        <select className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                          value={m.form} onChange={e => updateMed(i, 'form', e.target.value)}>
+                          <option value="">{t('الشكل الدوائي')}</option>
+                          {['أقراص', 'كبسولات', 'شراب', 'حقن', 'كريم', 'قطرات', 'بخاخ', 'أخرى'].map(f => <option key={f} value={f}>{t(f)}</option>)}
+                        </select>
                         <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                           value={m.quantity} onChange={e => updateMed(i, 'quantity', e.target.value)} placeholder={t('الكمية')} />
                         <div className="flex gap-1">
@@ -379,29 +403,9 @@ export default function MedicationOrderPage() {
               </div>
             )}
 
-            {/* الصيدلية المفضّلة */}
-            <div>
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1 text-sm font-medium text-gray-700">
-                <Building2 size={13}/> {t('الصيدلية المفضّلة')}
-                </label>
-                <button type="button" onClick={findNearestPharmacy} disabled={locationLoading}
-                  className="flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-60">
-                  {locationLoading ? t('جاري البحث...') : t('اختيار الأقرب بالموقع')}
-                </button>
-              </div>
-              <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                value={selectedPharmacyId} onChange={e => { setSelectedPharmacyId(e.target.value); setPreferredPharmacy(platformPharmacies.find(p => String(p.id) === e.target.value)?.name || '') }}>
-                <option value="">{t('-- اختر صيدلية --')}</option>
-                {platformPharmacies.map(p => <option key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ''}</option>)}
-              </select>
-              <p className="text-xs text-gray-400 mt-1">{t('القائمة تعرض صيدليات المنصة المسجلة والمعتمدة فقط — اختيارها يوجّه الطلب إلى الصيدلية مباشرة.')}</p>
-              {location && <p className="mt-1 text-xs text-emerald-600">{t('تم استخدام موقعك للعثور على أقرب صيدلية.')}</p>}
-              {!platformPharmacies.length && <p className="text-xs text-amber-700 mt-1">{t('لا توجد صيدليات مسجلة على المنصة حالياً لاستقبال الطلبات. تواصل مع صيدلية حقيقية من الدليل الطبي بالاتصال أو واتساب.')}</p>}
-              {preferredPharmacy && !selectedPharmacyId && (
-                <p className="text-xs text-amber-700 mt-1">{t('اخترت «{name}» من الدليل العام — لن يصل الطلب إلى صيدلية محددة على المنصة. اختر صيدلية من قائمة المنصة ليصلها طلبك مباشرة.', { name: preferredPharmacy })}</p>
-              )}
-            </div>
+            {/* الصيدلية المشتركة: بحث بالاسم/المدينة أو الأقرب للموقع */}
+            <PharmacyPicker value={selectedPharmacyId}
+              onChange={(id, pharmacy) => { setSelectedPharmacyId(id); setPreferredPharmacy(pharmacy?.name || '') }} />
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('طريقة الاستلام')}</label>
@@ -427,6 +431,7 @@ export default function MedicationOrderPage() {
                 value={orderNotes} onChange={e => setOrderNotes(e.target.value)} placeholder={t('أي معلومات إضافية...')} />
             </div>
 
+            <p className="text-xs text-gray-500">{t('السعر يحدد عند الطلب، والتوفر تؤكده الصيدلية.')}</p>
             <div className="flex gap-3 justify-end">
               <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">{t('إلغاء')}</button>
               <button type="submit" disabled={busy}
@@ -493,6 +498,7 @@ export default function MedicationOrderPage() {
 
                 {expanded === order.id && (
                   <div className="border-t border-gray-50 p-4 bg-gray-50/50">
+                    <OrderSteps order={order} />
                     {/* أدوية */}
                     {order.medications?.length > 0 && (
                       <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
@@ -502,7 +508,8 @@ export default function MedicationOrderPage() {
                             <div key={i} className="flex items-center gap-3 text-sm">
                               <Pill size={13} className="text-emerald-500 flex-shrink-0"/>
                               <span className="font-medium">{m.name}</span>
-                              {m.dosage && <span className="text-gray-400">({m.dosage})</span>}
+                              {(m.concentration || m.dosage) && <span className="text-gray-400">({m.concentration || m.dosage})</span>}
+                              {m.form && <span className="text-gray-400">{t(m.form)}</span>}
                               {m.quantity && <span className="text-gray-400">× {m.quantity}</span>}
                               {m.notes && <span className="text-gray-400 text-xs">— {m.notes}</span>}
                             </div>
@@ -562,6 +569,56 @@ export default function MedicationOrderPage() {
                       </div>
                     )}
 
+                    {/* الاسترجاع */}
+                    {(['dispensed', 'delivered'].includes(order.status)) && (
+                      <div className="bg-white rounded-xl border border-amber-100 p-3 mb-3 space-y-2">
+                        <h4 className="text-xs font-semibold text-gray-600">{t('استرجاع الدواء')}</h4>
+                        {order.return_status && order.return_status !== 'none' ? (
+                          <>
+                            <p className="text-sm text-gray-700">{t(RETURN_LABELS[order.return_status] || order.return_status)}</p>
+                            {order.return_reason && <p className="text-xs text-gray-500">{t('السبب: {reason}', { reason: order.return_reason })}</p>}
+                            {order.return_decision_note && <p className="text-xs text-gray-500">{t('رد الصيدلية: {note}', { note: order.return_decision_note })}</p>}
+                          </>
+                        ) : !isPharmacy ? (
+                          <>
+                            <p className="text-xs text-gray-500">{t('يمكنك طلب الاسترجاع خلال 14 يومًا من الاستلام. التسوية المالية تتم مع الصيدلية مباشرة.')}</p>
+                            <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                              value={returnInputs[order.id]?.reason || ''}
+                              onChange={e => setReturnInputs(r => ({ ...r, [order.id]: { ...r[order.id], reason: e.target.value } }))}
+                              placeholder={t('سبب الاسترجاع *')} />
+                            <button onClick={() => handleReturnRequest(order.id)} disabled={busy}
+                              className="bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
+                              {t('طلب استرجاع')}
+                            </button>
+                          </>
+                        ) : null}
+                        {isPharmacy && order.return_status === 'requested' && (
+                          <>
+                            <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                              value={returnInputs[order.id]?.note || ''}
+                              onChange={e => setReturnInputs(r => ({ ...r, [order.id]: { ...r[order.id], note: e.target.value } }))}
+                              placeholder={t('ملاحظة القرار (سبب الرفض مطلوب عند الرفض)')} />
+                            <div className="flex flex-wrap gap-2">
+                              <button onClick={() => handleReturnDecision(order.id, 'approved')} disabled={busy}
+                                className="bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
+                                {t('الموافقة على الاسترجاع')}
+                              </button>
+                              <button onClick={() => handleReturnDecision(order.id, 'rejected')} disabled={busy}
+                                className="bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
+                                {t('رفض الاسترجاع')}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                        {isPharmacy && order.return_status === 'approved' && (
+                          <button onClick={() => handleReturnDecision(order.id, 'completed')} disabled={busy}
+                            className="bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
+                            {t('تأكيد اكتمال الاسترجاع')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {/* إجراءات الصيدلية */}
                     <div className="flex flex-wrap gap-2 mt-2">
                       {isPharmacy && order.status === 'pending' && (
@@ -588,7 +645,7 @@ export default function MedicationOrderPage() {
                           <CheckCircle size={13}/> {t('تأكيد الاستلام')}
                         </button>
                       )}
-                      {!isPharmacy && order.status === 'pending' && (
+                      {!isPharmacy && ['pending', 'confirmed'].includes(order.status) && (
                         <button onClick={() => handleCancel(order.id)} disabled={busy}
                           className="flex items-center gap-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
                           <XCircle size={13}/> {t('إلغاء الطلب')}
