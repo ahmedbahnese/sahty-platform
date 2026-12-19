@@ -125,6 +125,12 @@ function PrescriptionCard({ rx, onAction, userType }) {
 
         {/* أزرار الإجراءات */}
         <div className="mt-4 flex flex-wrap gap-2">
+          {userType === 'patient' && rx.status === 'active' && (
+            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5"
+              onClick={() => onAction('order', rx)}>
+              <Pill className="w-3.5 h-3.5" /> {t('طلب شراء الدواء')}
+            </Button>
+          )}
           {userType === 'doctor' && rx.status === 'active' && (
             <>
               <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5"
@@ -306,6 +312,152 @@ function CreatePrescriptionModal({ onClose, onCreated, token, initialPatientId =
   )
 }
 
+// ── طلب شراء دواء الوصفة (المريض) — بنفس نمط طلبات المعمل والأشعة ──
+function OrderMedicineModal({ rx, onClose, token }) {
+  const { t } = useLanguage()
+  const [pharmacies, setPharmacies] = useState(null) // null = جاري التحميل
+  const [pharmacyId, setPharmacyId] = useState('')
+  const [fulfillment, setFulfillment] = useState('pickup')
+  const [address, setAddress] = useState('')
+  const [notes, setNotes] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [order, setOrder] = useState(null)
+
+  useEffect(() => {
+    fetch(`${API}/pharmacies/providers`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.ok ? r.json() : [])
+      .then(d => setPharmacies(Array.isArray(d) ? d : []))
+      .catch(() => setPharmacies([]))
+  }, [token])
+
+  const submit = async () => {
+    if (!pharmacyId) { setError(t('اختر صيدلية مسجلة على المنصة أولًا')); return }
+    if (fulfillment === 'delivery' && !address.trim()) { setError(t('اكتب عنوان التوصيل أولًا')); return }
+    setLoading(true); setError('')
+    try {
+      const res = await fetch(`${API}/pharmacy-orders`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          order_type: 'from_prescription',
+          source_prescription_id: rx.id,
+          preferred_pharmacy_id: parseInt(pharmacyId),
+          fulfillment_method: fulfillment,
+          delivery_address: fulfillment === 'delivery' ? address.trim() : '',
+          notes: notes.trim(),
+        })
+      })
+      const data = await res.json()
+      if (res.ok) setOrder(data)
+      else setError(data.message || t('حدث خطأ'))
+    } catch {
+      setError(t('تعذر إرسال الطلب، حاول مرة أخرى'))
+    } finally { setLoading(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-start justify-center z-50 p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg my-8">
+        <div className="p-6 border-b">
+          <h2 className="text-xl font-bold text-gray-900">{t('طلب شراء الدواء')}</h2>
+          <p className="text-sm text-gray-500 mt-1">{t('أدوية الوصفة كما هي من غير أي تعديل، والسعر يحدد عند الطلب.')}</p>
+        </div>
+        {order ? (
+          <div className="p-6 space-y-4 text-center">
+            <CheckCircle className="w-12 h-12 text-emerald-500 mx-auto" />
+            <p className="font-semibold text-gray-900">{t('تم إرسال طلب الدواء بنجاح')}</p>
+            <p className="text-sm text-gray-600">{t('رقم الطلب')} <span className="font-bold">#{order.id}</span></p>
+            <div className="flex flex-wrap gap-3 justify-center pt-2">
+              <a className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2 rounded-xl"
+                target="_blank" rel="noopener noreferrer"
+                href={`https://wa.me/?text=${encodeURIComponent(`${t('طلب دواء من صحتي')} ${t('رقم الطلب')} #${order.id}`)}`}>
+                {t('مشاركة واتساب')}
+              </a>
+              <a className="inline-flex items-center gap-1.5 border border-gray-200 hover:bg-gray-50 text-sm font-medium px-4 py-2 rounded-xl" href="/medication-orders">
+                {t('متابعة طلبات الأدوية')}
+              </a>
+              <Button variant="outline" onClick={onClose}>{t('إغلاق')}</Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="p-6 space-y-4">
+              {error && <div className="bg-red-50 text-red-600 rounded-xl p-3 text-sm">{t(error)}</div>}
+
+              {/* أدوية الوصفة — قراءة فقط */}
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-gray-800">{t('الأدوية الموصوفة:')}</p>
+                {rx.items?.map(item => (
+                  <div key={item.id} className="bg-gray-50 rounded-xl p-3 text-sm">
+                    <p className="font-medium text-gray-900">{item.drug_name}{item.generic_name ? ` — ${item.generic_name}` : ''}</p>
+                    <p className="text-xs text-gray-600 mt-1">
+                      {[item.dosage, item.form ? t(item.form) : '', t(item.frequency), item.duration, item.quantity].filter(Boolean).join(' · ')}
+                    </p>
+                    {item.instructions && <p className="text-xs text-gray-500 mt-1 italic">{item.instructions}</p>}
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('الصيدلية *')}</label>
+                {pharmacies === null ? (
+                  <p className="text-sm text-gray-500">{t('جاري تحميل الصيدليات…')}</p>
+                ) : pharmacies.length === 0 ? (
+                  <div className="bg-amber-50 text-amber-800 rounded-xl p-3 text-sm space-y-2">
+                    <p>{t('لا توجد صيدليات مسجلة على المنصة حالياً.')}</p>
+                    <a className="inline-block font-semibold text-emerald-700 hover:underline" href="/pharmacies">
+                      {t('تصفح دليل الصيدليات للاتصال أو واتساب')}
+                    </a>
+                  </div>
+                ) : (
+                  <select value={pharmacyId} onChange={e => setPharmacyId(e.target.value)}
+                    className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                    <option value="">{t('اختر صيدلية مسجلة على المنصة…')}</option>
+                    {pharmacies.map(p => (
+                      <option key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ''}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('طريقة الاستلام')}</label>
+                <select value={fulfillment} onChange={e => setFulfillment(e.target.value)}
+                  className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                  <option value="pickup">{t('استلام من الصيدلية')}</option>
+                  <option value="delivery">{t('توصيل للمنزل')}</option>
+                </select>
+              </div>
+              {fulfillment === 'delivery' && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('عنوان التوصيل *')}</label>
+                  <Input value={address} onChange={e => setAddress(e.target.value)} placeholder={t('العنوان بالتفصيل…')} />
+                </div>
+              )}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملاحظات')}</label>
+                <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
+                  className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+                  placeholder={t('ملاحظات إضافية للصيدلية…')} />
+              </div>
+              <p className="text-xs text-gray-500">{t('السعر يحدد عند الطلب')}</p>
+            </div>
+            <div className="p-6 border-t flex gap-3 justify-end">
+              <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
+              <Button onClick={submit} disabled={loading || !pharmacies?.length}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5">
+                <Send className="w-3.5 h-3.5" />
+                {loading ? t('جاري الإرسال…') : t('إرسال طلب الشراء')}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function SendPharmacyModal({ rx, onClose, onSent, token }) {
   const { t } = useLanguage()
   const [pharmacyName, setPharmacyName] = useState('')
@@ -383,6 +535,7 @@ export default function PrescriptionsPage() {
   }
 
   const handleAction = async (type, rx) => {
+    if (type === 'order') { setModal({ type: 'order', rx }); return }
     if (type === 'send') { setModal({ type: 'send', rx }); return }
     if (type === 'cancel') {
       if (!window.confirm(t('هل تريد إلغاء هذه الوصفة؟'))) return
@@ -505,6 +658,9 @@ export default function PrescriptionsPage() {
       {modal?.type === 'create' && (
         <CreatePrescriptionModal token={token} initialPatientId={initialPatientId} onClose={() => setModal(null)}
           onCreated={rx => { setPrescriptions(prev => [rx, ...prev]); setModal(null); showToast(t('تم إنشاء الوصفة ✓')) }} />
+      )}
+      {modal?.type === 'order' && (
+        <OrderMedicineModal token={token} rx={modal.rx} onClose={() => setModal(null)} />
       )}
       {modal?.type === 'send' && (
         <SendPharmacyModal token={token} rx={modal.rx} onClose={() => setModal(null)}

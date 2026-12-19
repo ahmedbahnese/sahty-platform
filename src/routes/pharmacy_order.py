@@ -142,16 +142,40 @@ def create_pharmacy_order(current_user):
     else:
         meds = meds_raw if isinstance(meds_raw, list) else []
 
-    # وصفة المنصة
-    source_rx_id = int(data['source_prescription_id']) if data.get('source_prescription_id') else None
-    if order_type == 'from_prescription' and source_rx_id:
-        # اسحب الأدوية من الوصفة
+    # وصفة المنصة: أي ربط بوصفة لازم يكون لوصفة المريض نفسه ونشطة
+    # (مش ملغاة ولا مصروفة)، والأدوية بتتسحب من بنودها كما هي —
+    # المريض ما يقدرش يعدّل جرعة أو يضيف دواء على طلب وصفة.
+    source_rx_id = None
+    if data.get('source_prescription_id'):
+        try:
+            source_rx_id = int(data['source_prescription_id'])
+        except (TypeError, ValueError):
+            return jsonify({'message': 'الوصفة المختارة غير صالحة'}), 400
+    if order_type == 'from_prescription' and not source_rx_id:
+        return jsonify({'message': 'اختر الوصفة أولًا لطلب شراء أدويتها'}), 400
+    if source_rx_id:
         from src.models.prescription import Prescription, PrescriptionItem
         rx = Prescription.query.get(source_rx_id)
-        if rx and rx.patient_id == patient.id:
+        if not rx:
+            return jsonify({'message': 'الوصفة المختارة غير موجودة'}), 404
+        if rx.patient_id != patient.id:
+            return jsonify({'message': 'هذه الوصفة ليست من وصفاتك'}), 403
+        if rx.status == 'cancelled':
+            return jsonify({'message': 'هذه الوصفة ملغاة ولا يمكن طلب شراء أدويتها'}), 400
+        if rx.status == 'dispensed':
+            return jsonify({'message': 'هذه الوصفة تم صرفها بالفعل'}), 400
+        if order_type == 'from_prescription':
             items = PrescriptionItem.query.filter_by(prescription_id=rx.id).all()
-            if not meds:   # استخدم أدوية الوصفة إذا لم تُدخَل يدوياً
-                meds = [{'name': i.drug_name, 'dosage': i.dosage, 'quantity': '', 'notes': i.instructions or ''} for i in items]
+            meds = [{
+                'name': i.drug_name,
+                'generic_name': i.generic_name or '',
+                'dosage': i.dosage,
+                'form': i.form or '',
+                'frequency': i.frequency,
+                'duration': i.duration or '',
+                'quantity': i.quantity or '',
+                'notes': i.instructions or '',
+            } for i in items]
 
     if not meds and order_type != 'paper_prescription':
         return jsonify({'message': 'يجب تحديد دواء واحد على الأقل'}), 400
@@ -173,14 +197,20 @@ def create_pharmacy_order(current_user):
         if not reg or _is_demo_registration(reg):
             return jsonify({'message': 'الصيدلية المختارة غير متاحة لاستقبال الطلبات. اختر صيدلية حقيقية مسجلة على المنصة أو تواصل من الدليل.'}), 400
 
+    fulfillment_method = data.get('fulfillment_method', 'pickup')
+    if fulfillment_method not in ('pickup', 'delivery'):
+        return jsonify({'message': 'طريقة الاستلام غير صالحة'}), 400
+    if fulfillment_method == 'delivery' and not (data.get('delivery_address') or '').strip():
+        return jsonify({'message': 'اكتب عنوان التوصيل أولًا'}), 400
+
     order = PharmacyOrder(
         patient_id=patient.id,
         order_type=order_type,
         source_prescription_id=source_rx_id,
         medications_json=json.dumps(meds, ensure_ascii=False),
-        preferred_pharmacy_name=data.get('preferred_pharmacy_name'),
+        preferred_pharmacy_name=reg.legal_name,
         preferred_pharmacy_id=preferred_pharmacy_id,
-        fulfillment_method=data.get('fulfillment_method', 'pickup'),
+        fulfillment_method=fulfillment_method,
         delivery_address=data.get('delivery_address'),
         notes=data.get('notes'),
         status='pending',
