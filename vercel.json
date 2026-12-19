@@ -136,6 +136,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/provider",
+      "destination": "/index.html"
+    },
+    {
       "source": "/prescriptions",
       "destination": "/index.html"
     },
