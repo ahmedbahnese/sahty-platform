@@ -57,15 +57,17 @@ function isMandatory(item) {
 }
 
 // ── ScheduleTab component ─────────────────────────────────────────────────────
-function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefill, setShowAdd }) {
+function ScheduleTab({ schedule, sources, expandSchedule, setExpandSchedule, setAddPrefill, setShowAdd }) {
   const { t } = useLanguage()
   const [scheduleFor, setScheduleFor] = useState(() => new URLSearchParams(window.location.search).get('schedule') === 'child' ? 'child' : 'adult') // 'adult' | 'child'
 
   const filtered = schedule.filter(item =>
-    scheduleFor === 'child' ? isChildVaccine(item) : !isChildVaccine(item)
+    item.audience ? item.audience === scheduleFor
+      : scheduleFor === 'child' ? isChildVaccine(item) : !isChildVaccine(item)
   )
-  const mandatory = filtered.filter(isMandatory)
-  const additional = filtered.filter(item => !isMandatory(item))
+  const mandatory = filtered.filter(item => item.category ? item.category === 'mandatory' : isMandatory(item))
+  const additional = filtered.filter(item => item.category ? item.category !== 'mandatory' : !isMandatory(item))
+  const source = sources?.[scheduleFor]
 
   const VaccineRow = ({ item }) => (
     <div className="flex items-center justify-between bg-white border border-gray-100 rounded-xl px-4 py-3">
@@ -73,6 +75,7 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
         <p className="font-medium text-gray-900 text-sm">{item.vaccine_name}</p>
         {item.disease_prevented && <p className="text-xs text-gray-500">{item.disease_prevented}</p>}
         {item.recommended_ages && <p className="text-xs text-gray-400 mt-0.5">{item.recommended_ages}</p>}
+        {item.notes && <p className="text-xs text-gray-400 mt-0.5">{item.notes}</p>}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <Badge status={item.status} />
@@ -103,8 +106,15 @@ function ScheduleTab({ schedule, expandSchedule, setExpandSchedule, setAddPrefil
         ))}
       </div>
 
-      <p className="text-xs text-gray-400">
+      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
         {t('{schedule} — انقر «سجّل» لإضافة أي لقاح مُؤخذ.', { schedule: t(scheduleFor === 'adult' ? 'الجدول الموصى به للبالغين (18 سنة فأكثر)' : 'الجدول الموصى به للأطفال (0-18 سنة)') })}
+      </p>
+      <p className="rounded-2xl border px-4 py-3 text-xs leading-6"
+        style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+        {t('الجدول الأساسي للأطفال في مصر من الولادة حتى 18 شهرًا وفق وزارة الصحة والسكان المصرية، والبالغون وفق توصيات CDC للبالغين مع مراجعة الطبيب حسب الحالة.')}
+        {source?.url && (
+          <> {t('مصدر الجدول')}: <a href={source.url} target="_blank" rel="noreferrer" className="font-bold underline" style={{ color: 'var(--brand)' }}>{source.name}</a></>
+        )}
       </p>
 
       {/* Mandatory section */}
@@ -341,7 +351,7 @@ function FamilyMemberVaccinations({ members }) {
           <button key={m.id} onClick={() => loadMember(m)}
             className={`px-3 py-2 rounded-xl text-sm font-medium border transition-all ${selected?.id === m.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-200 hover:border-blue-300'}`}>
             <Users className="inline w-3.5 h-3.5 mr-1" />
-            {m.full_name} ({m.relationship})
+            {m.full_name} ({m.relationship}){m.group_name ? ` — ${m.group_name}` : ''}
           </button>
         ))}
       </div>
@@ -468,9 +478,10 @@ function AddMemberVacModal({ onClose, onSave, prefill = {} }) {
 
 export default function VaccinationPage() {
   const { t } = useLanguage()
-  const [tab, setTab] = useState('my')
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('schedule') ? 'schedule' : 'my')
   const [vaccinations, setVaccinations] = useState([])
   const [schedule, setSchedule] = useState([])
+  const [scheduleSources, setScheduleSources] = useState(null)
   const [upcoming, setUpcoming] = useState([])
   const [overdue, setOverdue] = useState([])
   const [familyMembers, setFamilyMembers] = useState([])
@@ -489,18 +500,13 @@ export default function VaccinationPage() {
       ])
       const [vacData, schedData, upData] = await Promise.all([vacRes.json(), schedRes.json(), upRes.json()])
       if (vacData.success) setVaccinations(vacData.vaccinations)
-      if (schedData.success) setSchedule(schedData.schedule)
+      if (schedData.success) { setSchedule(schedData.schedule || []); setScheduleSources(schedData.sources || null) }
       if (upData.success) { setUpcoming(upData.upcoming); setOverdue(upData.overdue) }
 
-      // أفراد الأسرة
-      const grpRes = await fetch('/api/family/groups', { headers: authHdr() })
-      const grpData = await grpRes.json()
-      if (grpData.success && grpData.groups.length > 0) {
-        const g = grpData.groups[0]
-        const memRes = await fetch(`/api/family/groups/${g.id}`, { headers: authHdr() })
-        const memData = await memRes.json()
-        if (memData.success) setFamilyMembers(memData.members)
-      }
+      // كل أفراد الأسرة الحاليين من كل العائلات، لا أول عائلة فقط.
+      const memRes = await fetch(API('/family-members'), { headers: authHdr() })
+      const memData = await memRes.json()
+      if (memData.success) setFamilyMembers(memData.members || [])
     } catch (e) { console.error(e) }
     setLoading(false)
   }, [])
@@ -651,6 +657,7 @@ export default function VaccinationPage() {
                 {tab === 'schedule' && (
                   <ScheduleTab
                     schedule={schedule}
+                    sources={scheduleSources}
                     expandSchedule={expandSchedule}
                     setExpandSchedule={setExpandSchedule}
                     setAddPrefill={setAddPrefill}

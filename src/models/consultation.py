@@ -23,6 +23,9 @@ class Consultation(db.Model):
     # مرحلة 3 (الطبيب): مدة الجلسة والخدمة المختارة (سعر/مدة من الطبيب)
     duration_minutes = db.Column(db.Integer)
     provider_service_id = db.Column(db.Integer)
+    # حذف من قائمة طرف واحد فقط؛ سجل الطرف الآخر والتدقيق يبقيان.
+    deleted_by_patient_at = db.Column(db.DateTime)
+    deleted_by_doctor_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 

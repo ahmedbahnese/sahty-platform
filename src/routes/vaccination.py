@@ -69,8 +69,8 @@ ADULT_SCHEDULE = [
         'vaccine_name': 'لقاح الرئة / المكورات الرئوية (Pneumococcal)',
         'disease_prevented': 'الالتهاب الرئوي',
         'frequency': 'once',
-        'recommended_ages': '65 سنة فأكثر أو من لديهم حالات طبية مزمنة',
-        'notes': 'PCV15 أو PCV20 لكبار السن'
+        'recommended_ages': '50 سنة فأكثر أو من لديهم حالات طبية مزمنة',
+        'notes': 'نوع اللقاح وعدد الجرعات حسب العمر والحالة وتوصية الطبيب'
     },
     {
         'vaccine_name': 'لقاح الهربس النطاقي (Shingrix)',
@@ -88,40 +88,46 @@ ADULT_SCHEDULE = [
     },
 ]
 
-# ── جدول اللقاحات للأطفال (حسب العمر بالأشهر) ─────────────────────────────────
+# ── جدول الأطفال الأساسي في مصر (وزارة الصحة والسكان) ───────────────────────
+# من الولادة حتى 18 شهرًا كما نشرت الوزارة؛ فيتامين A مكمل غذائي
+# مقرر في الزيارة وليس لقاحًا، فيُذكر في الملاحظة لا كتطعيم مستقل.
 CHILD_SCHEDULE = [
-    {'age_months': 0,   'vaccine_name': 'لقاح التهاب الكبد B (الجرعة الأولى)', 'disease_prevented': 'التهاب الكبد B', 'notes': 'عند الولادة'},
-    {'age_months': 1,   'vaccine_name': 'لقاح التهاب الكبد B (الجرعة الثانية)', 'disease_prevented': 'التهاب الكبد B', 'notes': 'الشهر الأول'},
-    {'age_months': 2,   'vaccine_name': 'DTaP (الجرعة الأولى)', 'disease_prevented': 'الدفتيريا والكزاز والسعال الديكي', 'notes': 'الشهر الثاني'},
-    {'age_months': 2,   'vaccine_name': 'IPV (الجرعة الأولى) - شلل الأطفال', 'disease_prevented': 'شلل الأطفال', 'notes': 'الشهر الثاني'},
-    {'age_months': 2,   'vaccine_name': 'Hib (الجرعة الأولى)', 'disease_prevented': 'المستدمية النزلية ب', 'notes': 'الشهر الثاني'},
-    {'age_months': 2,   'vaccine_name': 'PCV13 (الجرعة الأولى) - الرئة', 'disease_prevented': 'الالتهاب الرئوي', 'notes': 'الشهر الثاني'},
-    {'age_months': 2,   'vaccine_name': 'RV (الجرعة الأولى) - الروتا', 'disease_prevented': 'الفيروس العجلي', 'notes': 'الشهر الثاني'},
-    {'age_months': 4,   'vaccine_name': 'DTaP (الجرعة الثانية)', 'disease_prevented': 'الدفتيريا والكزاز والسعال الديكي', 'notes': 'الشهر الرابع'},
-    {'age_months': 4,   'vaccine_name': 'IPV (الجرعة الثانية) - شلل الأطفال', 'disease_prevented': 'شلل الأطفال', 'notes': 'الشهر الرابع'},
-    {'age_months': 4,   'vaccine_name': 'Hib (الجرعة الثانية)', 'disease_prevented': 'المستدمية النزلية ب', 'notes': 'الشهر الرابع'},
-    {'age_months': 4,   'vaccine_name': 'PCV13 (الجرعة الثانية) - الرئة', 'disease_prevented': 'الالتهاب الرئوي', 'notes': 'الشهر الرابع'},
-    {'age_months': 4,   'vaccine_name': 'RV (الجرعة الثانية) - الروتا', 'disease_prevented': 'الفيروس العجلي', 'notes': 'الشهر الرابع'},
-    {'age_months': 6,   'vaccine_name': 'DTaP (الجرعة الثالثة)', 'disease_prevented': 'الدفتيريا والكزاز والسعال الديكي', 'notes': 'الشهر السادس'},
-    {'age_months': 6,   'vaccine_name': 'Hib (الجرعة الثالثة)', 'disease_prevented': 'المستدمية النزلية ب', 'notes': 'الشهر السادس'},
-    {'age_months': 6,   'vaccine_name': 'PCV13 (الجرعة الثالثة) - الرئة', 'disease_prevented': 'الالتهاب الرئوي', 'notes': 'الشهر السادس'},
-    {'age_months': 6,   'vaccine_name': 'لقاح التهاب الكبد B (الجرعة الثالثة)', 'disease_prevented': 'التهاب الكبد B', 'notes': 'بين الشهر 6-18'},
-    {'age_months': 6,   'vaccine_name': 'لقاح الإنفلونزا (الأول)', 'disease_prevented': 'الإنفلونزا', 'notes': 'من 6 أشهر فصاعداً سنوياً'},
-    {'age_months': 12,  'vaccine_name': 'MMR (الجرعة الأولى)', 'disease_prevented': 'الحصبة والنكاف والحصبة الألمانية', 'notes': '12-15 شهراً'},
-    {'age_months': 12,  'vaccine_name': 'Varicella (الجرعة الأولى)', 'disease_prevented': 'جدري الماء', 'notes': '12-15 شهراً'},
-    {'age_months': 12,  'vaccine_name': 'PCV13 (الجرعة الرابعة) - الرئة', 'disease_prevented': 'الالتهاب الرئوي', 'notes': '12-15 شهراً'},
-    {'age_months': 12,  'vaccine_name': 'Hib (الجرعة الرابعة)', 'disease_prevented': 'المستدمية النزلية ب', 'notes': '12-15 شهراً'},
-    {'age_months': 12,  'vaccine_name': 'لقاح التهاب الكبد A (الجرعة الأولى)', 'disease_prevented': 'التهاب الكبد A', 'notes': '12-23 شهراً'},
-    {'age_months': 18,  'vaccine_name': 'DTaP (الجرعة الرابعة)', 'disease_prevented': 'الدفتيريا والكزاز والسعال الديكي', 'notes': '15-18 شهراً'},
-    {'age_months': 18,  'vaccine_name': 'لقاح التهاب الكبد A (الجرعة الثانية)', 'disease_prevented': 'التهاب الكبد A', 'notes': '6 أشهر بعد الجرعة الأولى'},
-    {'age_months': 48,  'vaccine_name': 'DTaP (الجرعة الخامسة)', 'disease_prevented': 'الدفتيريا والكزاز والسعال الديكي', 'notes': '4-6 سنوات'},
-    {'age_months': 48,  'vaccine_name': 'IPV (الجرعة الرابعة) - شلل الأطفال', 'disease_prevented': 'شلل الأطفال', 'notes': '4-6 سنوات'},
-    {'age_months': 48,  'vaccine_name': 'MMR (الجرعة الثانية)', 'disease_prevented': 'الحصبة والنكاف والحصبة الألمانية', 'notes': '4-6 سنوات'},
-    {'age_months': 48,  'vaccine_name': 'Varicella (الجرعة الثانية)', 'disease_prevented': 'جدري الماء', 'notes': '4-6 سنوات'},
-    {'age_months': 132, 'vaccine_name': 'Tdap (المراهقين)', 'disease_prevented': 'الكزاز والدفتيريا والسعال الديكي', 'notes': '11-12 سنة'},
-    {'age_months': 132, 'vaccine_name': 'لقاح HPV (الجرعة الأولى)', 'disease_prevented': 'فيروس الورم الحليمي البشري', 'notes': '11-12 سنة (سلسلة جرعتين أو ثلاثة)'},
-    {'age_months': 132, 'vaccine_name': 'لقاح المكورات السحائية (MCV4)', 'disease_prevented': 'التهاب السحايا البكتيري', 'notes': '11-12 سنة'},
+    {'age_months': 0, 'vaccine_name': 'التهاب الكبد B — جرعة الولادة', 'disease_prevented': 'التهاب الكبد B', 'recommended_ages': 'خلال أول 24 ساعة من الولادة', 'notes': 'حقن بالفخذ', 'category': 'mandatory'},
+    {'age_months': 0, 'vaccine_name': 'الدرن BCG', 'disease_prevented': 'الدرن', 'recommended_ages': 'عند الولادة', 'notes': 'حقن داخل الجلد أعلى الذراع الأيسر', 'category': 'mandatory'},
+    {'age_months': 0, 'vaccine_name': 'شلل الأطفال الفموي — الجرعة الصفرية', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عند الولادة', 'notes': 'نقطتان بالفم', 'category': 'mandatory'},
+    {'age_months': 2, 'vaccine_name': 'الخماسي — الجرعة الأولى', 'disease_prevented': 'الدفتيريا والتيتانوس والسعال الديكي والتهاب الكبد B والإنفلونزا البكتيرية Hib', 'recommended_ages': 'عمر شهرين', 'notes': 'حقن بالفخذ', 'category': 'mandatory'},
+    {'age_months': 2, 'vaccine_name': 'شلل الأطفال الفموي — الجرعة الأولى', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر شهرين', 'notes': 'نقطتان بالفم', 'category': 'mandatory'},
+    {'age_months': 2, 'vaccine_name': 'شلل الأطفال بالحقن IPV — الجرعة الأولى', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر شهرين', 'notes': 'حقن بالفخذ', 'category': 'mandatory'},
+    {'age_months': 4, 'vaccine_name': 'الخماسي — الجرعة الثانية', 'disease_prevented': 'الدفتيريا والتيتانوس والسعال الديكي والتهاب الكبد B والإنفلونزا البكتيرية Hib', 'recommended_ages': 'عمر 4 أشهر', 'notes': 'حقن بالفخذ', 'category': 'mandatory'},
+    {'age_months': 4, 'vaccine_name': 'شلل الأطفال الفموي — الجرعة الثانية', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر 4 أشهر', 'notes': 'نقطتان بالفم', 'category': 'mandatory'},
+    {'age_months': 4, 'vaccine_name': 'شلل الأطفال بالحقن IPV — الجرعة الثانية', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر 4 أشهر', 'notes': 'حقن بالفخذ', 'category': 'mandatory'},
+    {'age_months': 6, 'vaccine_name': 'الخماسي — الجرعة الثالثة', 'disease_prevented': 'الدفتيريا والتيتانوس والسعال الديكي والتهاب الكبد B والإنفلونزا البكتيرية Hib', 'recommended_ages': 'عمر 6 أشهر', 'notes': 'حقن بالفخذ، ومع الزيارة فيتامين A حسب جدول الوزارة', 'category': 'mandatory'},
+    {'age_months': 6, 'vaccine_name': 'شلل الأطفال الفموي — الجرعة الثالثة', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر 6 أشهر', 'notes': 'نقطتان بالفم', 'category': 'mandatory'},
+    {'age_months': 6, 'vaccine_name': 'شلل الأطفال بالحقن IPV — الجرعة الثالثة', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر 6 أشهر', 'notes': 'حقن بالفخذ', 'category': 'mandatory'},
+    {'age_months': 9, 'vaccine_name': 'شلل الأطفال الفموي — الجرعة الرابعة', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر 9 أشهر', 'notes': 'نقطتان بالفم', 'category': 'mandatory'},
+    {'age_months': 12, 'vaccine_name': 'شلل الأطفال الفموي — الجرعة الخامسة', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر 12 شهرًا', 'notes': 'نقطتان بالفم، ومع الزيارة فيتامين A حسب جدول الوزارة', 'category': 'mandatory'},
+    {'age_months': 12, 'vaccine_name': 'الثلاثي الفيروسي MMR — الجرعة الأولى', 'disease_prevented': 'الحصبة والنكاف والحصبة الألمانية', 'recommended_ages': 'عمر 12 شهرًا', 'notes': 'حقن تحت الجلد بالذراع', 'category': 'mandatory'},
+    {'age_months': 18, 'vaccine_name': 'شلل الأطفال الفموي — جرعة منشطة', 'disease_prevented': 'شلل الأطفال', 'recommended_ages': 'عمر 18 شهرًا', 'notes': 'نقطتان بالفم، ومع الزيارة فيتامين A حسب جدول الوزارة', 'category': 'mandatory'},
+    {'age_months': 18, 'vaccine_name': 'الثلاثي البكتيري DTP — جرعة منشطة', 'disease_prevented': 'الدفتيريا والتيتانوس والسعال الديكي', 'recommended_ages': 'عمر 18 شهرًا', 'notes': 'حقن بالفخذ', 'category': 'mandatory'},
+    {'age_months': 18, 'vaccine_name': 'الثلاثي الفيروسي MMR — الجرعة الثانية', 'disease_prevented': 'الحصبة والنكاف والحصبة الألمانية', 'recommended_ages': 'عمر 18 شهرًا', 'notes': 'حقن تحت الجلد بالذراع', 'category': 'mandatory'},
+    # إضافية اختيارية شائعة — ليست ضمن الأساسي الإجباري المصري أعلاه،
+    # وتوقيتها/حاجتها يحددهما طبيب الأطفال حسب الحالة والمنتج المتاح.
+    {'age_months': 2, 'vaccine_name': 'الروتا — جرعات حسب نوع اللقاح', 'disease_prevented': 'الفيروس العجلي', 'recommended_ages': 'تبدأ عادة من عمر شهرين', 'notes': 'اختياري — اسأل طبيب الأطفال عن النوع والمواعيد', 'category': 'additional'},
+    {'age_months': 2, 'vaccine_name': 'المكورات الرئوية PCV — جرعات حسب العمر', 'disease_prevented': 'أمراض المكورات الرئوية', 'recommended_ages': 'تبدأ عادة من عمر شهرين', 'notes': 'اختياري — اسأل طبيب الأطفال عن النوع والمواعيد', 'category': 'additional'},
+    {'age_months': 12, 'vaccine_name': 'الجديري المائي Varicella', 'disease_prevented': 'الجديري المائي', 'recommended_ages': 'من عمر 12 شهرًا عادة', 'notes': 'اختياري — جرعاته حسب توصية طبيب الأطفال', 'category': 'additional'},
+    {'age_months': 12, 'vaccine_name': 'التهاب الكبد A', 'disease_prevented': 'التهاب الكبد A', 'recommended_ages': 'من عمر 12 شهرًا عادة', 'notes': 'اختياري — جرعتان عادة بفاصل يحدده الطبيب', 'category': 'additional'},
 ]
+
+SCHEDULE_SOURCES = {
+    'child': {
+        'name': 'وزارة الصحة والسكان المصرية — جدول التطعيمات الأساسية من الولادة حتى 18 شهرًا',
+        'url': 'https://www.facebook.com/egypt.mohp/posts/pfbid0kL1ggpxnUynE1XKzado8QG6j91bBynKysJDkZr7ViPN2GaGDEWC53XkGo8Hx72oel',
+    },
+    'adult': {
+        'name': 'CDC — Adult Immunization Schedule by Age',
+        'url': 'https://www.cdc.gov/vaccines/hcp/imz-schedules/adult-age-compliant.html',
+    },
+}
 
 
 def _get_patient_or_404(current_user):
@@ -236,29 +242,42 @@ def delete_vaccination(current_user, vac_id):
 @vaccination_bp.route('/schedule', methods=['GET'])
 @token_required
 def get_recommended_schedule(current_user):
-    """جدول التطعيمات الموصى بها للبالغ"""
-    patient, err, code = _get_patient_or_404(current_user)
-    if err:
-        return err, code
+    """الجدول الموصى به للأطفال والبالغين مع مصدره.
 
-    # احسب العمر
+    الجدول نفسه لا يتوقف على وجود سجل مريض؛ لو وُجد السجل نعلّم
+    ما سجّله المريض كمأخوذ، ولو لم يوجد يظهر الجدول كاملًا بدل
+    صفحة فارغة.
+    """
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
     age_years = None
-    if patient.date_of_birth:
-        age_years = (date.today() - patient.date_of_birth).days // 365
+    taken_names = set()
+    if patient:
+        if patient.date_of_birth:
+            today = date.today()
+            age_years = today.year - patient.date_of_birth.year - (
+                (today.month, today.day)
+                < (patient.date_of_birth.month, patient.date_of_birth.day))
+        taken_names = {v.vaccine_name for v in
+                       Vaccination.query.filter_by(patient_id=patient.id).all()}
 
-    # حدد التطعيمات المأخوذة فعلاً
-    taken_names = {v.vaccine_name for v in
-                   Vaccination.query.filter_by(patient_id=patient.id).all()}
+    def with_status(items, audience):
+        out = []
+        for vac in items:
+            status = 'taken' if vac['vaccine_name'] in taken_names else 'recommended'
+            out.append({**vac, 'audience': audience,
+                        'category': vac.get('category', 'additional'),
+                        'status': status})
+        return out
 
-    schedule = []
-    for vac in ADULT_SCHEDULE:
-        status = 'taken' if vac['vaccine_name'] in taken_names else 'recommended'
-        schedule.append({**vac, 'status': status})
-
+    adult_schedule = with_status(ADULT_SCHEDULE, 'adult')
+    child_schedule = with_status(CHILD_SCHEDULE, 'child')
     return jsonify({
         'success': True,
         'patient_age': age_years,
-        'schedule': schedule,
+        'schedule': adult_schedule + child_schedule,
+        'adult_schedule': adult_schedule,
+        'child_schedule': child_schedule,
+        'sources': SCHEDULE_SOURCES,
     })
 
 
@@ -294,6 +313,27 @@ def upcoming_vaccinations(current_user):
 
 
 # ── تطعيمات أفراد الأسرة (الأطفال) ─────────────────────────────────────────────
+
+@vaccination_bp.route('/family-members', methods=['GET'])
+@token_required
+def list_family_members(current_user):
+    """كل أفراد الأسرة الحاليين من كل عائلات صاحب الحساب."""
+    groups = FamilyGroup.query.filter_by(owner_user_id=current_user.id).all()
+    group_names = {group.id: group.name for group in groups}
+    if not group_names:
+        return jsonify({'success': True, 'members': []})
+    members = (FamilyMember.query
+               .filter(FamilyMember.group_id.in_(group_names),
+                       FamilyMember.is_active.is_(True))
+               .order_by(FamilyMember.first_name, FamilyMember.last_name)
+               .all())
+    out = []
+    for member in members:
+        item = member.to_dict()
+        item['group_name'] = group_names.get(member.group_id)
+        out.append(item)
+    return jsonify({'success': True, 'members': out})
+
 
 @vaccination_bp.route('/family-member/<int:member_id>', methods=['GET'])
 @token_required
@@ -380,7 +420,7 @@ def _parse_date(val):
 
 
 def _check_member_access(current_user, member_id):
-    member = FamilyMember.query.get(member_id)
+    member = FamilyMember.query.filter_by(id=member_id, is_active=True).first()
     if not member:
         return jsonify({'success': False, 'error': 'الفرد غير موجود'}), 404
     group = FamilyGroup.query.filter_by(id=member.group_id, owner_user_id=current_user.id).first()
@@ -395,7 +435,7 @@ def _get_child_schedule(member):
     age_months = None
     if member.date_of_birth:
         delta = today - member.date_of_birth
-        age_months = delta.days // 30
+        age_months = (today.year - member.date_of_birth.year) * 12 + today.month - member.date_of_birth.month - (today.day < member.date_of_birth.day)
 
     # التطعيمات المأخوذة فعلاً (من سجلات الأسرة)
     taken_records = FamilyMemberHealthRecord.query.filter_by(
@@ -405,7 +445,7 @@ def _get_child_schedule(member):
 
     schedule = []
     for item in CHILD_SCHEDULE:
-        if age_months is None or item['age_months'] <= age_months + 3:
+        if True:
             status = 'taken' if item['vaccine_name'] in taken_names else (
                 'overdue' if age_months and item['age_months'] < age_months - 1 else 'upcoming'
             )

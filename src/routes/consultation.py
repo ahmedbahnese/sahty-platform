@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request
+from sqlalchemy import inspect, text
 from werkzeug.utils import secure_filename
 
 from src.models.user import db, User
@@ -20,10 +21,40 @@ CONSULTATION_UPLOAD_DIR = os.path.abspath(
 )
 
 
+_ensured_delete_columns = False
+
+
+def _ensure_delete_columns():
+    """إضافة أعمدة حذف القائمة في الإنتاج دون migration يدوية."""
+    global _ensured_delete_columns
+    if _ensured_delete_columns:
+        return
+    try:
+        columns = {c['name'] for c in inspect(db.engine).get_columns('consultations')}
+        for name in ('deleted_by_patient_at', 'deleted_by_doctor_at'):
+            if name not in columns:
+                ddl = f'ALTER TABLE consultations ADD COLUMN {name} TIMESTAMP'
+                if db.engine.dialect.name != 'sqlite':
+                    ddl = ddl.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS')
+                db.session.execute(text(ddl))
+        db.session.commit()
+        _ensured_delete_columns = True
+    except Exception:
+        db.session.rollback()
+
+
+def _deleted_for(row, user):
+    if user.id == row.patient_id:
+        return bool(getattr(row, 'deleted_by_patient_at', None))
+    if user.id == row.doctor_id:
+        return bool(getattr(row, 'deleted_by_doctor_at', None))
+    return False
+
+
 def _is_participant(item, user):
     # أثناء معاينة المدير لدور آخر لا يفتح استشارات غيره بصلاحية الإدارة.
     is_admin = user.user_type in ("admin", "super_admin") and not getattr(g, "role_switched", False)
-    return is_admin or user.id in (item.patient_id, item.doctor_id)
+    return is_admin or (user.id in (item.patient_id, item.doctor_id) and not _deleted_for(item, user))
 
 
 def _meeting_url(room):
@@ -64,12 +95,15 @@ def _save_attachment(file_storage, consultation_id):
 @token_required
 def consultations(current_user):
     if request.method == "GET":
+        _ensure_delete_columns()
         rows = Consultation.query.filter(
             (Consultation.patient_id == current_user.id) |
             (Consultation.doctor_id == current_user.id)
         ).order_by(Consultation.created_at.desc()).all()
         if current_user.user_type in ("admin", "super_admin") and not getattr(g, "role_switched", False):
             rows = Consultation.query.order_by(Consultation.created_at.desc()).limit(100).all()
+        else:
+            rows = [row for row in rows if not _deleted_for(row, current_user)]
         return jsonify({"consultations": [row.to_dict() for row in rows]})
 
     data = request.get_json(silent=True) or {}
@@ -145,6 +179,7 @@ def consultations(current_user):
 @consultation_bp.route("/<int:consultation_id>", methods=["GET"])
 @token_required
 def get_consultation(current_user, consultation_id):
+    _ensure_delete_columns()
     row = db.session.get(Consultation, consultation_id)
     if not row or not _is_participant(row, current_user):
         return jsonify({"message": "الاستشارة غير موجودة أو غير مصرح بها"}), 404
@@ -326,3 +361,31 @@ def cancel_consultation(current_user, consultation_id):
     db.session.commit()
     return jsonify({"message": "تم إلغاء الاستشارة",
                     "consultation": row.to_dict()}), 200
+
+
+@consultation_bp.route("/<int:consultation_id>", methods=["DELETE"])
+@token_required
+def delete_consultation(current_user, consultation_id):
+    """حذف استشارة منتهية من قائمة صاحب الطلب فقط، مع تدقيق.
+
+    لا حذف لجارية أو قادمة (requested/accepted)، ولا يختفي السجل
+    من قائمة الطرف الآخر.
+    """
+    _ensure_delete_columns()
+    row = db.session.get(Consultation, consultation_id)
+    if not row or current_user.id not in (row.patient_id, row.doctor_id):
+        return jsonify({"message": "الاستشارة غير موجودة أو غير مصرح بها"}), 404
+    if row.status not in ("cancelled", "completed", "declined"):
+        return jsonify({
+            "message": "لا يمكن حذف استشارة جارية أو قادمة — ألغها أولًا"}), 400
+    if current_user.id == row.patient_id:
+        row.deleted_by_patient_at = datetime.utcnow()
+    else:
+        row.deleted_by_doctor_at = datetime.utcnow()
+    from src.models.provider_foundation import record_request_event
+    record_request_event(
+        "consultation", row.id, "deleted", changed_by=current_user,
+        from_status=row.status, provider_user_id=row.doctor_id,
+        provider_role="doctor", note="حذف الاستشارة من قائمة صاحب الطلب")
+    db.session.commit()
+    return jsonify({"message": "تم حذف الاستشارة من قائمتك"}), 200
