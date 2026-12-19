@@ -118,3 +118,19 @@ textarea {
   button, a { min-height: 44px; }
   button { padding-top: 0.55rem; padding-bottom: 0.55rem; }
 }
+
+/* زر المساعد العائم فوق الشريط السفلي على الموبايل، ونافذة الشات
+   لا تتجاوز الشاشة من فوق لما ترتفع فوق الشريط. */
+:root {
+  --sehaty-fab-bottom: 24px;
+  --sehaty-chat-max-height: calc(100dvh - 16px);
+}
+@media (max-width: 1023px) {
+  :root {
+    --sehaty-fab-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    --sehaty-chat-max-height: calc(100dvh - 104px);
+  }
+}
+html, body {
+  overflow-x: clip;
+}

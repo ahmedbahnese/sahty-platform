@@ -131,6 +131,17 @@
     background-color: var(--sehaty-page);
     color: var(--sehaty-ink);
   }
+  /* شبكة من غير أعمدة صريحة للموبايل (الأعمدة معرّفة من sm/md وطالع بس)
+     كانت بتاخد عمودًا ضمنيًا بيتمدد على قد أوسع محتوى — عنوان إنجليزي
+     طويل أو أرقام هاتف — فيعدي عرض الشاشة ويزيح الصفحة كلها ويقصها.
+     القاعدة دي في طبقة base فأي grid-cols صريحة أو responsive بتغلبها،
+     وبتخلي الافتراضي عمودًا واحدًا لا يتجاوز الحاوية أبدًا. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grid > * {
+    min-width: 0;
+  }
 }
 
 /* Shared visual contract for legacy utility classes used across existing pages. */
