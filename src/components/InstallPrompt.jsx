@@ -28,7 +28,7 @@ export default function InstallPrompt() {
       setNotifDone(true)
     }
     return (
-      <div className="fixed bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
+      <div className="fixed bottom-24 lg:bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><Bell className="h-5 w-5" /></div>
           <div className="flex-1 text-sm">
@@ -72,7 +72,7 @@ export default function InstallPrompt() {
   // the retry note (the header button stays available for a later retry).
   if (declined && !canPrompt) {
     return (
-      <div className="fixed bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-amber-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
+      <div className="fixed bottom-24 lg:bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-amber-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-amber-50 p-2 text-amber-600"><Download className="h-5 w-5" /></div>
           <div className="flex-1 text-sm">
@@ -88,7 +88,7 @@ export default function InstallPrompt() {
   // iOS Safari has no beforeinstallprompt: show manual instructions.
   if (!canPrompt && isIOS) {
     return (
-      <div className="fixed bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
+      <div className="fixed bottom-24 lg:bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><Download className="h-5 w-5" /></div>
           <div className="flex-1 text-sm">
@@ -104,7 +104,7 @@ export default function InstallPrompt() {
   if (!canPrompt) return null
 
   return (
-    <div className="fixed bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
+    <div className="fixed bottom-24 lg:bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
       <div className="flex items-start gap-3">
         <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><Download className="h-5 w-5" /></div>
         <div className="flex-1 text-sm">

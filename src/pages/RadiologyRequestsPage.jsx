@@ -111,7 +111,7 @@ export default function RadiologyRequestsPage() {
   // ── نموذج الطلب الجديد ──────────────────────────────────
   const [form, setForm] = useState({
     scan_type: 'xray', body_part: '', body_part_code: '', urgency: 'routine',
-    clinical_reason: '', ordering_doctor: doctorLabel, patient_id: initialPatientId,
+    clinical_reason: '', ordering_doctor: '', patient_id: initialPatientId,
     radiology_center_name: '', scheduled_datetime: '',
     patient_weight: '', requires_sedation: false, uses_contrast: false,
     preparation_required: false,
@@ -148,9 +148,9 @@ export default function RadiologyRequestsPage() {
           })
       const data = await res.json()
       if (res.ok) {
-        showToast(editingRequest ? t('تم تعديل طلب الأشعة') : t('تم إرسال طلب الأشعة بنجاح'))
+        showToast(editingRequest ? t('تم تعديل طلب الأشعة') : `${t('تم إرسال طلب الأشعة بنجاح')} — ${t('رقم الطلب')} #${data.id}`)
         setShowForm(false)
-        setForm({ scan_type:'xray', body_part:'', body_part_code:'', urgency:'routine', clinical_reason:'', ordering_doctor: doctorLabel, patient_id:'', radiology_center_name:'', scheduled_datetime:'', patient_weight:'', requires_sedation:false, uses_contrast:false, preparation_required:false })
+        setForm({ scan_type:'xray', body_part:'', body_part_code:'', urgency:'routine', clinical_reason:'', ordering_doctor: '', patient_id:'', radiology_center_name:'', scheduled_datetime:'', patient_weight:'', requires_sedation:false, uses_contrast:false, preparation_required:false })
         setRequestDoc(null)
         setPreparationChecklist([])
         setPreparationNotes('')
@@ -531,7 +531,7 @@ export default function RadiologyRequestsPage() {
                 <div className="flex items-center gap-3">
                   <div className="bg-indigo-50 text-indigo-600 p-2 rounded-lg"><Scan size={18} /></div>
                   <div>
-                    <p className="font-semibold text-gray-800">{t(SCAN_TYPES[req.scan_type] || req.scan_type)}</p>
+                    <p className="font-semibold text-gray-800">{t(SCAN_TYPES[req.scan_type] || req.scan_type)} <span className="text-xs text-gray-400">#{req.id}</span></p>
                     {req.patient_name && <p className="text-xs text-gray-500">{t('المريض: {name}', { name: req.patient_name })}</p>}
                     <p className="text-xs text-gray-500">
                       {req.body_part}

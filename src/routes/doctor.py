@@ -21,6 +21,13 @@ doctor_bp = Blueprint('doctor', __name__, url_prefix='/api/doctors')
 PROFILE_UPLOAD_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'static', 'uploads', 'doctor_profiles'))
 ALLOWED_PROFILE_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
 
+DEMO_DOCTOR_PHONES = {'01012345678'}
+DEMO_EMAIL_DOMAINS = ('@sahty.app', '@sehaty.com', '@example.com')
+
+def _is_demo_doctor(doctor):
+    email = (doctor.email or '').strip().lower()
+    return (doctor.phone or '').strip() in DEMO_DOCTOR_PHONES or email.endswith(DEMO_EMAIL_DOMAINS)
+
 DAYS_AR = {0: 'الاثنين', 1: 'الثلاثاء', 2: 'الأربعاء',
            3: 'الخميس', 4: 'الجمعة', 5: 'السبت', 6: 'الأحد'}
 
@@ -45,6 +52,11 @@ def list_doctors():
     per_page       = min(request.args.get('per_page', 20, type=int), 50)
 
     query = Doctor.query.filter_by(is_active=True)
+    # Demo/test doctor accounts stay usable for Ahmed's testing but are
+    # never shown to the public directory.
+    query = query.filter(~Doctor.phone.in_(DEMO_DOCTOR_PHONES))
+    for domain in DEMO_EMAIL_DOMAINS:
+        query = query.filter(~Doctor.email.ilike(f'%{domain}'))
 
     if search:
         query = query.filter(or_(
@@ -106,7 +118,7 @@ def _get_availability_days(doctor_id):
 def get_doctor(doctor_id):
     """الملف الشخصي الكامل للطبيب"""
     doctor = Doctor.query.get_or_404(doctor_id)
-    if not doctor.is_active:
+    if not doctor.is_active or _is_demo_doctor(doctor):
         return jsonify({'error': 'الطبيب غير متاح'}), 404
 
     # آخر تقييمات

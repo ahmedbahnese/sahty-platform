@@ -656,7 +656,8 @@ export default function AIAssistantPage() {
             {activeTab === 'chat' && (
               <div className="space-y-6">
                 {/* منطقة الرسائل */}
-                <div className="bg-gray-50 rounded-lg p-4 h-96 overflow-y-auto">
+                <p className="bg-amber-50 text-amber-800 text-xs px-3 py-2 rounded-lg mb-2" role="note">{t('مساعد معلوماتي، مش بديل عن استشارة دكتور. في الطوارئ اتصل بـ 123.')}</p>
+              <div className="bg-gray-50 rounded-lg p-4 h-96 overflow-y-auto">
                   <div className="space-y-4">
                     {messages.map((message) => (
                       <div
@@ -834,9 +835,7 @@ export default function AIAssistantPage() {
                       )}
                       {selectedFileInfo && (
                         <p className="text-xs text-gray-500">
-                          {selectedFileInfo.finalSize < selectedFileInfo.originalSize
-                            ? t('اتضغطت الصورة تلقائياً من {from} إلى {to} مع الحفاظ على وضوحها قبل الرفع', { from: formatFileSize(selectedFileInfo.originalSize), to: formatFileSize(selectedFileInfo.finalSize) })
-                            : formatFileSize(selectedFileInfo.finalSize)}
+{formatFileSize(selectedFileInfo.finalSize)}
                         </p>
                       )}
                       <div className="flex justify-center items-center gap-2">

@@ -29,10 +29,7 @@ export default function AccountSettingsPage() {
       const data = await response.json()
       if (!response.ok) throw new Error(data.message || 'تعذر رفع الصورة')
       setMyPhoto(data.profile_image_url)
-      const c = data.compression || {}
-      setPhotoNote(c.compressed
-        ? t('اتضغطت الصورة تلقائياً من {from} إلى {to} كيلوبايت', { from: Math.round(c.original_size / 1024), to: Math.round(c.compressed_size / 1024) })
-        : t('الصورة صغيرة أصلاً، اتحفظت كما هي'))
+      setPhotoNote(null)
       setMessage({ ok: true, text: 'تم تحديث الصورة الشخصية' })
     } catch (error) { setPhotoNote(null); setMessage({ ok: false, text: error.message }) }
   }

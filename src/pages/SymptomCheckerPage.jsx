@@ -390,9 +390,7 @@ export default function SymptomCheckerPage() {
                   </div>
                   {imageInfo && (
                     <p className="mt-1.5 text-xs text-gray-500">
-                      {imageInfo.finalSize < imageInfo.originalSize
-                        ? t('اتضغطت الصورة تلقائياً من {from} إلى {to} قبل الرفع', { from: formatFileSize(imageInfo.originalSize), to: formatFileSize(imageInfo.finalSize) })
-                        : formatFileSize(imageInfo.finalSize)}
+{formatFileSize(imageInfo.finalSize)}
                     </p>
                   )}
                 </div>

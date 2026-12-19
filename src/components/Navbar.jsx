@@ -382,6 +382,7 @@ export default function Navbar() {
           {/* Mobile install + menu toggle */}
           <div className="flex items-center gap-1 lg:hidden">
             <LanguageSwitcher compact />
+            {isAuthenticated && <NotificationBell />}
             <button type="button" onClick={() => setInstallOpen(true)}
               aria-label={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
               title={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
@@ -410,7 +411,7 @@ export default function Navbar() {
        {!isAuthenticated && isOpen && (
          <div className="border-t border-gray-100 bg-white px-4 pb-4 pt-3 lg:hidden">
            <div className="space-y-1">
-             {navLinks.map(link => {
+             {[...navLinks, ...serviceShortcuts.filter(x => x.path !== '/blood-bank')].map(link => {
                const Icon = link.icon
                return (
                  <Link

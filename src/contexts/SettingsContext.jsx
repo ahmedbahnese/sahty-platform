@@ -13,7 +13,7 @@ export const THEME_STORAGE_KEY = 'sahty-theme'
 export const DEFAULT_SETTINGS = {
   site_name: 'صحتي',
   site_description: 'منصة طبية شاملة للرعاية الصحية',
-  contact_email: 'Ahmedbahnese@yahoo.com',
+  contact_email: 'saheaty@gmail.com',
   contact_phone: '01063299450',
   support_email: null,
   support_phone: null,
@@ -32,13 +32,20 @@ export const DEFAULT_SETTINGS = {
   footer_address: 'الإسكندرية، مصر',
   footer_copyright: '© 2026 صحتي. جميع الحقوق محفوظة.',
   footer_developer: 'تم التطوير بواسطة: أحمد حامد أحمد بهنسي | تواصل مع المطور',
-  social_facebook: 'https://www.facebook.com/share/1Ei7ZKXFi6/?mibextid=wwXIfr',
+  social_facebook: '',
   maintenance_mode: false,
   maintenance_message: 'الموقع تحت الصيانة حالياً. نعود إليكم قريباً.',
 }
 
 // المفاتيح المعروفة فقط هي التي تُقبل من الخادم — أي مفتاح آخر يُتجاهل.
 export const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS)
+
+export function sanitizeSettings(settings) {
+  const clean = { ...settings }
+  if (!clean.contact_email || /yahoo/i.test(clean.contact_email)) clean.contact_email = 'saheaty@gmail.com'
+  if (clean.social_facebook && clean.social_facebook.includes('/share/')) clean.social_facebook = ''
+  return clean
+}
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { translateText } from './LanguageContext'
@@ -55,13 +62,13 @@ export function useSettings() {
 
 // دمج آمن: قيم الخادم فقط للمفاتيح المعروفة، وnull/undefined تعني "استخدم الافتراضي".
 function mergeSettings(serverSettings) {
-  if (!serverSettings || typeof serverSettings !== 'object') return { ...DEFAULT_SETTINGS }
+  if (!serverSettings || typeof serverSettings !== 'object') return sanitizeSettings({ ...DEFAULT_SETTINGS })
   const merged = { ...DEFAULT_SETTINGS }
   for (const key of SETTINGS_KEYS) {
     const value = serverSettings[key]
     if (value !== undefined && value !== null) merged[key] = value
   }
-  return merged
+  return sanitizeSettings(merged)
 }
 
 // تطبيق لون --primary حسب المظهر الحالي (.dark موجود أم لا).

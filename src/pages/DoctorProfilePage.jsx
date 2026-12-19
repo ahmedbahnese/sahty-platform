@@ -191,10 +191,14 @@ export default function DoctorProfilePage() {
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
           <div className="flex flex-col sm:flex-row gap-5">
             {/* Avatar */}
-            <div className="w-24 h-24 rounded-2xl flex items-center justify-center text-white text-3xl font-bold flex-shrink-0"
-              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
-              {doctor.first_name?.charAt(0)}
-            </div>
+            {doctor.profile_image_url ? (
+              <img src={doctor.profile_image_url} alt="" className="w-24 h-24 rounded-2xl object-cover flex-shrink-0" />
+            ) : (
+              <div className="w-24 h-24 rounded-2xl flex items-center justify-center text-white text-3xl font-bold flex-shrink-0"
+                style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
+                {doctor.first_name?.charAt(0)}
+              </div>
+            )}
             {/* Info */}
             <div className="flex-1">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -218,11 +222,13 @@ export default function DoctorProfilePage() {
                   )}
                 </div>
                 {/* Fee */}
-                {doctor.consultation_fee && (
+                {doctor.consultation_fee ? (
                   <div className="text-right">
                     <p className="text-2xl font-bold text-gray-900">{doctor.consultation_fee} {t('ج.م')}</p>
                     <p className="text-xs text-gray-400">{t('رسوم الكشف')}</p>
                   </div>
+                ) : (
+                  <p className="text-sm text-gray-400">{t('السعر يحدد عند الطلب')}</p>
                 )}
               </div>
 
@@ -260,19 +266,23 @@ export default function DoctorProfilePage() {
                 )}
               </div>
 
-              {/* Rating */}
-              <div className="flex items-center gap-2 mt-3">
-                <div className="flex gap-0.5">
-                  {stars.map((filled, i) => (
-                    <Star key={i} className={`h-4 w-4 ${filled ? 'text-yellow-400 fill-yellow-400' : 'text-gray-300'}`} />
-                  ))}
+              {/* Rating — hidden until real reviews exist */}
+              {(doctor.total_reviews || 0) > 0 ? (
+                <div className="flex items-center gap-2 mt-3">
+                  <div className="flex gap-0.5">
+                    {stars.map((filled, i) => (
+                      <Star key={i} className={`h-4 w-4 ${filled ? 'text-yellow-400 fill-yellow-400' : 'text-gray-300'}`} />
+                    ))}
+                  </div>
+                  <span className="text-sm font-semibold text-gray-700">{(doctor.rating || 0).toFixed(1)}</span>
+                  <span className="text-sm text-gray-400">{t('({count} تقييم)', { count: doctor.total_reviews })}</span>
+                  {doctor.appointments_count > 0 && (
+                    <span className="text-sm text-gray-400">{t('• {count} حالة منجزة', { count: doctor.appointments_count })}</span>
+                  )}
                 </div>
-                <span className="text-sm font-semibold text-gray-700">{(doctor.rating || 0).toFixed(1)}</span>
-                <span className="text-sm text-gray-400">{t('({count} تقييم)', { count: doctor.total_reviews || 0 })}</span>
-                {doctor.appointments_count > 0 && (
-                  <span className="text-sm text-gray-400">{t('• {count} حالة منجزة', { count: doctor.appointments_count })}</span>
-                )}
-              </div>
+              ) : (
+                <p className="text-sm text-gray-400 mt-3">{t('لا تقييمات بعد')}</p>
+              )}
 
               {(doctor.phone || doctor.clinic_address || doctor.clinic_name) && (
                 <div className="mt-4 flex flex-wrap gap-2">

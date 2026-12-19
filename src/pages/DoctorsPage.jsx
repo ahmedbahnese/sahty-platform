@@ -355,8 +355,7 @@ export default function DoctorsPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             {doctors.map(doctor => (
-              <DoctorCard key={doctor.id} doctor={doctor}
-                onClick={() => navigate(`/doctors/${doctor.id}`)} />
+              <DoctorCard key={doctor.id} doctor={doctor} />
             ))}
           </div>
         )}
@@ -365,37 +364,46 @@ export default function DoctorsPage() {
   )
 }
 
-function DoctorCard({ doctor, onClick }) {
+function DoctorCard({ doctor }) {
   const { t } = useLanguage()
   const stars = Array.from({ length: 5 }, (_, i) => i < Math.round(doctor.rating || 0))
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 hover:border-blue-200 hover:shadow-lg transition-all duration-300 overflow-hidden cursor-pointer"
-      onClick={onClick}>
+    <div className="bg-white rounded-2xl border border-gray-100 hover:border-blue-200 hover:shadow-lg transition-all duration-300 overflow-hidden">
       <div className="p-5">
         <div className="flex items-start gap-4 mb-4">
-          <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold flex-shrink-0"
-            style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
-            {doctor.first_name?.charAt(0) || t('د')}
-          </div>
+          {doctor.profile_image_url ? (
+            <img src={doctor.profile_image_url} alt="" className="w-14 h-14 rounded-2xl object-cover flex-shrink-0" loading="lazy" />
+          ) : (
+            <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold flex-shrink-0"
+              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
+              {doctor.first_name?.charAt(0) || t('د')}
+            </div>
+          )}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h3 className="font-bold text-gray-900 text-base truncate">
-                {t('د.')} {doctor.first_name} {doctor.last_name}
+                <a href={`/doctors/${doctor.id}`} target="_blank" rel="noopener noreferrer" className="hover:text-blue-700 hover:underline">
+                  {t('د.')} {doctor.first_name} {doctor.last_name}
+                </a>
               </h3>
               {doctor.is_verified && (
                 <CheckCircle className="h-4 w-4 text-green-500 flex-shrink-0" />
               )}
             </div>
             <p className="text-blue-600 text-sm font-medium">{doctor.specialization}</p>
-            <div className="flex items-center gap-1 mt-1">
-              <div className="flex gap-0.5">
-                {stars.map((filled, i) => (
-                  <Star key={i} className={`h-3.5 w-3.5 ${filled ? 'fill-yellow-400 text-yellow-400' : 'text-gray-200'}`} />
-                ))}
+            {(doctor.total_reviews || 0) > 0 ? (
+              <div className="flex items-center gap-1 mt-1">
+                <div className="flex gap-0.5">
+                  {stars.map((filled, i) => (
+                    <Star key={i} className={`h-3.5 w-3.5 ${filled ? 'fill-yellow-400 text-yellow-400' : 'text-gray-200'}`} />
+                  ))}
+                </div>
+                <span className="text-sm font-semibold text-gray-700">{(doctor.rating || 0).toFixed(1)}</span>
+                <span className="text-xs text-gray-400">({doctor.total_reviews})</span>
               </div>
-              <span className="text-sm font-semibold text-gray-700">{(doctor.rating || 0).toFixed(1)}</span>
-              <span className="text-xs text-gray-400">({doctor.total_reviews || 0})</span>
-            </div>
+            ) : (
+              <p className="text-xs text-gray-400 mt-1">{t('لا تقييمات بعد')}</p>
+            )}
           </div>
         </div>
 
@@ -440,7 +448,7 @@ function DoctorCard({ doctor, onClick }) {
                 <span className="text-xs text-gray-400 mr-1">{t('ج.م')}</span>
               </>
             ) : (
-              <span className="text-sm text-gray-400">{t('السعر عند الحجز')}</span>
+              <span className="text-sm text-gray-400">{t('السعر يحدد عند الطلب')}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
@@ -464,13 +472,12 @@ function DoctorCard({ doctor, onClick }) {
                 <Navigation className="h-4 w-4" />
               </a>
             )}
-            <button
+            <a href={`/doctors/${doctor.id}`} target="_blank" rel="noopener noreferrer"
               className="px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90"
-              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}
-              onClick={onClick}>
+              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
               <Calendar className="h-4 w-4 inline ml-1.5" />
               {doctor.availability_days?.length > 0 ? t('احجز موعداً') : t('تواصل مع العيادة')}
-            </button>
+            </a>
           </div>
         </div>
       </div>

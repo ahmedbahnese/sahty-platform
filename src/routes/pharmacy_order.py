@@ -19,7 +19,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, send_from_directory, g
 from werkzeug.utils import secure_filename
 
-from src.models.user import db
+from src.models.user import db, User
 from src.models.patient import Patient
 from src.models.provider import ProviderRegistration
 from src.models.medication import PharmacyOrder
@@ -28,6 +28,14 @@ from src.routes.auth import token_required
 
 pharmacy_order_bp = Blueprint('pharmacy_order', __name__)
 
+
+DEMO_EMAIL_DOMAINS = ('@sahty.app', '@sehaty.com', '@example.com')
+
+def _is_demo_registration(reg):
+    owner = User.query.get(reg.user_id) if reg else None
+    email = (owner.email or '').strip().lower() if owner else ''
+    name = reg.legal_name or ''
+    return email.endswith(DEMO_EMAIL_DOMAINS) or 'تجريبي' in name or 'demo' in name.lower()
 
 def _current_pharmacy_id(current_user):
     registration = ProviderRegistration.query.filter_by(
@@ -94,7 +102,7 @@ def list_pharmacy_providers(current_user):
     ).order_by(ProviderRegistration.legal_name.asc()).all()
     return jsonify([
         {'id': r.id, 'name': r.legal_name, 'city': r.city or ''}
-        for r in rows
+        for r in rows if not _is_demo_registration(r)
     ]), 200
 
 
@@ -151,6 +159,8 @@ def create_pharmacy_order(current_user):
     # الصيدلية المختارة: يجب أن تكون id تسجيل مزوّد معتمَد على المنصة.
     # id منشأة الدليل العام لا يصلح هنا — مساحة id مختلفة تماماً،
     # وكان إرساله هو ما يجعل الصيدلية لا ترى الطلبات الموجّهة إليها.
+    if not data.get('preferred_pharmacy_id'):
+        return jsonify({'message': 'اختر صيدلية مسجلة على المنصة أولًا. لو مفيش صيدلية متاحة، استخدم دليل الصيدليات للاتصال أو واتساب مباشرة.'}), 400
     preferred_pharmacy_id = None
     if data.get('preferred_pharmacy_id'):
         try:
@@ -160,8 +170,8 @@ def create_pharmacy_order(current_user):
         reg = ProviderRegistration.query.filter_by(
             id=preferred_pharmacy_id, provider_type='pharmacy', status='approved',
         ).first()
-        if not reg:
-            return jsonify({'message': 'الصيدلية المختارة غير مسجلة على المنصة أو غير معتمدة'}), 400
+        if not reg or _is_demo_registration(reg):
+            return jsonify({'message': 'الصيدلية المختارة غير متاحة لاستقبال الطلبات. اختر صيدلية حقيقية مسجلة على المنصة أو تواصل من الدليل.'}), 400
 
     order = PharmacyOrder(
         patient_id=patient.id,
@@ -186,11 +196,13 @@ def create_pharmacy_order(current_user):
             order.prescription_image_name = request.files['prescription_image'].filename
     db.session.commit()
 
-    # إشعار المريض
+    reg = ProviderRegistration.query.get(preferred_pharmacy_id)
+    if reg:
+        _notify(reg.user_id, 'طلب دواء جديد', f'وصلك طلب دواء جديد رقم #{order.id} على صحتي.', order.id)
     _notify(
         patient.user_id,
         'تم إرسال طلب الدواء',
-        f'تم إرسال طلب الدواء إلى الصيدلية. سنخطرك عند التأكيد.',
+        f'تم إرسال طلب الدواء رقم #{order.id} إلى الصيدلية. سنخطرك عند التأكيد.',
         order.id,
     )
     db.session.commit()

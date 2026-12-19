@@ -44,7 +44,7 @@ admin_settings_bp = Blueprint('admin_settings', __name__)
 SETTINGS_DEFAULTS = {
     'site_name': 'صحتي',
     'site_description': 'منصة طبية شاملة للرعاية الصحية',
-    'contact_email': 'Ahmedbahnese@yahoo.com',
+    'contact_email': 'saheaty@gmail.com',
     'contact_phone': '01063299450',
     'support_email': None,
     'support_phone': None,
@@ -63,7 +63,7 @@ SETTINGS_DEFAULTS = {
     'footer_address': 'الإسكندرية، مصر',
     'footer_copyright': '© 2026 صحتي. جميع الحقوق محفوظة.',
     'footer_developer': 'تم التطوير بواسطة: أحمد حامد أحمد بهنسي | تواصل مع المطور',
-    'social_facebook': 'https://www.facebook.com/share/1Ei7ZKXFi6/?mibextid=wwXIfr',
+    'social_facebook': '',
     'maintenance_mode': False,
     'maintenance_message': 'الموقع تحت الصيانة حالياً. نعود إليكم قريباً.',
 }
@@ -94,7 +94,7 @@ _NEW_COLUMN_DDL = [
     "footer_address VARCHAR(200) NOT NULL DEFAULT 'الإسكندرية، مصر'",
     "footer_copyright VARCHAR(200) NOT NULL DEFAULT '© 2026 صحتي. جميع الحقوق محفوظة.'",
     "footer_developer VARCHAR(200) NOT NULL DEFAULT 'تم التطوير بواسطة: أحمد حامد أحمد بهنسي | تواصل مع المطور'",
-    "social_facebook VARCHAR(500) NOT NULL DEFAULT 'https://www.facebook.com/share/1Ei7ZKXFi6/?mibextid=wwXIfr'",
+    "social_facebook VARCHAR(500) NOT NULL DEFAULT ''",
 ]
 
 

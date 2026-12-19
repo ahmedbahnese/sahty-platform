@@ -137,6 +137,7 @@ export default function MedicationOrderPage() {
 
   const submitOrder = async e => {
     e.preventDefault()
+    if (!selectedPharmacyId) { showToast(t('اختر صيدلية مسجلة على المنصة أولًا، أو تواصل مع صيدلية من الدليل الطبي بالاتصال أو واتساب.'), 'error'); return }
     setBusy(true)
     try {
       const fd = new FormData()
@@ -164,7 +165,7 @@ export default function MedicationOrderPage() {
       })
       const data = await res.json()
       if (res.ok) {
-        showToast(t('تم إرسال طلب الدواء بنجاح'))
+        showToast(`${t('تم إرسال طلب الدواء بنجاح')} — ${t('رقم الطلب')} #${data.id}`)
         setShowForm(false)
         setMedications([{ name: '', dosage: '', quantity: '', notes: '' }])
         setPrescriptionImage(null)
@@ -396,7 +397,7 @@ export default function MedicationOrderPage() {
               </select>
               <p className="text-xs text-gray-400 mt-1">{t('القائمة تعرض صيدليات المنصة المسجلة والمعتمدة فقط — اختيارها يوجّه الطلب إلى الصيدلية مباشرة.')}</p>
               {location && <p className="mt-1 text-xs text-emerald-600">{t('تم استخدام موقعك للعثور على أقرب صيدلية.')}</p>}
-              {!platformPharmacies.length && <p className="text-xs text-amber-700 mt-1">{t('لا توجد صيدليات مسجلة على المنصة حالياً.')}</p>}
+              {!platformPharmacies.length && <p className="text-xs text-amber-700 mt-1">{t('لا توجد صيدليات مسجلة على المنصة حالياً لاستقبال الطلبات. تواصل مع صيدلية حقيقية من الدليل الطبي بالاتصال أو واتساب.')}</p>}
               {preferredPharmacy && !selectedPharmacyId && (
                 <p className="text-xs text-amber-700 mt-1">{t('اخترت «{name}» من الدليل العام — لن يصل الطلب إلى صيدلية محددة على المنصة. اختر صيدلية من قائمة المنصة ليصلها طلبك مباشرة.', { name: preferredPharmacy })}</p>
               )}
@@ -474,7 +475,7 @@ export default function MedicationOrderPage() {
                   <div className="flex items-center gap-3">
                     <div className="bg-emerald-50 text-emerald-600 p-2 rounded-lg"><TypeIcon size={18} /></div>
                     <div>
-                      <p className="font-semibold text-gray-800">{t(TypeCfg.label)}</p>
+                      <p className="font-semibold text-gray-800">{t(TypeCfg.label)} <span className="text-xs text-gray-400">#{order.id}</span></p>
                       <p className="text-xs text-gray-500">
                         {t('{count} دواء', { count: order.medications?.length || 0 })}
                         {order.preferred_pharmacy_name && <> · {order.preferred_pharmacy_name}</>}

@@ -111,7 +111,7 @@ export default function LabRequestsPage() {
 
   // ── نموذج الطلب ─────────────────────────────────────────
   const [form, setForm] = useState({
-    urgency: 'routine', clinical_notes: '', ordering_doctor: doctorLabel, patient_id: initialPatientId,
+    urgency: 'routine', clinical_notes: '', ordering_doctor: '', patient_id: initialPatientId,
     lab_center_name: '', scheduled_datetime: '',
     home_collection: false,
     collection_address: '', collection_date: '', collection_time: '', collection_staff_name: '',
@@ -128,7 +128,7 @@ export default function LabRequestsPage() {
 
   const resetForm = () => {
     setSelectedTests([{ name: '', category: 'blood' }])
-    setForm({ urgency:'routine', clinical_notes:'', ordering_doctor: doctorLabel, patient_id:'', lab_center_name:'', scheduled_datetime:'', home_collection:false, collection_address:'', collection_date:'', collection_time:'', collection_staff_name:'' })
+    setForm({ urgency:'routine', clinical_notes:'', ordering_doctor: '', patient_id:'', lab_center_name:'', scheduled_datetime:'', home_collection:false, collection_address:'', collection_date:'', collection_time:'', collection_staff_name:'' })
     setPreparationNotes('')
     setRequestDoc(null)
     setEditingRequest(null)
@@ -187,7 +187,7 @@ export default function LabRequestsPage() {
       })
       const data = await res.json()
       if (res.ok) {
-        showToast(editingRequest ? t('تم تعديل طلب التحليل') : t('تم إرسال طلب التحليل بنجاح'))
+        showToast(editingRequest ? t('تم تعديل طلب التحليل') : `${t('تم إرسال طلب التحليل بنجاح')} — ${t('رقم الطلب')} #${data.id}`)
         setShowForm(false)
         resetForm()
         load()
@@ -524,7 +524,7 @@ export default function LabRequestsPage() {
                 <div className="flex items-center gap-3">
                   <div className="bg-blue-50 text-blue-600 p-2 rounded-lg"><FlaskConical size={18} /></div>
                   <div>
-                    <p className="font-semibold text-gray-800">{req.test_name}</p>
+                    <p className="font-semibold text-gray-800">{req.test_name} <span className="text-xs text-gray-400">#{req.id}</span></p>
                     {req.patient_name && <p className="text-xs text-gray-500">{t('المريض: {name}', { name: req.patient_name })}</p>}
                     <p className="text-xs text-gray-500">
                       {t(CATEGORY_LABELS[req.test_category] || req.test_category)}

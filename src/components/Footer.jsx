@@ -27,7 +27,7 @@ export default function Footer() {
             </p>
             <div className="flex space-x-4 rtl:space-x-reverse">
               <a 
-                href={facebookUrl} 
+                href="mailto:saheaty@gmail.com" 
                 target="_blank" 
                 rel="noopener noreferrer"
                 className="text-gray-400 hover:text-blue-400 transition-colors"
@@ -92,7 +92,7 @@ export default function Footer() {
               </div>
               <div className="flex items-center space-x-3 rtl:space-x-reverse">
                 <Mail className="h-5 w-5 text-blue-400" />
-                <span className="text-gray-300">{settings.contact_email || DEFAULT_SETTINGS.contact_email}</span>
+                <a href="mailto:saheaty@gmail.com" className="text-gray-300 hover:text-white" dir="ltr">saheaty@gmail.com</a>
               </div>
               <div className="flex items-center space-x-3 rtl:space-x-reverse">
                 <MapPin className="h-5 w-5 text-blue-400" />
@@ -123,9 +123,7 @@ export default function Footer() {
             <p className="text-gray-500 text-xs">
               {t(developerName)} | 
               <a 
-                href={facebookUrl} 
-                target="_blank" 
-                rel="noopener noreferrer"
+                href="mailto:saheaty@gmail.com" 
                 className="text-blue-400 hover:text-blue-300 mr-1"
               >
                 {t(developerLinkText)}

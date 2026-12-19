@@ -358,6 +358,8 @@ def create_lab_request(current_user):
     if not test_name:
         return jsonify({'message': 'اسم التحليل مطلوب'}), 400
 
+    if not (data.get('lab_center_name') or '').strip():
+        return jsonify({'message': 'اختر مركز تحاليل من الدليل الطبي أولًا عشان الطلب يوصل لجهة محددة'}), 400
     if data.get('lab_center_name'):
         center = _validate_directory_center(data.get('lab_center_name'), 'Laboratory')
         if HealthcareDirectoryRecord.query.filter_by(facility_type='Laboratory').first() and not center:
@@ -421,7 +423,7 @@ def create_lab_request(current_user):
     _notify(
         patient.user_id,
         'تم إرسال طلب التحليل',
-        f'تم إرسال طلب تحليل "{test_name}" بنجاح. ستتلقى إشعاراً عند الاعتماد.',
+        f'تم إرسال طلب التحليل رقم #{lab_req.id} "{test_name}" بنجاح. ستتلقى إشعاراً عند الاعتماد.',
         'lab_request', lab_req.id,
     )
     db.session.commit()
@@ -727,6 +729,8 @@ def create_radiology_request(current_user):
     if not data.get('scan_type') or not data.get('body_part'):
         return jsonify({'message': 'نوع الأشعة والجزء المصوَّر مطلوبان'}), 400
 
+    if not (data.get('radiology_center_name') or '').strip():
+        return jsonify({'message': 'اختر مركز أشعة من الدليل الطبي أولًا عشان الطلب يوصل لجهة محددة'}), 400
     if data.get('radiology_center_name'):
         center = _validate_directory_center(data.get('radiology_center_name'), 'Radiology Center')
         if HealthcareDirectoryRecord.query.filter_by(facility_type='Radiology Center').first() and not center:
@@ -787,7 +791,7 @@ def create_radiology_request(current_user):
     _notify(
         patient.user_id,
         'تم إرسال طلب الأشعة',
-        f'تم إرسال طلب أشعة "{data["scan_type"]} — {data["body_part"]}" بنجاح.',
+        f'تم إرسال طلب الأشعة رقم #{rad_req.id} "{data["scan_type"]} — {data["body_part"]}" بنجاح. سيتواصل المركز بتعليمات التحضير إن لزم.',
         'radiology_request', rad_req.id,
     )
     db.session.commit()

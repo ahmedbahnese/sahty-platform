@@ -89,6 +89,8 @@ export default function EmergencyPage() {
     emergency_type:'', severity:'urgent', description:'',
   })
   const [ambResult, setAmbResult]   = useState(null)
+  const [nearHospitals, setNearHospitals] = useState(null)
+  const [manualGov, setManualGov] = useState('')
 
   /* QR */
   const [qrData, setQrData]         = useState(null)
@@ -114,20 +116,37 @@ export default function EmergencyPage() {
   }
 
   /* ── Geolocation ── */
+  const loadHospitals = useCallback(async (params) => {
+    try {
+      const res = await fetch(`/api/facilities?${new URLSearchParams({ type: 'hospital', per_page: '5', ...params })}`)
+      const data = res.ok ? await res.json() : null
+      setNearHospitals(data?.facilities || [])
+    } catch { setNearHospitals([]) }
+  }, [])
   const getLocation = useCallback(() => {
-    if (!navigator.geolocation) { setLocStatus(t('المتصفح لا يدعم تحديد الموقع')); return }
+    if (!navigator.geolocation) { setLocStatus(t('المتصفح لا يدعم تحديد الموقع. اختر محافظتك يدويًا بالأسفل.')); return }
     setLocLoading(true)
     setLocStatus(t('جاري تحديد موقعك...'))
     navigator.geolocation.getCurrentPosition(
       ({ coords: c }) => {
         setCoords({ lat: c.latitude, lng: c.longitude })
         setAmbForm(f => ({ ...f, location_text: `${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}` }))
-        setLocStatus(t('تم تحديد الموقع: {lat}, {lng}', { lat: c.latitude.toFixed(4), lng: c.longitude.toFixed(4) }))
+        setLocStatus(t('تم تحديد موقعك. دي أقرب المستشفيات الحقيقية من الدليل الطبي.'))
+        setLocLoading(false)
+        loadHospitals({ nearest: '1', lat: c.latitude, lng: c.longitude })
+      },
+      (err) => {
+        const reasons = {
+          1: 'رفضت إذن الموقع. فعّل الإذن من إعدادات المتصفح، أو اختر محافظتك يدويًا بالأسفل.',
+          2: 'الموقع غير متاح حاليًا من جهازك. اختر محافظتك يدويًا بالأسفل.',
+          3: 'انتهت مهلة تحديد الموقع. حاول تاني، أو اختر محافظتك يدويًا بالأسفل.',
+        }
+        setLocStatus(t(reasons[err.code] || 'تعذّر تحديد الموقع. اختر محافظتك يدويًا بالأسفل.'))
         setLocLoading(false)
       },
-      () => { setLocStatus(t('تعذّر تحديد الموقع. تأكد من الإذن.')); setLocLoading(false) }
+      { enableHighAccuracy: true, timeout: 10000 }
     )
-  }, [t])
+  }, [t, loadHospitals])
 
   /* ── SOS countdown ── */
   const startSosCountdown = () => {
@@ -583,48 +602,48 @@ export default function EmergencyPage() {
               )}
             </div>
 
-            {/* مستشفيات قريبة */}
+            {/* مستشفيات قريبة — بيانات حقيقية من الدليل الطبي فقط */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mt-4">
               <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2"><MapPin size={16} className="text-blue-500" /> {t('مستشفيات قريبة')}</h3>
-              {!coords ? (
-                <div className="text-center py-4">
-                  <p className="text-gray-500 text-sm mb-3">{t('حدّد موقعك لعرض المستشفيات القريبة')}</p>
-                  <button onClick={getLocation} disabled={locLoading}
-                    className="flex items-center gap-2 mx-auto bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm">
-                    <Navigation size={14}/> {locLoading ? t('جاري...') : t('تحديد موقعي')}
-                  </button>
+              <div className="text-center py-2">
+                <button onClick={getLocation} disabled={locLoading}
+                  className="flex items-center gap-2 mx-auto bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm">
+                  <Navigation size={14}/> {locLoading ? t('جاري...') : t('تحديد موقعي')}
+                </button>
+                {locStatus && <p className="text-gray-600 text-sm mt-3" role="status">{locStatus}</p>}
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
+                  <select value={manualGov} onChange={e => setManualGov(e.target.value)} aria-label={t('اختر محافظتك يدويًا')}
+                    className="border border-gray-200 rounded-lg px-3 py-2 text-sm">
+                    <option value="">{t('أو اختر محافظتك يدويًا')}</option>
+                    {['القاهرة','الجيزة','الإسكندرية','البحيرة','الغربية','الدقهلية','الشرقية','القليوبية','المنوفية','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس','الفيوم','بني سويف','المنيا','أسيوط','سوهاج','قنا','الأقصر','أسوان','البحر الأحمر','مطروح','شمال سيناء','جنوب سيناء','الوادي الجديد'].map(g => <option key={g} value={g}>{g}</option>)}
+                  </select>
+                  <button disabled={!manualGov} onClick={() => loadHospitals({ governorate: manualGov })}
+                    className="bg-gray-800 hover:bg-gray-900 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm">{t('عرض مستشفيات المحافظة')}</button>
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {[
-                    { name:'مستشفى القاهرة الجديدة', addr:'التجمع الأول', dist:'2.5 كم', time:'8 د', phone:'0227584000', specs:['طوارئ','قلب','جراحة'] },
-                    { name:'مستشفى دار الفؤاد',       addr:'مدينة نصر',   dist:'4.2 كم', time:'12 د', phone:'0225555555', specs:['طوارئ','أعصاب','عظام'] },
-                    { name:'مستشفى الشروق',           addr:'مدينة الشروق',dist:'6.8 كم', time:'18 د', phone:'0244444444', specs:['طوارئ','أطفال'] },
-                  ].map((h,i) => (
-                    <div key={i} className="border border-gray-100 rounded-xl p-3">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <p className="font-semibold text-sm text-gray-800">{h.name}</p>
-                          <p className="text-xs text-gray-500 mt-0.5">{h.addr}</p>
+              </div>
+              {nearHospitals !== null && (
+                nearHospitals.length === 0 ? (
+                  <p className="text-center text-gray-500 text-sm py-3">{t('لا توجد مستشفيات مسجلة قريبة في الدليل حاليًا. في الطوارئ اتصل بـ 123.')}</p>
+                ) : (
+                  <div className="space-y-3 mt-3">
+                    {nearHospitals.map(h => (
+                      <div key={h.id} className="border border-gray-100 rounded-xl p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-sm text-gray-800 break-words">{h.name}</p>
+                            <p className="text-xs text-gray-500 mt-0.5 break-words">{[h.city, h.governorate, h.address].filter(Boolean).join(' — ')}</p>
+                          </div>
+                          {h.distance_km != null && <p className="text-blue-600 text-sm font-medium shrink-0">{Number(h.distance_km).toFixed(1)} {t('كم')}</p>}
                         </div>
-                        <div className="text-left">
-                          <p className="text-blue-600 text-sm font-medium">{t(h.dist)}</p>
-                          <p className="text-gray-400 text-xs">{t(h.time)}</p>
+                        <div className="flex gap-2 mt-2">
+                          {h.phone && <a href={`tel:${h.phone}`} className="flex-1 flex items-center justify-center gap-1 bg-red-600 hover:bg-red-700 text-white rounded-lg py-1.5 text-xs"><Phone size={12}/> {t('اتصال')}</a>}
+                          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([h.name, h.city, h.governorate].filter(Boolean).join(' '))}`} target="_blank" rel="noopener noreferrer"
+                            className="flex-1 flex items-center justify-center gap-1 border border-gray-200 hover:bg-gray-50 text-gray-600 rounded-lg py-1.5 text-xs"><Navigation size={12}/> {t('الاتجاهات')}</a>
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-1 my-2">
-                        {h.specs.map(spec => <span key={spec} className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">{t(spec)}</span>)}
-                      </div>
-                      <div className="flex gap-2">
-                        <a href={`tel:${h.phone}`} className="flex-1 flex items-center justify-center gap-1 bg-red-600 hover:bg-red-700 text-white rounded-lg py-1.5 text-xs">
-                          <Phone size={12}/> {t('اتصال')} </a>
-                        <a href={`https://www.google.com/maps/search/${encodeURIComponent(h.name)}`} target="_blank" rel="noopener noreferrer"
-                          className="flex-1 flex items-center justify-center gap-1 border border-gray-200 hover:bg-gray-50 text-gray-600 rounded-lg py-1.5 text-xs">
-                          <Navigation size={12}/> {t('الاتجاهات')} </a>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )
               )}
             </div>
           </div>

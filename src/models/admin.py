@@ -10,9 +10,9 @@ class SystemOwner(db.Model):
     # معلومات المالك
     full_name = db.Column(db.String(200), nullable=False, default='أحمد حامد أحمد بهنسي')
     phone = db.Column(db.String(20), nullable=False, default='01063299450')
-    email = db.Column(db.String(120), nullable=False, default='Ahmedbahnese@yahoo.com')
+    email = db.Column(db.String(120), nullable=False, default='saheaty@gmail.com')
     location = db.Column(db.String(200), default='الإسكندرية، مصر')
-    facebook_profile = db.Column(db.String(500), default='https://www.facebook.com/share/1Ei7ZKXFi6/?mibextid=wwXIfr')
+    facebook_profile = db.Column(db.String(500), default='')
     
     # معلومات النظام
     system_name = db.Column(db.String(100), default='صحتك في أمان')
@@ -122,7 +122,7 @@ class SystemSettings(db.Model):
     site_favicon = db.Column(db.String(500))
     
     # معلومات الاتصال
-    contact_email = db.Column(db.String(120), default='Ahmedbahnese@yahoo.com')
+    contact_email = db.Column(db.String(120), default='saheaty@gmail.com')
     contact_phone = db.Column(db.String(20), default='01063299450')
     support_email = db.Column(db.String(120))
     support_phone = db.Column(db.String(20))
@@ -174,7 +174,7 @@ class SystemSettings(db.Model):
     footer_address = db.Column(db.String(200), default='الإسكندرية، مصر')
     footer_copyright = db.Column(db.String(200), default='© 2026 صحتي. جميع الحقوق محفوظة.')
     footer_developer = db.Column(db.String(200), default='تم التطوير بواسطة: أحمد حامد أحمد بهنسي | تواصل مع المطور')
-    social_facebook = db.Column(db.String(500), default='https://www.facebook.com/share/1Ei7ZKXFi6/?mibextid=wwXIfr')
+    social_facebook = db.Column(db.String(500), default='')
 
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     updated_by = db.Column(db.Integer, db.ForeignKey('admins.id'))

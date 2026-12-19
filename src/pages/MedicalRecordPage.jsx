@@ -49,7 +49,6 @@ const outcomeLabels = { successful: 'ناجحة', complicated: 'مع مضاعف�
 function ImageUpload({ label, value, onChange }) {
   const { t } = useLanguage()
   const inputRef = useRef()
-  const [sizeNote, setSizeNote] = useState(null)
 
   // ضغط تلقائي: أبعاد قصوى 2048px وجودة عالية عشان نصوص التحاليل
   // والأشعة تفضل مقروءة بوضوح، والصورة الصغيرة أصلاً بتفضل كما هي.
@@ -64,7 +63,7 @@ function ImageUpload({ label, value, onChange }) {
         const reader = new FileReader()
         reader.onload = () => onChange(reader.result)
         reader.readAsDataURL(file)
-        setSizeNote(t('الصورة صغيرة أصلاً ({size} كيلوبايت)، اتحفظت كما هي', { size: Math.round(file.size / 1024) }))
+
         return
       }
       const canvas = document.createElement('canvas')
@@ -75,12 +74,11 @@ function ImageUpload({ label, value, onChange }) {
       const compressedSize = Math.round((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4)
       if (compressedSize < file.size) {
         onChange(dataUrl)
-        setSizeNote(t('اتضغطت الصورة تلقائياً من {from} إلى {to} كيلوبايت مع الحفاظ على وضوحها', { from: Math.round(file.size / 1024), to: Math.round(compressedSize / 1024) }))
+
       } else {
         const reader = new FileReader()
         reader.onload = () => onChange(reader.result)
         reader.readAsDataURL(file)
-        setSizeNote(null)
       }
     } catch {
       const reader = new FileReader()
@@ -102,7 +100,7 @@ function ImageUpload({ label, value, onChange }) {
     <div className="col-span-2">
       <label className="text-xs font-medium text-gray-500 block mb-1.5">{label}</label>
       <input ref={inputRef} type="file" accept="image/*" onChange={handleChange} className="hidden" />
-      {sizeNote && <p className="text-xs text-emerald-600 mb-1.5">{sizeNote}</p>}
+      
       {value ? (
         <div className="relative rounded-lg border border-gray-200 overflow-hidden bg-gray-50">
           <img src={value} alt={t('صورة مرفقة')} className="w-full max-h-52 object-contain" />
