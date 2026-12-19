@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { printMedicalDocument } from '../lib/printDocument'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -287,38 +288,10 @@ function EncounterSection({ title, icon, children }) {
   )
 }
 
-// ── Print Styles ──────────────────────────────────────────────────────────────
-
-const printStyles = (t) => `
-@page {
-  size: A4;
-  margin: 18mm 15mm 20mm 15mm;
-  @bottom-center {
-    content: "${t('صفحة')} " counter(page) " ${t('من')} " counter(pages);
-    font-size: 10px;
-    color: #666;
-    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
-  }
-}
-@media print {
-  body * { visibility: hidden !important; }
-  #clinical-summary-print, #clinical-summary-print * { visibility: visible !important; }
-  #clinical-summary-print { position: absolute; top: 0; left: 0; width: 100%; direction: rtl; }
-  .no-print { display: none !important; }
-  .print-break { page-break-before: always; }
-  #print-patient-header { display: block !important; }
-  .print-page-break-avoid { page-break-inside: avoid; }
-  table { page-break-inside: auto; }
-  tr { page-break-inside: avoid; page-break-after: auto; }
-  thead { display: table-header-group; }
-  tfoot { display: table-footer-group; }
-}
-`
-
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function ClinicalSummaryPage() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const { token } = useAuth()
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -336,10 +309,6 @@ export default function ClinicalSummaryPage() {
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }, [token])
-
-  const handlePrint = useCallback(() => {
-    window.print()
-  }, [])
 
   const handleVisitClick = useCallback((visit) => {
     setSelectedVisit(visit.id)
@@ -377,10 +346,122 @@ export default function ClinicalSummaryPage() {
 
   const age = patient.age ?? calcAge(patient.date_of_birth)
 
+  // Print a clean standalone document (not the whole app page).
+  const handlePrint = () => {
+    printMedicalDocument({
+      t, lang,
+      title: t('التقرير الطبي الشامل'),
+      patientRows: [
+        [t('الاسم الكامل'), [patient.first_name, patient.last_name].filter(Boolean).join(' ')],
+        [t('رقم الملف (MRN)'), patient.national_id],
+        [t('تاريخ الميلاد'), fmtDate(patient.date_of_birth)],
+        [t('العمر'), age ? t('{age} سنة', { age }) : '—'],
+        [t('الجنس'), t(GENDER[patient.gender] || patient.gender || '')],
+        [t('فصيلة الدم'), patient.blood_type],
+        [t('رقم الجوال'), patient.phone],
+        [t('البريد الإلكتروني'), patient.email],
+        [t('التأمين الصحي'), patient.insurance_provider],
+      ],
+      sections: [
+        {
+          title: t('التاريخ المرضي السابق'),
+          emptyText: t('لا توجد أمراض مسجلة'),
+          table: {
+            headers: [t('المرض'), t('تاريخ التشخيص'), t('الحالة'), t('الطبيب المعالج'), t('ملاحظات')],
+            rows: diseases.map(d => [
+              d.icd_code ? `${d.name} (${d.icd_code})` : d.name,
+              fmtDate(d.diagnosis_date),
+              t(DISEASE_STATUS[d.status] || d.status || ''),
+              d.treating_doctor || '',
+              d.notes || '',
+            ]),
+          },
+        },
+        {
+          title: t('التاريخ الجراحي السابق'),
+          emptyText: t('لا توجد عمليات جراحية مسجلة'),
+          items: surgeries.map(s => ({
+            title: s.name,
+            meta: fmtDate(s.surgery_date),
+            body: [
+              s.surgery_type, s.hospital, s.surgeon, s.outcome,
+              s.complications && `${t('المضاعفات:')} ${s.complications}`,
+              s.post_op_notes && `${t('ملاحظات ما بعد العملية:')} ${s.post_op_notes}`,
+            ].filter(Boolean).join(' · '),
+          })),
+        },
+        {
+          title: t('الحساسية'),
+          emptyText: t('لا توجد حساسية مسجلة'),
+          items: allergies.map(a => ({
+            title: a.allergen,
+            meta: a.severity ? t(SEVERITY[a.severity] || a.severity) : '',
+            body: [a.reaction && `${t('التفاعل:')} ${a.reaction}`, a.notes].filter(Boolean).join(' · '),
+          })),
+        },
+        {
+          title: t('الأدوية الحالية'),
+          emptyText: t('لا توجد أدوية حالية مسجلة'),
+          table: {
+            headers: [t('الدواء'), t('الجرعة'), t('التكرار'), t('تاريخ البداية'), t('تاريخ النهاية')],
+            rows: current_medications.map(m => [
+              m.generic_name ? `${m.name} (${m.generic_name})` : m.name,
+              [m.dosage, m.form].filter(Boolean).join(' '),
+              m.frequency,
+              fmtDate(m.start_date),
+              fmtDate(m.end_date),
+            ]),
+          },
+        },
+        {
+          title: t('نتائج التحاليل المخبرية'),
+          emptyText: t('لا توجد تحاليل مكتملة مسجلة'),
+          table: {
+            headers: [t('اسم التحليل'), t('التاريخ'), t('النتيجة'), t('المرجع'), t('الحالة'), t('الطبيب الطالب')],
+            rows: lab_tests.map(l => [
+              l.test_category ? `${l.test_name} (${l.test_category})` : l.test_name,
+              fmtDate(l.test_date),
+              [l.result_value, l.unit].filter(Boolean).join(' '),
+              l.reference_range || '',
+              t(LAB_STATUS[l.status] || l.status || ''),
+              l.ordering_doctor || '',
+            ]),
+          },
+        },
+        {
+          title: t('الأشعة والتصوير الطبي'),
+          emptyText: t('لا توجد أشعة مكتملة مسجلة'),
+          items: radiology.map(r => ({
+            title: [t(SCAN_TYPE[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '),
+            meta: fmtDate(r.scan_date),
+            body: [
+              r.facility, r.radiologist, r.ordering_doctor,
+              r.findings && `${t('النتائج')}: ${r.findings}`,
+              r.impression && `${t('الانطباع')}: ${r.impression}`,
+              r.recommendation && `${t('التوصية')}: ${r.recommendation}`,
+            ].filter(Boolean).join(' · '),
+          })),
+        },
+        {
+          title: t('زيارات الطبيب'),
+          emptyText: t('لا توجد زيارات طبية مكتملة مسجلة'),
+          table: {
+            headers: [t('الطبيب'), t('التخصص'), t('تاريخ الزيارة'), t('نوع الزيارة'), t('السبب')],
+            rows: visits.map(v => [
+              v.doctor?.name || t('طبيب'),
+              v.doctor?.specialization || '',
+              fmtDate(v.appointment_date),
+              t(APPT_TYPE[v.appointment_type] || v.appointment_type || ''),
+              v.reason || '',
+            ]),
+          },
+        },
+      ],
+    })
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
-      <style>{printStyles(t)}</style>
-
       {/* ── Sticky header ── */}
       <div className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm no-print">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
@@ -755,25 +836,6 @@ export default function ClinicalSummaryPage() {
             )}
           </SectionCard>
 
-          {/* ══ Print footer ══ */}
-          <div className="hidden print:block border-t-2 border-gray-300 pt-4 mt-8">
-            <div className="flex items-start justify-between gap-4">
-              <div className="text-xs text-gray-500">
-                <p className="font-semibold text-gray-700 mb-1">{t('التقرير الطبي الشامل — منصة صحتي')}</p>
-                <p>{t('تاريخ الطباعة: {date}', { date: new Date().toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-EG', { year: 'numeric', month: 'long', day: 'numeric' }) })}</p>
-                <p className="mt-1 text-gray-400">{t('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية')}</p>
-              </div>
-              {/* QR code pointing to the clinical summary page */}
-              <div className="flex flex-col items-center gap-1">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(window.location.origin + '/clinical-summary')}&bgcolor=ffffff&color=0f2444&margin=4`}
-                  alt={t('QR التقرير الطبي')}
-                  className="w-24 h-24 border border-gray-200 rounded"
-                />
-                <p className="text-xs text-gray-400">{t('افتح التقرير الرقمي')}</p>
-              </div>
-            </div>
-          </div>
 
         </div>{/* end main */}
       </div>{/* end flex */}

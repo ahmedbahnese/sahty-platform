@@ -2145,6 +2145,7 @@ const EN = {
   'طباعة / PDF': 'Print / PDF',
   'طباعة التقرير': 'Print Report',
   'طباعة التقرير الطبي': 'Print medical report',
+  'السبب': 'Reason',
   'طبقي محوري (CT)': 'CT Scan',
   'طبيب': 'Doctor',
   'طبيب الأشعة': 'Radiologist',

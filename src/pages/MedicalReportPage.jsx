@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { printMedicalDocument } from '../lib/printDocument'
 import {
   ArrowRight, Printer, User, Droplets, Ruler, Weight, Activity,
   AlertTriangle, Pill, FlaskConical, RadioTower, Syringe, History,
@@ -28,7 +29,7 @@ function Section({ title, icon: Icon, color = 'blue', children }) {
 }
 
 export default function MedicalReportPage() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const { token } = useAuth()
   const navigate  = useNavigate()
   const [report, setReport]   = useState(null)
@@ -62,6 +63,109 @@ export default function MedicalReportPage() {
 
   const { patient, allergies, active_diseases, current_medications, vaccinations, recent_lab_tests, recent_radiology, surgeries = [], medical_history } = report
 
+  // Print a clean standalone document (not the whole app page).
+  const handlePrint = () => {
+    const sections = []
+    if (surgeries.length) sections.push({
+      title: t('التاريخ الجراحي'),
+      items: surgeries.map(s => ({
+        title: s.name,
+        meta: s.surgery_date || '',
+        body: [s.hospital, s.surgeon, s.outcome, s.notes].filter(Boolean).join(' · '),
+      })),
+    })
+    if (allergies?.length) sections.push({
+      title: t('الحساسية'),
+      items: allergies.map(a => ({
+        title: a.allergen,
+        meta: t(severityLabels[a.severity] || a.severity || ''),
+        body: a.reaction || '',
+      })),
+    })
+    if (active_diseases?.length) sections.push({
+      title: t('الأمراض والتشخيصات'),
+      table: {
+        headers: [t('المرض'), t('تاريخ التشخيص'), t('الحالة'), t('الطبيب المعالج')],
+        rows: active_diseases.map(d => [
+          d.name,
+          d.diagnosis_date || '',
+          [d.status && t(statusLabels[d.status] || d.status), d.severity && t(severityLabels[d.severity])].filter(Boolean).join(' · '),
+          d.treating_doctor || '',
+        ]),
+      },
+    })
+    if (current_medications?.length) sections.push({
+      title: t('الأدوية الحالية'),
+      table: {
+        headers: [t('الدواء'), t('الجرعة'), t('التكرار'), t('من / إلى')],
+        rows: current_medications.map(m => [
+          m.name, m.dosage, m.frequency,
+          [m.start_date, m.end_date].filter(Boolean).join(' ← '),
+        ]),
+      },
+    })
+    if (recent_lab_tests?.length) sections.push({
+      title: t('آخر التحاليل المخبرية'),
+      table: {
+        headers: [t('التحليل'), t('التاريخ'), t('النتيجة'), t('المجال الطبيعي'), t('الحالة')],
+        rows: recent_lab_tests.slice(0, 15).map(lab => [
+          lab.test_name, lab.test_date,
+          [lab.result_value, lab.unit].filter(Boolean).join(' '),
+          lab.reference_range,
+          t(statusLabels[lab.status] || lab.status || ''),
+        ]),
+      },
+    })
+    if (recent_radiology?.length) sections.push({
+      title: t('الأشعة والتصوير الطبي'),
+      items: recent_radiology.slice(0, 8).map(r => ({
+        title: [t(scanTypeLabels[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '),
+        meta: r.scan_date || '',
+        body: [r.facility, r.impression || r.findings].filter(Boolean).join(' · '),
+      })),
+    })
+    if (vaccinations?.length) sections.push({
+      title: t('سجل التطعيمات'),
+      table: {
+        headers: [t('التطعيم'), t('التاريخ'), t('الجهة')],
+        rows: vaccinations.map(v => [v.vaccine_name, v.date_given, v.provider]),
+      },
+    })
+    if (medical_history && Object.keys(medical_history).some(k => medical_history[k])) {
+      const rows = []
+      if (medical_history.smoking_status) rows.push([t('التدخين'), medical_history.smoking_status === 'never' ? t('لا يدخن') : medical_history.smoking_status === 'former' ? t('سبق له') : t('مدخن')])
+      if (medical_history.physical_activity) rows.push([t('النشاط البدني'), t(medical_history.physical_activity)])
+      if (medical_history.chronic_conditions) rows.push([t('الأمراض المزمنة'), medical_history.chronic_conditions])
+      sections.push({
+        title: t('التاريخ المرضي العام'),
+        rows,
+        items: (medical_history.family_history || []).map(f => ({
+          title: f.disease, meta: f.relation || '', body: f.notes || '',
+        })),
+      })
+    }
+    printMedicalDocument({
+      t, lang,
+      title: t('التقرير الطبي الشامل'),
+      subtitle: t('منصة صحتك في أمان'),
+      issuedLabel: t('تاريخ الإنشاء: {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-GB' : 'ar-EG') }),
+      patientRows: [
+        [t('الاسم الكامل'), patient?.name],
+        [t('العمر'), patient?.age ? t('{age} سنة', { age: patient.age }) : '—'],
+        [t('الجنس'), patient?.gender === 'male' ? t('ذكر') : patient?.gender === 'female' ? t('أنثى') : '—'],
+        [t('فصيلة الدم'), patient?.blood_type || '—'],
+        [t('الطول'), patient?.height ? t('{height} سم', { height: patient.height }) : '—'],
+        [t('الوزن'), patient?.weight ? t('{weight} كجم', { weight: patient.weight }) : '—'],
+        [t('مؤشر الكتلة BMI'), patient?.bmi || '—'],
+        [t('الهاتف'), patient?.phone || '—'],
+        [t('العنوان'), patient?.address || '—'],
+        [t('طوارئ'), patient?.emergency_contact_phone || '—'],
+      ],
+      sections,
+      qrUrl,
+    })
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* شريط أدوات — مخفي عند الطباعة */}
@@ -72,7 +176,7 @@ export default function MedicalReportPage() {
         <div className="flex items-center gap-3">
           <h1 className="text-base font-bold text-gray-800 hidden sm:block">{t('التقرير الطبي الشامل')}</h1>
           <button
-            onClick={() => window.print()}
+            onClick={handlePrint}
             className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-medium"
           >
             <Printer className="w-4 h-4" /> {t('طباعة / PDF')}
@@ -324,17 +428,6 @@ export default function MedicalReportPage() {
           </div>
         </div>
       </div>
-
-      {/* أنماط الطباعة */}
-      <style>{`
-        @media print {
-          body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          nav, footer, .print\\:hidden { display: none !important; }
-          .min-h-screen { min-height: auto; }
-          .bg-gray-50 { background: white; }
-          .shadow-sm { box-shadow: none; }
-        }
-      `}</style>
     </div>
   )
 }

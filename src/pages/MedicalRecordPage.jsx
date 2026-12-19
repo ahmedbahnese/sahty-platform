@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { printMedicalDocument } from '../lib/printDocument'
 import { useNavigate } from 'react-router-dom'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -1378,7 +1379,46 @@ function MedicalReportModal({ api, open, onClose }) {
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t('إغلاق')}</Button>
           {report && (
-            <Button onClick={() => window.print()} className="bg-blue-600 hover:bg-blue-700 gap-2">
+            <Button onClick={() => printMedicalDocument({
+              t, lang,
+              title: t('التقرير الطبي الشامل'),
+              issuedLabel: t('تم إنشاء هذا التقرير في {date}', { date: new Date(report.generated_at).toLocaleString(lang === 'en' ? 'en-US' : 'ar-EG') }),
+              patientRows: [
+                [t('الاسم'), report.patient?.name],
+                [t('العمر'), report.patient?.age ? t('{count} سنة', { count: report.patient.age }) : '—'],
+                [t('فصيلة الدم'), report.patient?.blood_type || '—'],
+                [t('الطول / الوزن'), t('{height} سم / {weight} كجم', { height: report.patient?.height || '—', weight: report.patient?.weight || '—' })],
+                ...(report.patient?.bmi ? [[t('مؤشر الكتلة (BMI)'), report.patient.bmi]] : []),
+              ],
+              sections: [
+                ...(report.allergies?.length ? [{
+                  title: t('⚠ الحساسية'),
+                  items: report.allergies.map(a => ({ title: a.allergen, meta: t(severityLabels[a.severity] || a.severity || '') })),
+                }] : []),
+                ...(report.active_diseases?.length ? [{
+                  title: t('التاريخ المرضي'),
+                  items: report.active_diseases.map(d => ({ title: d.name, meta: d.severity ? t(severityLabels[d.severity]) : '' })),
+                }] : []),
+                ...(report.current_medications?.length ? [{
+                  title: t('الأدوية الحالية'),
+                  table: {
+                    headers: [t('الدواء'), t('الجرعة'), t('التكرار')],
+                    rows: report.current_medications.map(m => [m.name, m.dosage, m.frequency]),
+                  },
+                }] : []),
+                ...(report.recent_lab_tests?.length ? [{
+                  title: t('آخر التحاليل'),
+                  table: {
+                    headers: [t('التحليل'), t('النتيجة'), t('الحالة')],
+                    rows: report.recent_lab_tests.slice(0, 5).map(row => [
+                      row.test_name,
+                      [row.result_value, row.unit].filter(Boolean).join(' '),
+                      t(statusLabels[row.status] || row.status || ''),
+                    ]),
+                  },
+                }] : []),
+              ],
+            })} className="bg-blue-600 hover:bg-blue-700 gap-2">
               <FileDown className="w-4 h-4" /> {t('طباعة التقرير')}
             </Button>
           )}
