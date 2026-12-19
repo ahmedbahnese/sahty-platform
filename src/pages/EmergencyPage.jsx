@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { subscribeEmergencyPush } from '../lib/push'
 import EmergencyCard from '../components/EmergencyCard'
+import { printEmergencyCard } from '../lib/printDocument'
 
 const API = '/api'
 
@@ -652,15 +653,6 @@ export default function EmergencyPage() {
         {/* ════════════ QR ════════════ */}
         {tab === 'qr' && (
           <div className="pb-10">
-            {/* print styles injected inline */}
-            <style>{`
-              @media print {
-                body > *:not(#emergency-print-card) { display: none !important; }
-                #emergency-print-card { display: block !important; page-break-inside: avoid; }
-                nav, footer, button { display: none !important; }
-              }
-            `}</style>
-
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               <div className="flex items-center justify-between mb-1">
                 <h2 className="font-bold text-gray-800 flex items-center gap-2"><QrCode size={18} className="text-red-500" /> {t('بطاقة الطوارئ الذكية')}</h2>
@@ -668,7 +660,7 @@ export default function EmergencyPage() {
                   <div className="flex gap-2">
                     <button onClick={() => { setQrEditForm({ blood_type: qrData.card.blood_type||'', phone: qrData.card.phone||'', ec_name: qrData.card.ec_name||'', ec_phone: qrData.card.ec_phone||'' }); setQrEditing(true) }}
                       className="text-xs bg-blue-50 text-blue-600 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100 font-medium">{t('تعديل')} </button>
-                    <button onClick={() => window.print()}
+                    <button onClick={() => qrData && printEmergencyCard({ t, lang, card: qrData.card, qrBase64: qrData.qr_base64 })}
                       className="text-xs bg-gray-50 text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-100 font-medium flex items-center gap-1">{t('🖨 طباعة PDF')} </button>
                   </div>
                 )}
@@ -765,6 +757,7 @@ export default function EmergencyPage() {
                           ['تاريخ الميلاد',   qrData.card.dob],
                           ['الهاتف',          qrData.card.phone],
                           ['الحساسية',        qrData.card.allergies?.join(', ') || t('لا يوجد')],
+                          ['الأمراض المزمنة', qrData.card.chronic_diseases?.join(', ') || t('لا يوجد')],
                           ['الأدوية الحالية', qrData.card.medications?.join(', ') || t('لا يوجد')],
                           ['اتصال الطوارئ',   `${qrData.card.ec_name || '—'} — ${qrData.card.ec_phone || '—'}`],
                         ].map(([label, val]) => (
@@ -782,7 +775,7 @@ export default function EmergencyPage() {
 
                   <div className="flex gap-2">
                     <button onClick={loadQR} className="flex-1 text-sm text-blue-600 border border-blue-200 rounded-lg py-2 hover:bg-blue-50">{t('تحديث البيانات')}</button>
-                    <button onClick={() => window.print()} className="flex-1 text-sm text-gray-700 border border-gray-200 rounded-lg py-2 hover:bg-gray-50">{t('🖨 طباعة / PDF')}</button>
+                    <button onClick={() => qrData && printEmergencyCard({ t, lang, card: qrData.card, qrBase64: qrData.qr_base64 })} className="flex-1 text-sm text-gray-700 border border-gray-200 rounded-lg py-2 hover:bg-gray-50">{t('🖨 طباعة / PDF')}</button>
                   </div>
                 </div>
               ) : (

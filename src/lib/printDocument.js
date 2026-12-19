@@ -77,6 +77,40 @@ const PRINT_CSS = `
     border-top: 1.5px solid #e5e7eb; margin-top: 20px; padding-top: 9px;
     color: #6b7280; font-size: 11px; text-align: center;
   }
+  /* Emergency wallet card: one card on one page, dashed cut guide. */
+  #${ROOT_ID} .ec-wrap { display: flex; flex-direction: column; align-items: center; }
+  #${ROOT_ID} .ec-card {
+    width: 175mm; max-width: 100%; border: 1.5px dashed #9ca3af; border-radius: 6mm;
+    overflow: hidden; break-inside: avoid-page; background: #fff;
+  }
+  #${ROOT_ID} .ec-head {
+    background: #dc2626; color: #fff; display: flex; justify-content: space-between;
+    align-items: center; padding: 4mm 6mm;
+  }
+  #${ROOT_ID} .ec-head-title { font-size: 21px; font-weight: 800; margin: 0; }
+  #${ROOT_ID} .ec-head-sub { font-size: 12px; opacity: .92; margin: 1mm 0 0; }
+  #${ROOT_ID} .ec-123 {
+    background: #fff; color: #dc2626; font-size: 24px; font-weight: 800;
+    border-radius: 3mm; padding: 1.5mm 4mm; direction: ltr;
+  }
+  #${ROOT_ID} .ec-body { display: flex; gap: 6mm; padding: 5mm 6mm 4mm; align-items: flex-start; }
+  #${ROOT_ID} .ec-qr { text-align: center; flex-shrink: 0; }
+  #${ROOT_ID} .ec-qr img { width: 52mm; height: 52mm; display: block; }
+  #${ROOT_ID} .ec-qr p { color: #374151; font-size: 11.5px; font-weight: 600; margin: 2mm 0 0; }
+  #${ROOT_ID} .ec-fields { flex: 1; min-width: 0; }
+  #${ROOT_ID} .ec-name { font-size: 23px; font-weight: 800; margin: 0 0 2mm; overflow-wrap: anywhere; }
+  #${ROOT_ID} .ec-blood {
+    display: inline-block; background: #fef2f2; border: 1.5px solid #dc2626; color: #b91c1c;
+    font-size: 19px; font-weight: 800; border-radius: 3mm; padding: 1mm 4mm; margin-bottom: 3mm;
+  }
+  #${ROOT_ID} .ec-row {
+    display: flex; justify-content: space-between; gap: 5mm;
+    border-bottom: 1px solid #f3f4f6; padding: 1.6mm 0; font-size: 14.5px;
+  }
+  #${ROOT_ID} .ec-row:last-child { border-bottom: none; }
+  #${ROOT_ID} .ec-label { color: #6b7280; flex-shrink: 0; }
+  #${ROOT_ID} .ec-value { font-weight: 700; text-align: end; overflow-wrap: anywhere; }
+  #${ROOT_ID} .ec-note { color: #6b7280; font-size: 11px; text-align: center; margin-top: 4mm; }
 }
 `
 
@@ -154,10 +188,59 @@ export function buildMedicalPrintHtml({
 </div>`
 }
 
+// Emergency wallet card HTML. Pure function like buildMedicalPrintHtml.
+// card comes from GET /api/emergency/qr for the signed-in user only;
+// qrBase64 is the server-generated PNG (error correction H) encoding the
+// same emergency text, printed large (52mm) so any phone can scan it.
+export function buildEmergencyCardPrintHtml({ t, lang = 'ar', card = {}, qrBase64 }) {
+  const dir = lang === 'en' ? 'ltr' : 'rtl'
+  const list = v => (Array.isArray(v) && v.length ? v.join('، ') : t('لا يوجد'))
+  const rows = [
+    [t('تاريخ الميلاد'), card.dob],
+    [t('الهاتف'), card.phone],
+    [t('الحساسية'), list(card.allergies)],
+    [t('الأمراض المزمنة'), list(card.chronic_diseases)],
+    [t('الأدوية الحالية'), list(card.medications)],
+    [t('اتصال الطوارئ'), `${card.ec_name || '—'} — ${card.ec_phone || '—'}`],
+  ]
+  return `
+<div dir="${dir}" lang="${lang === 'en' ? 'en' : 'ar'}" class="ec-wrap">
+  <div class="ec-card">
+    <div class="ec-head">
+      <div>
+        <h1 class="ec-head-title">🆘 ${escapeHtml(t('بطاقة طوارئ طبية'))}</h1>
+        <p class="ec-head-sub">${escapeHtml(t('منصة صحتي — امسح QR لقراءة بيانات الطوارئ'))}</p>
+      </div>
+      <div class="ec-123">123</div>
+    </div>
+    <div class="ec-body">
+      <div class="ec-qr">
+        ${qrBase64 ? `<img src="data:image/png;base64,${escapeHtml(qrBase64)}" alt="QR" />` : ''}
+        <p>${escapeHtml(t('امسح بأي هاتف في حالة الطوارئ'))}</p>
+      </div>
+      <div class="ec-fields">
+        <p class="ec-name">${escapeHtml(card.name || '—')}</p>
+        <span class="ec-blood">${escapeHtml(t('فصيلة الدم'))}: ${escapeHtml(card.blood_type || '—')}</span>
+        ${rows.map(([label, value]) => `<div class="ec-row"><span class="ec-label">${escapeHtml(label)}</span><span class="ec-value">${escapeHtml(value || '—')}</span></div>`).join('')}
+      </div>
+    </div>
+  </div>
+  <p class="ec-note">${escapeHtml(t('قصّ البطاقة على الخط المتقطع واحتفظ بها في محفظتك'))} — ${escapeHtml(t('تاريخ الطباعة: {date}', { date: new Date().toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar-EG') }))}</p>
+</div>`
+}
+
+export function printEmergencyCard(options) {
+  mountAndPrint(buildEmergencyCardPrintHtml(options))
+}
+
 // Mount the document in #print-root, hide the app while printing, print,
 // then clean up. Data must come from the signed-in user's own fetched
 // record — this helper never fetches anything itself.
 export function printMedicalDocument(options) {
+  mountAndPrint(buildMedicalPrintHtml(options))
+}
+
+function mountAndPrint(html) {
   if (typeof document === 'undefined') return
   document.getElementById(ROOT_ID)?.remove()
   if (!document.getElementById(STYLE_ID)) {
@@ -168,7 +251,7 @@ export function printMedicalDocument(options) {
   }
   const root = document.createElement('div')
   root.id = ROOT_ID
-  root.innerHTML = buildMedicalPrintHtml(options)
+  root.innerHTML = html
   document.body.appendChild(root)
   document.body.classList.add(BODY_CLASS)
 

@@ -8,6 +8,9 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 const LanguageContext = createContext({ lang: 'ar', setLang: () => {}, t: (s) => s })
 
 const EN = {
+  'بطاقة طوارئ طبية': 'Medical emergency card',
+  'منصة صحتي — امسح QR لقراءة بيانات الطوارئ': 'Sahty platform — scan the QR to read emergency data',
+  'قصّ البطاقة على الخط المتقطع واحتفظ بها في محفظتك': 'Cut the card along the dashed line and keep it in your wallet',
   ' · {age} سنة': ' · {age} years old',
   ' من {total}': ' of {total}',
   ' — {age} سنة': ' — {age} years old',
