@@ -79,7 +79,11 @@ def test_admin_switches_to_full_role_accounts_and_back(client):
         assert profile.get_json()["user"]["user_type"] == role
 
     # Own approved record per role was created/linked.
-    assert Patient.query.filter_by(user_id=admin.id).first()
+    patient_record = Patient.query.filter_by(user_id=admin.id).first()
+    assert patient_record
+    # Postgres patients.gender is VARCHAR(10); SQLite ignores the length,
+    # so pin it here — 'unspecified' broke admin->patient in production.
+    assert len(patient_record.gender) <= 10
     doctor = Doctor.query.filter_by(user_id=admin.id).first()
     assert doctor and doctor.is_verified and doctor.is_active
     nurse = NurseProfile.query.filter_by(user_id=admin.id).first()

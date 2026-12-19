@@ -1041,12 +1041,15 @@ def _ensure_admin_role_profile(user, role):
     """
     name = (user.username or 'مدير المنصة').strip()
     parts = name.split(None, 1)
-    first, last = parts[0], (parts[1] if len(parts) > 1 else '')
+    first, last = parts[0][:100], (parts[1][:100] if len(parts) > 1 else '')
     if role == 'patient':
         if not Patient.query.filter_by(user_id=user.id).first():
+            # patients.gender is VARCHAR(10) in Postgres: 'unspecified' (11
+            # chars) overflowed there and broke admin->patient switching in
+            # production only (SQLite does not enforce the length).
             db.session.add(Patient(
                 user_id=user.id, first_name=first, last_name=last or first,
-                date_of_birth=datetime.date(1990, 1, 1), gender='unspecified',
+                date_of_birth=datetime.date(1990, 1, 1), gender='other',
                 national_id=f'ADMIN-{user.id}', phone='', email=user.email,
             ))
     elif role == 'doctor':
@@ -1123,7 +1126,12 @@ def switch_role(current_user):
     switched_role = None
     if is_admin and requested_role in ADMIN_SWITCH_ROLES:
         switched_role = requested_role
-        _ensure_admin_role_profile(current_user, requested_role)
+        try:
+            _ensure_admin_role_profile(current_user, requested_role)
+            db.session.flush()
+        except Exception:
+            db.session.rollback()
+            return jsonify({'message': 'تعذّر تجهيز حساب هذا الدور — حاول مرة أخرى'}), 500
     elif requested_role not in active_roles(current_user):
         return jsonify({'message': 'هذا الدور غير معتمد لحسابك'}), 403
     token, _ = _issue_session(
