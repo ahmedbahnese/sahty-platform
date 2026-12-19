@@ -5,15 +5,28 @@
   "display": "standalone",
   "icons": [
     {
-      "src": "/icons/emergency.svg",
-      "sizes": "512x512",
-      "type": "image/svg+xml"
+      "src": "/icons/v2/emergency-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/icons/emergency-maskable.svg",
+      "src": "/icons/v2/emergency-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/v2/emergency-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/emergency.svg?v=2",
       "sizes": "512x512",
       "type": "image/svg+xml",
-      "purpose": "maskable"
+      "purpose": "any"
     }
   ],
   "lang": "ar",
@@ -22,5 +35,6 @@
   "scope": "/emergency",
   "short_name": "طوارئ صحتي",
   "start_url": "/emergency",
-  "theme_color": "#dc2626"
+  "theme_color": "#dc2626",
+  "id": "/emergency"
 }

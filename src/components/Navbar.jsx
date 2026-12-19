@@ -170,10 +170,7 @@ export default function Navbar() {
             {cms?.identity?.logo_url ? (
               <img src={cms.identity.logo_url} alt="" className="h-9 w-9 rounded-xl object-contain" />
             ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl sm:h-9 sm:w-9"
-                style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
-                <Heart className="h-5 w-5" style={{ color: 'var(--brand-contrast)' }} />
-              </div>
+              <img src="/icons/icon.svg?v=2" alt="" className="h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
             )}
             <span className="whitespace-nowrap text-base font-bold sm:text-lg" style={{ color: 'var(--text)' }}>{t(cms?.identity?.site_name || 'صحتي')}</span>
           </Link>

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Heart } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 
 export default function SplashScreen({ onDone }) {
@@ -25,12 +24,7 @@ export default function SplashScreen({ onDone }) {
       <div className="relative flex items-center justify-center mb-6">
         <div className="absolute w-28 h-28 rounded-full bg-white/10 animate-ping" style={{ animationDuration: '1.2s' }} />
         <div className="absolute w-20 h-20 rounded-full bg-white/15" />
-        <div
-          className="w-16 h-16 rounded-2xl flex items-center justify-center shadow-2xl"
-          style={{ background: 'rgba(255,255,255,0.2)', backdropFilter: 'blur(8px)' }}
-        >
-          <Heart className="h-8 w-8 text-white fill-white" />
-        </div>
+        <img src="/icons/icon.svg?v=2" alt="" className="w-16 h-16 rounded-2xl shadow-2xl" />
       </div>
 
       {/* Brand name */}

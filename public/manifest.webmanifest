@@ -5,28 +5,37 @@
   "display": "standalone",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/v2/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/v2/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/icons/icon.svg",
-      "sizes": "512x512",
-      "type": "image/svg+xml"
+      "src": "/icons/v2/icon-192-maskable.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
-      "src": "/icons/icon-512-maskable.png",
+      "src": "/icons/v2/icon-512-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/icons/icon-maskable.svg",
+      "src": "/icons/icon.svg?v=2",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.svg?v=2",
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "maskable"
@@ -42,7 +51,12 @@
       "description": "نداء استغاثة وطلب إسعاف",
       "icons": [
         {
-          "src": "/icons/emergency.svg",
+          "src": "/icons/v2/emergency-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/emergency.svg?v=2",
           "sizes": "512x512",
           "type": "image/svg+xml"
         }
@@ -55,7 +69,12 @@
       "description": "مستشفيات وصيدليات ومعامل ومراكز أشعة وبنوك دم",
       "icons": [
         {
-          "src": "/icons/emergency.svg",
+          "src": "/icons/v2/emergency-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/emergency.svg?v=2",
           "sizes": "512x512",
           "type": "image/svg+xml"
         }
@@ -68,7 +87,12 @@
       "description": "بنوك الدم وطلبات التبرع",
       "icons": [
         {
-          "src": "/icons/emergency.svg",
+          "src": "/icons/v2/emergency-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/emergency.svg?v=2",
           "sizes": "512x512",
           "type": "image/svg+xml"
         }
@@ -79,5 +103,6 @@
     }
   ],
   "start_url": "/",
-  "theme_color": "#0f2444"
+  "theme_color": "#0f2444",
+  "id": "/"
 }

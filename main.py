@@ -80,6 +80,7 @@ from src.routes.nursing import nursing_bp
 from src.models.consultation import Consultation, ConsultationMessage, ConsultationAttachment
 from src.routes.consultation import consultation_bp
 from src.routes.provider_foundation import provider_foundation_bp
+from src.routes.app_icons import app_icons_bp
 from src.models.provider_foundation import (  # noqa: F401 — أساس مقدّمي الخدمات مرحلة 1
     ProviderProfile, ProviderService, ProviderWorkingHours,
     ProviderClosure, ProviderRequestEvent, ProviderReview,
@@ -410,6 +411,7 @@ def _apply_vercel_database_rate_limit():
     return None
 
 # ── Blueprints ────────────────────────────────────────────────────────────────
+app.register_blueprint(app_icons_bp)  # أيقونات الشعار /icons/v2/*.png
 app.register_blueprint(user_bp, url_prefix='/api')
 app.register_blueprint(auth_bp, url_prefix='/api/auth')
 app.register_blueprint(admin_bp, url_prefix='/api/admin')

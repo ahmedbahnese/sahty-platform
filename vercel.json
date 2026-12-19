@@ -8,6 +8,10 @@
       "destination": "/api/index.py"
     },
     {
+      "source": "/icons/v2/:path*",
+      "destination": "/api/index.py"
+    },
+    {
       "source": "/healthz",
       "destination": "/api/index.py"
     },

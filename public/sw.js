@@ -3,8 +3,8 @@
 // hold poisoned error responses (429/500/503) stored by the previous SW;
 // the activate handler deletes every cache whose name is not CACHE, so the
 // bump clears them on the next SW activation.
-const CACHE = 'sahty-v4'
-const APP_SHELL = ['/', '/index.html', '/icons/icon.svg', '/icons/emergency.svg', '/manifest.webmanifest']
+const CACHE = 'sahty-v5' // v5: شعار صحتي الجديد — كسر كاش الأيقونة القديمة
+const APP_SHELL = ['/', '/index.html', '/icons/icon.svg?v=2', '/icons/emergency.svg?v=2', '/icons/v2/icon-192.png', '/manifest.webmanifest']
 
 self.addEventListener('install', event => {
   event.waitUntil(
