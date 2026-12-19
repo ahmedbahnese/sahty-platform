@@ -8,6 +8,8 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 const LanguageContext = createContext({ lang: 'ar', setLang: () => {}, t: (s) => s })
 
 const EN = {
+  'قيد المعالجة': 'In progress',
+  'جاهز': 'Ready',
   'الأسرة *': 'Family *',
   'اختر الأسرة': 'Choose family',
   'الفرد موجود بالفعل في هذه الأسرة، فلم تتم إضافته مرة ثانية': 'This member already exists in this family, so they were not added again',

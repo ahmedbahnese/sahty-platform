@@ -2,9 +2,10 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
+import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
 import { formatDistance } from '../lib/location'
 import {
-  Scan, Plus, Upload, Share2, XCircle, ChevronDown, ChevronUp,
+  Scan, Plus, Upload, Share2, XCircle, ChevronLeft,
   Clock, CheckCircle, AlertTriangle, FileText, Image, Calendar,
   Building2, Paperclip,
 } from 'lucide-react'
@@ -12,12 +13,22 @@ import {
 const API = '/api'
 
 const STATUS_CONFIG = {
-  requested:       { label: 'بانتظار المعالجة', color: 'bg-yellow-100 text-yellow-800', icon: Clock },
-  approved:        { label: 'معتمد',            color: 'bg-blue-100 text-blue-800',     icon: CheckCircle },
-  images_uploaded: { label: 'صور مرفوعة',      color: 'bg-blue-100 text-blue-800',     icon: Image },
-  report_uploaded: { label: 'تقرير مرفوع',     color: 'bg-purple-100 text-purple-800', icon: FileText },
-  shared:          { label: 'مشارك',            color: 'bg-green-100 text-green-800',   icon: CheckCircle },
-  rejected:        { label: 'مرفوض',            color: 'bg-red-100 text-red-800',       icon: XCircle },
+  requested:       { label: 'بانتظار المعالجة', color: 'bg-warning-surface text-warning', icon: Clock },
+  approved:        { label: 'معتمد',            color: 'bg-info-surface text-info',       icon: CheckCircle },
+  images_uploaded: { label: 'صور مرفوعة',      color: 'bg-info-surface text-info',       icon: Image },
+  report_uploaded: { label: 'تقرير مرفوع',     color: 'bg-surface-2 text-brand',         icon: FileText },
+  shared:          { label: 'مشارك',            color: 'bg-success-surface text-success', icon: CheckCircle },
+  rejected:        { label: 'مرفوض',            color: 'bg-danger-surface text-danger',   icon: XCircle },
+}
+
+// ربط حالات الـAPI بالحالات الخمس الموحدة (قيم الـAPI لا تتغير).
+// «مرفوض» حالة قائمة لا تنطبق على الخمس فتبقى شيبًا إضافيًا ظاهرًا.
+const STATUS_GROUPS = {
+  new: ['requested'],
+  processing: ['approved', 'images_uploaded'],
+  ready: ['report_uploaded'],
+  completed: ['shared'],
+  rejected: ['rejected'],
 }
 
 const SCAN_TYPES = {
@@ -116,7 +127,8 @@ export default function RadiologyRequestsPage() {
       .catch(() => {})
   }
 
-  const filtered = requests.filter(r => tab === 'all' || r.status === tab)
+  const filtered = requests.filter(r => tab === 'all' || STATUS_GROUPS[tab]?.includes(r.status))
+  const selected = requests.find(r => r.id === expanded) || null
 
   // ── نموذج الطلب الجديد ──────────────────────────────────
   const [form, setForm] = useState({
@@ -188,6 +200,7 @@ export default function RadiologyRequestsPage() {
       preparation_required: !!req.preparation_required,
     })
     setPreparationChecklist(req.preparation_checklist || [])
+    setExpanded(null)
     setShowForm(true)
   }
 
@@ -197,7 +210,7 @@ export default function RadiologyRequestsPage() {
       method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
     })
     const data = await res.json()
-    if (res.ok) { showToast(t('تم حذف الطلب')); load() }
+    if (res.ok) { showToast(t('تم حذف الطلب')); setExpanded(null); load() }
     else showToast(data.message ? t(data.message) : t('لا يمكن حذف الطلب'), 'error')
   }
 
@@ -308,7 +321,7 @@ export default function RadiologyRequestsPage() {
     const cfg = STATUS_CONFIG[status] || { label: status, color: 'bg-gray-100 text-gray-700', icon: Clock }
     const Icon = cfg.icon
     return (
-      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${cfg.color}`}>
+      <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium ${cfg.color}`}>
         <Icon size={12} /> {t(cfg.label)}
       </span>
     )
@@ -316,57 +329,51 @@ export default function RadiologyRequestsPage() {
 
   const UrgencyBadge = ({ urgency }) => {
     const cfg = {
-      emergency: 'bg-red-200 text-red-800',
-      urgent:    'bg-red-100 text-red-700',
-      routine:   'bg-gray-100 text-gray-600',
+      emergency: 'bg-danger-surface text-danger font-bold',
+      urgent:    'bg-danger-surface text-danger',
+      routine:   'bg-surface-2 text-ink-muted',
     }
     const lbl = { emergency: 'طارئ', urgent: 'عاجل', routine: 'روتيني' }
     return <span className={`text-xs px-2 py-0.5 rounded-full ${cfg[urgency] || cfg.routine}`}>{t(lbl[urgency] || urgency)}</span>
   }
 
   const tabs = [
-    { key: 'all',            label: 'الكل' },
-    { key: 'requested',      label: 'بانتظار المعالجة' },
-    { key: 'approved',       label: 'معتمد' },
-    { key: 'images_uploaded',label: 'صور مرفوعة' },
-    { key: 'report_uploaded',label: 'تقرير مرفوع' },
-    { key: 'shared',         label: 'مشارك' },
-  ]
+    { key: 'all',        label: 'الكل' },
+    { key: 'new',        label: 'جديد' },
+    { key: 'processing', label: 'قيد المعالجة' },
+    { key: 'ready',      label: 'جاهز' },
+    { key: 'completed',  label: 'مكتمل' },
+    { key: 'rejected',   label: 'مرفوض' },
+  ].map(item => ({
+    ...item,
+    label: t(item.label),
+    count: requests.filter(r => item.key === 'all' || STATUS_GROUPS[item.key].includes(r.status)).length,
+  }))
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4 md:p-8">
-      {/* Toast */}
-      {toast && (
-        <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl shadow-lg text-white text-sm font-medium
-          ${toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'}`}>
-          {t(toast.msg)}
-        </div>
-      )}
+    <div className="min-h-screen bg-page p-4 pb-28 md:p-8">
+      <OrdersToast toast={toast} />
 
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <div className="bg-indigo-600 text-white p-2.5 rounded-xl"><Scan size={22} /></div>
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">{t('طلبات الأشعة والتصوير الطبي')}</h1>
-            <p className="text-sm text-gray-500">{t('إدارة طلبات الأشعة والتقارير الطبية')}</p>
-          </div>
-        </div>
-        <button onClick={() => setShowForm(v => !v)}
-          className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
-          <Plus size={16} />{t('طلب أشعة جديد')}</button>
-      </div>
+      <OrdersHeader
+        icon={Scan}
+        title={t('طلبات الأشعة والتصوير الطبي')}
+        description={t('إدارة طلبات الأشعة والتقارير الطبية')}
+        actionLabel={t('طلب أشعة جديد')}
+        onAction={() => setShowForm(true)}
+      />
 
-      {/* نموذج الطلب */}
-      {showForm && (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mb-6">
-          <h2 className="font-semibold text-gray-800 mb-4">{editingRequest ? t('تعديل طلب الأشعة') : t('طلب أشعة جديد')}</h2>
-          <form onSubmit={submitRequest} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* نموذج الطلب — يفتح في اللوحة العائمة بدل كارت داخل الصفحة */}
+      <DetailDrawer
+        open={showForm}
+        onClose={() => { setShowForm(false); setEditingRequest(null) }}
+        title={editingRequest ? t('تعديل طلب الأشعة') : t('طلب أشعة جديد')}
+      >
+          <form onSubmit={submitRequest} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
             {/* نوع الأشعة */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('نوع الأشعة *')}</label>
-              <select required className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              <select required className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
                 value={form.scan_type} onChange={e => setForm(f=>({...f,scan_type:e.target.value}))}>
                 {Object.entries(SCAN_TYPES).map(([v,l]) => <option key={v} value={v}>{t(l)}</option>)}
               </select>
@@ -382,11 +389,11 @@ export default function RadiologyRequestsPage() {
                     body_part_code: e.target.value,
                     body_part: BODY_PARTS.find(p => p.code === e.target.value)?.label || '',
                   }))}
-                  className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand">
                   <option value="">{t('اختر الجزء')}</option>
                   {BODY_PARTS.map(part => <option key={part.code} value={part.code}>{t(part.label)}</option>)}
                 </select>
-                <input required className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                <input required className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
                   value={form.body_part} onChange={e=>setForm(f=>({...f,body_part:e.target.value}))} placeholder={t('أو اكتب يدوياً')} />
               </div>
             </div>
@@ -394,7 +401,7 @@ export default function RadiologyRequestsPage() {
             {/* الأولوية */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('الأولوية')}</label>
-              <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
                 value={form.urgency} onChange={e => setForm(f=>({...f,urgency:e.target.value}))}>
                 <option value="routine">{t('روتيني')}</option>
                 <option value="urgent">{t('عاجل')}</option>
@@ -406,7 +413,7 @@ export default function RadiologyRequestsPage() {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1"><Building2 size={13}/>{' '}{t('مركز الأشعة')}</label>
                 <div className="mb-2"><LocationBar onCoords={sortCentersByLocation} /></div>
-              <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
                 value={form.radiology_center_name} onChange={e => setForm(f=>({...f,radiology_center_name:e.target.value}))}>
                 <option value="">{t('-- اختر مركز --')}</option>
                 {radiologyCenters.map(c => <option key={c.id} value={c.name_ar}>{c.name_ar}{c.city ? ` — ${c.city}` : ''}{c.distance_km != null ? ` · ${formatDistance(c.distance_km, t)}` : centersNearest ? ` · ${t('المسافة غير محددة — العنوان فقط')}` : ''}</option>)}
@@ -417,7 +424,7 @@ export default function RadiologyRequestsPage() {
             {/* موعد الفحص */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1"><Calendar size={13}/>{' '}{t('موعد الفحص')}</label>
-              <input type="datetime-local" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              <input type="datetime-local" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
                 value={form.scheduled_datetime} onChange={e => setForm(f=>({...f,scheduled_datetime:e.target.value}))} />
             </div>
 
@@ -425,42 +432,42 @@ export default function RadiologyRequestsPage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('وزن المريض (كجم)')}</label>
               <input type="number" min="0" step="0.1" value={form.patient_weight}
                 onChange={e => setForm(f => ({ ...f, patient_weight: e.target.value }))}
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
             </div>
 
             {/* الطبيب الآمر */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('الطبيب الآمر')}</label>
-              <input readOnly={isDoctor} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              <input readOnly={isDoctor} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand"
                 value={form.ordering_doctor} onChange={e => setForm(f=>({...f,ordering_doctor:e.target.value}))} placeholder={t('اسم الطبيب')} />
             </div>
 
             {!isPatient && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">{t('المريض *')}</label>
-                {isDoctor ? <select required value={form.patient_id} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" onChange={e => setForm(f => ({...f, patient_id: e.target.value}))}><option value="">{t('-- اختر مريضًا من مرضاك --')}</option>{doctorPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.full_name} · {patient.medical_number} · {patient.phone}</option>)}</select> : <input required type="number" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" value={form.patient_id} onChange={e=>setForm(f=>({...f,patient_id:e.target.value}))} />}
+                {isDoctor ? <select required value={form.patient_id} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand" onChange={e => setForm(f => ({...f, patient_id: e.target.value}))}><option value="">{t('-- اختر مريضًا من مرضاك --')}</option>{doctorPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.full_name} · {patient.medical_number} · {patient.phone}</option>)}</select> : <input required type="number" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand" value={form.patient_id} onChange={e=>setForm(f=>({...f,patient_id:e.target.value}))} />}
               </div>
             )}
 
-            <div className="md:col-span-2 grid md:grid-cols-3 gap-3 rounded-xl bg-purple-50 border border-purple-100 p-4">
+            <div className="sm:col-span-2 grid sm:grid-cols-2 gap-3 rounded-xl bg-surface-2 border border-line p-4">
               {[
                 ['requires_sedation', 'الفحص يحتاج تخديراً'],
                 ['uses_contrast', 'الفحص بصبغة'],
                 ['preparation_required', 'يحتاج تحضيراً'],
               ].map(([key, label]) => (
-                <label key={key} className="flex items-center gap-2 text-sm text-purple-900 cursor-pointer">
+                <label key={key} className="flex items-center gap-2 text-sm text-ink cursor-pointer">
                   <input type="checkbox" checked={form[key]}
                     onChange={e => setForm(f => ({ ...f, [key]: e.target.checked }))}
-                    className="accent-purple-600" />
+                    className="accent-brand" />
                   {t(label)}
                 </label>
               ))}
             </div>
 
             {form.preparation_required && (
-              <div className="md:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <div className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
                 <label className="block text-sm font-medium text-amber-900 mb-2">{t('قائمة تحضير المريض')}</label>
-                <div className="grid md:grid-cols-2 gap-2">
+                <div className="grid sm:grid-cols-2 gap-2">
                   {[
                     'الصيام حسب تعليمات المركز',
                     'إزالة المعادن والمجوهرات',
@@ -484,63 +491,51 @@ export default function RadiologyRequestsPage() {
             )}
 
             {/* السبب السريري */}
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">{t('السبب السريري')}</label>
-              <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
                 value={form.clinical_reason} onChange={e => setForm(f=>({...f,clinical_reason:e.target.value}))} placeholder={t('سبب طلب الأشعة...')} />
             </div>
 
             {/* رفع وثيقة الطلب */}
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
                 <Paperclip size={13}/>{t('وثيقة الطلب الأصلي (PDF أو صورة — اختياري)')}</label>
               <input type="file" accept=".pdf,.jpg,.jpeg,.png"
                 onChange={e => setRequestDoc(e.target.files[0])}
-                className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100" />
-              {requestDoc && <p className="text-xs text-indigo-600 mt-1">✓ {requestDoc.name}</p>}
+                className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-surface-2 file:text-brand hover:file:opacity-80" />
+              {requestDoc && <p className="text-xs text-brand mt-1">✓ {requestDoc.name}</p>}
             </div>
 
-            <div className="md:col-span-2 flex gap-3 justify-end">
+            <div className="sm:col-span-2 flex gap-3 justify-end">
               <button type="button" onClick={() => { setShowForm(false); setEditingRequest(null) }} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">{t('إلغاء')}</button>
-              <button type="submit" disabled={busy} className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg text-sm font-medium disabled:opacity-60">
+              <button type="submit" disabled={busy} className="bg-brand hover:opacity-90 text-brand-contrast px-6 py-2 rounded-lg text-sm font-medium disabled:opacity-60">
                 {busy ? t('جاري الحفظ...') : editingRequest ? t('حفظ التعديل') : t('إرسال الطلب')}
               </button>
             </div>
           </form>
-        </div>
-      )}
+      </DetailDrawer>
 
-      {/* Tabs */}
-      <div className="flex gap-1 bg-white rounded-xl p-1 border border-gray-100 mb-6 overflow-x-auto">
-        {tabs.map(tabItem => (
-          <button key={tabItem.key} onClick={() => setTab(tabItem.key)}
-            className={`flex-shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors
-              ${tab === tabItem.key ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
-            {t(tabItem.label)}
-            <span className={`mr-1.5 text-xs px-1.5 py-0.5 rounded-full
-              ${tab === tabItem.key ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
-              {requests.filter(r => tabItem.key==='all'||r.status===tabItem.key).length}
-            </span>
-          </button>
-        ))}
-      </div>
+      <StatusFilterBar items={tabs} value={tab} onChange={setTab} />
 
       {/* القائمة */}
       {loading ? (
-        <div className="flex justify-center py-16"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600" /></div>
+        <div className="flex justify-center py-16"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand" /></div>
       ) : filtered.length === 0 ? (
-        <div className="text-center py-16 text-gray-400">
-          <Scan size={40} className="mx-auto mb-3 opacity-40" />
-          <p>{t('لا توجد طلبات')}</p>
-        </div>
+        <OrdersEmptyState
+          icon={Scan}
+          text={t('لا توجد طلبات')}
+          actionLabel={t('طلب أشعة جديد')}
+          onAction={() => setShowForm(true)}
+        />
       ) : (
         <div className="space-y-3">
           {filtered.map(req => (
             <div key={req.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 transition-colors"
-                onClick={() => setExpanded(expanded === req.id ? null : req.id)}>
+              <div className="flex items-center justify-between p-4 cursor-pointer hover:bg-surface-2 transition-colors"
+                onClick={() => setExpanded(req.id)}>
                 <div className="flex items-center gap-3">
-                  <div className="bg-indigo-50 text-indigo-600 p-2 rounded-lg"><Scan size={18} /></div>
+                  <div className="bg-surface-2 text-brand p-2 rounded-lg"><Scan size={18} /></div>
                   <div>
                     <p className="font-semibold text-gray-800">{t(SCAN_TYPES[req.scan_type] || req.scan_type)} <span className="text-xs text-gray-400">#{req.id}</span></p>
                     {req.patient_name && <p className="text-xs text-gray-500">{t('المريض: {name}', { name: req.patient_name })}</p>}
@@ -554,156 +549,165 @@ export default function RadiologyRequestsPage() {
                 <div className="flex items-center gap-2">
                   <UrgencyBadge urgency={req.urgency} />
                   <StatusBadge status={req.status} />
-                  {expanded === req.id ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
+                  <span className="hidden items-center gap-0.5 text-xs font-medium text-brand sm:inline-flex">{t('التفاصيل')}<ChevronLeft size={14} className="ltr:-scale-x-100" /></span>
                 </div>
               </div>
 
-              {expanded === req.id && (
-                <div className="border-t border-gray-50 p-4 bg-gray-50/50">
-                  {isPatient && ['requested', 'rejected'].includes(req.status) && (
-                    <div className="flex gap-2 mb-3">
-                      <button onClick={() => startEdit(req)} className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100">{t('تعديل الطلب')}</button>
-                      <button onClick={() => deleteRequest(req)} className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100">{t('حذف الطلب')}</button>
-                    </div>
-                  )}
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4 text-sm">
-                    {req.ordering_doctor && <div><span className="text-gray-500">{t('الطبيب الآمر:')}{' '}</span><span className="font-medium">{req.ordering_doctor}</span></div>}
-                    {req.radiology_center_name && <div><span className="text-gray-500">{t('المركز:')}{' '}</span><span className="font-medium">{req.radiology_center_name}</span></div>}
-                    {req.facility && req.facility !== req.radiology_center_name && <div><span className="text-gray-500">{t('المرفق:')}{' '}</span><span className="font-medium">{req.facility}</span></div>}
-                    {req.radiologist_name && <div><span className="text-gray-500">{t('الطبيب الشعاعي:')}{' '}</span><span className="font-medium">{req.radiologist_name}</span></div>}
-                    {req.scheduled_datetime && (
-                      <div><span className="text-gray-500">{t('موعد الفحص:')}{' '}</span>
-                        <span className="font-medium">{new Date(req.scheduled_datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}</span>
-                      </div>
-                    )}
-                    {req.clinical_reason && <div className="col-span-2"><span className="text-gray-500">{t('السبب:')}{' '}</span><span>{req.clinical_reason}</span></div>}
-                    {req.patient_weight && <div><span className="text-gray-500">{t('الوزن:')}{' '}</span><span className="font-medium">{req.patient_weight} {t('كجم')}</span></div>}
-                    {req.requires_sedation && <div className="text-purple-700">{t('يتطلب تخديراً')}</div>}
-                    {req.uses_contrast && <div className="text-purple-700">{t('بصبغة')}</div>}
-                    {req.preparation_checklist?.length > 0 && <div className="col-span-2 text-amber-700">{t('التحضير: {items}', { items: req.preparation_checklist.map(x => t(x)).join(t('، ')) })}</div>}
-                    {req.preparation_instructions && (() => {
-                      try {
-                        const instr = JSON.parse(req.preparation_instructions)
-                        const list = Array.isArray(instr) ? instr : [String(instr)]
-                        return list.length > 0 ? (
-                          <div className="col-span-2 text-amber-700">{t('تعليمات المركز: {items}', { items: list.map(x => t(x)).join(t('، ')) })}</div>
-                        ) : null
-                      } catch {
-                        return <div className="col-span-2 text-amber-700">{t('تعليمات المركز: {items}', { items: t(req.preparation_instructions) })}</div>
-                      }
-                    })()}
-                    {req.rejection_reason && <div className="col-span-2 text-red-600"><span className="font-medium">{t('سبب الرفض:')}{' '}</span>{req.rejection_reason}</div>}
-                  </div>
-
-                  {/* ردّ المركز عند الاعتماد */}
-                  {req.approval_notes && (
-                    <div className="bg-green-50 border border-green-100 rounded-xl p-3 mb-3">
-                      <h4 className="text-xs font-semibold text-green-800 mb-1.5">{t('ردّ المركز')}</h4>
-                      <p className="text-xs text-green-700">{req.approval_notes}</p>
-                      {req.approved_at && <p className="text-xs text-green-600 mt-1">{t('اعتُمد في {date}', { date: new Date(req.approved_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
-                    </div>
-                  )}
-
-                  {/* وثيقة الطلب الأصلي */}
-                  {req.request_doc_path && (
-                    <div className="bg-indigo-50 rounded-xl border border-indigo-100 p-3 mb-3 flex items-center gap-2">
-                      <Paperclip size={14} className="text-indigo-600" />
-                      <a href={`/api/uploads/radiology_request_docs/${req.request_doc_path}`} target="_blank" rel="noopener noreferrer"
-                        className="text-sm text-indigo-600 hover:underline font-medium">
-                        {req.request_doc_name || t('وثيقة الطلب الأصلي')}
-                      </a>
-                    </div>
-                  )}
-
-                  {/* الصور المرفوعة */}
-                  {req.image_paths?.length > 0 && (
-                    <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
-                      <h4 className="text-xs font-semibold text-gray-600 mb-2 flex items-center gap-1"><Image size={13}/> {t('الصور المرفوعة ({count})', { count: req.image_paths.length })}</h4>
-                      <div className="flex flex-wrap gap-2">
-                        {req.image_paths.map((img, i) => (
-                          <a key={i} href={`/api/uploads/radiology_images/${img.path}`} target="_blank" rel="noopener noreferrer"
-                            className="text-xs text-indigo-600 hover:underline bg-indigo-50 px-2 py-1 rounded">
-                            {img.name || t('صورة {number}', { number: i + 1 })}
-                          </a>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* التقرير */}
-                  {(req.findings || req.impression) && (
-                    <div className="bg-white rounded-xl border border-gray-100 p-4 mb-4">
-                      <h4 className="font-semibold text-gray-700 mb-2 flex items-center gap-2 text-sm"><FileText size={14}/>{' '}{t('تقرير الأشعة')}</h4>
-                      {req.findings && <div className="mb-1 text-sm"><span className="text-gray-500 font-medium">{t('النتائج:')}{' '}</span>{req.findings}</div>}
-                      {req.impression && <div className="mb-1 text-sm"><span className="text-gray-500 font-medium">{t('التفسير:')}{' '}</span>{req.impression}</div>}
-                      {req.recommendation && <div className="text-sm"><span className="text-gray-500 font-medium">{t('التوصيات:')}{' '}</span>{req.recommendation}</div>}
-                      {req.report_file_name && (
-                        <a href={`/api/uploads/radiology_reports/${req.report_file_path}`} target="_blank" rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 mt-2 text-xs text-indigo-600 hover:underline">
-                          <FileText size={12}/> {req.report_file_name}
-                        </a>
-                      )}
-                    </div>
-                  )}
-
-                  {/* إجراءات */}
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    {isAdmin && req.status === 'requested' && (
-                      <>
-                        <button onClick={() => openApprove(req)}
-                          className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                          <CheckCircle size={13}/>{t('اعتماد')}</button>
-                        <button onClick={() => { setActionModal({ type:'reject', request:req }); setRejectReason('') }}
-                          className="flex items-center gap-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                          <XCircle size={13}/>{t('رفض')}</button>
-                      </>
-                    )}
-                    {isAdmin && ['requested', 'approved'].includes(req.status) && (
-                      <button onClick={() => { setActionModal({ type:'images', request:req }); setImageFiles([]); setFacilityInput('') }}
-                        className="flex items-center gap-1 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <Upload size={13}/>{t('رفع صور')}</button>
-                    )}
-                    {isAdmin && req.status === 'images_uploaded' && (
-                      <button onClick={() => { setActionModal({ type:'report', request:req }); setReportForm({facility:'',radiologist_name:'',findings:'',impression:'',recommendation:''}); setReportFile(null) }}
-                        className="flex items-center gap-1 bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <FileText size={13}/>{t('رفع تقرير')}</button>
-                    )}
-                    {isAdmin && req.status === 'report_uploaded' && (
-                      <button onClick={() => handleShare(req)} disabled={busy}
-                        className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
-                        <Share2 size={13}/>{t('مشاركة وحفظ في السجل الطبي')}</button>
-                    )}
-                    {req.shared_at && (
-                      <span className="text-xs text-gray-400">
-                        {t('شورك في {date}', { date: new Date(req.shared_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
           ))}
         </div>
       )}
 
+      {/* تفاصيل الطلب في اللوحة العائمة — كل الإجراءات القائمة كما هي */}
+      <DetailDrawer
+        open={!!selected}
+        onClose={() => setExpanded(null)}
+        title={selected ? `${t(SCAN_TYPES[selected.scan_type] || selected.scan_type)} #${selected.id}` : ''}
+        subtitle={selected ? t((STATUS_CONFIG[selected.status] || { label: selected.status }).label) : ''}
+      >
+        {selected && (
+          <div>
+        {isPatient && ['requested', 'rejected'].includes(selected.status) && (
+          <div className="flex gap-2 mb-3">
+            <button onClick={() => startEdit(selected)} className="rounded-lg bg-surface-2 px-3 py-1.5 text-xs font-medium text-brand hover:opacity-80">{t('تعديل الطلب')}</button>
+            <button onClick={() => deleteRequest(selected)} className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100">{t('حذف الطلب')}</button>
+          </div>
+        )}
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4 text-sm">
+          {selected.ordering_doctor && <div><span className="text-gray-500">{t('الطبيب الآمر:')}{' '}</span><span className="font-medium">{selected.ordering_doctor}</span></div>}
+          {selected.radiology_center_name && <div><span className="text-gray-500">{t('المركز:')}{' '}</span><span className="font-medium">{selected.radiology_center_name}</span></div>}
+          {selected.facility && selected.facility !== selected.radiology_center_name && <div><span className="text-gray-500">{t('المرفق:')}{' '}</span><span className="font-medium">{selected.facility}</span></div>}
+          {selected.radiologist_name && <div><span className="text-gray-500">{t('الطبيب الشعاعي:')}{' '}</span><span className="font-medium">{selected.radiologist_name}</span></div>}
+          {selected.scheduled_datetime && (
+            <div><span className="text-gray-500">{t('موعد الفحص:')}{' '}</span>
+              <span className="font-medium">{new Date(selected.scheduled_datetime).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}</span>
+            </div>
+          )}
+          {selected.clinical_reason && <div className="col-span-2"><span className="text-gray-500">{t('السبب:')}{' '}</span><span>{selected.clinical_reason}</span></div>}
+          {selected.patient_weight && <div><span className="text-gray-500">{t('الوزن:')}{' '}</span><span className="font-medium">{selected.patient_weight} {t('كجم')}</span></div>}
+          {selected.requires_sedation && <div className="text-warning">{t('يتطلب تخديراً')}</div>}
+          {selected.uses_contrast && <div className="text-warning">{t('بصبغة')}</div>}
+          {selected.preparation_checklist?.length > 0 && <div className="col-span-2 text-amber-700">{t('التحضير: {items}', { items: selected.preparation_checklist.map(x => t(x)).join(t('، ')) })}</div>}
+          {selected.preparation_instructions && (() => {
+            try {
+              const instr = JSON.parse(selected.preparation_instructions)
+              const list = Array.isArray(instr) ? instr : [String(instr)]
+              return list.length > 0 ? (
+                <div className="col-span-2 text-amber-700">{t('تعليمات المركز: {items}', { items: list.map(x => t(x)).join(t('، ')) })}</div>
+              ) : null
+            } catch {
+              return <div className="col-span-2 text-amber-700">{t('تعليمات المركز: {items}', { items: t(selected.preparation_instructions) })}</div>
+            }
+          })()}
+          {selected.rejection_reason && <div className="col-span-2 text-red-600"><span className="font-medium">{t('سبب الرفض:')}{' '}</span>{selected.rejection_reason}</div>}
+        </div>
+
+        {/* ردّ المركز عند الاعتماد */}
+        {selected.approval_notes && (
+          <div className="bg-success-surface border border-line rounded-xl p-3 mb-3">
+            <h4 className="text-xs font-semibold text-success mb-1.5">{t('ردّ المركز')}</h4>
+            <p className="text-xs text-success">{selected.approval_notes}</p>
+            {selected.approved_at && <p className="text-xs text-success mt-1">{t('اعتُمد في {date}', { date: new Date(selected.approved_at).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
+          </div>
+        )}
+
+        {/* وثيقة الطلب الأصلي */}
+        {selected.request_doc_path && (
+          <div className="bg-surface-2 rounded-xl border border-line p-3 mb-3 flex items-center gap-2">
+            <Paperclip size={14} className="text-brand" />
+            <a href={`/api/uploads/radiology_request_docs/${selected.request_doc_path}`} target="_blank" rel="noopener noreferrer"
+              className="text-sm text-brand hover:underline font-medium">
+              {selected.request_doc_name || t('وثيقة الطلب الأصلي')}
+            </a>
+          </div>
+        )}
+
+        {/* الصور المرفوعة */}
+        {selected.image_paths?.length > 0 && (
+          <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
+            <h4 className="text-xs font-semibold text-gray-600 mb-2 flex items-center gap-1"><Image size={13}/> {t('الصور المرفوعة ({count})', { count: selected.image_paths.length })}</h4>
+            <div className="flex flex-wrap gap-2">
+              {selected.image_paths.map((img, i) => (
+                <a key={i} href={`/api/uploads/radiology_images/${img.path}`} target="_blank" rel="noopener noreferrer"
+                  className="text-xs text-brand hover:underline bg-surface-2 px-2 py-1 rounded">
+                  {img.name || t('صورة {number}', { number: i + 1 })}
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* التقرير */}
+        {(selected.findings || selected.impression) && (
+          <div className="bg-white rounded-xl border border-gray-100 p-4 mb-4">
+            <h4 className="font-semibold text-gray-700 mb-2 flex items-center gap-2 text-sm"><FileText size={14}/>{' '}{t('تقرير الأشعة')}</h4>
+            {selected.findings && <div className="mb-1 text-sm"><span className="text-gray-500 font-medium">{t('النتائج:')}{' '}</span>{selected.findings}</div>}
+            {selected.impression && <div className="mb-1 text-sm"><span className="text-gray-500 font-medium">{t('التفسير:')}{' '}</span>{selected.impression}</div>}
+            {selected.recommendation && <div className="text-sm"><span className="text-gray-500 font-medium">{t('التوصيات:')}{' '}</span>{selected.recommendation}</div>}
+            {selected.report_file_name && (
+              <a href={`/api/uploads/radiology_reports/${selected.report_file_path}`} target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 mt-2 text-xs text-brand hover:underline">
+                <FileText size={12}/> {selected.report_file_name}
+              </a>
+            )}
+          </div>
+        )}
+
+        {/* إجراءات */}
+        <div className="flex flex-wrap gap-2 mt-2">
+          {isAdmin && selected.status === 'requested' && (
+            <>
+              <button onClick={() => openApprove(selected)}
+                className="flex items-center gap-1 bg-success-surface text-success border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
+                <CheckCircle size={13}/>{t('اعتماد')}</button>
+              <button onClick={() => { setActionModal({ type:'reject', request:selected }); setRejectReason('') }}
+                className="flex items-center gap-1 bg-danger-surface text-danger border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
+                <XCircle size={13}/>{t('رفض')}</button>
+            </>
+          )}
+          {isAdmin && ['requested', 'approved'].includes(selected.status) && (
+            <button onClick={() => { setActionModal({ type:'images', request:selected }); setImageFiles([]); setFacilityInput('') }}
+              className="flex items-center gap-1 bg-surface-2 text-brand border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
+              <Upload size={13}/>{t('رفع صور')}</button>
+          )}
+          {isAdmin && selected.status === 'images_uploaded' && (
+            <button onClick={() => { setActionModal({ type:'report', request:selected }); setReportForm({facility:'',radiologist_name:'',findings:'',impression:'',recommendation:''}); setReportFile(null) }}
+              className="flex items-center gap-1 bg-surface-2 text-brand border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
+              <FileText size={13}/>{t('رفع تقرير')}</button>
+          )}
+          {isAdmin && selected.status === 'report_uploaded' && (
+            <button onClick={() => handleShare(selected)} disabled={busy}
+              className="flex items-center gap-1 bg-success-surface text-success border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60">
+              <Share2 size={13}/>{t('مشاركة وحفظ في السجل الطبي')}</button>
+          )}
+          {selected.shared_at && (
+            <span className="text-xs text-gray-400">
+              {t('شورك في {date}', { date: new Date(selected.shared_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}
+            </span>
+          )}
+        </div>
+          </div>
+        )}
+      </DetailDrawer>
+
       {/* Modals */}
       {actionModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[70] p-4">
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto">
             {actionModal.type === 'images' && (
               <>
                 <h3 className="font-bold text-gray-900 mb-4">{t('رفع صور الأشعة')}</h3>
                 <div className="mb-3">
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('المرفق / المركز')}</label>
-                  <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                  <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand outline-none"
                     value={facilityInput} onChange={e => setFacilityInput(e.target.value)} placeholder={t('اسم المركز')} />
                 </div>
                 <div className="mb-4">
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('الصور *')}</label>
                   <input type="file" multiple accept=".jpg,.jpeg,.png,.dcm,.tiff,.tif"
                     onChange={e => setImageFiles(Array.from(e.target.files))}
-                    className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-indigo-50 file:text-indigo-700" />
-                  {imageFiles.length > 0 && <p className="text-xs text-indigo-600 mt-1">{t('{count} ملف مختار', { count: imageFiles.length })}</p>}
+                    className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-surface-2 file:text-brand" />
+                  {imageFiles.length > 0 && <p className="text-xs text-brand mt-1">{t('{count} ملف مختار', { count: imageFiles.length })}</p>}
                 </div>
               </>
             )}
@@ -717,9 +721,9 @@ export default function RadiologyRequestsPage() {
                     <div key={k} className="mb-3">
                       <label className="block text-sm font-medium text-gray-700 mb-1">{t(labels[k])}</label>
                       {multiline
-                        ? <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                        ? <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
                             value={reportForm[k]} onChange={e => setReportForm(f=>({...f,[k]:e.target.value}))} />
-                        : <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                        : <input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
                             value={reportForm[k]} onChange={e => setReportForm(f=>({...f,[k]:e.target.value}))} />
                       }
                     </div>
@@ -729,7 +733,7 @@ export default function RadiologyRequestsPage() {
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملف التقرير (اختياري)')}</label>
                   <input type="file" accept=".pdf,.jpg,.jpeg,.png"
                     onChange={e => setReportFile(e.target.files[0])}
-                    className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-purple-50 file:text-purple-700" />
+                    className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-surface-2 file:text-brand" />
                 </div>
               </>
             )}
@@ -738,7 +742,7 @@ export default function RadiologyRequestsPage() {
                 <h3 className="font-bold text-gray-900 mb-4">{t('اعتماد طلب الأشعة — ردّ المركز')}</h3>
                 <div className="mb-3">
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('ميعاد الفحص')}</label>
-                  <input type="datetime-local" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                  <input type="datetime-local" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
                     value={approveAppt} onChange={e => setApproveAppt(e.target.value)} />
                 </div>
                 <div className="mb-3">
@@ -754,7 +758,7 @@ export default function RadiologyRequestsPage() {
                         <input type="checkbox" checked={approveChecklist.includes(item)}
                           onChange={e => setApproveChecklist(items => e.target.checked
                             ? [...items, item] : items.filter(x => x !== item))}
-                          className="accent-indigo-600" />
+                          className="accent-brand" />
                         {t(item)}
                       </label>
                     ))}
@@ -762,12 +766,12 @@ export default function RadiologyRequestsPage() {
                 </div>
                 <div className="mb-3">
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('تعليمات التجهيز (سطر لكل تعليمة)')}</label>
-                  <textarea rows={3} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                  <textarea rows={3} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
                     value={approvePrepText} onChange={e => setApprovePrepText(e.target.value)} placeholder={t('مثال: صيام 8 ساعات قبل الفحص')} />
                 </div>
                 <div className="mb-4">
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملاحظات الاعتماد (اختياري)')}</label>
-                  <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                  <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
                     value={approveNotes} onChange={e => setApproveNotes(e.target.value)} placeholder={t('ملاحظات الاعتماد (اختياري)...')} />
                 </div>
               </>
@@ -787,7 +791,7 @@ export default function RadiologyRequestsPage() {
                 actionModal.type === 'approve' ? handleApprove :
                 handleReject
               }
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-medium disabled:opacity-60">
+                className="bg-brand hover:opacity-90 text-brand-contrast px-5 py-2 rounded-lg text-sm font-medium disabled:opacity-60">
                 {busy ? t('جاري...') : t('تأكيد')}
               </button>
             </div>
