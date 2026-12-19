@@ -500,9 +500,8 @@ function PatientDashboard({ user }) {
     {
       id: 'pharmacy', title: 'الصيدلية والوصفات',
       items: [
-        { label: 'متابعة الأدوية', desc: 'جرعاتك وتذكيراتك اليومية', icon: Pill, to: '/medications' },
-        { label: 'الوصفات الدوائية', desc: 'وصفاتك وأرسلها للصيدلية', icon: ClipboardList, to: '/prescriptions' },
-        { label: 'طلب الأدوية', desc: 'اطلب أدويتك من أقرب صيدلية', icon: Plus, to: '/medication-orders' },
+        { label: 'تذكير ومتابعة الأدوية', desc: 'جرعاتك وتذكيراتك اليومية', icon: Pill, to: '/medications' },
+        { label: 'الصيدلية والوصفات', desc: 'وصفاتك وطلب أدويتك من أقرب صيدلية', icon: ClipboardList, to: '/prescriptions' },
         { label: 'دليل الصيدليات', desc: 'صيدليات قريبة منك', icon: MapPin, to: '/pharmacies' },
       ],
     },
@@ -696,7 +695,7 @@ function PatientDashboard({ user }) {
       )}
       {openWindow === 'medications' && (
         <FloatingWindow title={t('الأدوية النشطة')} icon={Pill} onClose={() => setOpenWindow(null)}
-          footer={<Link to="/medications" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة الأدوية ←')}</Link>}>
+          footer={<Link to="/medications" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح صفحة تذكير ومتابعة الأدوية ←')}</Link>}>
           <p className="text-sm text-gray-600">{t('لديك')} <span className="font-bold text-gray-900">{overview?.activeMedications ?? '—'}</span> {t('دواءً نشطاً حالياً.')}</p>
           {overview && (
             <p className="mt-2 text-sm text-gray-600">
@@ -705,7 +704,7 @@ function PatientDashboard({ user }) {
                 : t('كل جرعات اليوم مكتملة.')}
             </p>
           )}
-          <p className="mt-2 text-xs text-gray-400">{t('الجرعات ومواعيد التناول والتذكيرات متاحة في صفحة الأدوية.')}</p>
+          <p className="mt-2 text-xs text-gray-400">{t('الجرعات ومواعيد التناول والتذكيرات متاحة في صفحة تذكير ومتابعة الأدوية.')}</p>
         </FloatingWindow>
       )}
       {openWindow === 'vaccinations' && (

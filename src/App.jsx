@@ -14,7 +14,6 @@ const BloodBankPage = lazy(() => import('./pages/BloodBankPage'))
 const EmergencyPage = lazy(() => import('./pages/EmergencyPage'))
 const MedicalRecordPage = lazy(() => import('./pages/MedicalRecordPage'))
 const AppointmentsPage = lazy(() => import('./pages/AppointmentsPage'))
-const PrescriptionsPage = lazy(() => import('./pages/PrescriptionsPage'))
 const AIAssistantPage = lazy(() => import('./pages/AIAssistantPage'))
 const MedicationTrackingPage = lazy(() => import('./pages/MedicationTrackingPage'))
 const FamilyHealthPage = lazy(() => import('./pages/FamilyHealthPage'))
@@ -22,7 +21,7 @@ const MaternityChildPage = lazy(() => import('./pages/MaternityChildPage'))
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
 const LabRequestsPage = lazy(() => import('./pages/LabRequestsPage'))
 const RadiologyRequestsPage = lazy(() => import('./pages/RadiologyRequestsPage'))
-const MedicationOrderPage = lazy(() => import('./pages/MedicationOrderPage'))
+const PharmacyServicesPage = lazy(() => import('./pages/PharmacyServicesPage'))
 const HospitalsPage = lazy(() => import('./pages/HospitalsPage'))
 const DoctorProfilePage = lazy(() => import('./pages/DoctorProfilePage'))
 const PublicProviderPage = lazy(() => import('./pages/PublicProviderPage'))
@@ -257,7 +256,7 @@ function AppContent() {
           <Route path="/vaccinations" element={<RoleRoute roles={['patient']}><VaccinationPage /></RoleRoute>} />
           <Route path="/symptom-checker" element={<SymptomCheckerPage />} />
           <Route path="/nursing" element={<RoleRoute roles={['patient', 'doctor', 'nurse']}><NursingDashboardPage /></RoleRoute>} />
-          <Route path="/medication-orders" element={<RoleRoute roles={['patient', 'pharmacy']}><MedicationOrderPage /></RoleRoute>} />
+          <Route path="/medication-orders" element={<RoleRoute roles={['patient', 'pharmacy']}><PharmacyServicesPage /></RoleRoute>} />
           <Route path="/medications" element={<RoleRoute roles={['patient', 'doctor', 'pharmacy']}><MedicationTrackingPage /></RoleRoute>} />
 
           {/* ── صفحات مشتركة (مرضى + مزودو الخدمة) ── */}
@@ -273,7 +272,7 @@ function AppContent() {
             path="/prescriptions"
             element={
               <RoleRoute roles={['patient', 'doctor', 'pharmacy']}>
-                <PrescriptionsPage />
+                <PharmacyServicesPage />
               </RoleRoute>
             }
           />

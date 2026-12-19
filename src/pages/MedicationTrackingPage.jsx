@@ -176,7 +176,7 @@ export default function MedicationTrackingPage() {
           <div>
             <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-2">
               <Pill className="text-blue-600" size={32} />
-              {t('متابعة الأدوية')}
+              {t('تذكير ومتابعة الأدوية')}
             </h1>
             <p className="text-gray-500 mt-1">{t('تتبع جدول أدويتك وسجل تناولها يومياً')}</p>
           </div>

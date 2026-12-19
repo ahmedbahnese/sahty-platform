@@ -84,6 +84,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/maternity-child",
+      "destination": "/index.html"
+    },
+    {
       "source": "/forgot-password",
       "destination": "/index.html"
     },

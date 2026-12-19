@@ -132,7 +132,7 @@ export default function HomePage() {
   const services = (cmsServiceCards?.length ? cmsServiceCards.map((c, i) => ({ icon: [FlaskConical, Scan, Pill, FileText, Activity, Users][i % 6], title: c.title, desc: c.text, link: c.link || '/services', image_url: c.image_url })) : [
     { icon: FlaskConical, title: 'التحاليل المخبرية', desc: 'طلب التحاليل وعرض النتائج', link: '/lab-requests' },
     { icon: Scan, title: 'الأشعة والتصوير', desc: 'طلبات الأشعة ومتابعة النتائج', link: '/radiology' },
-    { icon: Pill, title: 'متابعة الأدوية', desc: 'جدولة الأدوية والتذكير', link: '/dashboard' },
+    { icon: Pill, title: 'تذكير ومتابعة الأدوية', desc: 'جدولة الأدوية والتذكير', link: '/dashboard' },
     { icon: FileText, title: 'الوصفات الطبية', desc: 'عرض وإدارة وصفاتك الطبية', link: '/dashboard' },
     { icon: Activity, title: 'الملف الطبي', desc: 'سجلاتك الطبية كاملةً في مكان واحد', link: '/dashboard' },
     { icon: Users, title: 'صحة الأسرة', desc: 'متابعة الصحة لجميع أفراد العائلة', link: '/dashboard' },
