@@ -152,7 +152,7 @@ class SystemSettings(db.Model):
 
     # إعدادات المظهر (push 18 — migration 0010_site_settings)
     theme_primary = db.Column(db.String(50), default='oklch(0.55 0.18 245)')
-    theme_primary_dark = db.Column(db.String(50), default='oklch(0.922 0 0)')
+    theme_primary_dark = db.Column(db.String(50), default='oklch(0.55 0.18 245)')
     default_theme = db.Column(db.String(10), default='light')
 
     # محتوى الواجهة الرئيسية (push 18 — migration 0010_site_settings)

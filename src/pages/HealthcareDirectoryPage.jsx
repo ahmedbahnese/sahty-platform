@@ -145,7 +145,7 @@ export default function HealthcareDirectoryPage() {
   return (
     <div className="min-h-screen bg-gray-50 py-8">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <header className="mb-6 rounded-3xl bg-gradient-to-l from-[#0f2444] to-blue-600 p-6 text-white shadow-lg">
+        <header className="mb-6 rounded-3xl bg-gradient-to-l from-(--brand-ink) to-(--brand) p-6 text-white shadow-lg">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
             <div><p className="mb-2 text-sm text-blue-100">{t('صحتك في أمان')}</p><h1 className="text-3xl font-bold">{t('الدليل الطبي')}</h1><p className="mt-2 text-sm text-blue-100">{t('ابحث في قاعدة بيانات المنشآت الصحية المصرية المرفقة')}</p></div>
             <div className="rounded-2xl bg-white p-3 text-gray-800"><LocationBar onCoords={onPreciseCoords} /></div>

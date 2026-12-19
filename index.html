@@ -17,6 +17,19 @@
         window.__sahtyJustInstalled = true;
       });
     </script>
+    <script>
+      // تطبيق المظهر المحفوظ قبل أول رسم حتى لا يومض الفاتح لمستخدم الداكن
+      // (Navbar يزامن أيقونته من نفس المفتاح عند التحميل).
+      try {
+        if (localStorage.getItem('sahty-theme') === 'dark') document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
+    <style>
+      html { background: #f5f9fc; }
+      html.dark { background: #0b1220; }
+      .sehaty-boot-bar { background: #e8edf5; }
+      html.dark .sehaty-boot-bar { background: #18263a; }
+    </style>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0f2444" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -40,13 +53,13 @@
   <body>
     <div id="root">
       <div aria-hidden="true" style="max-width:72rem;margin:0 auto;padding:1.5rem 1rem;font-family:system-ui,sans-serif">
-        <div style="height:3.5rem;border-radius:1rem;background:#e8edf5;margin-bottom:1rem"></div>
+        <div class="sehaty-boot-bar" style="height:3.5rem;border-radius:1rem;margin-bottom:1rem"></div>
         <div style="height:10rem;border-radius:1.5rem;background:linear-gradient(135deg,#0f2444,#1e4d8c);display:flex;align-items:center;justify-content:center;color:#fff;font-size:2rem;font-weight:900">صحتي</div>
-        <div style="height:3.5rem;border-radius:1rem;background:#e8edf5;margin-top:1rem"></div>
+        <div class="sehaty-boot-bar" style="height:3.5rem;border-radius:1rem;margin-top:1rem"></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1rem;margin-top:1rem">
-          <div style="height:7rem;border-radius:1rem;background:#e8edf5"></div>
-          <div style="height:7rem;border-radius:1rem;background:#e8edf5"></div>
-          <div style="height:7rem;border-radius:1rem;background:#e8edf5"></div>
+          <div class="sehaty-boot-bar" style="height:7rem;border-radius:1rem"></div>
+          <div class="sehaty-boot-bar" style="height:7rem;border-radius:1rem"></div>
+          <div class="sehaty-boot-bar" style="height:7rem;border-radius:1rem"></div>
         </div>
       </div>
     </div>

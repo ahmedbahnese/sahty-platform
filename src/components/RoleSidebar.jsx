@@ -141,11 +141,11 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
       <div className={`flex items-center border-b border-slate-100 px-4 py-4 ${collapsed ? 'justify-center' : 'justify-between'}`}>
         {!collapsed && (
           <Link to="/" onClick={onClose} className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0f2444] to-[#2563eb] text-white shadow-sm">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-(--brand-ink) to-(--brand) text-white shadow-sm">
               <Heart className="h-5 w-5 fill-current" />
             </span>
             <span>
-              <span className="block text-base font-extrabold text-[#0f2444]">{t('صحتي')}</span>
+              <span className="block text-base font-extrabold" style={{ color: 'var(--text)' }}>{t('صحتي')}</span>
               <span className="block text-[10px] font-medium text-slate-400">{t('رعايتك تبدأ هنا')}</span>
             </span>
           </Link>
@@ -214,7 +214,7 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
       {!collapsed && (
         <div className="border-t border-slate-100 p-3">
           <Link to="/account-settings" onClick={onClose} className="flex items-center gap-3 rounded-xl p-2 hover:bg-slate-50">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0f2444] to-[#2563eb] text-sm font-bold text-white">{initial}</span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-(--brand-ink) to-(--brand) text-sm font-bold text-white">{initial}</span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-bold text-slate-800">{name}</span>
               <span className="block truncate text-xs text-slate-400">{t(roleLabel)}</span>

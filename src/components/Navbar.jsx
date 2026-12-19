@@ -177,10 +177,10 @@ export default function Navbar() {
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2.5 flex-shrink-0">
             <div className="w-9 h-9 rounded-xl flex items-center justify-center"
-              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
+              style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
               <Heart className="h-5 w-5 text-white" />
             </div>
-            <span className="text-lg font-bold" style={{ color: '#0f2444' }}>{t('صحتي')}</span>
+            <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>{t('صحتي')}</span>
           </Link>
 
           {/* Shared desktop top navigation. Authenticated users receive role-aware links. */}
@@ -196,7 +196,7 @@ export default function Navbar() {
                       ? 'text-white'
                       : 'text-gray-600 hover:text-blue-700 hover:bg-blue-50'
                   }`}
-                  style={isActive(link.path) ? { background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' } : {}}
+                  style={isActive(link.path) ? { background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' } : {}}
                 >
                   <Icon className="h-4 w-4" />
                   <span>{t(link.label)}</span>
@@ -255,7 +255,7 @@ export default function Navbar() {
                     <img src={user.profile.profile_image_url} alt={t('الصورة الشخصية')} className="w-7 h-7 rounded-lg object-cover" />
                   ) : (
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs font-bold"
-                    style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
+                    style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
                     {(user?.profile?.first_name || user?.email || 'U').charAt(0).toUpperCase()}
                   </div>
                   )}
@@ -342,7 +342,7 @@ export default function Navbar() {
                         <Link
                           to="/ai-assistant"
                           className="flex items-center gap-3 px-4 py-2.5 text-sm font-medium hover:bg-blue-50 transition-colors"
-                          style={{ color: '#2563eb' }}
+                          style={{ color: 'var(--brand)' }}
                           onClick={() => setUserMenuOpen(false)}
                         >
                           <Bot className="h-4 w-4" />
@@ -371,7 +371,7 @@ export default function Navbar() {
                 </Link>
                 <Link to="/register">
                   <button className="px-5 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90 shadow-sm"
-                    style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
+                    style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
                     {t('إنشاء حساب')}
                   </button>
                 </Link>

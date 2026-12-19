@@ -3,8 +3,8 @@
 body {
   font-family: 'Cairo', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
   direction: rtl;
-  background-color: #f9fafb;
-  color: #111827;
+  background-color: var(--bg, #f5f9fc);
+  color: var(--text, #111827);
 }
 
 .arabic-text {
@@ -17,11 +17,11 @@ body {
 :root {
   --sehaty-motion-fast: 140ms;
   --sehaty-motion-standard: 220ms;
-  --sehaty-focus-ring: 0 0 0 3px color-mix(in srgb, #2563eb 28%, transparent);
+  --sehaty-focus-ring: 0 0 0 3px color-mix(in srgb, var(--brand, #2563eb) 28%, transparent);
 }
 
 :where(a, button, input, select, textarea):focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--brand, #2563eb);
   outline-offset: 2px;
   box-shadow: var(--sehaty-focus-ring);
 }
@@ -62,7 +62,7 @@ body {
 /* Responsive medical product foundation */
 html {
   min-width: 320px;
-  background: #f5f9fc;
+  background: var(--bg, #f5f9fc);
 }
 
 body {
@@ -71,8 +71,8 @@ body {
   margin: 0;
   overflow-x: hidden;
   background:
-    radial-gradient(circle at 8% 0%, rgba(37, 99, 235, 0.07), transparent 28rem),
-    #f5f9fc;
+    radial-gradient(circle at 8% 0%, color-mix(in srgb, var(--brand, #2563eb) 7%, transparent), transparent 28rem),
+    var(--bg, #f5f9fc);
   line-height: 1.6;
   -webkit-tap-highlight-color: transparent;
 }
@@ -108,7 +108,7 @@ textarea {
   100% { background-position: -200% 0; }
 }
 .sehaty-skeleton {
-  background: linear-gradient(90deg, #e8edf5 25%, #f5f8fd 50%, #e8edf5 75%);
+  background: linear-gradient(90deg, var(--surface-2, #eef4f9) 25%, var(--surface, #ffffff) 50%, var(--surface-2, #eef4f9) 75%);
   background-size: 200% 100%;
   animation: sehaty-skeleton 1.4s ease-in-out infinite;
   border-radius: 1rem;

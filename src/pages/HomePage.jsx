@@ -169,10 +169,10 @@ export default function HomePage() {
   }
 
   return (
-    <div className="home-page min-h-screen bg-[#f7f8fc] pb-20 lg:pb-0">
+    <div className="home-page min-h-screen pb-20 lg:pb-0" style={{ background: 'var(--bg)' }}>
       {/* Hero */}
       <section className="home-hero relative mx-auto max-w-7xl overflow-hidden rounded-b-[2rem] px-4 py-10 sm:px-8 sm:py-16 lg:mt-6 lg:rounded-[2rem] lg:px-12 lg:py-24"
-        style={{ background: 'linear-gradient(135deg, #0f2444 0%, #1a3a6b 40%, #1e4d8c 100%)' }}>
+        style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, color-mix(in srgb, var(--brand-ink) 65%, var(--brand)) 40%, color-mix(in srgb, var(--brand-ink) 40%, var(--brand)) 100%)' }}>
         <div className="absolute inset-0 opacity-10">
           <div className="absolute top-20 left-20 w-64 h-64 rounded-full bg-blue-400 blur-3xl"></div>
           <div className="absolute bottom-10 right-10 w-96 h-96 rounded-full bg-indigo-300 blur-3xl"></div>
@@ -274,7 +274,7 @@ export default function HomePage() {
               const card = (
                 <div key={i} className="group bg-white rounded-2xl p-8 border border-gray-100 hover:border-blue-200 hover:shadow-xl transition-all duration-300 hover:-translate-y-1 cursor-pointer">
                   <div className={`w-14 h-14 rounded-2xl ${f.color} bg-opacity-20 flex items-center justify-center mb-5`}
-                    style={{ background: f.color.includes('blue') ? '#eff6ff' : f.color.includes('indigo') ? '#eef2ff' : f.color.includes('red') ? '#fef2f2' : f.color.includes('cyan') ? '#ecfeff' : f.color.includes('green') ? '#f0fdf4' : '#fff7ed' }}>
+                    style={{ background: f.color.includes('blue') ? 'var(--tone-blue-surface)' : f.color.includes('indigo') ? 'var(--tone-indigo-surface)' : f.color.includes('red') ? 'var(--tone-red-surface)' : f.color.includes('cyan') ? 'var(--tone-cyan-surface)' : f.color.includes('green') ? 'var(--tone-green-surface)' : 'var(--tone-orange-surface)' }}>
                     <Icon className={`h-7 w-7 ${f.color.split(' ')[1]}`} />
                   </div>
                   <h3 className="text-xl font-bold text-gray-900 mb-3">{t(f.title)}</h3>
@@ -294,7 +294,7 @@ export default function HomePage() {
       </section>
 
       {/* Services */}
-      <section className="py-24" style={{ background: '#f8fafc' }}>
+      <section className="py-24" style={{ background: 'var(--bg)' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
             <h2 className="text-4xl font-bold text-gray-900 mb-4">{t('خدماتنا الطبية')}</h2>
@@ -458,7 +458,7 @@ export default function HomePage() {
                   <button
                     type="submit" disabled={feedbackLoading}
                     className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-white font-semibold text-sm transition-all hover:opacity-90 disabled:opacity-50"
-                    style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}
+                    style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}
                   >
                     {feedbackLoading ? (
                       <span className="flex items-center gap-2">
@@ -480,7 +480,7 @@ export default function HomePage() {
       </section>
 
       {/* CTA */}
-      <section className="py-24" style={{ background: 'linear-gradient(135deg, #0f2444 0%, #1a3a6b 100%)' }}>
+      <section className="py-24" style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, color-mix(in srgb, var(--brand-ink) 65%, var(--brand)) 100%)' }}>
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center mx-auto mb-6">
             <Heart className="h-8 w-8 text-white" />

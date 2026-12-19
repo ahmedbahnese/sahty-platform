@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   support_email: null,
   support_phone: null,
   theme_primary: 'oklch(0.55 0.18 245)',
-  theme_primary_dark: 'oklch(0.922 0 0)',
+  theme_primary_dark: 'oklch(0.55 0.18 245)',
   default_theme: 'light',
   hero_badge: 'منصة الرعاية الصحية الشاملة رقم #1',
   hero_title_line1: 'صحتك',
@@ -42,6 +42,9 @@ export const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS)
 
 export function sanitizeSettings(settings) {
   const clean = { ...settings }
+  // القيمة الداكنة القديمة كانت near-white (زر كريمي في الداكن) — أي قيمة
+  // محفوظة من الافتراضي القديم تُستبدل بلون البراند؛ تخصيص إداري حقيقي يبقى.
+  if (clean.theme_primary_dark === 'oklch(0.922 0 0)') clean.theme_primary_dark = DEFAULT_SETTINGS.theme_primary_dark
   if (!clean.contact_email || /yahoo/i.test(clean.contact_email)) clean.contact_email = 'saheaty@gmail.com'
   if (clean.social_facebook && clean.social_facebook.includes('/share/')) clean.social_facebook = ''
   return clean
@@ -71,14 +74,16 @@ function mergeSettings(serverSettings) {
   return sanitizeSettings(merged)
 }
 
-// تطبيق لون --primary حسب المظهر الحالي (.dark موجود أم لا).
+// تطبيق لون البراند حسب المظهر الحالي (.dark موجود أم لا).
 // يعيد التطبيق عند كل تغيير لكلاس .dark (عبر MutationObserver أدناه) وعند
-// كل تحميل للإعدادات — القيمة الداكنة near-white والفاتحة زرقاء، فلا يجوز
-// استخدام قيمة واحدة للمظهرين (راجع App.css: ‏--primary في .dark مختلف تماماً).
+// كل تحميل للإعدادات. --brand و--primary و--sidebar-primary قيمة واحدة
+// حتى يتبع اللوجو والأزرار تخصيص الإدارة في الوضعين (زر الداكن بلون
+// البراند لا كريمي — المرحلة 1 من مواصفة الواجهة).
 function applyTheme(settings) {
   if (typeof document === 'undefined') return
   const isDark = document.documentElement.classList.contains('dark')
   const primary = isDark ? settings.theme_primary_dark : settings.theme_primary
+  document.documentElement.style.setProperty('--brand', primary)
   document.documentElement.style.setProperty('--primary', primary)
   document.documentElement.style.setProperty('--sidebar-primary', primary)
 }

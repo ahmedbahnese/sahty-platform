@@ -49,7 +49,7 @@ SETTINGS_DEFAULTS = {
     'support_email': None,
     'support_phone': None,
     'theme_primary': 'oklch(0.55 0.18 245)',
-    'theme_primary_dark': 'oklch(0.922 0 0)',
+    'theme_primary_dark': 'oklch(0.55 0.18 245)',
     'default_theme': 'light',
     'hero_badge': 'منصة الرعاية الصحية الشاملة رقم #1',
     'hero_title_line1': 'صحتك',
@@ -80,7 +80,7 @@ _BOOLEAN_KEYS = frozenset({'announcement_enabled', 'maintenance_mode'})
 # migrations/versions/0010_site_settings.py.
 _NEW_COLUMN_DDL = [
     "theme_primary VARCHAR(50) NOT NULL DEFAULT 'oklch(0.55 0.18 245)'",
-    "theme_primary_dark VARCHAR(50) NOT NULL DEFAULT 'oklch(0.922 0 0)'",
+    "theme_primary_dark VARCHAR(50) NOT NULL DEFAULT 'oklch(0.55 0.18 245)'",
     "default_theme VARCHAR(10) NOT NULL DEFAULT 'light'",
     "hero_badge VARCHAR(200) NOT NULL DEFAULT 'منصة الرعاية الصحية الشاملة رقم #1'",
     "hero_title_line1 VARCHAR(100) NOT NULL DEFAULT 'صحتك'",
