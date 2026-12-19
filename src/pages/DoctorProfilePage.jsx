@@ -36,6 +36,32 @@ export default function DoctorProfilePage() {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   })
 
+  // Per-doctor title/meta for search engines (client-side).
+  useEffect(() => {
+    if (!doctor) return undefined
+    const name = `د. ${doctor.first_name} ${doctor.last_name}`
+    const title = `${name} — ${doctor.specialization || ''} | صحتي`
+    const description = [name, doctor.specialization, doctor.clinic_name, doctor.clinic_address]
+      .filter(Boolean).join(' — ')
+    const previousTitle = document.title
+    document.title = title
+    const setMeta = (selector, attr, value) => {
+      let el = document.head.querySelector(selector)
+      if (!el) { el = document.createElement('meta'); document.head.appendChild(el) }
+      const [nameAttr, nameValue] = selector.includes('property') ? ['property', selector.match(/"([^"]+)"/)[1]] : ['name', selector.match(/"([^"]+)"/)[1]]
+      el.setAttribute(nameAttr, nameValue); el.setAttribute(attr, value)
+      return el
+    }
+    setMeta('meta[name="description"]', 'content', description)
+    setMeta('meta[property="og:title"]', 'content', title)
+    setMeta('meta[property="og:description"]', 'content', description)
+    setMeta('meta[property="og:url"]', 'content', window.location.href)
+    let canonical = document.head.querySelector('link[rel="canonical"]')
+    if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical) }
+    canonical.href = window.location.href
+    return () => { document.title = previousTitle }
+  }, [doctor])
+
   // fetchDoctor is a local loader keyed by the route id.
   useEffect(() => {
     fetchDoctor()

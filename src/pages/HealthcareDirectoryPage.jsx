@@ -39,7 +39,7 @@ function DirectoryCard({ item, onDetails }) {
       <div className="flex items-start gap-3">
         <div className="rounded-xl bg-blue-50 p-3 text-blue-600"><TypeIcon className="h-5 w-5" /></div>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-bold text-gray-900">{item.name_ar}</h2>
+          <h2 className="break-words font-bold text-gray-900">{item.name_ar}</h2>
           <p className="truncate text-xs text-gray-500">{item.name_en}</p>
         </div>
         {item.is_open !== null && item.is_open !== undefined && (
@@ -49,13 +49,13 @@ function DirectoryCard({ item, onDetails }) {
         )}
       </div>
       <div className="mt-4 space-y-2 text-sm text-gray-600">
-        <p className="flex items-start gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />{item.full_address || `${item.city}، ${item.governorate}`}</p>
+        <p className="flex items-start gap-2 break-words"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />{item.full_address || `${item.city}، ${item.governorate}`}</p>
         <p className="flex items-center gap-2"><Phone className="h-4 w-4 text-gray-400" />{item.phone_numbers || t('غير متاح')}</p>
         {item.working_hours && <p className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-gray-400" />{item.working_hours}</p>}
         {item.distance_km !== null && item.distance_km !== undefined && <p className="flex items-center gap-2 text-blue-600"><Navigation className="h-4 w-4" />{t('{distance} كم', { distance: item.distance_km })}</p>}
       </div>
       {item.specialty && <p className="mt-3 line-clamp-2 text-xs text-gray-500">{t('الخدمات/التخصصات:')} {item.specialty}</p>}
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         {item.phone_numbers && <a href={`tel:${String(item.phone_numbers).split(/[,/]/)[0].trim()}`} className="flex-1 rounded-xl bg-blue-600 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-blue-700"><Phone className="mr-1 inline h-3.5 w-3.5" />{t('اتصال')}</a>}
         {item.phone_numbers && <a href={`https://wa.me/${String(item.phone_numbers).split(/[,/]/)[0].replace(/\D/g, '').replace(/^0/, '20')}`} target="_blank" rel="noopener noreferrer" aria-label={t('واتساب')} title={t('واتساب')} className="rounded-xl border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"><MessageCircle className="h-3.5 w-3.5" /></a>}
         <a href={maps} target="_blank" rel="noreferrer" className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"><Navigation className="mr-1 inline h-3.5 w-3.5" />{t('الاتجاهات')}</a>

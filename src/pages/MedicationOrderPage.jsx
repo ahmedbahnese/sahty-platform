@@ -478,7 +478,7 @@ export default function MedicationOrderPage() {
                       <p className="font-semibold text-gray-800">{t(TypeCfg.label)} <span className="text-xs text-gray-400">#{order.id}</span></p>
                       <p className="text-xs text-gray-500">
                         {t('{count} دواء', { count: order.medications?.length || 0 })}
-                        {order.preferred_pharmacy_name && <> · {order.preferred_pharmacy_name}</>}
+                        {order.preferred_pharmacy_name && <> · {order.preferred_pharmacy_name}</>} · <a className="text-emerald-700 hover:underline" target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} href={`https://wa.me/?text=${encodeURIComponent(`طلب دواء من صحتي رقم #${order.id}`)}`}>{t('مشاركة واتساب')}</a>
                         {' · '}{new Date(order.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
                       </p>
                     </div>

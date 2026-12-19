@@ -212,7 +212,7 @@ function PatientVitalsCard({ api }) {
             {profile.date_of_birth && (
               <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
                 <CalendarDays className="w-4 h-4 text-violet-500" />
-                <span className="text-sm text-gray-700">{profile.date_of_birth}</span>
+                <span className="text-sm text-gray-700">{profile.date_of_birth ? profile.date_of_birth.split('-').reverse().join('/') : ''}</span>
               </div>
             )}
             {profile.phone && (

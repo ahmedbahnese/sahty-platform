@@ -812,6 +812,33 @@ def demo_report():
         return send_from_directory(os.path.dirname(demo_path), 'demo-clinical-summary.html')
     return 'Demo not generated yet', 404
 
+# ── Dynamic sitemap: sections + every public doctor page ─────────────────────
+@app.route('/sitemap.xml')
+def sitemap_xml():
+    from flask import Response
+    from xml.sax.saxutils import escape as xml_escape
+    base = 'https://sahty-platform.vercel.app'
+    paths = ['/', '/doctors', '/hospitals', '/directory', '/services',
+             '/blood-bank', '/emergency', '/mental-health', '/symptom-checker',
+             '/ai-assistant', '/privacy', '/terms']
+    try:
+        from src.models.doctor import Doctor
+        doctors = Doctor.query.filter_by(is_active=True).all()
+        for d in doctors:
+            if (d.phone or '') == '01012345678':
+                continue
+            if (d.email or '').lower().endswith(('@sahty.app', '@sehaty.com')):
+                continue
+            paths.append(f'/doctors/{d.id}')
+    except Exception:
+        db.session.rollback()
+    urls = ''.join(
+        f'<url><loc>{xml_escape(base + path)}</loc></url>' for path in paths)
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>'
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+           f'{urls}</urlset>')
+    return Response(xml, mimetype='application/xml')
+
 # ── SPA fallback ──────────────────────────────────────────────────────────────
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')

@@ -245,7 +245,15 @@ function AppContent() {
           />
 
           {/* ── توجيه افتراضي ── */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={(
+          <div className="min-h-[60vh] flex items-center justify-center px-4 py-16">
+            <div className="text-center">
+              <p className="text-6xl font-black text-blue-700">404</p>
+              <p className="mt-3 text-gray-600">{t('الصفحة اللي بتدور عليها مش موجودة أو اتنقلت.')}</p>
+              <a href="/" className="mt-5 inline-block rounded-xl bg-blue-600 px-5 py-2.5 font-bold text-white hover:bg-blue-700">{t('العودة للصفحة الرئيسية')}</a>
+            </div>
+          </div>
+        )} />
           </Routes>
         </Suspense>
       </main>

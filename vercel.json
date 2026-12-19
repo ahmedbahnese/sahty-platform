@@ -16,7 +16,171 @@
       "destination": "/api/index.py"
     },
     {
-      "source": "/(.*)",
+      "source": "/sitemap.xml",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/account-settings",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ai-assistant",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/appointments",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/auth/callback",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/blood-bank",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/clinical-summary",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/consultations",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/directory",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/doctor/patients",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/doctors",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/emergency",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/family-health",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/forgot-password",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/hospitals",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/lab-requests",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/labs-directory",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/medical-record",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/medical-record/report",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/medication-orders",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/medications",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/mental-health",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/mental-health/chat",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/nursing",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/pending",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/pharmacies",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/prescriptions",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/radiology",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/radiology-centers",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/register",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/services",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/symptom-checker",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/vaccinations",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/consultations/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/doctors/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/public-record/:token",
       "destination": "/index.html"
     }
   ],
