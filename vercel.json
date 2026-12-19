@@ -186,6 +186,10 @@
     {
       "source": "/public-record/:token",
       "destination": "/index.html"
+    },
+    {
+      "source": "/providers/:role/:userId",
+      "destination": "/index.html"
     }
   ],
   "functions": {
