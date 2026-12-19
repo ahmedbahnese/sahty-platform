@@ -1,18 +1,12 @@
 import { useState, useEffect } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
+import LocationBar from '../components/LocationBar'
+import { formatDistance } from '../lib/location'
 import { Building2, MapPin, Phone, Navigation, Star, Heart, Stethoscope, X, AlertCircle, Loader2 } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 
 const SPECIALTIES = ['عام','قلب','أورام','أطفال','عيون','صدر وجهاز تنفسي','عظام','نساء وتوليد','أمراض جلدية','مخ وأعصاب']
 const GOVERNORATES = ['القاهرة','الجيزة','الإسكندرية','الدقهلية','الشرقية','الغربية','المنوفية','البحيرة','أسيوط','سوهاج','الأقصر','أسوان']
-
-function haversine(lat1, lng1, lat2, lng2) {
-  const R = 6371
-  const dLat = (lat2 - lat1) * Math.PI / 180
-  const dLng = (lng2 - lng1) * Math.PI / 180
-  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2
-  return +(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a))).toFixed(1)
-}
 
 function Stars({ n }) {
   return (
@@ -48,6 +42,7 @@ export default function HospitalsPage() {
     if (filterGov)       params.append('city', filterGov)
     if (filterType)      params.append('type', filterType)
     if (filterEmergency) params.append('emergency', '1')
+    if (userCoords) { params.append('lat', userCoords.lat); params.append('lng', userCoords.lng) }
 
     fetch(`/api/hospitals?${params}`)
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
@@ -61,23 +56,14 @@ export default function HospitalsPage() {
 
   // fetchHospitals is intentionally keyed by the public directory filters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { fetchHospitals() }, [search, filterGov, filterType, filterEmergency, page])
+  useEffect(() => { fetchHospitals() }, [search, filterGov, filterType, filterEmergency, page, userCoords])
 
-  const getLocation = () => {
-    if (!navigator.geolocation) { setLocStatus('المتصفح لا يدعم تحديد الموقع'); return }
-    setLocStatus('جاري تحديد موقعك...')
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: c }) => { setUserCoords({ lat: c.latitude, lng: c.longitude }); setLocStatus('') },
-      () => setLocStatus('تعذّر تحديد الموقع')
-    )
+  const onPreciseCoords = reading => {
+    setUserCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
+    setFilterGov(''); setPage(1); setLocStatus('')
   }
 
   const displayedHospitals = hospitals
-    .map(h => ({
-      ...h,
-      distance: userCoords && h.latitude ? haversine(userCoords.lat, userCoords.lng, h.latitude, h.longitude) : null
-    }))
-    .sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999))
 
   const clearFilters = () => { setFilterGov(''); setFilterType(''); setFilterEmergency(false); setSearch(''); setPage(1) }
   const hasFilters = filterGov || filterType || filterEmergency || search.trim()
@@ -121,9 +107,7 @@ export default function HospitalsPage() {
                 className="h-4 w-4 text-blue-600 rounded border-gray-300" />
               {t('طوارئ 24 ساعة')}
             </label>
-            <button onClick={getLocation} className="text-sm text-blue-600 hover:underline flex items-center gap-1 whitespace-nowrap">
-              <Navigation className="h-4 w-4" /> {userCoords ? t('تحديث موقعي') : t('ترتيب بالقرب')}
-            </button>
+            <LocationBar onCoords={onPreciseCoords} />
             {hasFilters && (
               <button onClick={clearFilters} className="text-sm text-gray-400 hover:text-gray-600 flex items-center gap-1">
                 <X className="h-4 w-4" /> {t('مسح')}
@@ -175,9 +159,9 @@ export default function HospitalsPage() {
                     </div>
                     <div className="flex flex-col items-end gap-1 shrink-0">
                       {h.rating > 0 && <Stars n={h.rating} />}
-                      {h.distance !== null && (
-                        <span className="text-xs text-blue-600 font-medium">{t('{distance} كم', { distance: h.distance })}</span>
-                      )}
+                      {h.distance_km != null
+                        ? <span className="text-xs text-blue-600 font-medium">{formatDistance(h.distance_km, t)}</span>
+                        : userCoords && <span className="text-xs text-amber-600 font-medium">{t('المسافة غير محددة — العنوان فقط')}</span>}
                     </div>
                   </div>
 

@@ -173,14 +173,17 @@ class HealthcareDirectoryRecord(db.Model):
             return None
 
     def to_dict(self, user_lat=None, user_lng=None):
-        distance_km = None
-        if user_lat is not None and user_lng is not None and self.latitude is not None and self.longitude is not None:
-            from math import atan2, cos, radians, sin, sqrt
-            radius = 6371.0
-            d_lat = radians(self.latitude - user_lat)
-            d_lng = radians(self.longitude - user_lng)
-            a = sin(d_lat / 2) ** 2 + cos(radians(user_lat)) * cos(radians(self.latitude)) * sin(d_lng / 2) ** 2
-            distance_km = round(radius * 2 * atan2(sqrt(a), sqrt(1 - a)), 1)
+        # مسافة فعلية فقط من إحداثيات حقيقية للطرفين داخل مصر؛
+        # غير المحددة موقعها distance_km=None وتظهر بعد المحددة.
+        from src.geo import distance_km as _distance_km, parse_coords
+
+        user_coords = parse_coords(user_lat, user_lng)
+        facility_coords = parse_coords(self.latitude, self.longitude)
+        distance_km = (
+            _distance_km(user_coords[0], user_coords[1],
+                         facility_coords[0], facility_coords[1])
+            if user_coords and facility_coords else None
+        )
         return {
             "id": self.id,
             "external_id": self.external_id,
@@ -202,6 +205,7 @@ class HealthcareDirectoryRecord(db.Model):
             "has_emergency_dept": self.emergency_24_7,
             "is_24_hours": self.emergency_24_7,
             "distance_km": distance_km,
+            "has_precise_location": facility_coords is not None,
             "google_maps_url": f"https://www.google.com/maps/search/?api=1&query={self.latitude},{self.longitude}"
                 if self.latitude is not None and self.longitude is not None
                 else f"https://www.google.com/maps/search/?api=1&query={self.name_en} {self.address or ''}",

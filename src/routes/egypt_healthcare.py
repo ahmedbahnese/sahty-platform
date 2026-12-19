@@ -68,12 +68,22 @@ def list_facilities():
         for record in records
         if not open_now or record._is_open_now() is True
     ]
-    if nearest and user_lat is not None and user_lng is not None:
-        # Nearest mode shows the nearest places only (with real coordinates),
-        # not the whole directory merely re-sorted.
-        serialized = [item for item in serialized if item["distance_km"] is not None]
-        serialized.sort(key=lambda item: item["distance_km"])
-        serialized = serialized[:20]
+    from src.geo import parse_coords
+
+    user_coords = parse_coords(user_lat, user_lng)
+    if nearest and user_coords:
+        # ترتيب بالمسافة الفعلية: المحددة موقعها أولًا بالأقرب (حتى ٢٠)،
+        # ثم غير المحددة بعنوانها فقط وdistance_km=None — لا حذف ولا
+        # مسافة مخترعة، والواجهة تصرّح «المسافة غير محددة».
+        located = sorted(
+            (i for i in serialized if i["distance_km"] is not None),
+            key=lambda i: i["distance_km"],
+        )[:20]
+        unlocated = sorted(
+            (i for i in serialized if i["distance_km"] is None),
+            key=lambda i: i["name_ar"],
+        )
+        serialized = located + unlocated
     else:
         serialized.sort(key=lambda item: item["name_ar"])
     if imported_directory_available:

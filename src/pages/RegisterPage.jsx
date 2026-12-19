@@ -12,6 +12,8 @@ import {
   ChevronRight, ChevronLeft,
 } from 'lucide-react'
 import { useNotifications } from '../contexts/NotificationContext'
+import FacilityLocationField from '../components/FacilityLocationField'
+import { isInEgypt } from '../lib/location'
 
 const ROLES = [
   {
@@ -473,6 +475,7 @@ export default function RegisterPage() {
     legal_name: '',
     qualification: '',
   })
+  const [facilityLocation, setFacilityLocation] = useState({ latitude: null, longitude: null, accuracy_m: null })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success] = useState('')
@@ -541,6 +544,17 @@ export default function RegisterPage() {
       payload.license_number = formData.license_number
       payload.city = formData.city
       payload.address = formData.address
+      const { latitude, longitude, accuracy_m } = facilityLocation
+      if (latitude != null || longitude != null) {
+        if (!isInEgypt(Number(latitude), Number(longitude))) {
+          setError(t('إحداثيات موقع المنشأة غير صالحة أو خارج مصر — حدّد موقعك الحالي داخل المنشأة أو اتركها فارغة لتحديدها لاحقًا من اللوحة.'))
+          setLoading(false)
+          return
+        }
+        payload.latitude = Number(latitude)
+        payload.longitude = Number(longitude)
+        if (accuracy_m != null) payload.location_accuracy_m = accuracy_m
+      }
     }
     if (selectedRole === 'nurse') {
       payload.qualification = formData.qualification
@@ -660,6 +674,10 @@ export default function RegisterPage() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           {FormComponent && <FormComponent data={formData} onChange={handleChange} />}
+
+          {['pharmacy', 'lab', 'radiology_center', 'hospital'].includes(selectedRole) && (
+            <FacilityLocationField value={facilityLocation} onChange={setFacilityLocation} />
+          )}
 
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input type="checkbox" required className="h-4 w-4 rounded border-gray-300 text-blue-600" />

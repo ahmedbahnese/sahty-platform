@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
+import LocationBar from '../components/LocationBar'
+import { formatDistance } from '../lib/location'
 import {
   Pill, Search, MapPin, Navigation, Phone, Clock, Filter,
   Building2, ChevronDown, X, Loader2, ExternalLink
@@ -20,7 +22,7 @@ function normalizePharmacy(item) {
   }
 }
 
-function PharmacyCard({ pharmacy }) {
+function PharmacyCard({ pharmacy, nearest }) {
   const { t } = useLanguage()
   const mapsUrl = pharmacy.google_maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${pharmacy.name} ${pharmacy.address}`)}`
   const statusLabel = pharmacy.isOpen === null || pharmacy.isOpen === undefined
@@ -61,7 +63,10 @@ function PharmacyCard({ pharmacy }) {
         )}
         {pharmacy.distance_km !== null && pharmacy.distance_km !== undefined && (
           <span className="text-xs bg-purple-50 text-purple-700 rounded-lg px-2 py-1">
-            {t('{distance} كم', { distance: pharmacy.distance_km })}
+            {formatDistance(pharmacy.distance_km, t)}
+        {nearest && (pharmacy.distance_km === null || pharmacy.distance_km === undefined) && (
+          <span className="text-xs bg-amber-50 text-amber-700 rounded-lg px-2 py-1">{t('المسافة غير محددة — العنوان فقط')}</span>
+        )}
           </span>
         )}
       </div>
@@ -93,7 +98,6 @@ export default function PharmaciesPage() {
   const [deliveryOnly, setDeliveryOnly]   = useState(false)
   const [openOnly, setOpenOnly]           = useState(false)
   const [coords, setCoords]               = useState(null)
-  const [locLoading, setLocLoading]       = useState(false)
   const [loading, setLoading]             = useState(true)
   const [error, setError]                 = useState('')
 
@@ -129,23 +133,9 @@ export default function PharmaciesPage() {
 
   const filtered = deliveryOnly ? pharmacies.filter(p => p.hasDelivery) : pharmacies
 
-  const getLocation = () => {
-    if (!navigator.geolocation) {
-      setError('الموقع الجغرافي غير مدعوم في هذا المتصفح.')
-      return
-    }
-    setLocLoading(true)
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: current }) => {
-        setCoords({ lat: current.latitude, lng: current.longitude })
-        setLocLoading(false)
-      },
-      () => {
-        setLocLoading(false)
-        setError('تعذر الوصول إلى موقعك. يمكنك استخدام البحث والمحافظة بدلًا من ذلك.')
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
+  const onPreciseCoords = reading => {
+    setCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
+    setGovFilter('')
   }
 
   return (
@@ -172,14 +162,7 @@ export default function PharmaciesPage() {
                 className="w-full pr-10 pl-4 py-3 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-green-300"
               />
             </div>
-            <button
-              onClick={getLocation}
-              disabled={locLoading}
-              className="bg-white/20 hover:bg-white/30 border border-white/30 rounded-xl px-4 py-2 text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-60"
-            >
-              {locLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
-              {t('الأقرب')}
-            </button>
+            <div className="rounded-2xl bg-white p-3 text-gray-800"><LocationBar onCoords={onPreciseCoords} showManual onManual={({ governorate }) => { setGovFilter(governorate); if (governorate) setCoords(null) }} /></div>
           </div>
         </div>
       </div>
@@ -221,7 +204,7 @@ export default function PharmaciesPage() {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-4">
-            {filtered.map(p => <PharmacyCard key={p.id} pharmacy={p} />)}
+            {filtered.map(p => <PharmacyCard key={p.id} pharmacy={p} nearest={!!coords} />)}
           </div>
         )}
       </div>

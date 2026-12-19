@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
+import LocationBar from '../components/LocationBar'
+import { formatDistance } from '../lib/location'
 import { FlaskConical, Search, MapPin, Navigation, Phone, Clock, Loader2, Home } from 'lucide-react'
 
 function normalizeLab(item) {
@@ -18,7 +20,7 @@ function normalizeLab(item) {
   }
 }
 
-function LabCard({ lab }) {
+function LabCard({ lab, nearest }) {
   const { t } = useLanguage()
   const mapsUrl = lab.google_maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lab.name} ${lab.address}`)}`
   const statusLabel = lab.isOpen === null || lab.isOpen === undefined
@@ -62,7 +64,10 @@ function LabCard({ lab }) {
         </div>
         {lab.distance_km !== null && lab.distance_km !== undefined && (
           <div className="flex items-center gap-1 text-xs text-indigo-600 bg-indigo-50 rounded-lg px-2 py-1">
-            <Navigation className="w-3 h-3" /> {t('{distance} كم', { distance: lab.distance_km })}
+            <Navigation className="w-3 h-3" /> {formatDistance(lab.distance_km, t)}
+        {nearest && (lab.distance_km === null || lab.distance_km === undefined) && (
+          <span className="text-xs bg-amber-50 text-amber-700 rounded-lg px-2 py-1">{t('المسافة غير محددة — العنوان فقط')}</span>
+        )}
           </div>
         )}
         {lab.hasHome && (
@@ -96,7 +101,6 @@ export default function LabsDirectoryPage() {
   const [govFilter, setGovFilter] = useState('')
   const [homeOnly, setHomeOnly] = useState(false)
   const [openOnly, setOpenOnly] = useState(false)
-  const [locLoading, setLocLoading] = useState(false)
   const [coords, setCoords] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -132,23 +136,9 @@ export default function LabsDirectoryPage() {
       .finally(() => setLoading(false))
   }, [search, govFilter, homeOnly, openOnly, coords])
 
-  const getLocation = () => {
-    if (!navigator.geolocation) {
-      setError('الموقع الجغرافي غير مدعوم في هذا المتصفح.')
-      return
-    }
-    setLocLoading(true)
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: current }) => {
-        setCoords({ lat: current.latitude, lng: current.longitude })
-        setLocLoading(false)
-      },
-      () => {
-        setLocLoading(false)
-        setError('تعذر الوصول إلى موقعك. يمكنك استخدام البحث والمحافظة بدلًا من ذلك.')
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
+  const onPreciseCoords = reading => {
+    setCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
+    setGovFilter('')
   }
 
   return (
@@ -169,10 +159,7 @@ export default function LabsDirectoryPage() {
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <input value={search} onChange={event => setSearch(event.target.value)} placeholder={t('ابحث باسم المعمل أو نوع التحليل...')} className="w-full pr-10 pl-4 py-3 rounded-xl text-gray-800 text-sm focus:outline-none" />
             </div>
-            <button onClick={getLocation} disabled={locLoading} className="bg-white/20 hover:bg-white/30 border border-white/30 rounded-xl px-4 py-2 text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-60">
-              {locLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
-              {t('الأقرب')}
-            </button>
+            <div className="rounded-2xl bg-white p-3 text-gray-800"><LocationBar onCoords={onPreciseCoords} showManual onManual={({ governorate }) => { setGovFilter(governorate); if (governorate) setCoords(null) }} /></div>
           </div>
         </div>
       </div>
@@ -208,7 +195,7 @@ export default function LabsDirectoryPage() {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-4">
-            {labs.map(lab => <LabCard key={lab.id} lab={lab} />)}
+            {labs.map(lab => <LabCard key={lab.id} lab={lab} nearest={!!coords} />)}
           </div>
         )}
       </div>

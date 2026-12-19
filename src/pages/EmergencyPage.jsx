@@ -9,6 +9,7 @@ import {
 import { subscribeEmergencyPush } from '../lib/push'
 import EmergencyCard from '../components/EmergencyCard'
 import { printEmergencyCard } from '../lib/printDocument'
+import { accuracyQuality, formatDistance, getAccuratePosition } from '../lib/location'
 
 const API = '/api'
 
@@ -121,32 +122,33 @@ export default function EmergencyPage() {
     try {
       const res = await fetch(`/api/facilities?${new URLSearchParams({ type: 'hospital', per_page: '5', ...params })}`)
       const data = res.ok ? await res.json() : null
-      setNearHospitals(data?.facilities || [])
+      setNearHospitals((data?.facilities || []).map(h => ({
+        ...h,
+        name: h.name || h.name_ar || h.name_en || '',
+        address: h.address || h.full_address || '',
+        phone: h.phone || h.phone_numbers || '',
+      })))
     } catch { setNearHospitals([]) }
   }, [])
-  const getLocation = useCallback(() => {
-    if (!navigator.geolocation) { setLocStatus(t('المتصفح لا يدعم تحديد الموقع. اختر محافظتك يدويًا بالأسفل.')); return }
+  const getLocation = useCallback(async () => {
     setLocLoading(true)
-    setLocStatus(t('جاري تحديد موقعك...'))
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: c }) => {
-        setCoords({ lat: c.latitude, lng: c.longitude })
-        setAmbForm(f => ({ ...f, location_text: `${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}` }))
-        setLocStatus(t('تم تحديد موقعك. دي أقرب المستشفيات الحقيقية من الدليل الطبي.'))
-        setLocLoading(false)
-        loadHospitals({ nearest: '1', lat: c.latitude, lng: c.longitude })
-      },
-      (err) => {
-        const reasons = {
-          1: 'رفضت إذن الموقع. فعّل الإذن من إعدادات المتصفح، أو اختر محافظتك يدويًا بالأسفل.',
-          2: 'الموقع غير متاح حاليًا من جهازك. اختر محافظتك يدويًا بالأسفل.',
-          3: 'انتهت مهلة تحديد الموقع. حاول تاني، أو اختر محافظتك يدويًا بالأسفل.',
-        }
-        setLocStatus(t(reasons[err.code] || 'تعذّر تحديد الموقع. اختر محافظتك يدويًا بالأسفل.'))
-        setLocLoading(false)
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
+    setLocStatus(t('جاري تحديد موقعك بدقة… فعّل GPS وانتظر ثواني.'))
+    try {
+      // قراءات متكررة واختيار الأدق (مهلة أقصر لطبيعة الطوارئ).
+      const best = await getAccuratePosition({ maxWaitMs: 8000, targetAccuracy: 30 })
+      setCoords({ lat: best.lat, lng: best.lng, accuracy: best.accuracy })
+      setAmbForm(f => ({ ...f, location_text: `${best.lat.toFixed(5)}, ${best.lng.toFixed(5)}` }))
+      setLocStatus(accuracyQuality(best.accuracy) === 'weak'
+        ? t('تم تحديد موقع تقريبي بدقة ±{accuracy} متر — الترتيب تقريبي. فعّل GPS واخرج لمكان مفتوح ثم حدّث الموقع، أو اختر محافظتك يدويًا.', { accuracy: Math.round(best.accuracy) })
+        : t('تم تحديد موقعك بدقة ±{accuracy} متر. دي أقرب المستشفيات الحقيقية مرتبة بالمسافة الفعلية.', { accuracy: Math.round(best.accuracy) }))
+      loadHospitals({ nearest: '1', lat: best.lat, lng: best.lng })
+    } catch (err) {
+      setLocStatus(err?.code === 'denied'
+        ? t('رفضت إذن الموقع. فعّله من إعدادات المتصفح، أو اختر محافظتك يدويًا بالأسفل.')
+        : t('تعذر تحديد موقعك بدقة. فعّل GPS وحاول تاني، أو اختر محافظتك يدويًا بالأسفل.'))
+    } finally {
+      setLocLoading(false)
+    }
   }, [t, loadHospitals])
 
   /* ── SOS countdown ── */
@@ -271,20 +273,19 @@ export default function EmergencyPage() {
     } finally { setBusy(false) }
   }
 
-  const setAlertLocation = () => {
-    if (!navigator.geolocation) {
-      showToast(t('المتصفح لا يدعم تحديد الموقع'), 'error')
-      return
-    }
-    navigator.geolocation.getCurrentPosition(({ coords: next }) => {
+  const setAlertLocation = async () => {
+    try {
+      const best = await getAccuratePosition({ maxWaitMs: 8000, targetAccuracy: 30 })
       setEditingAlert(form => ({
         ...form,
-        latitude: next.latitude,
-        longitude: next.longitude,
-        location_text: `${next.latitude.toFixed(5)}, ${next.longitude.toFixed(5)}`,
+        latitude: best.lat,
+        longitude: best.lng,
+        location_text: `${best.lat.toFixed(5)}, ${best.lng.toFixed(5)}`,
       }))
-      showToast(t('تم تحديث موقع التنبيه'))
-    }, () => showToast(t('تعذر تحديد الموقع. تحقق من إذن الموقع.'), 'error'))
+      showToast(t('تم تحديث موقع التنبيه بدقة ±{accuracy} متر', { accuracy: Math.round(best.accuracy) }))
+    } catch {
+      showToast(t('تعذر تحديد الموقع. تحقق من إذن الموقع وفعّل GPS.'), 'error')
+    }
   }
 
   /* ── Alerts ── */
@@ -634,7 +635,9 @@ export default function EmergencyPage() {
                             <p className="font-semibold text-sm text-gray-800 break-words">{h.name}</p>
                             <p className="text-xs text-gray-500 mt-0.5 break-words">{[h.city, h.governorate, h.address].filter(Boolean).join(' — ')}</p>
                           </div>
-                          {h.distance_km != null && <p className="text-blue-600 text-sm font-medium shrink-0">{Number(h.distance_km).toFixed(1)} {t('كم')}</p>}
+                          {h.distance_km != null
+                            ? <p className="text-blue-600 text-sm font-medium shrink-0">{formatDistance(h.distance_km, t)}</p>
+                            : coords && <p className="text-amber-600 text-xs font-medium shrink-0">{t('المسافة غير محددة — العنوان فقط')}</p>}
                         </div>
                         <div className="flex gap-2 mt-2">
                           {h.phone && <a href={`tel:${h.phone}`} className="flex-1 flex items-center justify-center gap-1 bg-red-600 hover:bg-red-700 text-white rounded-lg py-1.5 text-xs"><Phone size={12}/> {t('اتصال')}</a>}

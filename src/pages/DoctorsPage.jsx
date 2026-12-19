@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
+import LocationBar from '../components/LocationBar'
+import { accuracyQuality, formatDistance } from '../lib/location'
 import {
   Search, Star, MapPin, Clock, Calendar, Filter, Phone,
   Stethoscope, Heart, Brain, Eye, Bone, Baby,
@@ -73,28 +75,25 @@ export default function DoctorsPage() {
   const [apiError, setApiError]               = useState(false)
   const [nearestMsg, setNearestMsg]           = useState('')
 
-  // «الأقرب لي»: موقع المتصفح بإذن المستخدم، ثم تصفية بمدينة أقرب منشأة
-  // (بيانات الأطباء بلا إحداثيات، فالمدينة هي أقرب تقريب صادق).
-  const findNearest = () => {
-    if (!navigator.geolocation) { setNearestMsg(t('المتصفح لا يدعم تحديد الموقع — اختر المدينة يدويًا')); return }
-    setNearestMsg(t('جارٍ تحديد موقعك…'))
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const res = await fetch(`/api/facilities?nearest=1&lat=${pos.coords.latitude}&lng=${pos.coords.longitude}&per_page=1`)
-          const data = res.ok ? await res.json() : null
-          const city = data?.facilities?.[0]?.city
-          if (city) {
-            setSelectedCity(city)
-            setNearestMsg(t('يعرض أطباء {city} — الأقرب لموقعك', { city }))
-          } else {
-            setNearestMsg(t('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا'))
-          }
-        } catch { setNearestMsg(t('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا')) }
-      },
-      () => setNearestMsg(t('رفضت إذن الموقع — اختر المدينة يدويًا من الفلاتر')),
-      { enableHighAccuracy: true, timeout: 10000 },
-    )
+  // «الأقرب لي»: الأطباء بلا إحداثيات دقيقة، فلا ندّعي مدينة المستخدم.
+  // بدقة جيدة فقط نصفّي بمدينة أقرب منشأة محددة موقعها مع تسميتها كذلك،
+  // وبدقة ضعيفة لا نصفّي أصلًا ونطلب الاختيار اليدوي.
+  const onPreciseCoords = async reading => {
+    if (accuracyQuality(reading.accuracy) === 'weak') {
+      setNearestMsg(t('دقة موقعك ضعيفة (±{accuracy} متر) فلم نصفِّ بمدينة قد تكون غلط — فعّل GPS وأعد المحاولة أو اختر مدينتك يدويًا.', { accuracy: Math.round(reading.accuracy) }))
+      return
+    }
+    try {
+      const res = await fetch(`/api/facilities?nearest=1&lat=${reading.lat}&lng=${reading.lng}&per_page=1`)
+      const data = res.ok ? await res.json() : null
+      const closest = data?.facilities?.[0]
+      if (closest?.city && closest.distance_km != null) {
+        setSelectedCity(closest.city)
+        setNearestMsg(t('يعرض أطباء {city} — مدينة أقرب منشأة محددة موقعها إليك ({distance})، ويمكنك تغيير المدينة يدويًا.', { city: closest.city, distance: formatDistance(closest.distance_km, t) }))
+      } else {
+        setNearestMsg(t('لا توجد منشأة محددة موقعها قربك لاستنتاج مدينة — اختر مدينتك يدويًا.'))
+      }
+    } catch { setNearestMsg(t('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا')) }
   }
 
   const PER_PAGE = 18
@@ -293,10 +292,8 @@ export default function DoctorsPage() {
         </div>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <button onClick={findNearest}
-            className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-100">
-            <MapPin className="h-4 w-4" /> {t('الأقرب لي')}
-          </button>
+          <LocationBar onCoords={onPreciseCoords} showManual
+            onManual={({ governorate, city }) => { setSelectedCity(city || governorate); setNearestMsg('') }} />
           {nearestMsg && <span className="text-xs text-gray-500">{nearestMsg}</span>}
         </div>
 

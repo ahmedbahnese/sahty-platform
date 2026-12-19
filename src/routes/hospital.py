@@ -16,6 +16,7 @@ from src.models.hospital import Hospital, HospitalDepartment, EmergencyService, 
 from src.models.egypt_healthcare import EgyptFacility
 from src.models.patient import Patient
 from src.routes.auth import token_required
+from src.geo import distance_km, parse_coords
 
 hospital_bp = Blueprint('hospital', __name__, url_prefix='/api/hospitals')
 emergency_service_bp = Blueprint('emergency_service', __name__, url_prefix='/api/emergency-services')
@@ -130,6 +131,22 @@ def list_hospitals():
         })
 
     all_hospitals = [h.to_dict() for h in legacy_hospitals] + imported_hospitals
+    # ترتيب بالأقرب بالمسافة الفعلية عند تمرير موقع المستخدم باختياره:
+    # المحددة موقعها أولًا، وغير المحددة بعدها بلا مسافة مخترعة.
+    user_coords = parse_coords(request.args.get('lat'), request.args.get('lng'))
+    for hospital in all_hospitals:
+        facility_coords = parse_coords(hospital.get('latitude'), hospital.get('longitude'))
+        hospital['has_precise_location'] = facility_coords is not None
+        hospital['distance_km'] = (
+            distance_km(user_coords[0], user_coords[1], *facility_coords)
+            if user_coords and facility_coords else None
+        )
+    if user_coords:
+        all_hospitals.sort(key=lambda h: (
+            h['distance_km'] is None,
+            h['distance_km'] if h['distance_km'] is not None else 0,
+            h.get('name') or '',
+        ))
     total = len(all_hospitals)
     start = (page - 1) * per_page
     hospitals = all_hospitals[start:start + per_page]

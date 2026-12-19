@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
+import LocationBar from '../components/LocationBar'
+import { formatDistance, loadManualLocation, saveManualLocation } from '../lib/location'
 import {
   Building2, Clock3, FlaskConical, Home, Loader2, MapPin, Navigation,
   MessageCircle, Phone, Pill, Radio, Search, ShieldCheck, X,
@@ -30,7 +32,7 @@ const TYPES = [
   { value: 'Blood Bank', label: 'بنوك الدم', icon: ShieldCheck, color: 'rose' },
 ]
 
-function DirectoryCard({ item, onDetails }) {
+function DirectoryCard({ item, onDetails, nearest }) {
   const { t } = useLanguage()
   const TypeIcon = TYPES.find(type => type.value.toLowerCase().replace(/[\s-]+/g, '_') === String(item.facility_type || '').toLowerCase())?.icon || Building2
   const maps = item.google_maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${item.name_en} ${item.full_address || ''}`)}`
@@ -52,7 +54,9 @@ function DirectoryCard({ item, onDetails }) {
         <p className="flex items-start gap-2 break-words"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />{item.full_address || `${item.city}، ${item.governorate}`}</p>
         <p className="flex items-center gap-2 break-words"><Phone className="h-4 w-4 shrink-0 text-gray-400" /><span className="min-w-0 break-words">{item.phone_numbers || t('غير متاح')}</span></p>
         {item.working_hours && <p className="flex items-center gap-2 break-words"><Clock3 className="h-4 w-4 shrink-0 text-gray-400" /><span className="min-w-0 break-words">{item.working_hours}</span></p>}
-        {item.distance_km !== null && item.distance_km !== undefined && <p className="flex items-center gap-2 text-blue-600"><Navigation className="h-4 w-4" />{t('{distance} كم', { distance: item.distance_km })}</p>}
+        {item.distance_km !== null && item.distance_km !== undefined
+          ? <p className="flex items-center gap-2 text-blue-600"><Navigation className="h-4 w-4" />{formatDistance(item.distance_km, t)} · {t('مسافة خط مستقيم')}</p>
+          : nearest && <p className="flex items-center gap-2 text-amber-600"><Navigation className="h-4 w-4" />{t('المسافة غير محددة — العنوان فقط')}</p>}
       </div>
       {item.specialty && <p className="mt-3 line-clamp-2 break-words text-xs text-gray-500">{t('الخدمات/التخصصات:')} {item.specialty}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
@@ -71,8 +75,8 @@ export default function HealthcareDirectoryPage() {
   const [items, setItems] = useState([])
   const [metadata, setMetadata] = useState({ governorates: [], cities: [] })
   const [search, setSearch] = useState('')
-  const [governorate, setGovernorate] = useState('')
-  const [city, setCity] = useState('')
+  const [governorate, setGovernorate] = useState(() => loadManualLocation()?.governorate || '')
+  const [city, setCity] = useState(() => loadManualLocation()?.city || '')
   const [specialty, setSpecialty] = useState('')
   const [openNow, setOpenNow] = useState(false)
   const [nearest, setNearest] = useState(false)
@@ -107,29 +111,25 @@ export default function HealthcareDirectoryPage() {
         if (cancelled) return
         const list = data.facilities || []
         setItems(list)
-        // Nearest mode: take the governorate/city from the closest facility
-        // and apply them automatically, so the user sees the nearest places
-        // in their own area without choosing anything by hand.
-        if (nearest && coords && list.length > 0) {
-          const closest = list[0]
-          if (closest.governorate && closest.governorate !== governorate) setGovernorate(closest.governorate)
-          if (closest.city && closest.city !== city) setCity(closest.city)
-          setLocationMessage(t('تم تحديد موقعك تلقائياً: {governorate}، {city} — يعرض أقرب الأماكن إليك فقط', { governorate: closest.governorate, city: closest.city }))
-        }
+        // لا نستنتج مدينة المستخدم من أقرب منشأة (قد تكون بمدينة مجاورة):
+        // الترتيب بالمسافة الفعلية فقط، والدقة معلنة في شريط الموقع.
       })
       .catch(() => { if (!cancelled) setError('تعذر تحميل بيانات الدليل الطبي') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [type, search, governorate, city, specialty, openNow, nearest, coords, t])
 
-  const requestLocation = () => {
-    if (!navigator.geolocation) { setLocationMessage('المتصفح لا يدعم تحديد الموقع'); return }
-    setLocationMessage('جاري طلب موقعك...')
-    navigator.geolocation.getCurrentPosition(
-      position => { setCoords({ lat: position.coords.latitude, lng: position.coords.longitude }); setNearest(true); setLocationMessage('جاري تحديد أقرب الأماكن إليك...') },
-      () => { setLocationMessage('تعذر تحديد الموقع؛ يمكنك متابعة البحث بالمحافظة والمدينة') ; setNearest(false) },
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
+  const onPreciseCoords = reading => {
+    setCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
+    setNearest(true)
+    // الموقع الدقيق يلغي فلتر المحافظة/المدينة اليدوي حتى لا يحجب الأقرب فعليًا.
+    setGovernorate(''); setCity('')
+    setLocationMessage(t('مرتبة بالمسافة الفعلية من موقعك — المحددة موقعها أولًا، وغير المحددة بعدها بالعنوان فقط.'))
+  }
+  const applyManual = (gov, cty) => {
+    setGovernorate(gov); setCity(cty)
+    saveManualLocation({ governorate: gov, city: cty })
+    if (gov || cty) { setNearest(false); setCoords(null); setLocationMessage('') }
   }
 
   // When a governorate is chosen, offer only that governorate's own
@@ -148,7 +148,7 @@ export default function HealthcareDirectoryPage() {
         <header className="mb-6 rounded-3xl bg-gradient-to-l from-[#0f2444] to-blue-600 p-6 text-white shadow-lg">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
             <div><p className="mb-2 text-sm text-blue-100">{t('صحتك في أمان')}</p><h1 className="text-3xl font-bold">{t('الدليل الطبي')}</h1><p className="mt-2 text-sm text-blue-100">{t('ابحث في قاعدة بيانات المنشآت الصحية المصرية المرفقة')}</p></div>
-            <button onClick={requestLocation} className="rounded-xl border border-white/30 bg-white/10 px-4 py-3 text-sm hover:bg-white/20"><Navigation className="ml-2 inline h-4 w-4" />{t('الأقرب لموقعي')}</button>
+            <div className="rounded-2xl bg-white p-3 text-gray-800"><LocationBar onCoords={onPreciseCoords} /></div>
           </div>
         </header>
         <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -157,14 +157,14 @@ export default function HealthcareDirectoryPage() {
         <section className="mb-6 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
             <label className="relative lg:col-span-2"><Search className="absolute right-3 top-3 h-4 w-4 text-gray-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder={t('ابحث في {type}...', { type: t(selectedType?.label || 'الدليل') })} className="w-full rounded-xl border border-gray-200 py-2.5 pr-10 pl-3 text-sm outline-none focus:border-blue-400" /></label>
-            <select value={governorate} onChange={event => { setGovernorate(event.target.value); setCity('') }} className="rounded-xl border border-gray-200 px-3 py-2 text-sm"><option value="">{t('كل المحافظات')}</option>{metadata.governorates.map(value => <option key={value}>{value}</option>)}</select>
-            <select value={city} onChange={event => setCity(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2 text-sm"><option value="">{t('كل المدن')}</option>{cities.map(value => <option key={value}>{value}</option>)}</select>
+            <select value={governorate} onChange={event => applyManual(event.target.value, '')} className="rounded-xl border border-gray-200 px-3 py-2 text-sm"><option value="">{t('كل المحافظات')}</option>{metadata.governorates.map(value => <option key={value}>{value}</option>)}</select>
+            <select value={city} onChange={event => applyManual(governorate, event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2 text-sm"><option value="">{t('كل المدن')}</option>{cities.map(value => <option key={value}>{value}</option>)}</select>
             <input value={specialty} onChange={event => setSpecialty(event.target.value)} placeholder={t('التخصص / الخدمة')} className="rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none" />
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-gray-600">
             {type === 'Hospital' && <label><input type="checkbox" className="ml-2 accent-blue-600" checked={openNow} onChange={event => setOpenNow(event.target.checked)} />{t('طوارئ / مفتوح الآن')}</label>}
             {type !== 'Hospital' && <label><input type="checkbox" className="ml-2 accent-blue-600" checked={openNow} onChange={event => setOpenNow(event.target.checked)} />{t('مفتوح الآن')}</label>}
-            <label><input type="checkbox" className="ml-2 accent-blue-600" checked={nearest} onChange={event => event.target.checked ? requestLocation() : setNearest(false)} />{t('الأقرب لموقعي')}</label>
+            <label><input type="checkbox" className="ml-2 accent-blue-600" checked={nearest} disabled={!coords} onChange={event => setNearest(event.target.checked)} />{t('الأقرب لموقعي')}</label>
             {locationMessage && <span className="text-xs text-blue-600">{t(locationMessage)}</span>}
             <span className="mr-auto text-gray-400">{t('{count} نتيجة', { count: items.length })}</span>
           </div>
@@ -183,14 +183,14 @@ export default function HealthcareDirectoryPage() {
                   {t(c.label)}
                 </button>
               ))}
-              <button onClick={() => { setSearch(''); setGovernorate(''); setCity(''); setSpecialty(''); setOpenNow(false); setNearest(false) }}
+              <button onClick={() => { setSearch(''); applyManual('', ''); setSpecialty(''); setOpenNow(false); setNearest(false); setCoords(null) }}
                 className="rounded-full border border-gray-200 px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50">
                 {t('مسح الفلاتر')}
               </button>
             </div>
           </div>
         )}
-        {!loading && !error && items.length > 0 && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map(item => <DirectoryCard key={item.id} item={item} onDetails={setSelected} />)}</div>}
+        {!loading && !error && items.length > 0 && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map(item => <DirectoryCard key={item.id} item={item} onDetails={setSelected} nearest={nearest && !!coords} />)}</div>}
       </div>
       {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={event => event.target === event.currentTarget && setSelected(null)}><div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-xl font-bold">{selected.name_ar}</h2><p className="text-sm text-gray-500">{selected.name_en}</p></div><button onClick={() => setSelected(null)}><X className="h-5 w-5 text-gray-500" /></button></div><div className="space-y-3 text-sm text-gray-700"><p><b>{t('النوع:')}</b> {t(facilityTypeLabelAr(selected.facility_type))}</p><p><b>{t('العنوان:')}</b> {selected.full_address || `${selected.city}، ${selected.governorate}`}</p><p><b>{t('الهاتف:')}</b> {selected.phone_numbers || t('غير متاح')}</p><p><b>{t('الخدمات:')}</b> {selected.services || t('غير متاحة')}</p></div></div></div>}
     </div>

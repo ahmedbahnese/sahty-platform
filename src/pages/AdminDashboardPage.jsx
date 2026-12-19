@@ -495,6 +495,9 @@ function ApprovalsSection({ headers, onMessage }) {
                       <span>📍 {provider.city}</span>
                       <span>✉️ {provider.user?.email}</span>
                       {provider.phone && <span>📞 {provider.phone}</span>}
+                      {provider.has_precise_location
+                        ? <a href={`https://www.google.com/maps?q=${provider.latitude},${provider.longitude}`} target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-600 hover:underline">🎯 {t('الموقع الدقيق محدد')}</a>
+                        : <span className="font-medium text-amber-600">🎯 {t('الموقع الدقيق غير محدد')}</span>}
                     </div>
                     {provider.review_note && (
                       <p className="mt-2 text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2">

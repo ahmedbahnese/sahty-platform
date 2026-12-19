@@ -27,6 +27,7 @@ from src.models.provider import ProviderRegistration
 from src.models.medication import PharmacyOrder
 from src.models.notification import Notification
 from src.routes.auth import token_required
+from src.geo import distance_km as _geo_distance_km, parse_coords
 
 pharmacy_order_bp = Blueprint('pharmacy_order', __name__)
 
@@ -127,24 +128,8 @@ def _notify(user_id, title, message, ref_id=None):
 # ─────────────────────────────────────────
 
 def _registration_coords(reg):
-    """إحداثيات الصيدلية إن سجّلتها في بيانات تسجيلها — لا اختراع لموقع."""
-    details = reg.details if isinstance(reg.details, dict) else {}
-    for lat_key, lng_key in (('latitude', 'longitude'), ('lat', 'lng')):
-        try:
-            lat, lng = float(details.get(lat_key)), float(details.get(lng_key))
-        except (TypeError, ValueError):
-            continue
-        if -90 <= lat <= 90 and -180 <= lng <= 180:
-            return lat, lng
-    return None
-
-
-def _distance_km(lat1, lng1, lat2, lng2):
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    a = (math.sin(math.radians(lat2 - lat1) / 2) ** 2
-         + math.cos(p1) * math.cos(p2)
-         * math.sin(math.radians(lng2 - lng1) / 2) ** 2)
-    return round(6371 * 2 * math.asin(math.sqrt(a)), 1)
+    """إحداثيات الصيدلية إن حددتها بنفسها — لا اختراع لموقع."""
+    return reg.coords
 
 
 @pharmacy_order_bp.route('/pharmacies/providers', methods=['GET'])
@@ -163,12 +148,9 @@ def list_pharmacy_providers(current_user):
         rows = [r for r in rows if query in ' '.join(
             [r.legal_name or '', r.city or '', r.address or '']).lower()]
 
-    try:
-        user_lat = float(request.args['lat'])
-        user_lng = float(request.args['lng'])
-        has_location = -90 <= user_lat <= 90 and -180 <= user_lng <= 180
-    except (KeyError, TypeError, ValueError):
-        has_location = False
+    user_coords = parse_coords(request.args.get('lat'), request.args.get('lng'))
+    has_location = user_coords is not None
+    user_lat, user_lng = user_coords if has_location else (None, None)
 
     result = []
     for r in rows:
@@ -177,7 +159,8 @@ def list_pharmacy_providers(current_user):
             'id': r.id, 'name': r.legal_name, 'city': r.city or '',
             'address': r.address or '',
             'has_coordinates': coords is not None,
-            'distance_km': (_distance_km(user_lat, user_lng, *coords)
+            'has_precise_location': coords is not None,
+            'distance_km': (_geo_distance_km(user_lat, user_lng, *coords)
                             if has_location and coords else None),
         })
     if has_location:

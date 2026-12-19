@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
+import LocationBar from '../components/LocationBar'
+import { formatDistance } from '../lib/location'
 import { Scan, Search, MapPin, Navigation, Phone, Clock, Loader2 } from 'lucide-react'
 
 const SCAN_TYPES = ['أشعة X','رنين مغناطيسي','أشعة مقطعية CT','موجات صوتية','ماموجرام','PET Scan']
@@ -22,7 +24,7 @@ function normalizeCenter(item) {
   }
 }
 
-function CenterCard({ center }) {
+function CenterCard({ center, nearest }) {
   const { t } = useLanguage()
   const mapsUrl = center.google_maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${center.name} ${center.address}`)}`
   const statusLabel = center.isOpen === null || center.isOpen === undefined
@@ -66,7 +68,10 @@ function CenterCard({ center }) {
         </div>
         {center.distance_km !== null && center.distance_km !== undefined && (
           <div className="flex items-center gap-1 text-xs text-purple-600 bg-purple-50 rounded-lg px-2 py-1">
-            <Navigation className="w-3 h-3" /> {t('{distance} كم', { distance: center.distance_km })}
+            <Navigation className="w-3 h-3" /> {formatDistance(center.distance_km, t)}
+        {nearest && (center.distance_km === null || center.distance_km === undefined) && (
+          <span className="text-xs bg-amber-50 text-amber-700 rounded-lg px-2 py-1">{t('المسافة غير محددة — العنوان فقط')}</span>
+        )}
           </div>
         )}
       </div>
@@ -98,7 +103,6 @@ export default function RadiologyCentersPage() {
   const [typeFilter, setTypeFilter]     = useState('')
   const [openOnly, setOpenOnly]         = useState(false)
   const [coords, setCoords]             = useState(null)
-  const [locLoading, setLocLoading]     = useState(false)
   const [loading, setLoading]           = useState(true)
   const [error, setError]               = useState('')
 
@@ -136,23 +140,9 @@ export default function RadiologyCentersPage() {
     ? centers.filter(c => c.types.includes(typeFilter))
     : centers
 
-  const getLocation = () => {
-    if (!navigator.geolocation) {
-      setError('الموقع الجغرافي غير مدعوم في هذا المتصفح.')
-      return
-    }
-    setLocLoading(true)
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: current }) => {
-        setCoords({ lat: current.latitude, lng: current.longitude })
-        setLocLoading(false)
-      },
-      () => {
-        setLocLoading(false)
-        setError('تعذر الوصول إلى موقعك. يمكنك استخدام البحث والمحافظة بدلًا من ذلك.')
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
+  const onPreciseCoords = reading => {
+    setCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
+    setGovFilter('')
   }
 
   return (
@@ -178,11 +168,7 @@ export default function RadiologyCentersPage() {
                 className="w-full pr-10 pl-4 py-3 rounded-xl text-gray-800 text-sm focus:outline-none"
               />
             </div>
-            <button onClick={getLocation} disabled={locLoading}
-              className="bg-white/20 hover:bg-white/30 border border-white/30 rounded-xl px-4 py-2 text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-60">
-              {locLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
-              {t('الأقرب')}
-            </button>
+            <div className="rounded-2xl bg-white p-3 text-gray-800"><LocationBar onCoords={onPreciseCoords} showManual onManual={({ governorate }) => { setGovFilter(governorate); if (governorate) setCoords(null) }} /></div>
           </div>
         </div>
       </div>
@@ -220,7 +206,7 @@ export default function RadiologyCentersPage() {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-4">
-            {filtered.map(c => <CenterCard key={c.id} center={c} />)}
+            {filtered.map(c => <CenterCard key={c.id} center={c} nearest={!!coords} />)}
           </div>
         )}
       </div>

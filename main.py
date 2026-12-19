@@ -49,7 +49,7 @@ from src.models.professional import (
     NursingRequestStatusHistory,
 )
 from src.models.admin import Admin, SystemOwner, SystemSettings, AuditLog
-from src.models.provider import ProviderRegistration
+from src.models.provider import ProviderRegistration, ensure_provider_location_columns
 from src.models.medical_record import Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory
 from src.routes.admin import admin_bp
 from src.routes.settings import admin_settings_bp, public_settings_bp
@@ -237,6 +237,14 @@ def _rate_limit_identity():
     if isinstance(user_id, int):
         return f'user:{user_id}'
     return None
+
+
+@app.before_request
+def _ensure_provider_location_columns():
+    # أعمدة الموقع الدقيق للمنشآت قد تغيب عن قاعدة الإنتاج (لا alembic
+    # عند الإقلاع) والنموذج يقرأها في كل استعلام — إنشاء ذاتي مرة واحدة.
+    if flask_request.path.startswith('/api'):
+        ensure_provider_location_columns()
 
 
 @app.before_request

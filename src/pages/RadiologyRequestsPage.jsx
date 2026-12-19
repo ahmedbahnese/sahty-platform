@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import LocationBar from '../components/LocationBar'
+import { formatDistance } from '../lib/location'
 import {
   Scan, Plus, Upload, Share2, XCircle, ChevronDown, ChevronUp,
   Clock, CheckCircle, AlertTriangle, FileText, Image, Calendar,
@@ -105,6 +107,14 @@ export default function RadiologyRequestsPage() {
       .then(data => setRadiologyCenters(data?.facilities || []))
       .catch(() => setRadiologyCenters([]))
   }, [])
+
+  const [centersNearest, setCentersNearest] = useState(false)
+  const sortCentersByLocation = reading => {
+    fetch(`/api/facilities?type=radiology&per_page=100&nearest=1&lat=${reading.lat}&lng=${reading.lng}`)
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (data?.facilities?.length) { setRadiologyCenters(data.facilities); setCentersNearest(true) } })
+      .catch(() => {})
+  }
 
   const filtered = requests.filter(r => tab === 'all' || r.status === tab)
 
@@ -395,10 +405,11 @@ export default function RadiologyRequestsPage() {
             {/* مركز الأشعة */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1"><Building2 size={13}/>{' '}{t('مركز الأشعة')}</label>
+                <div className="mb-2"><LocationBar onCoords={sortCentersByLocation} /></div>
               <select className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={form.radiology_center_name} onChange={e => setForm(f=>({...f,radiology_center_name:e.target.value}))}>
                 <option value="">{t('-- اختر مركز --')}</option>
-                {radiologyCenters.map(c => <option key={c.id} value={c.name_ar}>{c.name_ar}</option>)}
+                {radiologyCenters.map(c => <option key={c.id} value={c.name_ar}>{c.name_ar}{c.city ? ` — ${c.city}` : ''}{c.distance_km != null ? ` · ${formatDistance(c.distance_km, t)}` : centersNearest ? ` · ${t('المسافة غير محددة — العنوان فقط')}` : ''}</option>)}
               </select>
               {!radiologyCenters.length && <p className="text-xs text-amber-700 mt-1">{t('لا توجد مراكز أشعة متاحة في الدليل حالياً.')}</p>}
             </div>

@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
+import LocationBar from '../components/LocationBar'
+import { formatDistance } from '../lib/location'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -555,13 +557,10 @@ function BloodBanksTab() {
       .finally(() => setLoading(false))
   }, [userCoords])
 
-  const getLocation = () => {
-    if (!navigator.geolocation) { setLocStatus('المتصفح لا يدعم تحديد الموقع'); return }
-    setLocStatus('جاري تحديد موقعك...')
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: c }) => { setUserCoords({ lat: c.latitude, lng: c.longitude }); setLocStatus('تم تحديد الموقع — مرتبة من الأقرب إليك') },
-      () => setLocStatus('تعذّر تحديد الموقع. تأكد من الإذن.')
-    )
+  const onPreciseCoords = reading => {
+    setUserCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
+    setBankGov('')
+    setLocStatus(t('مرتبة بالمسافة الفعلية من موقعك — المحددة موقعها أولًا.'))
   }
 
   // Governorates actually present in the loaded banks, not the full list
@@ -589,9 +588,7 @@ function BloodBanksTab() {
           </select>
           {bankGov && <button onClick={()=>setBankGov('')} className="text-sm text-gray-500 underline">{t('إلغاء')}</button>}
         </div>
-        <Button variant="outline" onClick={getLocation} className="shrink-0">
-          <Navigation className="h-4 w-4 ml-1"/> {userCoords ? t('تحديث موقعي') : t('تحديد موقعي (ترتيب بالقرب)')}
-        </Button>
+        <LocationBar onCoords={onPreciseCoords} />
       </div>
       {locStatus && <p className="text-xs text-blue-600">{t(locStatus)}</p>}
 
@@ -616,7 +613,9 @@ function BloodBanksTab() {
                 <div className="flex-1 min-w-0">
                   <h3 className="font-semibold text-gray-900 text-sm leading-tight">{bank.name_ar}</h3>
                   <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1"><MapPin className="h-3 w-3"/>{bank.full_address || `${bank.city}، ${bank.governorate}`}</p>
-                  {bank.distance !== null && bank.distance !== undefined && <p className="text-xs text-blue-600 mt-0.5 font-medium">{t('{distance} كم منك', { distance: bank.distance })}</p>}
+                  {bank.distance !== null && bank.distance !== undefined
+                    ? <p className="text-xs text-blue-600 mt-0.5 font-medium">{formatDistance(bank.distance, t)} {t('منك')}</p>
+                    : userCoords && <p className="text-xs text-amber-600 mt-0.5 font-medium">{t('المسافة غير محددة — العنوان فقط')}</p>}
                 </div>
               </div>
               <div className="mt-3 flex gap-2">

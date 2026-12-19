@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import { Building2, MapPin, Search } from 'lucide-react'
+import { accuracyQuality, formatDistance, getAccuratePosition } from '../lib/location'
 
 const API = '/api'
 
@@ -31,23 +32,22 @@ export default function PharmacyPicker({ token, value, onChange }) {
 
   useEffect(() => { load() }, [load])
 
-  const findNearest = () => {
-    if (!navigator.geolocation) {
-      setLocationNote(t('المتصفح لا يدعم تحديد الموقع — ابحث بالاسم أو المدينة.'))
-      return
+  const findNearest = async () => {
+    setLocating(true); setLocationNote('')
+    try {
+      const best = await getAccuratePosition()
+      setNearest(true)
+      load({ lat: best.lat, lng: best.lng })
+      setLocationNote(accuracyQuality(best.accuracy) === 'weak'
+        ? t('دقة موقعك ضعيفة (±{accuracy} متر) فالترتيب بالمسافة تقريبي — فعّل GPS وأعد المحاولة.', { accuracy: Math.round(best.accuracy) })
+        : t('مرتبة بالمسافة الفعلية من موقعك (دقة ±{accuracy} متر) — المحددة موقعها أولًا.', { accuracy: Math.round(best.accuracy) }))
+    } catch (err) {
+      setLocationNote(err?.code === 'denied'
+        ? t('رفضت إذن الموقع — فعّله من إعدادات المتصفح، أو ابحث بالاسم أو المدينة.')
+        : t('تعذر تحديد الموقع بدقة. فعّل GPS وأعد المحاولة، أو ابحث بالاسم أو المدينة.'))
+    } finally {
+      setLocating(false)
     }
-    setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setLocating(false)
-        setNearest(true)
-        load({ lat: coords.latitude, lng: coords.longitude })
-      },
-      () => {
-        setLocating(false)
-        setLocationNote(t('تعذر تحديد الموقع. تحقق من إذن الموقع، أو ابحث بالاسم أو المدينة.'))
-      },
-    )
   }
 
   const query = search.trim().toLowerCase()
@@ -64,7 +64,7 @@ export default function PharmacyPicker({ token, value, onChange }) {
         <button type="button" onClick={findNearest} disabled={locating}
           className="flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-60">
           <MapPin size={12} />
-          {locating ? t('جاري تحديد الموقع…') : t('الأقرب لموقعي')}
+          {locating ? t('جاري تحديد موقعك بدقة…') : t('تحديد موقعي بدقة')}
         </button>
       </div>
 
@@ -100,7 +100,9 @@ export default function PharmacyPicker({ token, value, onChange }) {
                   <span className="block text-sm font-medium text-gray-800 break-words">{p.name}</span>
                   <span className="block text-xs text-gray-500 break-words">
                     {[p.city, p.address].filter(Boolean).join(' — ')}
-                    {p.distance_km != null && <> · {t('على بعد {distance} كم', { distance: p.distance_km })}</>}
+                    {p.distance_km != null
+                      ? <> · {t('على بعد {distance}', { distance: formatDistance(p.distance_km, t) })}</>
+                      : nearest && <> · {t('المسافة غير محددة — العنوان فقط')}</>}
                   </span>
                 </span>
               </label>

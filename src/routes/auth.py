@@ -13,6 +13,7 @@ from src.models.patient import Patient
 from src.models.doctor import Doctor
 from src.models.admin import Admin, AuditLog
 from src.models.provider import PROVIDER_ROLES, ProviderRegistration
+from src.geo import parse_coords
 from src.models.notification import Notification
 from src.models.professional import (
     Role, UserRole, ProfessionalRoleRequest, NurseProfile,
@@ -219,6 +220,39 @@ def _supabase_signup(email, password, full_name):
         current_app.logger.exception('Supabase signup failed')
         return False, 'تعذر إرسال رسالة تأكيد البريد الآن. حاول مرة أخرى.'
 
+def _facility_coords_from(data):
+    """إحداثيات منشأة اختيارية: (coords|None, accuracy|None, error|None).
+
+    غيابها مقبول (تُحدد لاحقًا من اللوحة)، وحضورها ناقصًا أو خارج مصر
+    مرفوض حتى لا تُحفظ نقطة خاطئة تُرتب المنشأة في مدينة أخرى.
+    """
+    lat = data.get('latitude', data.get('lat'))
+    lng = data.get('longitude', data.get('lng'))
+    if lat in (None, '') and lng in (None, ''):
+        return None, None, None
+    coords = parse_coords(lat, lng)
+    if not coords:
+        return None, None, 'إحداثيات موقع المنشأة غير صالحة أو خارج مصر — حدّد موقعك الحالي داخل المنشأة أو راجع الأرقام.'
+    accuracy = data.get('location_accuracy_m', data.get('accuracy_m'))
+    try:
+        accuracy = float(accuracy) if accuracy not in (None, '') else None
+    except (TypeError, ValueError):
+        accuracy = None
+    if accuracy is not None and not (0 <= accuracy <= 100000):
+        accuracy = None
+    return coords, accuracy, None
+
+
+def _apply_facility_coords(provider, coords, accuracy):
+    provider.latitude, provider.longitude = coords
+    provider.location_accuracy_m = accuracy
+    provider.location_updated_at = datetime.datetime.utcnow()
+    # نسخة في details لتوافق قارئات أقدم (اختيار الصيدلية الأقرب).
+    details = dict(provider.details or {})
+    details['latitude'], details['longitude'] = coords
+    provider.details = details
+
+
 @auth_bp.route('/register', methods=['POST'])
 def register():
     try:
@@ -247,6 +281,9 @@ def register():
             for field in ('legal_name', 'license_number', 'address', 'city'):
                 if user_type != 'nurse' and not data.get(field):
                     return jsonify({'message': f'حقل {field} مطلوب للحساب المهني'}), 400
+        facility_coords, facility_accuracy, coords_error = _facility_coords_from(data)
+        if coords_error:
+            return jsonify({'message': coords_error}), 400
         if User.query.filter_by(email=email).first():
             return jsonify({'message': 'البريد الإلكتروني مستخدم بالفعل'}), 400
         # Auto-generate a unique username — never fail the user over a collision
@@ -319,6 +356,8 @@ def register():
                     'practice_license_image': data.get('practice_license_image'),
                 },
             )
+            if facility_coords:
+                _apply_facility_coords(provider, facility_coords, facility_accuracy)
             db.session.add(provider)
             role = Role.query.filter_by(name=user_type).first()
             if not role:
@@ -977,6 +1016,38 @@ def apply_role(current_user):
         'message': 'تم إرسال طلبك بنجاح. سيظل حساب المريض متاحاً حتى اعتماد الدور.',
         'request': request_row.to_dict(),
     }), 201
+
+@auth_bp.route('/provider-location', methods=['PUT', 'DELETE'])
+@token_required
+def provider_location(current_user):
+    """حفظ/مسح الموقع الدقيق لمنشأة صاحب الحساب نفسه فقط.
+
+    به تُرتب المنشأة للمرضى بالمسافة الفعلية. لا يُحفظ موقع مريض هنا.
+    """
+    provider = ProviderRegistration.query.filter_by(user_id=current_user.id).first()
+    if not provider:
+        return jsonify({'message': 'لا توجد منشأة مسجلة لهذا الحساب'}), 404
+    if request.method == 'DELETE':
+        provider.latitude = provider.longitude = None
+        provider.location_accuracy_m = None
+        provider.location_updated_at = None
+        details = dict(provider.details or {})
+        for key in ('latitude', 'longitude', 'lat', 'lng'):
+            details.pop(key, None)
+        provider.details = details
+        db.session.commit()
+        return jsonify({'message': 'تم مسح الموقع الدقيق للمنشأة', 'provider': provider.to_dict()}), 200
+    data = request.get_json(silent=True) or {}
+    coords, accuracy, error = _facility_coords_from(data)
+    if error or not coords:
+        return jsonify({'message': error or 'إحداثيات موقع المنشأة مطلوبة'}), 400
+    _apply_facility_coords(provider, coords, accuracy)
+    db.session.commit()
+    return jsonify({
+        'message': 'تم حفظ الموقع الدقيق للمنشأة — ستظهر للمرضى مرتبة بالمسافة الفعلية',
+        'provider': provider.to_dict(),
+    }), 200
+
 
 @auth_bp.route('/logout', methods=['POST'])
 @token_required

@@ -10,6 +10,8 @@ import {
 import FloatingWindow from '../components/FloatingWindow'
 import PatientHubCard from '../components/PatientHubCard'
 import PatientHubSection from '../components/PatientHubSection'
+import FacilityLocationField from '../components/FacilityLocationField'
+import { isInEgypt } from '../lib/location'
 
 const roleDescriptions = {
   patient: 'إدارة مواعيدك وملفك الصحي',
@@ -197,6 +199,66 @@ function ConsultationFeeEditor({ token }) {
   )
 }
 
+function FacilityLocationEditor({ user, token }) {
+  const { t } = useLanguage()
+  const [value, setValue] = useState({
+    latitude: user.profile?.latitude ?? null,
+    longitude: user.profile?.longitude ?? null,
+    accuracy_m: user.profile?.location_accuracy_m ?? null,
+  })
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  const save = async () => {
+    if (!isInEgypt(Number(value.latitude), Number(value.longitude))) {
+      setMessage(t('حدّد موقعك الحالي داخل المنشأة أولًا، أو أدخل إحداثيات صحيحة داخل مصر.'))
+      return
+    }
+    setBusy(true); setMessage('')
+    try {
+      const res = await fetch('/api/auth/provider-location', {
+        method: 'PUT', headers,
+        body: JSON.stringify({
+          latitude: Number(value.latitude), longitude: Number(value.longitude),
+          location_accuracy_m: value.accuracy_m,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      setMessage(res.ok ? t('تم حفظ الموقع الدقيق — ستظهر للمرضى مرتبًا بالمسافة الفعلية.') : (data.message || t('تعذر حفظ الموقع. حاول مرة أخرى.')))
+    } catch { setMessage(t('تعذر حفظ الموقع. حاول مرة أخرى.')) }
+    finally { setBusy(false) }
+  }
+  const clear = async () => {
+    setBusy(true); setMessage('')
+    try {
+      const res = await fetch('/api/auth/provider-location', { method: 'DELETE', headers })
+      if (res.ok) {
+        setValue({ latitude: null, longitude: null, accuracy_m: null })
+        setMessage(t('تم مسح الموقع الدقيق.'))
+      } else setMessage(t('تعذر مسح الموقع. حاول مرة أخرى.'))
+    } catch { setMessage(t('تعذر مسح الموقع. حاول مرة أخرى.')) }
+    finally { setBusy(false) }
+  }
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+      <FacilityLocationField value={value} onChange={setValue} />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button onClick={save} disabled={busy}
+          className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+          {busy ? t('جاري الحفظ…') : t('حفظ موقع المنشأة')}
+        </button>
+        {(value.latitude != null || user.profile?.has_precise_location) && (
+          <button onClick={clear} disabled={busy}
+            className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+            {t('مسح الموقع الدقيق')}
+          </button>
+        )}
+      </div>
+      {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
+    </div>
+  )
+}
+
 function ProviderDashboard({ user, token }) {
   const { t } = useLanguage()
   const [stats, setStats] = useState(null)
@@ -264,6 +326,7 @@ function ProviderDashboard({ user, token }) {
       </div>
 
       {user.user_type === 'doctor' && <><AvailabilityEditor token={token} /><ConsultationFeeEditor token={token} /></>}
+      {['pharmacy', 'lab', 'radiology_center', 'hospital'].includes(user.user_type) && <FacilityLocationEditor user={user} token={token} />}
 
       {/* نوافذ عائمة — من البيانات المحملة بالفعل، بدون جلب جديد */}
       {openWindow === 'pending' && (
