@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
 import NotificationBell from './NotificationBell'
+import AccountPanel from './AccountPanel'
 import RoleSidebar from './RoleSidebar'
 import LanguageSwitcher from './LanguageSwitcher'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -13,8 +14,6 @@ import {
   X, 
   Heart, 
   User, 
-  LogOut, 
-  Settings,
   Stethoscope,
   Shield,
   Phone,
@@ -24,8 +23,6 @@ import {
   FileText,
   FlaskConical,
   Scan,
-  Bot,
-  Bell,
   Pill,
   ChevronDown,
   LayoutDashboard,
@@ -41,7 +38,9 @@ export default function Navbar() {
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
   const { installed: pwaInstalled } = usePwaInstall()
-  const { user, logout, switchRole, applyRole, isAuthenticated, isAdmin, roleLabel } = useAuth()
+  const { user, applyRole, isAuthenticated } = useAuth()
+  const accountRef = useRef(null)
+  const avatarButtonRef = useRef(null)
   const notifications = useNotifications()
   const [roleFormOpen, setRoleFormOpen] = useState(false)
   const [roleForm, setRoleForm] = useState({ role: 'doctor', full_name: '', license_number: '', qualification: '', specialization: '' })
@@ -72,11 +71,30 @@ export default function Navbar() {
     return () => window.removeEventListener('sahty-theme-change', onThemeChange)
   }, [])
 
-  const handleLogout = async () => {
-    await logout()
-    notifications.success(t('تم إنهاء الجلسة وحذف بيانات الدخول من هذا الجهاز.'), t('تم تسجيل الخروج'))
-    setUserMenuOpen(false)
-  }
+  // لوحة الحساب (المرحلة 5): تقفل بالضغط بره وبـEscape مع إرجاع التركيز
+  // لزر الأفاتار — نفس نمط قائمة اللغة والجرس.
+  useEffect(() => {
+    if (!userMenuOpen) return
+    const handler = (e) => {
+      if (accountRef.current && !accountRef.current.contains(e.target)) {
+        setUserMenuOpen(false)
+      }
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setUserMenuOpen(false)
+        avatarButtonRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    document.addEventListener('touchstart', handler)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', handler)
+      document.removeEventListener('touchstart', handler)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [userMenuOpen])
 
   const submitRoleApplication = async (event) => {
     event.preventDefault()
@@ -155,11 +173,13 @@ export default function Navbar() {
           </button>
 
           {isAuthenticated ? (
-            <div className="relative shrink-0">
+            <div ref={accountRef} className="relative shrink-0">
               <button
+                ref={avatarButtonRef}
                 type="button"
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
                 aria-label={t('حسابي')}
+                aria-haspopup="menu"
                 aria-expanded={userMenuOpen}
                 className="flex h-9 items-center gap-2 rounded-xl text-sm font-medium transition-colors hover:bg-(--surface-2) lg:border lg:px-3"
                 style={{ color: 'var(--text)', borderColor: 'var(--border)' }}
@@ -179,108 +199,12 @@ export default function Navbar() {
               </button>
 
               {userMenuOpen && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setUserMenuOpen(false)} />
-                  <div className="absolute top-full z-20 mt-2 w-56 max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl py-2 shadow-xl"
-                    style={{ insetInlineEnd: 0, background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                    <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
-                      <p className="truncate text-sm font-semibold" style={{ color: 'var(--text)' }}>
-                        {user?.profile?.first_name} {user?.profile?.last_name}
-                      </p>
-                      <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>{user?.email}</p>
-                      <p className="mt-1 text-xs font-semibold" style={{ color: 'var(--brand)' }}>{t(roleLabel)}</p>
-                    </div>
-                    <div className="max-h-[calc(100vh-9rem)] overflow-y-auto py-1">
-                       {user?.active_roles?.length > 1 && (
-                        <div className="px-4 py-2" style={{ borderBottom: '1px solid var(--border)' }}>
-                          <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>{t('تبديل الدور')}</p>
-                          <div className="flex flex-wrap gap-1">
-                            {user.active_roles.map(role => (
-                              <button
-                                key={role}
-                                onClick={async () => {
-                                  const result = await switchRole(role)
-                                  if (result.success) {
-                                    notifications.success(t('تم تبديل الدور وتحديث الصلاحيات.'), t('تم تبديل الدور'))
-                                    setUserMenuOpen(false)
-                                  } else {
-                                    notifications.error(t(result.message || 'تعذر تبديل الدور.'), t('لم يتم تبديل الدور'))
-                                  }
-                                }}
-                                className="rounded-lg px-2 py-1 text-xs"
-                                style={user.user_type === role
-                                  ? { background: 'var(--brand)', color: 'var(--brand-contrast)' }
-                                  : { background: 'var(--surface-2)', color: 'var(--text)' }}
-                              >
-                                {t({ patient: 'مستخدم', doctor: 'طبيب', nurse: 'ممرض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'أشعة', hospital: 'مستشفى' }[role] || role)}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {user?.user_type === 'patient' && (
-                        <button
-                          onClick={() => { setRoleFormOpen(true); setUserMenuOpen(false); setRoleMessage(null) }}
-                          className="mx-3 mb-2 w-[calc(100%-1.5rem)] rounded-lg px-3 py-2 text-right text-xs font-semibold"
-                          style={{ border: '1px solid var(--border)', background: 'var(--info-surface)', color: 'var(--info)' }}
-                        >
-                          {t('تقديم كطبيب أو تمريض')}
-                        </button>
-                      )}
-                       {[
-                         { path: '/account-settings', label: 'الملف الشخصي', icon: User },
-                         { path: '/account-settings#settings', label: 'الإعدادات', icon: Settings },
-                         { path: '/account-settings#password', label: 'تغيير كلمة المرور', icon: Settings },
-                         { path: '/dashboard', label: 'الإشعارات', icon: Bell },
-                         { path: '/services', label: 'المساعدة', icon: Bot },
-                       ].map(item => {
-                        const Icon = item.icon
-                        return (
-                          <Link
-                            key={item.path}
-                            to={item.path}
-                            className="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-(--surface-2)"
-                            style={{ color: 'var(--text)' }}
-                            onClick={() => setUserMenuOpen(false)}
-                          >
-                            <Icon className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
-                            {t(item.label)}
-                          </Link>
-                        )
-                      })}
-                      {isAdmin && (
-                        <Link
-                          to="/admin"
-                          className="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-(--surface-2)"
-                          style={{ color: 'var(--info)' }}
-                          onClick={() => setUserMenuOpen(false)}
-                        >
-                          <Settings className="h-4 w-4" />
-                          {t('لوحة الإدارة')}
-                        </Link>
-                      )}
-                      <Link
-                        to="/ai-assistant"
-                        className="flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-(--surface-2)"
-                        style={{ color: 'var(--brand)' }}
-                        onClick={() => setUserMenuOpen(false)}
-                      >
-                        <Bot className="h-4 w-4" />
-                        {t('المساعد الذكي')}
-                      </Link>
-                    </div>
-                    <div className="pt-1" style={{ borderTop: '1px solid var(--border)' }}>
-                      <button
-                        onClick={handleLogout}
-                        className="flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-(--surface-2)"
-                        style={{ color: 'var(--danger)' }}
-                      >
-                        <LogOut className="h-4 w-4" />
-                        {t('تسجيل الخروج')}
-                      </button>
-                    </div>
-                  </div>
-                </>
+                <AccountPanel
+                  darkMode={darkMode}
+                  onToggleDark={() => setDarkMode(value => !value)}
+                  onClose={() => setUserMenuOpen(false)}
+                  onApplyRole={() => { setRoleFormOpen(true); setUserMenuOpen(false); setRoleMessage(null) }}
+                />
               )}
             </div>
           ) : (
