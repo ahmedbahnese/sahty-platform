@@ -445,13 +445,17 @@ class AIService:
         model_key = _MODEL_KEY[kind]
         last_error = None
         saw_rate_limit = False
-        for name in chain:
+        for index, name in enumerate(chain):
             try:
                 call_kwargs = dict(kwargs)
+                if kind == 'vision':
+                    # حد دالة Vercel نحو 30 ثانية: الأساسي 17 والاحتياطي 9
+                    # حتى يرجع رد أو خطأ عربي بدل FUNCTION_INVOCATION_TIMEOUT.
+                    call_kwargs.setdefault('timeout', 17.0 if index == 0 else 9.0)
                 if kind == 'vision' and name == 'gemini':
                     # تفكير أقل = رد أسرع قبل مهلة دالة Vercel؛
                     # البرومبت المنظم يحمل جودة التحليل.
-                    call_kwargs.setdefault('reasoning_effort', 'low')
+                    call_kwargs.setdefault('reasoning_effort', 'minimal')
                 response = self._get_client(name).chat.completions.create(
                     model=PROVIDERS[name][model_key],
                     messages=messages,
@@ -545,7 +549,7 @@ class AIService:
                 messages[1]["content"][0]["text"] += patient_context
 
             analysis_result = self._chat_complete(
-                'vision', messages, max_tokens=1200, temperature=0.2
+                'vision', messages, max_tokens=1000, temperature=0.2
             )
             image_analysis = self._analyze_image_properties(image_data)
 
@@ -1043,7 +1047,7 @@ class AIService:
             result_text = self._chat_complete(
                 'vision', messages,
                 providers=['gemini'] if is_pdf else None,
-                max_tokens=1200, temperature=0.2,
+                max_tokens=1000, temperature=0.2,
             )
             return {
                 'success': True,

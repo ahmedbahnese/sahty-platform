@@ -40,7 +40,7 @@ def test_document_analysis_uses_structured_prompt(monkeypatch):
     system = seen['messages'][0]['content']
     assert 'حدّد أولاً من المحتوى نفسه' in system
     assert 'أشعة أو تقرير أشعة' in system
-    assert seen['kwargs']['max_tokens'] == 1200
+    assert seen['kwargs']['max_tokens'] == 1000
     assert seen['kwargs']['temperature'] == 0.2
 
 
@@ -53,7 +53,7 @@ def test_image_analysis_same_prompt_no_fake_confidence(monkeypatch):
     assert 'confidence_score' not in result
 
 
-def test_gemini_vision_uses_low_reasoning(monkeypatch):
+def test_gemini_vision_uses_minimal_reasoning(monkeypatch):
     monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
     calls = {}
 
@@ -81,5 +81,6 @@ def test_gemini_vision_uses_low_reasoning(monkeypatch):
     out = svc._chat_complete('vision', [{'role': 'user', 'content': 'x'}],
                              providers=['gemini'], max_tokens=1200)
     assert out == 'ok'
-    assert calls['reasoning_effort'] == 'low'
+    assert calls['reasoning_effort'] == 'minimal'
+    assert calls['timeout'] == 17.0
     assert calls['model'] == 'gemini-3.6-flash'
