@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Activity, AlertTriangle, Beaker, CalendarDays, ChevronDown, ClipboardList,
+  Activity, AlertTriangle, Beaker, Bot, CalendarDays, ChevronDown, ClipboardList,
   FileHeart, FlaskConical, HeartPulse, Loader2, Pill, Plus, Search, Stethoscope,
   Syringe, UserRound, X, ArrowUpRight, Clock3, ShieldCheck, ScanLine, Printer, Droplets,
 } from 'lucide-react'
@@ -18,6 +18,7 @@ const tabs = [
   ['notes', 'الملاحظات السريرية', Stethoscope],
   ['vitals', 'العلامات الحيوية', HeartPulse],
   ['bmi', 'BMI', Activity],
+  ['ai', 'مساعد الطبيب', Bot],
 ]
 
 
@@ -50,6 +51,99 @@ function PatientHeader({ patient, onClose, onPrint }) {
       <div className="grid grid-cols-2 gap-3 text-sm"><div><span className="text-slate-400">{t('العمر')}</span><strong className="block text-slate-800">{display(patient.age || patient.date_of_birth ? (patient.age || formatDate(patient.date_of_birth)) : t('غير مسجل'))}</strong></div><div><span className="text-slate-400">{t('النوع')}</span><strong className="block text-slate-800">{display(patient.gender)}</strong></div></div>
       <div className="text-sm"><span className="text-slate-400">{t('آخر فحص')}</span><strong className="mt-1 block text-slate-800">{formatDate(patient.last_exam_date)}</strong><span className="mt-1 flex items-center gap-1 text-xs text-emerald-600"><ShieldCheck className="h-3.5 w-3.5" />{t('وصول الطبيب مصرح')}</span></div>
     </div>
+  </div>
+}
+
+function DoctorAIPanel({ patient, headers }) {
+  const { t } = useLanguage()
+  const [symptoms, setSymptoms] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [decision, setDecision] = useState(null)
+  const [editing, setEditing] = useState(false)
+  const [editedText, setEditedText] = useState('')
+  const [deciding, setDeciding] = useState(false)
+
+  const generate = async () => {
+    setBusy(true); setError(''); setResult(null); setDecision(null); setEditing(false)
+    try {
+      const response = await fetch(`/api/ai/doctor/patients/${patient.id}/assistant`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symptoms: symptoms.trim() }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.error || 'تعذر توليد الملخص حالياً')
+      setResult(data)
+      setEditedText(data.summary || '')
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+
+  const decide = async nextDecision => {
+    if (!result?.review_record_id) { setError(t('لا يوجد سجل مراجعة لهذه المخرجات — أعد التوليد')); return }
+    setDeciding(true); setError('')
+    try {
+      const response = await fetch(`/api/ai/doctor/review-records/${result.review_record_id}`, {
+        method: 'PATCH',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decision: nextDecision,
+          edited_text: nextDecision === 'edited' ? editedText.trim() : undefined,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.error || 'تعذر حفظ القرار')
+      setDecision(nextDecision); setEditing(false)
+    } catch (err) { setError(err.message) } finally { setDeciding(false) }
+  }
+
+  return <div className="space-y-4">
+    <div className="rounded-xl border border-cyan-100 bg-cyan-50/60 p-4">
+      <h3 className="mb-2 flex items-center gap-2 font-bold text-cyan-950"><Bot className="h-5 w-5" />{t('مساعد الطبيب')}</h3>
+      <p className="mb-3 text-sm text-cyan-900">{t('يلخص ملف هذا المريض ويقترح تشخيصاً تفريقياً منظماً من الأعراض التي تدخلها. القرار النهائي للطبيب المعالج وحده — المخرجات مسودة مراجعة لا تُعتمد إلا بقبولك أو تعديلك.')}</p>
+      <textarea value={symptoms} onChange={e => setSymptoms(e.target.value)} className="min-h-24 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm" placeholder={t('الأعراض أو ملاحظاتك السريرية (اختياري)')} aria-label={t('الأعراض')} maxLength={2000} />
+      <Button onClick={generate} disabled={busy} className="mt-3">{busy ? t('جارٍ التوليد...') : t('توليد الملخص والتفريقي')}</Button>
+    </div>
+    {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{t(error)}</div>}
+    {result && <div className="space-y-4 rounded-xl border border-slate-100 bg-slate-50 p-4">
+      <div>
+        <h4 className="mb-2 font-bold text-slate-800">{t('ملخص الملف')}</h4>
+        <p className="whitespace-pre-line rounded-xl bg-white p-4 text-sm leading-7 text-slate-700">{result.summary}</p>
+      </div>
+      {result.differential?.length > 0 && <div>
+        <h4 className="mb-2 font-bold text-slate-800">{t('التشخيص التفريقي المقترح')}</h4>
+        <div className="space-y-2">{result.differential.map((item, index) => (
+          <div key={`${item.condition}-${index}`} className="rounded-xl bg-white p-4 text-sm">
+            <p className="font-bold text-slate-900">{index + 1}. {item.condition}</p>
+            {item.supporting && <p className="mt-1 text-slate-600"><strong>{t('يؤيده')}:</strong> {item.supporting}</p>}
+            {item.against && <p className="mt-1 text-slate-600"><strong>{t('يعارضه')}:</strong> {item.against}</p>}
+            {item.suggested_tests && <p className="mt-1 text-slate-600"><strong>{t('فحوص مقترحة للنظر فيها')}:</strong> {item.suggested_tests}</p>}
+          </div>
+        ))}</div>
+      </div>}
+      {result.red_flags?.length > 0 && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><strong>{t('علامات خطر')}:</strong><ul className="mt-1 list-inside list-disc">{result.red_flags.map((flag, i) => <li key={i}>{flag}</li>)}</ul></div>}
+      {result.missing_info?.length > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><strong>{t('معلومات ناقصة')}:</strong><ul className="mt-1 list-inside list-disc">{result.missing_info.map((info, i) => <li key={i}>{info}</li>)}</ul></div>}
+      <p className="text-sm font-semibold text-amber-700">{t(result.disclaimer || 'القرار النهائي للطبيب المعالج وحده.')}</p>
+      {result.review_warning && <p className="text-sm text-rose-700">{t(result.review_warning)}</p>}
+      {decision ? (
+        <p className="rounded-xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{t(decision === 'accepted' ? 'حُفظ قرارك: قبول المخرجات' : decision === 'edited' ? 'حُفظ قرارك: تعديل المخرجات بنصك' : 'حُفظ قرارك: رفض المخرجات')}</p>
+      ) : editing ? (
+        <div className="space-y-3">
+          <textarea value={editedText} onChange={e => setEditedText(e.target.value)} className="min-h-32 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm" aria-label={t('النص المعدل')} maxLength={6000} />
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => decide('edited')} disabled={deciding || !editedText.trim()}>{deciding ? t('جارٍ الحفظ...') : t('حفظ التعديل')}</Button>
+            <Button variant="outline" onClick={() => setEditing(false)} disabled={deciding}>{t('إلغاء')}</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => decide('accepted')} disabled={deciding}>{t('قبول')}</Button>
+          <Button variant="outline" onClick={() => setEditing(true)} disabled={deciding}>{t('تعديل')}</Button>
+          <Button variant="outline" onClick={() => decide('rejected')} disabled={deciding} className="text-rose-700">{t('رفض')}</Button>
+        </div>
+      )}
+    </div>}
   </div>
 }
 
@@ -152,6 +246,7 @@ export default function DoctorPatientsPage() {
     if (activeTab === 'sheets') return <div className="rounded-xl border border-slate-100 bg-slate-50 p-4"><h3 className="mb-3 font-bold text-slate-800">{t('السجلات والتقارير الطبية')}</h3><RecordList items={record.medical_records} /></div>
     if (activeTab === 'notes') return <div className="space-y-4"><div className="rounded-xl border border-teal-100 bg-teal-50/60 p-4"><h3 className="mb-3 flex items-center gap-2 font-bold text-teal-950"><Plus className="h-4 w-4" />{t('إضافة ملاحظة أو تقرير سريري')}</h3><form onSubmit={submitReport} className="grid gap-3 md:grid-cols-2"><Input value={reportForm.diagnosis} onChange={e => setReportForm(f => ({ ...f, diagnosis: e.target.value }))} placeholder={t('التشخيص')} aria-label={t('التشخيص')} /><Input value={reportForm.symptoms} onChange={e => setReportForm(f => ({ ...f, symptoms: e.target.value }))} placeholder={t('الأعراض')} aria-label={t('الأعراض')} /><textarea value={reportForm.treatment} onChange={e => setReportForm(f => ({ ...f, treatment: e.target.value }))} className="min-h-24 rounded-xl border border-slate-200 p-3 text-sm" placeholder={t('خطة العلاج')} aria-label={t('خطة العلاج')} /><textarea value={reportForm.notes} onChange={e => setReportForm(f => ({ ...f, notes: e.target.value }))} className="min-h-24 rounded-xl border border-slate-200 p-3 text-sm" placeholder={t('الملاحظات السريرية')} aria-label={t('الملاحظات السريرية')} /><Button type="submit" disabled={reportBusy} className="md:col-span-2">{reportBusy ? t('جارٍ الحفظ...') : t('حفظ التقرير في الملف')}</Button></form></div><RecordList items={record.medical_records} /></div>
     if (activeTab === 'vitals') return <div className="space-y-4"><div className="rounded-xl border border-rose-100 bg-rose-50/50 p-4"><h3 className="mb-4 flex items-center gap-2 font-bold text-slate-900"><HeartPulse className="h-5 w-5 text-rose-600" />{t('العلامات الحيوية وتاريخ ضغط الدم والنبض')}</h3><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['ضغط الدم', vitals.blood_pressure || vitals.bloodPressure || t('غير مسجل')], ['النبض', vitals.pulse || vitals.heart_rate || t('غير مسجل')], ['الحرارة', vitals.temperature || t('غير مسجل')], ['تشبع الأكسجين', vitals.oxygen_saturation || vitals.spo2 || t('غير مسجل')]].map(([label, value]) => <Metric key={label} label={label} value={value} icon={HeartPulse} tone="rose" />)}</div></div><div className="rounded-xl border border-slate-100 bg-slate-50 p-4"><h3 className="mb-3 font-bold text-slate-800">{t('السجل التاريخي للقراءات')}</h3>{vitalHistory.length ? <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-right text-sm"><thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th className="p-2">{t('التاريخ')}</th><th className="p-2">{t('ضغط الدم')}</th><th className="p-2">{t('النبض')}</th><th className="p-2">{t('الحرارة')}</th><th className="p-2">{t('ملاحظات')}</th></tr></thead><tbody>{vitalHistory.map(item => <tr key={item.id} className="border-b border-slate-100"><td className="p-2">{formatDate(item.visit_date)}</td><td className="p-2 font-semibold text-rose-700">{display(item.vital_signs.blood_pressure || item.vital_signs.bloodPressure)}</td><td className="p-2 font-semibold text-blue-700">{display(item.vital_signs.pulse || item.vital_signs.heart_rate)}</td><td className="p-2">{display(item.vital_signs.temperature)}</td><td className="p-2 text-slate-600">{display(item.notes)}</td></tr>)}</tbody></table></div> : <p className="rounded-xl bg-white p-6 text-center text-sm text-slate-500">{t('لا توجد قراءات تاريخية مسجلة.')}</p>}</div><div className="rounded-xl border border-teal-100 bg-teal-50/60 p-4"><h3 className="mb-3 flex items-center gap-2 font-bold text-teal-950"><Plus className="h-4 w-4" />{t('إضافة قراءة جديدة')}</h3><form onSubmit={submitVitals} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Input value={vitalsForm.blood_pressure} onChange={e => setVitalsForm(f => ({ ...f, blood_pressure: e.target.value }))} placeholder={t('ضغط الدم مثل 120/80')} aria-label={t('ضغط الدم')} /><Input value={vitalsForm.pulse} onChange={e => setVitalsForm(f => ({ ...f, pulse: e.target.value }))} placeholder={t('النبض / دقيقة')} aria-label={t('النبض')} type="number" min="0" /><Input value={vitalsForm.temperature} onChange={e => setVitalsForm(f => ({ ...f, temperature: e.target.value }))} placeholder={t('الحرارة °C')} aria-label={t('الحرارة')} /><Input value={vitalsForm.oxygen_saturation} onChange={e => setVitalsForm(f => ({ ...f, oxygen_saturation: e.target.value }))} placeholder={t('تشبع الأكسجين %')} aria-label={t('تشبع الأكسجين')} /><Input value={vitalsForm.respiratory_rate} onChange={e => setVitalsForm(f => ({ ...f, respiratory_rate: e.target.value }))} placeholder={t('معدل التنفس')} aria-label={t('معدل التنفس')} /><Input value={vitalsForm.weight} onChange={e => setVitalsForm(f => ({ ...f, weight: e.target.value }))} placeholder={t('الوزن كجم')} aria-label={t('الوزن')} /><Input value={vitalsForm.notes} onChange={e => setVitalsForm(f => ({ ...f, notes: e.target.value }))} placeholder={t('ملاحظات القراءة')} aria-label={t('ملاحظات القراءة')} className="sm:col-span-2" /><Button type="submit" disabled={vitalsBusy} className="sm:col-span-2 lg:col-span-4">{vitalsBusy ? t('جارٍ الحفظ...') : t('حفظ القراءة في التاريخ السريري')}</Button></form></div></div>
+    if (activeTab === 'ai') return <DoctorAIPanel key={record.patient.id} patient={record.patient} headers={headers} />
     return <div className="rounded-xl border border-slate-100 bg-slate-50 p-6 text-center"><Activity className="mx-auto mb-3 h-10 w-10 text-blue-300" /><h3 className="font-bold text-slate-800">{t('مؤشر كتلة الجسم')}</h3><p className="mt-2 text-sm text-slate-500">{display(vitals.bmi || vitals.BMI)}</p></div>
   }
 

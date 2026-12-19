@@ -429,3 +429,152 @@ def set_admin_doctor_availability(current_user, doctor_id):
                  f'عدّل أيام توفر الطبيب #{doctor.id}', resource_id=doctor.id)
     return jsonify({'success': True, 'id': doctor.id,
                     'availability_count': len(parsed)}), 200
+
+
+# ────────────────────────────────────────────
+# لوحة إدارة المساعد الذكي (دفعة 2)
+# حالة المحركات + إحصاء تشغيل/سلامة/حصص مجمع آخر 7 أيام.
+# لا قيمة مفتاح، لا نص مستخدم، لا معرّفات أو عناوين ضيوف،
+# و«غير مقاس» صراحة حيث لا بيانات مقاسة فعلياً.
+# ────────────────────────────────────────────
+@admin_bp.route('/ai/overview', methods=['GET'])
+@admin_only
+def ai_overview(current_user):
+    from datetime import timedelta
+
+    from sqlalchemy import case, func
+
+    from src.models.ai_ops import AIModelRun, AISafetyEvent
+    from src.models.ai_usage import AIDailyUsage
+    from src.services.ai_orchestrator import (
+        UNMEASURED, _registry_entries, ensure_ai_ops_tables)
+
+    since = datetime.utcnow() - timedelta(days=7)
+    try:
+        ensure_ai_ops_tables()
+        AIDailyUsage.__table__.create(db.engine, checkfirst=True)
+    except Exception:
+        db.session.rollback()
+
+    # حالة المحركات من السجلّ: توفر المفتاح bool فقط — القيمة لا تخرج.
+    engines = [{
+        'provider': entry['provider'],
+        'model': entry['model'],
+        'kind': entry['kind'],
+        'role': entry['role'],
+        'capabilities': entry['capabilities'],
+        'tasks': entry['tasks'],
+        'key_env': entry['key_env'],
+        'key_configured': bool(entry['available']),
+        'status': entry['status'],
+        'cost': UNMEASURED,
+    } for entry in _registry_entries()]
+
+    def _avg(value):
+        return round(float(value), 1) if value is not None else UNMEASURED
+
+    runs = {'measured': False, 'total': 0, 'success': 0, 'failure': 0,
+            'success_rate': UNMEASURED, 'avg_latency_ms': UNMEASURED,
+            'by_provider_task': [], 'error_codes': []}
+    try:
+        total, success, avg_latency = db.session.query(
+            func.count(AIModelRun.id),
+            func.sum(case((AIModelRun.success.is_(True), 1), else_=0)),
+            func.avg(AIModelRun.latency_ms),
+        ).filter(AIModelRun.created_at >= since).one()
+        runs['total'] = int(total or 0)
+        runs['success'] = int(success or 0)
+        runs['failure'] = runs['total'] - runs['success']
+        runs['measured'] = runs['total'] > 0
+        if runs['total']:
+            runs['success_rate'] = round(runs['success'] / runs['total'], 4)
+            runs['avg_latency_ms'] = _avg(avg_latency)
+        grouped = db.session.query(
+            AIModelRun.provider, AIModelRun.task,
+            func.count(AIModelRun.id),
+            func.sum(case((AIModelRun.success.is_(True), 1), else_=0)),
+            func.avg(AIModelRun.latency_ms),
+            func.max(AIModelRun.created_at),
+        ).filter(AIModelRun.created_at >= since).group_by(
+            AIModelRun.provider, AIModelRun.task).all()
+        runs['by_provider_task'] = [{
+            'provider': provider or UNMEASURED,
+            'task': task,
+            'total': int(count or 0),
+            'success': int(ok or 0),
+            'failure': int(count or 0) - int(ok or 0),
+            'avg_latency_ms': _avg(latency),
+            'last_run_at': last.isoformat() if last else None,
+        } for provider, task, count, ok, latency, last in grouped]
+        runs['error_codes'] = [{
+            'error_code': code, 'count': int(count or 0),
+        } for code, count in db.session.query(
+            AIModelRun.error_code, func.count(AIModelRun.id),
+        ).filter(AIModelRun.created_at >= since,
+                 AIModelRun.error_code.isnot(None),
+        ).group_by(AIModelRun.error_code).all()]
+    except Exception:
+        db.session.rollback()
+
+    safety = {'measured': False, 'total': 0,
+              'by_type': {'emergency': 0, 'crisis': 0, 'dosage_refusal': 0}}
+    try:
+        for event_type, count in db.session.query(
+            AISafetyEvent.event_type, func.count(AISafetyEvent.id),
+        ).filter(AISafetyEvent.created_at >= since).group_by(
+                AISafetyEvent.event_type).all():
+            if event_type in safety['by_type']:
+                safety['by_type'][event_type] = int(count or 0)
+                safety['total'] += int(count or 0)
+        safety['measured'] = safety['total'] > 0
+    except Exception:
+        db.session.rollback()
+
+    # حصص مجمعة فقط: لا user_id ولا guest_key (عنوان IP) في الرد.
+    quota = {'measured': False,
+             'totals': {'chat': 0, 'image': 0, 'symptom': 0, 'mental': 0},
+             'active_users': 0, 'guest_rows': 0, 'by_day': []}
+    try:
+        since_date = since.date()
+        day_rows = db.session.query(
+            AIDailyUsage.usage_date,
+            func.sum(AIDailyUsage.chat_count),
+            func.sum(AIDailyUsage.image_count),
+            func.sum(AIDailyUsage.symptom_count),
+            func.sum(AIDailyUsage.mental_count),
+            func.count(func.distinct(AIDailyUsage.user_id)),
+            func.sum(case((AIDailyUsage.guest_key.isnot(None), 1), else_=0)),
+        ).filter(AIDailyUsage.usage_date >= since_date).group_by(
+            AIDailyUsage.usage_date).order_by(AIDailyUsage.usage_date).all()
+        for usage_date, chat, image, symptom, mental, users, guests in day_rows:
+            day = {
+                'date': usage_date.isoformat() if usage_date else None,
+                'chat': int(chat or 0), 'image': int(image or 0),
+                'symptom': int(symptom or 0), 'mental': int(mental or 0),
+                'active_users': int(users or 0),
+                'guest_rows': int(guests or 0),
+            }
+            quota['by_day'].append(day)
+            for bucket in quota['totals']:
+                quota['totals'][bucket] += day[bucket]
+            quota['guest_rows'] += day['guest_rows']
+        quota['active_users'] = int(db.session.query(
+            func.count(func.distinct(AIDailyUsage.user_id)),
+        ).filter(AIDailyUsage.usage_date >= since_date).scalar() or 0)
+        quota['measured'] = bool(day_rows)
+    except Exception:
+        db.session.rollback()
+
+    return jsonify({
+        'success': True,
+        'window_days': 7,
+        'since': since.isoformat(),
+        'generated_at': datetime.utcnow().isoformat(),
+        'engines': engines,
+        'runs': runs,
+        'safety_events': safety,
+        'quota_usage': quota,
+        'note': ('أرقام مقاسة فعلياً من سجلات التشغيل آخر 7 أيام؛ '
+                 '«غير مقاس» حيث لا بيانات. لا نصوص مستخدمين ولا '
+                 'قيم مفاتيح في هذه اللوحة.'),
+    })

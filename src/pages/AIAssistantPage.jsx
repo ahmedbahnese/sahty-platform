@@ -24,7 +24,10 @@ import {
   Save,
   ShieldAlert,
   FileCheck,
-  RotateCcw
+  RotateCcw,
+  BookOpen,
+  Trash2,
+  ExternalLink
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
@@ -92,6 +95,17 @@ export default function AIAssistantPage() {
   const [drugResult, setDrugResult] = useState(null)
   const [isCheckingDrugs, setIsCheckingDrugs] = useState(false)
   const [reportResult, setReportResult] = useState(null)
+  // حفظ المحادثة اختياري صريح — افتراضياً لا حفظ (خصوصية)
+  const [isLoggedIn] = useState(() => !!localStorage.getItem('token'))
+  const [saveEnabled, setSaveEnabled] = useState(false)
+  const [conversationId, setConversationId] = useState(null)
+  const [savedConversations, setSavedConversations] = useState([])
+  const [saveNotice, setSaveNotice] = useState('')
+  const [drugInfoName, setDrugInfoName] = useState('')
+  const [drugInfo, setDrugInfo] = useState(null)
+  const [isLoadingDrugInfo, setIsLoadingDrugInfo] = useState(false)
+  const [knowledge, setKnowledge] = useState(null)
+  const [isLoadingKnowledge, setIsLoadingKnowledge] = useState(false)
   const [isLoadingReport, setIsLoadingReport] = useState(false)
   const messagesEndRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -160,10 +174,20 @@ export default function AIAssistantPage() {
         body: JSON.stringify({
           message: text,
           history: conversationHistory,
+          // حفظ فقط باختيار صريح من مستخدم مسجل
+          ...(saveEnabled && isLoggedIn
+            ? { save_conversation: true, conversation_id: conversationId }
+            : {}),
         })
       })
 
       const data = await readJsonSafe(response)
+      if (data.conversation_id) setConversationId(data.conversation_id)
+      if (saveEnabled && data.conversation_saved === false) {
+        setSaveNotice(t('تعذر حفظ هذه الرسالة في سجل المحادثات.'))
+      } else if (saveEnabled && data.conversation_saved) {
+        loadConversations()
+      }
 
       const botMessage = {
         id: Date.now() + 1,
@@ -236,6 +260,7 @@ export default function AIAssistantPage() {
         actions: Array.isArray(data.actions) ? data.actions : [],
         timestamp: new Date().toISOString()
       }])
+      if (transcribed) persistTurn(transcribed, reply)
     } catch (err) {
       setMessages(prev => prev.map(m => m.id === msgId
         ? { ...m, voiceStatus: 'failed', voiceError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.') }
@@ -589,6 +614,142 @@ export default function AIAssistantPage() {
     }
   }
 
+  // ── سجل المحادثات: حفظ اختياري صريح لمسجل فقط ──
+  const loadConversations = async () => {
+    if (!isLoggedIn) return
+    try {
+      const response = await fetch('/api/ai/conversations', { headers: authHeaders() })
+      const data = await readJsonSafe(response)
+      if (response.ok && data.success) setSavedConversations(data.conversations || [])
+    } catch { /* القائمة اختيارية — لا تعطل المحادثة */ }
+  }
+
+  useEffect(() => { loadConversations() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const persistTurn = async (userText, botText) => {
+    if (!saveEnabled || !isLoggedIn || !userText?.trim() || !botText?.trim()) return
+    const pair = [
+      { role: 'user', content: userText },
+      { role: 'assistant', content: botText },
+    ]
+    try {
+      if (conversationId) {
+        await fetch(`/api/ai/conversations/${conversationId}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ messages: pair }),
+        })
+      } else {
+        const response = await fetch('/api/ai/conversations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ messages: pair }),
+        })
+        const data = await readJsonSafe(response)
+        if (data.conversation?.id) setConversationId(data.conversation.id)
+      }
+      loadConversations()
+    } catch { setSaveNotice(t('تعذر حفظ هذه الرسالة في سجل المحادثات.')) }
+  }
+
+  const toggleSave = async () => {
+    setSaveNotice('')
+    if (saveEnabled) {
+      setSaveEnabled(false)
+      setSaveNotice(t('أُوقف حفظ المحادثة — ما حُفظ من قبل يبقى في سجلك ويمكنك حذفه.'))
+      return
+    }
+    if (!isLoggedIn) {
+      setSaveNotice(t('سجّل دخولك أولاً لحفظ المحادثة — محادثات الضيوف لا تُحفظ.'))
+      return
+    }
+    setSaveEnabled(true)
+    if (conversationId) return
+    const existing = messages
+      .filter(m => (m.type === 'user' || m.type === 'bot') && m.id > 2 && m.content?.trim())
+      .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
+    if (!existing.length) {
+      setSaveNotice(t('سيُحفظ ما تكتبه من الآن في سجل محادثاتك.'))
+      return
+    }
+    try {
+      const response = await fetch('/api/ai/conversations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ messages: existing }),
+      })
+      const data = await readJsonSafe(response)
+      if (!response.ok || !data.success) throw new Error(data.error || 'تعذر حفظ المحادثة')
+      setConversationId(data.conversation.id)
+      setSaveNotice(t('حُفظت المحادثة الحالية، وسيُحفظ ما يليها حتى توقف الحفظ.'))
+      loadConversations()
+    } catch (err) {
+      setSaveEnabled(false)
+      setSaveNotice(err.message)
+    }
+  }
+
+  const openConversation = async (id) => {
+    try {
+      const response = await fetch(`/api/ai/conversations/${id}`, { headers: authHeaders() })
+      const data = await readJsonSafe(response)
+      if (!response.ok || !data.success) throw new Error(data.error || 'تعذر فتح المحادثة')
+      setMessages((data.messages || []).map(m => ({
+        id: m.id,
+        type: m.role === 'user' ? 'user' : 'bot',
+        content: m.content,
+        timestamp: m.created_at || new Date().toISOString(),
+      })))
+      setConversationId(id)
+      setSaveEnabled(false)
+      setSaveNotice(t('فتحت محادثة محفوظة — فعّل «حفظ المحادثة» إن أردت حفظ ما تضيفه إليها.'))
+      setActiveTab('chat')
+    } catch (err) { setSaveNotice(err.message) }
+  }
+
+  const deleteConversation = async (id) => {
+    try {
+      const response = await fetch(`/api/ai/conversations/${id}`, {
+        method: 'DELETE', headers: authHeaders(),
+      })
+      if (!response.ok) throw new Error('تعذر حذف المحادثة')
+      if (conversationId === id) { setConversationId(null); setSaveEnabled(false) }
+      loadConversations()
+    } catch (err) { setSaveNotice(err.message) }
+  }
+
+  // ── معلومات دواء من FDA DailyMed/openFDA ──
+  const handleDrugInfo = async () => {
+    const name = drugInfoName.trim()
+    if (!name) return
+    setIsLoadingDrugInfo(true); setDrugInfo(null)
+    try {
+      const response = await fetch(`/api/ai/drug-info?name=${encodeURIComponent(name)}`, {
+        headers: authHeaders(),
+      })
+      const data = await readJsonSafe(response)
+      if (!response.ok || !data.success) {
+        setDrugInfo({ success: false, error: serverErrorText(t, response, data, 'تعذر جلب معلومات الدواء حالياً.') })
+      } else {
+        setDrugInfo(data)
+      }
+    } catch {
+      setDrugInfo({ success: false, error: t('حدث خطأ في الاتصال — تأكد من الإنترنت وحاول مرة أخرى.') })
+    } finally { setIsLoadingDrugInfo(false) }
+  }
+
+  // ── مصادر المعرفة الموثقة ──
+  const loadKnowledge = async () => {
+    if (knowledge || isLoadingKnowledge) return
+    setIsLoadingKnowledge(true)
+    try {
+      const response = await fetch('/api/ai/knowledge-sources', { headers: authHeaders() })
+      const data = await readJsonSafe(response)
+      if (response.ok && data.success) setKnowledge(data)
+    } catch { /* تبقى الرسالة الصريحة عند غياب البيانات */ }
+    finally { setIsLoadingKnowledge(false) }
+  }
+
   // ── فحص تفاعلات الأدوية: يستدعي endpoint المراجعة الأولية فعلياً ──
   const handleDrugCheck = async () => {
     const medications = drugInputs.map(d => d.trim()).filter(Boolean)
@@ -711,6 +872,17 @@ export default function AIAssistantPage() {
                 <Pill className="h-4 w-4 inline ml-2" />
                 {t('فحص الأدوية')}
               </button>
+              <button
+                onClick={() => { setActiveTab('sources'); loadKnowledge() }}
+                className={`py-4 px-2 border-b-2 font-medium text-sm ${
+                  activeTab === 'sources'
+                    ? 'border-blue-500 text-blue-600'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <BookOpen className="h-4 w-4 inline ml-2" />
+                {t('مصادر المعرفة')}
+              </button>
             </nav>
           </div>
 
@@ -720,6 +892,37 @@ export default function AIAssistantPage() {
               <div className="space-y-6">
                 {/* منطقة الرسائل */}
                 <p className="bg-amber-50 text-amber-800 text-xs px-3 py-2 rounded-lg mb-2" role="note">{t('مساعد معلوماتي، مش بديل عن استشارة دكتور. في الطوارئ اتصل بـ 123.')}</p>
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={toggleSave}
+                    aria-pressed={saveEnabled}
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${saveEnabled ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                  >
+                    <Save className="h-4 w-4" />
+                    {saveEnabled ? t('الحفظ مفعّل — اضغط للإيقاف') : t('حفظ المحادثة')}
+                  </button>
+                  <span className="text-xs text-gray-500">{t('افتراضياً لا تُحفظ المحادثة. الحفظ باختيارك ولمسجل فقط، ومحادثات الصحة النفسية لا تُحفظ أبداً.')}</span>
+                  {saveNotice && <span className="w-full text-xs font-medium text-blue-700" role="status">{t(saveNotice)}</span>}
+                </div>
+                {isLoggedIn && savedConversations.length > 0 && (
+                  <div className="rounded-lg border border-gray-200 bg-white p-3">
+                    <h3 className="mb-2 text-sm font-bold text-gray-800">{t('محادثاتي المحفوظة')}</h3>
+                    <ul className="divide-y divide-gray-100">
+                      {savedConversations.map(conversation => (
+                        <li key={conversation.id} className="flex items-center gap-2 py-2">
+                          <button type="button" onClick={() => openConversation(conversation.id)} className="min-h-11 flex-1 text-right">
+                            <span className="block truncate text-sm font-medium text-gray-800">{conversation.title || t('محادثة محفوظة')}</span>
+                            <span className="text-xs text-gray-400">{conversation.message_count} {t('رسالة')}</span>
+                          </button>
+                          <button type="button" onClick={() => deleteConversation(conversation.id)} aria-label={t('حذف المحادثة')} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               <div className="bg-gray-50 rounded-lg p-4 h-96 overflow-y-auto">
                   <div className="space-y-4">
                     {messages.map((message) => (
@@ -1142,6 +1345,63 @@ export default function AIAssistantPage() {
                   </div>
                 )}
 
+                {/* معلومات دواء موثقة من FDA DailyMed/openFDA */}
+                <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-4">
+                  <h4 className="mb-2 flex items-center font-semibold text-teal-900">
+                    <BookOpen className="h-5 w-5 ml-2" />
+                    {t('معلومات دواء من نشرة FDA')}
+                  </h4>
+                  <p className="mb-3 text-sm text-teal-800">{t('اكتب اسم الدواء بالإنجليزية (العلمي أو التجاري) لعرض تحذيراته وموانعه من نشرة FDA DailyMed/openFDA — بلا جرعات موصوفة.')}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      value={drugInfoName}
+                      onChange={(e) => setDrugInfoName(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleDrugInfo()}
+                      placeholder="metformin"
+                      dir="ltr"
+                      className="min-w-52 flex-1 bg-white"
+                      aria-label={t('اسم الدواء بالإنجليزية')}
+                    />
+                    <Button onClick={handleDrugInfo} disabled={isLoadingDrugInfo || !drugInfoName.trim()} className="bg-teal-700 hover:bg-teal-800">
+                      {isLoadingDrugInfo ? t('جاري البحث...') : t('بحث في نشرة FDA')}
+                    </Button>
+                  </div>
+                  {drugInfo && (
+                    drugInfo.success === false ? (
+                      <p className="mt-3 text-sm font-medium text-red-700" role="alert">{t(drugInfo.error)}</p>
+                    ) : drugInfo.found === false ? (
+                      <div className="mt-3 rounded-lg bg-white p-4 text-sm text-gray-700">
+                        <p>{t(drugInfo.message)}</p>
+                        <p className="mt-2 text-xs text-gray-500">{t('المصدر')}: {drugInfo.source?.name} — <a className="font-semibold text-teal-700 underline" href={drugInfo.source?.url} target="_blank" rel="noreferrer">{t('فتح المصدر')} <ExternalLink className="inline h-3 w-3" /></a></p>
+                      </div>
+                    ) : (
+                      <div className="mt-3 space-y-3 rounded-lg bg-white p-4 text-sm" dir="auto">
+                        <p className="font-bold text-gray-900" dir="ltr">
+                          {drugInfo.brand_name || drugInfo.generic_name}
+                          {drugInfo.generic_name && drugInfo.brand_name ? ` (${drugInfo.generic_name})` : ''}
+                        </p>
+                        {drugInfo.manufacturer && <p className="text-xs text-gray-500" dir="ltr">{drugInfo.manufacturer}</p>}
+                        {[
+                          ['boxed_warning', 'تحذير مؤطر'],
+                          ['contraindications', 'موانع الاستعمال'],
+                          ['warnings', 'التحذيرات والاحتياطات'],
+                          ['drug_interactions', 'التفاعلات الدوائية'],
+                          ['adverse_reactions', 'الآثار الجانبية'],
+                          ['pregnancy', 'الحمل'],
+                          ['indications', 'دواعي الاستعمال'],
+                        ].filter(([key]) => drugInfo.sections?.[key]).map(([key, label]) => (
+                          <div key={key}>
+                            <h5 className="font-semibold text-gray-800">{t(label)}</h5>
+                            <p className="mt-1 whitespace-pre-wrap leading-6 text-gray-600" dir="ltr">{drugInfo.sections[key].text}</p>
+                            {drugInfo.sections[key].truncated && <p className="text-xs text-gray-400">{t('نص مختصر — النص الكامل في رابط المصدر.')}</p>}
+                          </div>
+                        ))}
+                        <p className="text-xs font-medium text-amber-700">{t(drugInfo.disclaimer)}</p>
+                        <p className="text-xs text-gray-500">{t('المصدر')}: {drugInfo.source?.name} — <a className="font-semibold text-teal-700 underline" href={drugInfo.source?.url} target="_blank" rel="noreferrer">{t('نشرة الدواء الكاملة')} <ExternalLink className="inline h-3 w-3" /></a></p>
+                      </div>
+                    )
+                  )}
+                </div>
                 <Alert className="border-yellow-200 bg-yellow-50">
                   <AlertCircle className="h-4 w-4" />
                   <AlertDescription className="text-yellow-700">
@@ -1309,6 +1569,39 @@ export default function AIAssistantPage() {
                   <AlertCircle className="h-4 w-4" />
                   <AlertDescription className="text-yellow-700">
                     {t('مراجعة أولية بالذكاء الاصطناعي وليست قاعدة بيانات تفاعلات موثقة — لا توقف أو تغيّر أي دواء بناءً عليها، وراجع الصيدلي أو الطبيب المعالج.')}
+                  </AlertDescription>
+                </Alert>
+              </div>
+            )}
+            {/* تبويب مصادر المعرفة */}
+            {activeTab === 'sources' && (
+              <div className="space-y-6">
+                <div className="text-center">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-4">{t('مصادر المعرفة الطبية الموثقة')}</h3>
+                  <p className="text-gray-600">{t('روابط لمصادر رسمية وتراخيصها — من غير نسخ محتواها هنا.')}</p>
+                </div>
+                {isLoadingKnowledge && <p className="text-center text-sm text-gray-500">{t('جاري تحميل المصادر...')}</p>}
+                {knowledge?.sources?.length > 0 ? (
+                  <div className="grid gap-4 md:grid-cols-3">
+                    {knowledge.sources.map(source => (
+                      <article key={source.url} className="flex flex-col rounded-xl border border-gray-200 bg-white p-5">
+                        <h4 className="font-bold text-gray-900">{t(source.name)}</h4>
+                        {source.description && <p className="mt-2 text-sm text-gray-600">{t(source.description)}</p>}
+                        <p className="mt-3 text-xs leading-5 text-gray-500"><strong>{t('الترخيص')}:</strong> {t(source.license)}</p>
+                        {source.reviewed_at && <p className="mt-2 text-xs text-gray-400">{t('آخر مراجعة للرابط')}: {source.reviewed_at}</p>}
+                        <a href={source.url} target="_blank" rel="noreferrer" className="mt-4 inline-flex min-h-11 items-center gap-2 font-semibold text-blue-700 underline">
+                          {t('فتح المصدر')} <ExternalLink className="h-4 w-4" />
+                        </a>
+                      </article>
+                    ))}
+                  </div>
+                ) : !isLoadingKnowledge && (
+                  <p className="rounded-xl bg-gray-50 p-6 text-center text-sm text-gray-500">{t('تعذر تحميل المصادر حالياً — حاول مرة أخرى.')}</p>
+                )}
+                <Alert className="border-amber-200 bg-amber-50">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription className="text-amber-800">
+                    {t(knowledge?.rag?.note || 'قاعدة المعرفة الحالية روابط مصادر موثقة فقط. الاسترجاع الكامل (RAG بـ embeddings وفهرس vector) غير منفذ بعد — متطلب متبقي لبنية مجانية موثوقة، والمساعد لا يدّعي حالياً أنه يسترجع إجاباته من هذه المصادر.')}
                   </AlertDescription>
                 </Alert>
               </div>

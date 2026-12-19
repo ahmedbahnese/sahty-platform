@@ -6,6 +6,15 @@ ai_model_runs: سطر لكل محاولة استدعاء مزوّد (مهمة/م
 
 ai_safety_events: نوع الحدث فقط (طوارئ/أزمة/رفض جرعة) مع وقته — لا نص
 المستخدم ولا معرّفه.
+
+دفعة 2 تضيف:
+- ai_review_records: مخرجات مساعد الطبيب وقرار الطبيب عليها
+  (قبول/تعديل/رفض) — سجل سريري يملكه الطبيب المعالج وحده.
+- ai_conversations / ai_messages: محادثات محفوظة باختيار صريح من
+  المستخدم المسجل فقط (الافتراضي: لا حفظ؛ لا ضيف ولا صحة نفسية).
+- medical_knowledge_sources: روابط مصادر موثقة وتراخيصها فقط، بلا
+  أي محتوى منسوخ. RAG الكامل (embeddings/vector search) غير منفذ —
+  متطلب متبقي لبنية مجانية موثوقة، ولا يُدَّعى غير ذلك.
 """
 
 from datetime import datetime
@@ -60,4 +69,153 @@ class AISafetyEvent(db.Model):
             "id": self.id,
             "event_type": self.event_type,
             "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class AIReviewRecord(db.Model):
+    """قرار الطبيب على مخرجات مساعد الطبيب لمريض له معه موعد غير ملغي.
+
+    يُنشأ بحالة pending عند توليد الملخص/التفريقي، ثم يحدّثه الطبيب
+    وحده إلى accepted/edited/rejected. القرار النهائي للطبيب دائماً؛
+    هذا السجل توثيق للمراجعة لا بديل عن حكم الطبيب.
+    """
+
+    __tablename__ = "ai_review_records"
+
+    id = db.Column(db.Integer, primary_key=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey("doctors.id"),
+                          nullable=False, index=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patients.id"),
+                           nullable=False, index=True)
+    # pending | accepted | edited | rejected
+    decision = db.Column(db.String(20), nullable=False, default="pending",
+                         index=True)
+    # الأعراض كما أدخلها الطبيب (اختياري) ومخرجات النموذج كما عُرضت.
+    symptoms = db.Column(db.Text, nullable=True)
+    ai_summary = db.Column(db.Text, nullable=True)
+    # JSON نصي: differential/red_flags/missing_info كما عُرضت على الطبيب.
+    ai_output_json = db.Column(db.Text, nullable=True)
+    # نص الطبيب بعد التعديل (عند decision=edited فقط).
+    edited_text = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           nullable=False, index=True)
+    decided_at = db.Column(db.DateTime, nullable=True)
+
+    def to_dict(self, include_output=False):
+        import json as _json
+
+        data = {
+            "id": self.id,
+            "doctor_id": self.doctor_id,
+            "patient_id": self.patient_id,
+            "decision": self.decision,
+            "symptoms": self.symptoms,
+            "ai_summary": self.ai_summary,
+            "edited_text": self.edited_text,
+            "created_at": (self.created_at.isoformat()
+                           if self.created_at else None),
+            "decided_at": (self.decided_at.isoformat()
+                           if self.decided_at else None),
+        }
+        if include_output:
+            try:
+                data["ai_output"] = (_json.loads(self.ai_output_json)
+                                     if self.ai_output_json else None)
+            except (ValueError, TypeError):
+                data["ai_output"] = None
+        return data
+
+
+class AIConversation(db.Model):
+    """محادثة مساعد محفوظة باختيار صريح من مستخدم مسجل.
+
+    الافتراضي عدم الحفظ؛ لا تُنشأ محادثة لضيف ولا لمحادثة الصحة
+    النفسية. المالك وحده يرى محادثاته ويحذفها.
+    """
+
+    __tablename__ = "ai_conversations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
+                        nullable=False, index=True)
+    title = db.Column(db.String(120), nullable=True)
+    # chat فقط حالياً — mental ممنوعة صراحة في المسارات.
+    kind = db.Column(db.String(20), nullable=False, default="chat")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           onupdate=datetime.utcnow, nullable=False,
+                           index=True)
+
+    messages = db.relationship(
+        "AIMessage", backref="conversation",
+        cascade="all, delete-orphan",
+        order_by="AIMessage.id",
+    )
+
+    def to_dict(self, message_count=None):
+        return {
+            "id": self.id,
+            "title": self.title,
+            "kind": self.kind,
+            "message_count": message_count,
+            "created_at": (self.created_at.isoformat()
+                           if self.created_at else None),
+            "updated_at": (self.updated_at.isoformat()
+                           if self.updated_at else None),
+        }
+
+
+class AIMessage(db.Model):
+    __tablename__ = "ai_messages"
+
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(
+        db.Integer, db.ForeignKey("ai_conversations.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    # user | assistant فقط.
+    role = db.Column(db.String(20), nullable=False)
+    content = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           nullable=False)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "role": self.role,
+            "content": self.content,
+            "created_at": (self.created_at.isoformat()
+                           if self.created_at else None),
+        }
+
+
+class MedicalKnowledgeSource(db.Model):
+    """مصدر معرفة طبي موثق الرابط والترخيص — روابط فقط، بلا محتوى منسوخ.
+
+    RAG الكامل (embeddings/vector search) غير منفذ بعد: متطلب متبقي
+    لبنية مجانية موثوقة (استضافة متجهات + نموذج تضمين مجاني ثابت).
+    هذا الجدول سجل مصادر للعرض والاستشهاد، لا قاعدة استرجاع.
+    """
+
+    __tablename__ = "medical_knowledge_sources"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(160), nullable=False)
+    url = db.Column(db.String(500), nullable=False, unique=True)
+    license = db.Column(db.Text, nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    reviewed_at = db.Column(db.Date, nullable=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           nullable=False)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "name": self.name,
+            "url": self.url,
+            "license": self.license,
+            "description": self.description,
+            "reviewed_at": (self.reviewed_at.isoformat()
+                            if self.reviewed_at else None),
         }

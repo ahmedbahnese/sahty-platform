@@ -2,7 +2,7 @@
 مسارات API لخدمات الذكاء الاصطناعي
 """
 
-from flask import Blueprint, request, jsonify, current_app
+from flask import Blueprint, request, jsonify, current_app, g
 from werkzeug.utils import secure_filename
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -15,13 +15,18 @@ from src.models.medication import Medication, MedicationLog
 from src.models.medical_record import (
     Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory)
 from src.models.user import db
-from sqlalchemy import text
+from sqlalchemy import or_, text
 from src.models.ai_usage import AIDailyUsage
 from src.models.appointment import Appointment
 from src.models.doctor import Doctor
 from src.models.notification import Notification
 from src.services.ai_service import AIService, failure_dict
 from src.services.ai_orchestrator import record_safety_event
+from src.models.ai_ops import AIConversation, AIMessage, AIReviewRecord
+from src.models.patient import MedicalRecord
+from src.services.ai_knowledge import (
+    DrugInfoError, RAG_STATUS, ensure_ai_batch2_tables, lookup_drug_info,
+    seed_knowledge_sources, valid_drug_name)
 from src.services.storage_service import StorageError, get_storage_service
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
@@ -218,7 +223,10 @@ def _parse_history(raw):
 @ai_bp.before_request
 def require_clinical_ai_review():
     """Do not expose unvalidated clinical AI workflows by default."""
-    if request.path == '/api/ai/usage':
+    # usage + معلومات دواء openFDA + روابط المصادر: ليست AI سريرياً،
+    # فلا تُحجب ببوابة مراجعة الذكاء الاصطناعي.
+    if request.path in ('/api/ai/usage', '/api/ai/drug-info',
+                        '/api/ai/knowledge-sources'):
         return None
     if (
         current_app.config.get('SAHTY_PRODUCTION_LIKE', False)
@@ -1358,6 +1366,63 @@ def _chat_message_response(current_user, message, history):
     return result
 
 
+# ────────────────────────────────────────────────────
+# حفظ المحادثات باختيار صريح (دفعة 2)
+# الافتراضي: لا حفظ. الحفظ لمسجل فقط وبطلب صريح في كل رسالة
+# (save_conversation=true)، ولا حفظ لضيف ولا لصحة نفسية أبداً.
+# ────────────────────────────────────────────────────
+def _resolve_save_target(current_user, data):
+    """(conversation|None, error_response|None) لطلب حفظ صريح.
+
+    بلا save_conversation: لا حفظ ولا خطأ. معه: مسجل + محادثة يملكها
+    (أو تُنشأ جديدة عند غياب conversation_id).
+    """
+    if not isinstance(data, dict) or data.get('save_conversation') is not True:
+        return None, None
+    if current_user is None:
+        return None, (jsonify({
+            'success': False,
+            'error': 'حفظ المحادثة متاح بعد تسجيل الدخول فقط — محادثات الضيوف لا تُحفظ.',
+        }), 401)
+    ensure_ai_batch2_tables()
+    conversation_id = data.get('conversation_id')
+    if conversation_id:
+        conversation = AIConversation.query.filter_by(
+            id=conversation_id, user_id=current_user.id, kind='chat').first()
+        if not conversation:
+            return None, (jsonify({
+                'success': False, 'error': 'المحادثة غير موجودة'}), 404)
+        return conversation, None
+    conversation = AIConversation(user_id=current_user.id, kind='chat')
+    db.session.add(conversation)
+    db.session.commit()
+    return conversation, None
+
+
+def _save_chat_turn(conversation, user_message, result):
+    """إلحاق زوج رسالة/رد بمحادثة اختار صاحبها حفظها. يرجع bool."""
+    if conversation is None or not isinstance(result, dict):
+        return False
+    reply = result.get('response')
+    if not reply or not str(user_message or '').strip():
+        return False
+    try:
+        if not conversation.title:
+            conversation.title = str(user_message).strip()[:120]
+        db.session.add(AIMessage(
+            conversation_id=conversation.id, role='user',
+            content=str(user_message)[:8000]))
+        db.session.add(AIMessage(
+            conversation_id=conversation.id, role='assistant',
+            content=str(reply)[:8000]))
+        conversation.updated_at = datetime.utcnow()
+        db.session.commit()
+        return True
+    except Exception:
+        db.session.rollback()
+        return False
+
+
 @ai_bp.route('/chat', methods=['POST'])
 @token_required
 def ai_chat(current_user):
@@ -1365,11 +1430,18 @@ def ai_chat(current_user):
     data = request.get_json()
     if not data or 'message' not in data:
         return jsonify({'success': False, 'error': 'الرسالة مطلوبة'}), 400
+    conversation, save_error = _resolve_save_target(current_user, data)
+    if save_error:
+        return save_error
     # history: [{'role': 'user'|'assistant', 'content': '...'}] — اختياري
     result = _chat_message_response(
         current_user, data['message'], _parse_history(data.get('history', [])))
     if isinstance(result, tuple):
         return result
+    if conversation is not None:
+        result['conversation_id'] = conversation.id
+        result['conversation_saved'] = _save_chat_turn(
+            conversation, data['message'], result)
     return jsonify(result)
 
 
@@ -1380,10 +1452,18 @@ def voice_assistant(current_user):
     data = request.get_json()
     if not data or 'message' not in data:
         return jsonify({'success': False, 'error': 'الرسالة مطلوبة'}), 400
+    # حفظ صريح لمسجل فقط — طلب ضيف الحفظ يُرفض صراحة ولا يُحفظ شيء.
+    conversation, save_error = _resolve_save_target(current_user, data)
+    if save_error:
+        return save_error
     result = _chat_message_response(
         current_user, data['message'], _parse_history(data.get('history', [])))
     if isinstance(result, tuple):
         return result
+    if conversation is not None:
+        result['conversation_id'] = conversation.id
+        result['conversation_saved'] = _save_chat_turn(
+            conversation, data['message'], result)
     return jsonify(result)
 
 
@@ -1466,6 +1546,15 @@ def mental_health_chat(current_user):
             'referral_suggested': True,
             'urgency_level': 'عاجل',
         })
+
+    # محادثات الصحة النفسية لا تُحفظ أبداً — حتى بطلب صريح. الرفض بعد
+    # فحص الأزمة أعلاه حتى لا يُحجب رد الأزمة أبداً.
+    if data.get('save_conversation') is True or data.get('conversation_id'):
+        return jsonify({
+            'success': False,
+            'error': 'محادثات الصحة النفسية لا تُحفظ أبداً حفاظاً على الخصوصية.',
+            'conversation_saved': False,
+        }), 400
 
     quota_error = _require_quota(current_user, 'mental')
     if quota_error:
@@ -2134,3 +2223,343 @@ def personal_summary(current_user):
         },
         'followup_notifications_created': created,
     }), 200
+
+
+# ────────────────────────────────────────────────────
+# دفعة 2: سجل محادثات اختياري + مساعد الطبيب + دواء + مصادر
+# ────────────────────────────────────────────────────
+def _clean_conversation_messages(raw):
+    """رسائل محادثة صالحة للحفظ أو None عند أي خلل."""
+    if not isinstance(raw, list) or not (1 <= len(raw) <= 100):
+        return None
+    clean = []
+    for item in raw:
+        if not isinstance(item, dict):
+            return None
+        role = item.get('role')
+        content = item.get('content')
+        if role not in ('user', 'assistant'):
+            return None
+        if not isinstance(content, str) or not content.strip():
+            return None
+        clean.append({'role': role, 'content': content.strip()[:8000]})
+    return clean
+
+
+@ai_bp.route('/conversations', methods=['POST'])
+@token_required
+def create_conversation(current_user):
+    """حفظ محادثة حالية باختيار صريح — مسجل فقط، شات عام فقط."""
+    data = request.get_json(silent=True) or {}
+    if data.get('kind') not in (None, 'chat'):
+        return jsonify({
+            'success': False,
+            'error': 'محادثات الصحة النفسية لا تُحفظ أبداً حفاظاً على الخصوصية.',
+        }), 400
+    messages = _clean_conversation_messages(data.get('messages'))
+    if messages is None:
+        return jsonify({'success': False,
+                        'error': 'لا توجد رسائل صالحة للحفظ'}), 400
+    ensure_ai_batch2_tables()
+    title = str(data.get('title') or '').strip()[:120]
+    if not title:
+        first_user = next((m['content'] for m in messages
+                           if m['role'] == 'user'), 'محادثة محفوظة')
+        title = first_user[:120]
+    conversation = AIConversation(
+        user_id=current_user.id, kind='chat', title=title)
+    db.session.add(conversation)
+    db.session.flush()
+    for message in messages:
+        db.session.add(AIMessage(conversation_id=conversation.id, **message))
+    db.session.commit()
+    return jsonify({'success': True,
+                    'conversation': conversation.to_dict(len(messages))}), 201
+
+
+@ai_bp.route('/conversations', methods=['GET'])
+@token_required
+def list_conversations(current_user):
+    """محادثات المستخدم المحفوظة وحده — عزل كامل بين الحسابات."""
+    ensure_ai_batch2_tables()
+    rows = (
+        db.session.query(AIConversation, db.func.count(AIMessage.id))
+        .outerjoin(AIMessage, AIMessage.conversation_id == AIConversation.id)
+        .filter(AIConversation.user_id == current_user.id)
+        .group_by(AIConversation.id)
+        .order_by(AIConversation.updated_at.desc())
+        .limit(100)
+        .all()
+    )
+    return jsonify({'success': True, 'conversations': [
+        conversation.to_dict(int(count)) for conversation, count in rows]})
+
+
+def _own_conversation(current_user, conversation_id):
+    ensure_ai_batch2_tables()
+    return AIConversation.query.filter_by(
+        id=conversation_id, user_id=current_user.id).first()
+
+
+@ai_bp.route('/conversations/<int:conversation_id>', methods=['GET'])
+@token_required
+def get_conversation(current_user, conversation_id):
+    conversation = _own_conversation(current_user, conversation_id)
+    if not conversation:
+        return jsonify({'success': False, 'error': 'المحادثة غير موجودة'}), 404
+    messages = (AIMessage.query.filter_by(conversation_id=conversation.id)
+                .order_by(AIMessage.id).all())
+    return jsonify({
+        'success': True,
+        'conversation': conversation.to_dict(len(messages)),
+        'messages': [message.to_dict() for message in messages],
+    })
+
+
+@ai_bp.route('/conversations/<int:conversation_id>/messages', methods=['POST'])
+@token_required
+def append_conversation_messages(current_user, conversation_id):
+    """إلحاق رسائل بمحادثة محفوظة يملكها المستخدم (مثلاً بعد صوت)."""
+    conversation = _own_conversation(current_user, conversation_id)
+    if not conversation:
+        return jsonify({'success': False, 'error': 'المحادثة غير موجودة'}), 404
+    data = request.get_json(silent=True) or {}
+    messages = _clean_conversation_messages(data.get('messages'))
+    if messages is None:
+        return jsonify({'success': False,
+                        'error': 'لا توجد رسائل صالحة للحفظ'}), 400
+    for message in messages:
+        db.session.add(AIMessage(conversation_id=conversation.id, **message))
+    conversation.updated_at = datetime.utcnow()
+    db.session.commit()
+    count = AIMessage.query.filter_by(
+        conversation_id=conversation.id).count()
+    return jsonify({'success': True,
+                    'conversation': conversation.to_dict(count)})
+
+
+@ai_bp.route('/conversations/<int:conversation_id>', methods=['DELETE'])
+@token_required
+def delete_conversation(current_user, conversation_id):
+    conversation = _own_conversation(current_user, conversation_id)
+    if not conversation:
+        return jsonify({'success': False, 'error': 'المحادثة غير موجودة'}), 404
+    AIMessage.query.filter_by(conversation_id=conversation.id).delete()
+    db.session.delete(conversation)
+    db.session.commit()
+    return jsonify({'success': True, 'deleted': conversation_id})
+
+
+# ── مساعد الطبيب ─────────────────────────────────────
+def _doctor_patient_or_error(current_user, patient_id):
+    """نفس تحقق DoctorPatients القائم + موعد غير ملغي.
+
+    يرجع (doctor, patient, None) أو (None, None, error_response).
+    """
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
+        return None, None, (jsonify(
+            {'success': False, 'error': 'غير مصرح — فقط الأطباء'}), 403)
+    doctor = Doctor.query.filter_by(user_id=current_user.id).first()
+    if not doctor:
+        return None, None, (jsonify(
+            {'success': False, 'error': 'لم يتم العثور على ملف الطبيب'}), 404)
+    patient = (
+        Patient.query
+        .join(Appointment, Appointment.patient_id == Patient.id)
+        .filter(
+            Patient.id == patient_id,
+            Appointment.doctor_id == doctor.id,
+            or_(Appointment.status.is_(None),
+                Appointment.status != 'cancelled'),
+        )
+        .first()
+    )
+    if not patient:
+        return None, None, (jsonify(
+            {'success': False,
+             'error': 'لا يملك الطبيب صلاحية هذا الملف'}), 403)
+    return doctor, patient, None
+
+
+def _deidentified_record_context(patient):
+    """سياق ملف للنموذج بلا أي بيانات تعريفية.
+
+    لا اسم/هاتف/رقم قومي/بريد/عنوان — عمر ونوع وفصيلة دم ومحتوى
+    سريري مختصر فقط (build_record_context لا يضم مرفقات).
+    """
+    from datetime import date as _date
+
+    summary = _load_record_summary(patient)
+    summary['patient'] = {'blood_type': patient.blood_type}
+    context = get_ai_service().build_record_context(summary)
+    header = []
+    if patient.date_of_birth:
+        age = (_date.today() - patient.date_of_birth).days // 365
+        header.append(f'العمر: {age} سنة')
+    if patient.gender:
+        header.append(f'النوع: {patient.gender}')
+    recent = (MedicalRecord.query.filter_by(patient_id=patient.id)
+              .order_by(MedicalRecord.visit_date.desc()).limit(5).all())
+    diagnoses = [
+        f"  • {record.visit_date.date().isoformat() if record.visit_date else 'بدون تاريخ'}"
+        f" — {record.diagnosis}"
+        for record in recent if record.diagnosis
+    ]
+    parts = []
+    if header:
+        parts.append('بيانات أساسية: ' + '، '.join(header))
+    parts.append(context)
+    if diagnoses:
+        parts.append('تشخيصات زيارات سابقة:\n' + '\n'.join(diagnoses))
+    return '\n'.join(part for part in parts if part)
+
+
+@ai_bp.route('/doctor/patients/<int:patient_id>/assistant', methods=['POST'])
+@token_required
+def doctor_assistant(current_user, patient_id):
+    """ملخص ملف + تفريقي منظم لطبيب المريض — القرار النهائي للطبيب.
+
+    يُنشئ سجل مراجعة pending؛ قبول/تعديل/رفض الطبيب يُحفظ عليه.
+    الحصة من دلو chat وتُستهلك عند النجاح فقط (وتبقى مخفية).
+    """
+    doctor, patient, error = _doctor_patient_or_error(current_user, patient_id)
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    symptoms = str(data.get('symptoms') or '').strip()[:2000]
+    quota_error = _require_quota(current_user, 'chat')
+    if quota_error:
+        return quota_error
+    result = get_ai_service().doctor_assistant(
+        _deidentified_record_context(patient), symptoms)
+    if not result.get('success'):
+        _ensure_error(result, 'تعذر توليد الملخص حالياً — حاول مرة أخرى.')
+        return jsonify(result), 502 if result.get('code') else 200
+    _consume_quota(current_user, 'chat')
+    review_record_id = None
+    try:
+        ensure_ai_batch2_tables()
+        record = AIReviewRecord(
+            doctor_id=doctor.id,
+            patient_id=patient.id,
+            decision='pending',
+            symptoms=symptoms or None,
+            ai_summary=result['summary'],
+            ai_output_json=json.dumps({
+                'differential': result['differential'],
+                'red_flags': result['red_flags'],
+                'missing_info': result['missing_info'],
+            }, ensure_ascii=False),
+        )
+        db.session.add(record)
+        db.session.commit()
+        review_record_id = record.id
+    except Exception:
+        db.session.rollback()
+        result['review_warning'] = (
+            'تعذر إنشاء سجل المراجعة — لن يمكن حفظ قرارك على هذه '
+            'المخرجات، أعد التوليد.')
+    result['review_record_id'] = review_record_id
+    result['decision'] = 'pending'
+    return jsonify(result)
+
+
+@ai_bp.route('/doctor/review-records/<int:record_id>', methods=['PATCH'])
+@token_required
+def decide_review_record(current_user, record_id):
+    """قبول/تعديل/رفض الطبيب لمخرجات مساعده — سجله هو وحده."""
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role != 'doctor':
+        return jsonify({'success': False,
+                        'error': 'غير مصرح — فقط الأطباء'}), 403
+    doctor = Doctor.query.filter_by(user_id=current_user.id).first()
+    if not doctor:
+        return jsonify({'success': False,
+                        'error': 'لم يتم العثور على ملف الطبيب'}), 404
+    ensure_ai_batch2_tables()
+    record = AIReviewRecord.query.filter_by(
+        id=record_id, doctor_id=doctor.id).first()
+    if not record:
+        return jsonify({'success': False,
+                        'error': 'سجل المراجعة غير موجود'}), 404
+    data = request.get_json(silent=True) or {}
+    decision = data.get('decision')
+    if decision not in ('accepted', 'edited', 'rejected'):
+        return jsonify({'success': False,
+                        'error': 'قرار غير صالح — قبول أو تعديل أو رفض'}), 400
+    if record.decision != 'pending':
+        return jsonify({'success': False,
+                        'error': 'سُجل قرارك على هذه المخرجات من قبل'}), 409
+    edited_text = str(data.get('edited_text') or '').strip()[:6000]
+    if decision == 'edited' and not edited_text:
+        return jsonify({'success': False,
+                        'error': 'اكتب النص المعدل قبل حفظ التعديل'}), 400
+    record.decision = decision
+    record.edited_text = edited_text if decision == 'edited' else None
+    record.decided_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({'success': True, 'review_record': record.to_dict(True)})
+
+
+@ai_bp.route('/doctor/patients/<int:patient_id>/review-records',
+             methods=['GET'])
+@token_required
+def list_review_records(current_user, patient_id):
+    """سجلات مراجعة الطبيب نفسه لهذا المريض فقط."""
+    doctor, patient, error = _doctor_patient_or_error(current_user, patient_id)
+    if error:
+        return error
+    ensure_ai_batch2_tables()
+    records = (AIReviewRecord.query
+               .filter_by(doctor_id=doctor.id, patient_id=patient.id)
+               .order_by(AIReviewRecord.created_at.desc()).limit(50).all())
+    return jsonify({'success': True, 'review_records': [
+        record.to_dict(True) for record in records]})
+
+
+# ── معلومات دواء openFDA + مصادر المعرفة ─────────────
+@ai_bp.route('/drug-info', methods=['GET'])
+@optional_token
+def drug_info(current_user):
+    """تحذيرات/موانع دواء من نشرة FDA بالاسم الإنجليزي — بلا جرعات."""
+    name = (request.args.get('name') or '').strip()
+    if not valid_drug_name(name):
+        return jsonify({
+            'success': False,
+            'error': ('اكتب اسم الدواء بالإنجليزية (العلمي أو التجاري) '
+                      'للبحث في نشرات FDA — مثال: metformin'),
+        }), 400
+    try:
+        result = lookup_drug_info(name)
+    except DrugInfoError:
+        return jsonify({
+            'success': False,
+            'error': ('تعذر الوصول إلى مصدر FDA DailyMed/openFDA حالياً '
+                      '— حاول مرة أخرى بعد قليل.'),
+        }), 502
+    return jsonify({'success': True, **result})
+
+
+@ai_bp.route('/knowledge-sources', methods=['GET'])
+@optional_token
+def knowledge_sources(current_user):
+    """روابط مصادر موثقة وتراخيصها — بلا محتوى منسوخ وبلا ادعاء RAG."""
+    try:
+        sources = [source.to_dict() for source in seed_knowledge_sources()]
+        stored = True
+    except Exception:
+        db.session.rollback()
+        from src.services.ai_knowledge import KNOWLEDGE_SOURCE_SEED
+        sources = [{
+            'name': item['name'], 'url': item['url'],
+            'license': item['license'], 'description': item['description'],
+            'reviewed_at': item['reviewed_at'].isoformat(),
+        } for item in KNOWLEDGE_SOURCE_SEED]
+        stored = False
+    return jsonify({
+        'success': True,
+        'sources': sources,
+        'stored_in_database': stored,
+        'rag': RAG_STATUS,
+    })

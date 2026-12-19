@@ -35,7 +35,10 @@ from src.models.egypt_healthcare import (
     HealthcareDirectoryRecord,
 )
 from src.models.ai_usage import AIDailyUsage
-from src.models.ai_ops import AIModelRun, AISafetyEvent  # noqa: F401 — رصد تشغيل AI
+from src.models.ai_ops import (  # noqa: F401 — رصد تشغيل AI + دفعة 2
+    AIModelRun, AISafetyEvent, AIReviewRecord, AIConversation, AIMessage,
+    MedicalKnowledgeSource,
+)
 from src.models.push_subscription import PushSubscription
 from src.models.professional import (
     Role,

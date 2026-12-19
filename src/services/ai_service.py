@@ -1396,3 +1396,88 @@ class AIService:
             return _failure_dict(e)
 
 
+
+    # ──────────────────────────────────────────────
+    # مساعد الطبيب (دفعة 2): ملخص ملف + تفريقي منظم
+    # القرار النهائي للطبيب — المخرجات مسودة مراجعة فقط.
+    # ──────────────────────────────────────────────
+    def doctor_assistant(self, record_context: str, symptoms: str = '') -> Dict:
+        """ملخص ملف مريض وتشخيص تفريقي منظم لطبيبه المعالج.
+
+        record_context مبني خادمياً من ملف المريض من غير أي بيانات
+        تعريفية (لا اسم/هاتف/رقم قومي). لا نسب احتمالية، لا جرعات،
+        لا خطة علاج آمرة — الطبيب يقبل/يعدل/يرفض والقرار له وحده.
+        """
+        system_prompt = (
+            "أنت مساعد سريري لطبيب معالج يراجع ملف مريضه. مهمتك مسودة "
+            "مراجعة فقط، والقرار النهائي للطبيب وحده.\n"
+            "أعد JSON فقط بهذا الشكل:\n"
+            '{"summary": "ملخص موجز للملف في نقاط نصية", '
+            '"differential": [{"condition": "...", "supporting": "...", '
+            '"against": "...", "suggested_tests": "..."}], '
+            '"red_flags": ["..."], "missing_info": ["..."]}\n'
+            "قواعد صارمة:\n"
+            "- التفريقي مرتب من الأرجح للأقل، بحد أقصى 5 احتمالات، وبلا "
+            "أي نسبة مئوية أو رقم احتمالية.\n"
+            "- لا جرعات ولا وصف علاج ولا أوامر؛ suggested_tests اقتراحات "
+            "فحوص للنظر فيها فقط.\n"
+            "- لا تخترع بيانات غير موجودة في الملخص أو الأعراض؛ الناقص "
+            "يُذكر في missing_info.\n"
+            "- إن لم تُدخل أعراض، فالتفريقي مبني على الملخص فقط واذكر "
+            "ذلك في missing_info.\n"
+            "- بالعربية المهنية الموجزة."
+        )
+        user_text = record_context or 'الملف فارغ حالياً.'
+        if symptoms:
+            user_text += f"\n\nأعراض/ملاحظات أدخلها الطبيب:\n{symptoms}"
+        try:
+            raw = self._chat_complete(
+                'chat',
+                [{"role": "system", "content": system_prompt},
+                 {"role": "user", "content": user_text}],
+                task='doctor_assistant', max_tokens=1400, temperature=0.3,
+            )
+        except Exception as exc:  # noqa: BLE001 — failure_dict يصنف الرد
+            return _failure_dict(exc)
+        parsed = _parse_strict_json(raw)
+        if not parsed or not str(parsed.get('summary') or '').strip():
+            return {
+                'success': False,
+                'error': 'تعذر توليد ملخص منظم حالياً — حاول مرة أخرى.',
+            }
+
+        def _text(value, limit=1500):
+            return str(value).strip()[:limit] if value else ''
+
+        def _text_list(value, limit=8):
+            if not isinstance(value, list):
+                return []
+            return [_text(item, 300) for item in value[:limit]
+                    if str(item or '').strip()]
+
+        differential = []
+        raw_diff = parsed.get('differential')
+        if isinstance(raw_diff, list):
+            for item in raw_diff[:5]:
+                if not isinstance(item, dict):
+                    continue
+                condition = _text(item.get('condition'), 200)
+                if not condition:
+                    continue
+                differential.append({
+                    'condition': condition,
+                    'supporting': _text(item.get('supporting')),
+                    'against': _text(item.get('against')),
+                    'suggested_tests': _text(item.get('suggested_tests')),
+                })
+        return {
+            'success': True,
+            'summary': _text(parsed.get('summary'), 3000),
+            'differential': differential,
+            'red_flags': _text_list(parsed.get('red_flags')),
+            'missing_info': _text_list(parsed.get('missing_info')),
+            'disclaimer': (
+                'مسودة مساعدة بالذكاء الاصطناعي لمراجعة الطبيب — القرار '
+                'النهائي للطبيب المعالج وحده، ولا تُعتمد إلا بعد قبوله.'
+            ),
+        }

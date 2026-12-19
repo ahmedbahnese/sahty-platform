@@ -3,7 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { Navigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import {
-  Activity, AlertCircle, BarChart3, Building2, CheckCircle2,
+  Activity, AlertCircle, BarChart3, Bot, Building2, CheckCircle2,
   ChevronRight, Clock3, FileText, FlaskConical, Heart,
   Hospital, Loader2, LogOut, Radio, RefreshCw, Search,
   ShieldCheck, Settings, Stethoscope, Pill, Users, XCircle, Eye,
@@ -37,6 +37,7 @@ const NAV = [
   { id: 'approvals',  label: 'اعتماد الجهات',   icon: CheckCircle2 },
   { id: 'users',      label: 'المستخدمون',      icon: Users        },
   { id: 'doctors',    label: 'أطباء الدليل',    icon: Stethoscope  },
+  { id: 'ai',         label: 'المساعد الذكي',   icon: Bot          },
   { id: 'audit',      label: 'سجل النشاط',      icon: FileText     },
   { id: 'settings',   label: 'إعدادات الموقع',  icon: Settings    },
 ]
@@ -835,6 +836,130 @@ function AuditSection({ headers }) {
   )
 }
 
+// ─── AI Assistant Section (دفعة 2) ────────────────────────────────────────────
+// أرقام مقاسة فعلياً آخر 7 أيام فقط؛ «غير مقاس» حيث لا بيانات، ولا قيمة
+// مفتاح ولا نصوص مستخدمين في هذه اللوحة.
+function AISection({ headers }) {
+  const { t } = useLanguage()
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('')
+    try {
+      const res = await fetchWithTimeout('/api/admin/ai/overview', { headers })
+      if (!res.ok) throw new Error(loadErrorMessage('تعذر تحميل حالة المساعد الذكي', res))
+      setData(await res.json())
+    } catch (err) {
+      setError(err.message || translateText('تعذر تحميل حالة المساعد الذكي'))
+    } finally { setLoading(false) }
+  }, [headers])
+
+  useEffect(() => { load() }, [load])
+
+  if (loading) return <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-blue-600" /></div>
+  if (error) return <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-800"><p className="font-semibold">{error}</p><Button size="sm" variant="outline" onClick={load} className="mt-3">{t('إعادة المحاولة')}</Button></div>
+  if (!data) return null
+
+  const measured = value => (value === null || value === undefined || value === 'غير مقاس') ? t('غير مقاس') : value
+  const runs = data.runs || {}
+  const safety = data.safety_events?.by_type || {}
+  const quota = data.quota_usage || {}
+  const quotaTotals = quota.totals || {}
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-gray-500">{t(data.note || 'أرقام مقاسة فعلياً آخر 7 أيام؛ «غير مقاس» حيث لا بيانات.')}</p>
+        <Button size="sm" variant="outline" onClick={load} className="gap-2"><RefreshCw className="h-4 w-4" />{t('تحديث')}</Button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="تشغيلات آخر 7 أيام" value={runs.measured ? runs.total : t('غير مقاس')} icon={Bot} />
+        <StatCard label="ناجحة / فاشلة" value={runs.measured ? `${runs.success} / ${runs.failure}` : t('غير مقاس')} icon={CheckCircle2} tone="green" />
+        <StatCard label="نسبة النجاح" value={typeof runs.success_rate === 'number' ? `${Math.round(runs.success_rate * 100)}%` : t('غير مقاس')} icon={TrendingUp} tone="indigo" />
+        <StatCard label="متوسط الزمن (مللي ثانية)" value={measured(runs.avg_latency_ms)} icon={Clock3} tone="amber" />
+      </div>
+
+      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <h2 className="mb-3 font-bold text-gray-900">{t('حالة المحركات')}</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-right text-sm">
+            <thead><tr className="border-b border-gray-100 text-xs text-gray-500"><th className="p-2">{t('المزود')}</th><th className="p-2">{t('الموديل')}</th><th className="p-2">{t('النوع')}</th><th className="p-2">{t('الدور')}</th><th className="p-2">{t('المفتاح')}</th><th className="p-2">{t('التكلفة')}</th></tr></thead>
+            <tbody>
+              {(data.engines || []).map(engine => (
+                <tr key={`${engine.provider}-${engine.kind}-${engine.model}`} className="border-b border-gray-50">
+                  <td className="p-2 font-semibold" dir="ltr">{engine.provider}</td>
+                  <td className="p-2" dir="ltr">{engine.model}</td>
+                  <td className="p-2">{t(engine.kind)}</td>
+                  <td className="p-2">{t(engine.role === 'primary' ? 'أساسي' : engine.role === 'fallback' ? 'احتياطي' : 'مهيأ فقط')}</td>
+                  <td className="p-2">{engine.key_configured ? <span className="text-emerald-600 font-semibold">{t('مضبوط')}</span> : <span className="text-red-600 font-semibold">{t('غير مضبوط')}</span>}</td>
+                  <td className="p-2">{t('غير مقاس')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <h2 className="mb-3 font-bold text-gray-900">{t('التشغيل حسب المزود والمهمة — آخر 7 أيام')}</h2>
+        {runs.by_provider_task?.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-right text-sm">
+              <thead><tr className="border-b border-gray-100 text-xs text-gray-500"><th className="p-2">{t('المزود')}</th><th className="p-2">{t('المهمة')}</th><th className="p-2">{t('العدد')}</th><th className="p-2">{t('نجاح')}</th><th className="p-2">{t('فشل')}</th><th className="p-2">{t('متوسط الزمن (مللي ثانية)')}</th></tr></thead>
+              <tbody>
+                {runs.by_provider_task.map(row => (
+                  <tr key={`${row.provider}-${row.task}`} className="border-b border-gray-50">
+                    <td className="p-2 font-semibold" dir="ltr">{row.provider}</td>
+                    <td className="p-2" dir="ltr">{row.task}</td>
+                    <td className="p-2">{row.total}</td>
+                    <td className="p-2 text-emerald-600">{row.success}</td>
+                    <td className="p-2 text-red-600">{row.failure}</td>
+                    <td className="p-2">{measured(row.avg_latency_ms)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="rounded-xl bg-gray-50 p-6 text-center text-sm text-gray-500">{t('غير مقاس — لا تشغيلات مسجلة آخر 7 أيام')}</p>}
+        {runs.error_codes?.length > 0 && (
+          <p className="mt-3 text-xs text-gray-500">{t('رموز الأخطاء')}: {runs.error_codes.map(item => `${item.error_code} (${item.count})`).join('، ')}</p>
+        )}
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="mb-3 font-bold text-gray-900">{t('أحداث السلامة — آخر 7 أيام')}</h2>
+          <ul className="space-y-2 text-sm">
+            <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('طوارئ')}</span><strong>{safety.emergency ?? 0}</strong></li>
+            <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('أزمة نفسية')}</span><strong>{safety.crisis ?? 0}</strong></li>
+            <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('رفض جرعة')}</span><strong>{safety.dosage_refusal ?? 0}</strong></li>
+          </ul>
+          <p className="mt-3 text-xs text-gray-400">{t('عدادات بالنوع فقط — بلا نصوص مستخدمين.')}</p>
+        </section>
+
+        <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="mb-3 font-bold text-gray-900">{t('استخدام الحصص المجمع — آخر 7 أيام')}</h2>
+          {quota.measured ? (
+            <>
+              <ul className="space-y-2 text-sm">
+                <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('رسائل الشات')}</span><strong>{quotaTotals.chat ?? 0}</strong></li>
+                <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('تحليل الصور')}</span><strong>{quotaTotals.image ?? 0}</strong></li>
+                <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('فحص الأعراض')}</span><strong>{quotaTotals.symptom ?? 0}</strong></li>
+                <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('رسائل الدعم النفسي')}</span><strong>{quotaTotals.mental ?? 0}</strong></li>
+                <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('مستخدمون نشطون / صفوف ضيوف')}</span><strong>{quota.active_users ?? 0} / {quota.guest_rows ?? 0}</strong></li>
+              </ul>
+              <p className="mt-3 text-xs text-gray-400">{t('مجمع فقط — بلا معرّفات مستخدمين أو عناوين ضيوف.')}</p>
+            </>
+          ) : <p className="rounded-xl bg-gray-50 p-6 text-center text-sm text-gray-500">{t('غير مقاس — لا استخدام مسجل آخر 7 أيام')}</p>}
+        </section>
+      </div>
+    </div>
+  )
+}
+
 function Skeleton() {
   return (
     <div className="space-y-4 animate-pulse">
@@ -968,6 +1093,7 @@ export default function AdminDashboardPage() {
                 {section === 'approvals' && t('مراجعة واعتماد الجهات الطبية')}
                 {section === 'users'     && t('إدارة حسابات المستخدمين')}
                 {section === 'doctors'   && t('سعر الكشف وأيام التوفر لأطباء الدليل')}
+                {section === 'ai'        && t('حالة المحركات والتشغيل والسلامة والحصص المجمعة')}
                 {section === 'audit'     && t('سجل الإجراءات الإدارية')}
                 {section === 'settings'  && t('إعدادات الموقع والتحكم في المنصة')}
               </p>
@@ -989,6 +1115,7 @@ export default function AdminDashboardPage() {
           {section === 'approvals' && <ApprovalsSection headers={headers} onMessage={showAlert} />}
           {section === 'users'     && <UsersSection     headers={headers} onMessage={showAlert} />}
           {section === 'doctors'   && <AdminDoctorsEditor headers={headers} onMessage={showAlert} />}
+          {section === 'ai'        && <AISection headers={headers} />}
           {section === 'audit'     && <AuditSection     headers={headers} />}
           {section === 'settings'  && <AdminSettingsPanel />}
         </div>

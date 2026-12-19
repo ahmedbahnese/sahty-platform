@@ -71,7 +71,7 @@ _CAPABILITIES = {
 _TASKS = {
     'chat': ['chat', 'mental_chat', 'symptom_check', 'drug_interaction',
              'medication_adherence', 'family_health', 'health_report',
-             'health_tips'],
+             'health_tips', 'doctor_assistant'],
     'vision': ['image_analysis', 'document_analysis', 'record_extraction',
                'symptom_check_image'],
     'voice': ['transcription'],
