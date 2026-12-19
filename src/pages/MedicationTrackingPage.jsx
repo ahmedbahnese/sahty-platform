@@ -4,6 +4,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { DetailDrawer } from '../components/orders/OrdersUI'
 import {
   Pill, Plus, Check, X, Clock, AlertCircle, Calendar,
   Activity, TrendingUp, ChevronDown, ChevronUp, Trash2, Edit,
@@ -187,7 +188,7 @@ export default function MedicationTrackingPage() {
               className="border-purple-300 text-purple-700 hover:bg-purple-50">
               <BarChart3 size={16} className="ml-1" /> {t('إحصائيات الالتزام')}
             </Button>
-            <Button onClick={() => setShowAddForm(!showAddForm)} className="bg-blue-600 hover:bg-blue-700">
+            <Button onClick={() => setShowAddForm(true)} className="bg-blue-600 hover:bg-blue-700">
               <Plus size={18} className="ml-1" /> {t('إضافة دواء')}
             </Button>
           </div>
@@ -376,14 +377,13 @@ export default function MedicationTrackingPage() {
           {!aiAnalysis && <p className="text-gray-400 text-sm">{t('اضغط على "حلل التزامي" للحصول على تقرير مخصص')}</p>}
         </div>
 
-        {/* Add Medication Form */}
-        {showAddForm && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6">
-            <h2 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
-              <Plus size={20} className="text-blue-600" /> {t('إضافة دواء للمتابعة')}
-            </h2>
+        {/* Add Medication Form — صفحة عائمة فوق نفس الصفحة:
+            درج جانبي ديسكتوب وbottom sheet موبايل، والتمرير محفوظ. */}
+        <DetailDrawer open={showAddForm} onClose={() => setShowAddForm(false)}
+          title={t('إضافة دواء للمتابعة')}
+          subtitle={t('تتبع جدول أدويتك وسجل تناولها يومياً')}>
             <form onSubmit={handleAddMedication} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label>{t('اسم الدواء *')}</Label>
                   <Input required value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} placeholder={t('اسم الدواء')} className="mt-1" />
@@ -476,8 +476,7 @@ export default function MedicationTrackingPage() {
                 <Button type="submit" className="bg-blue-600 hover:bg-blue-700">{t('حفظ الدواء')}</Button>
               </div>
             </form>
-          </div>
-        )}
+        </DetailDrawer>
 
         {/* Medications List */}
         <div className="space-y-4">
@@ -487,6 +486,9 @@ export default function MedicationTrackingPage() {
               <Pill size={40} className="mx-auto mb-3 text-gray-300" />
               <p className="text-gray-400">{t('لا توجد أدوية مضافة')}</p>
               <p className="text-sm text-gray-400 mt-1">{t('أضف دواء يدوياً أو استورد من وصفة طبيبك')}</p>
+              <Button onClick={() => setShowAddForm(true)} className="mt-4 bg-brand text-brand-contrast hover:opacity-90">
+                <Plus size={16} className="ml-1" /> {t('إضافة دواء')}
+              </Button>
             </div>
           ) : (
             medications.map(med => (

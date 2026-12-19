@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { reverseGeocodePlace } from '../lib/location'
 
 const BLOOD_TYPES = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
 
@@ -52,7 +53,7 @@ function waPhone(phone) {
 // بطاقة طوارئ المستخدم + زر إنذار يصل جهة الاتصال داخل صحتي تلقائيًا
 // (إشعار فوري + داخل الحساب إن كانت مشتركة)، وواتساب/SMS بضغطة منه.
 export default function EmergencyCard() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const { token, isAuthenticated } = useAuth()
   const [card, setCard] = useState(null)
   const [editing, setEditing] = useState(false)
@@ -63,6 +64,7 @@ export default function EmergencyCard() {
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState(null)
   const [lastLocation, setLastLocation] = useState(null)
+  const [placeName, setPlaceName] = useState('')
 
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
@@ -130,6 +132,9 @@ export default function EmergencyCard() {
     setResult(null)
     const loc = await freshLocation()
     setLastLocation(loc)
+    setPlaceName('')
+    // اسم المكان يصل بعد الإرسال، فلا يؤخر إنذار الطوارئ أبدًا.
+    if (loc) reverseGeocodePlace(loc.lat, loc.lng, lang).then(name => { if (name) setPlaceName(name) })
     try {
       const res = await fetch('/api/emergency/sos', {
         method: 'POST',
@@ -283,7 +288,7 @@ export default function EmergencyCard() {
             </p>
             <p className="mt-1 text-xs">
               {lastLocation
-                ? t('الموقع المرسل بدقة ±{accuracy} متر ({at}){approx}', { accuracy: Math.round(lastLocation.accuracy), at: lastLocation.at, approx: lastLocation.accuracy > 100 ? t(' — موقع تقريبي') : '' })
+                ? `${placeName ? t('موقعك: {place}', { place: placeName }) : t('تم تحديد موقعك')} — ${t('الموقع المرسل بدقة ±{accuracy} متر ({at}){approx}', { accuracy: Math.round(lastLocation.accuracy), at: lastLocation.at, approx: lastLocation.accuracy > 100 ? t(' — موقع تقريبي') : '' })}`
                 : t('الموقع لم يكن متاحًا، فأُرسل الإنذار بدون موقع.')}
             </p>
           </div>

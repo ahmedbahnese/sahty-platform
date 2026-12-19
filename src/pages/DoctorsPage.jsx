@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { accuracyQuality, formatDistance } from '../lib/location'
@@ -10,19 +11,19 @@ import {
 
 // خريطة الأعراض → التخصصات
 const SYMPTOM_MAP = [
-  { keywords: ['ألم صدر', 'ضغط', 'قلب', 'نبض', 'ذبحة', 'خفقان', 'ضيق تنفس'], specialty: 'قلب' },
-  { keywords: ['صداع', 'دوار', 'دوخة', 'صرع', 'تنميل', 'شلل', 'أعصاب', 'رعشة'], specialty: 'أعصاب' },
-  { keywords: ['كحة', 'سعال', 'رئة', 'ربو', 'تنفس', 'بلغم', 'التهاب حلق'], specialty: 'صدر' },
-  { keywords: ['بطن', 'معدة', 'إسهال', 'إمساك', 'قولون', 'كبد', 'غثيان', 'قيء', 'حرقة'], specialty: 'جهاز هضمي' },
-  { keywords: ['مفصل', 'عظم', 'كسر', 'ظهر', 'خصر', 'ركبة', 'كتف', 'فقرات', 'روماتيزم'], specialty: 'عظام' },
-  { keywords: ['عين', 'نظر', 'بصر', 'نظارة', 'التهاب عين', 'إبصار'], specialty: 'عيون' },
-  { keywords: ['طفل', 'رضيع', 'مولود', 'نمو', 'تطعيم', 'أطفال'], specialty: 'أطفال' },
-  { keywords: ['جلد', 'حبوب', 'بشرة', 'طفح', 'أكزيما', 'صدفية', 'شعر'], specialty: 'جلدية' },
-  { keywords: ['ولادة', 'حمل', 'دورة', 'رحم', 'مبيض', 'نساء', 'أمومة'], specialty: 'نساء' },
-  { keywords: ['كلى', 'بول', 'مثانة', 'تبول', 'حصوة'], specialty: 'مسالك' },
-  { keywords: ['سكر', 'سكري', 'غدة', 'هرمون', 'درقية', 'إنسولين', 'وزن'], specialty: 'غدد' },
-  { keywords: ['نفس', 'اكتئاب', 'قلق', 'توتر', 'وسواس', 'نفسي'], specialty: 'نفسي' },
-  { keywords: ['أسنان', 'ضرس', 'لثة', 'تسوس', 'فم'], specialty: 'أسنان' },
+  { keywords: ['ألم صدر', 'ضغط', 'قلب', 'نبض', 'ذبحة', 'خفقان', 'ضيق تنفس'], specialty: 'طب القلب' },
+  { keywords: ['صداع', 'دوار', 'دوخة', 'صرع', 'تنميل', 'شلل', 'أعصاب', 'رعشة'], specialty: 'طب الأعصاب' },
+  { keywords: ['كحة', 'سعال', 'رئة', 'ربو', 'تنفس', 'بلغم', 'التهاب حلق'], specialty: 'طب الصدر والجهاز التنفسي' },
+  { keywords: ['بطن', 'معدة', 'إسهال', 'إمساك', 'قولون', 'كبد', 'غثيان', 'قيء', 'حرقة'], specialty: 'طب الجهاز الهضمي' },
+  { keywords: ['مفصل', 'عظم', 'كسر', 'ظهر', 'خصر', 'ركبة', 'كتف', 'فقرات', 'روماتيزم'], specialty: 'طب العظام' },
+  { keywords: ['عين', 'نظر', 'بصر', 'نظارة', 'التهاب عين', 'إبصار'], specialty: 'طب العيون' },
+  { keywords: ['طفل', 'رضيع', 'مولود', 'نمو', 'تطعيم', 'أطفال'], specialty: 'طب الأطفال' },
+  { keywords: ['جلد', 'حبوب', 'بشرة', 'طفح', 'أكزيما', 'صدفية', 'شعر'], specialty: 'الأمراض الجلدية' },
+  { keywords: ['ولادة', 'حمل', 'دورة', 'رحم', 'مبيض', 'نساء', 'أمومة'], specialty: 'طب النساء والتوليد' },
+  { keywords: ['كلى', 'بول', 'مثانة', 'تبول', 'حصوة'], specialty: 'طب المسالك البولية' },
+  { keywords: ['سكر', 'سكري', 'غدة', 'هرمون', 'درقية', 'إنسولين', 'وزن'], specialty: 'الغدد الصماء والسكري' },
+  { keywords: ['نفس', 'اكتئاب', 'قلق', 'توتر', 'وسواس', 'نفسي'], specialty: 'طب نفسي' },
+  { keywords: ['أسنان', 'ضرس', 'لثة', 'تسوس', 'فم'], specialty: 'طب الأسنان' },
   { keywords: ['أنف', 'أذن', 'حلق', 'سمع', 'صوت', 'لوزتين', 'جيوب أنفية'], specialty: 'أنف وأذن وحنجرة' },
 ]
 
@@ -71,6 +72,7 @@ export default function DoctorsPage() {
   const [telemedicine, setTelemedicine]       = useState(false)
   const [symptoms, setSymptoms]               = useState('')
   const [detectedSpec, setDetectedSpec]       = useState(null)
+  const [symptomNoMatch, setSymptomNoMatch]   = useState(false)
   const [showSymptomBox, setShowSymptomBox]   = useState(false)
   const [apiError, setApiError]               = useState(false)
   const [nearestMsg, setNearestMsg]           = useState('')
@@ -128,15 +130,16 @@ export default function DoctorsPage() {
   // Reset page on filter change
   useEffect(() => { setPage(1) }, [searchTerm, selectedSpec, selectedCity, telemedicine])
 
-  const handleSymptomAnalyze = () => {
-    const result = detectSpecialty(symptoms)
+  const handleSymptomAnalyze = (text = symptoms) => {
+    const result = detectSpecialty(text)
     setDetectedSpec(result)
+    setSymptomNoMatch(!result && !!text.trim())
     if (result) setSelectedSpec(result)
   }
 
   const clearAll = () => {
     setSearchTerm(''); setSelectedSpec(''); setSelectedCity('')
-    setTelemedicine(false); setDetectedSpec(null); setSymptoms('')
+    setTelemedicine(false); setDetectedSpec(null); setSymptoms(''); setSymptomNoMatch(false)
   }
 
   const hasFilters = searchTerm || selectedSpec || selectedCity || telemedicine
@@ -153,55 +156,70 @@ export default function DoctorsPage() {
           </p>
         </div>
 
-        {/* Symptom box */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm mb-6 overflow-hidden">
-          <div className="flex items-center gap-4 p-4 cursor-pointer select-none"
-            onClick={() => setShowSymptomBox(!showSymptomBox)}>
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
-              <Sparkles className="h-5 w-5 text-white" />
-            </div>
-            <div className="flex-1">
-              <p className="font-semibold text-gray-900 text-sm">{t('لا تعرف التخصص المطلوب؟')}</p>
-              <p className="text-xs text-gray-500">{t('اكتب أعراضك وسأساعدك في تحديد التخصص المناسب')}</p>
-            </div>
-            <ChevronDown className={`h-5 w-5 text-gray-400 transition-transform ${showSymptomBox ? 'rotate-180' : ''}`} />
+        {/* Symptom box: العنوان يفتح فاحص الأعراض الكامل، والسهم يفتح
+            التحليل السريع داخل الصفحة (وظيفتان، لا حذف لأيٍّ منهما). */}
+        <div className="bg-surface rounded-2xl border border-line shadow-sm mb-6 overflow-hidden">
+          <div className="flex items-center gap-4 p-4">
+            <Link to="/symptom-checker" className="flex min-w-0 flex-1 items-center gap-4"
+              aria-label={t('افتح فاحص الأعراض')}>
+              <span className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 bg-brand text-brand-contrast">
+                <Sparkles className="h-5 w-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-ink text-sm">{t('لا تعرف التخصص المطلوب؟')}</span>
+                <span className="block text-xs text-ink-muted">{t('اكتب أعراضك وسأساعدك في تحديد التخصص المناسب')}</span>
+              </span>
+              <span className="hidden shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-brand-contrast sm:inline-block">
+                {t('افتح فاحص الأعراض')}
+              </span>
+            </Link>
+            <button type="button" onClick={() => setShowSymptomBox(v => !v)}
+              aria-expanded={showSymptomBox} aria-label={t('اكتب أعراضك وسأساعدك في تحديد التخصص المناسب')}
+              className="shrink-0 rounded-lg p-1.5 text-ink-muted hover:bg-surface-2">
+              <ChevronDown className={`h-5 w-5 transition-transform ${showSymptomBox ? 'rotate-180' : ''}`} />
+            </button>
           </div>
           {showSymptomBox && (
-            <div className="border-t border-gray-100 p-4 bg-blue-50/50">
+            <div className="border-t border-line p-4 bg-surface-2">
               <div className="flex gap-2">
                 <textarea
                   value={symptoms}
-                  onChange={e => setSymptoms(e.target.value)}
+                  onChange={e => { setSymptoms(e.target.value); setSymptomNoMatch(false) }}
                   placeholder={t('مثال: أشعر بألم في الصدر وضيق في التنفس...')}
                   rows={2}
-                  className="flex-1 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-blue-400 bg-white resize-none"
-                  style={{ direction: 'rtl' }}
+                  className="min-w-0 flex-1 border border-line rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-brand bg-surface text-ink resize-none"
                 />
-                <button onClick={handleSymptomAnalyze} disabled={!symptoms.trim()}
-                  className="px-5 py-2 rounded-xl text-white text-sm font-medium disabled:opacity-40"
-                  style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
+                <button type="button" onClick={() => handleSymptomAnalyze()} disabled={!symptoms.trim()}
+                  className="shrink-0 px-5 py-2 rounded-xl bg-brand text-brand-contrast text-sm font-medium disabled:opacity-40">
                   {t('تحليل')}
                 </button>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {['ألم في الصدر', 'صداع ودوار', 'ألم في المفاصل', 'مشاكل في العيون', 'حمى وكحة', 'آلام بطن'].map(s => (
-                  <button key={s}
-                    onClick={() => { setSymptoms(s); setTimeout(handleSymptomAnalyze, 0) }}
-                    className="text-xs bg-white border border-blue-200 text-blue-700 px-3 py-1.5 rounded-full hover:bg-blue-50 transition-colors">
+                  <button type="button" key={s}
+                    onClick={() => { setSymptoms(s); handleSymptomAnalyze(s) }}
+                    className="text-xs bg-surface border border-line text-ink px-3 py-1.5 rounded-full hover:bg-surface-2 transition-colors">
                     {t(s)}
                   </button>
                 ))}
               </div>
               {detectedSpec && (
-                <div className="mt-3 flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3">
-                  <span className="w-2 h-2 bg-green-500 rounded-full flex-shrink-0" />
-                  <p className="text-sm text-green-800 flex-1">
+                <div className="mt-3 flex items-center gap-3 bg-surface border border-line rounded-xl px-4 py-3">
+                  <span className="w-2 h-2 bg-emerald-500 rounded-full flex-shrink-0" />
+                  <p className="text-sm text-ink flex-1">
                     {t('يُنصح بمراجعة:')} <strong>{t(detectedSpec)}</strong>
                   </p>
-                  <button onClick={() => { setDetectedSpec(null); setSymptoms('') }}
-                    className="text-gray-400 hover:text-gray-600"><X className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => { setDetectedSpec(null); setSymptoms(''); setSelectedSpec('') }}
+                    className="text-ink-muted hover:text-ink"><X className="h-4 w-4" /></button>
                 </div>
+              )}
+              {symptomNoMatch && (
+                <p className="mt-3 rounded-xl bg-surface border border-line px-4 py-3 text-sm text-ink">
+                  {t('لم نتعرف على تخصص من هذه الأعراض — جرّب فاحص الأعراض الكامل أو اختر التخصص يدويًا.')}{' '}
+                  <Link to="/symptom-checker" className="font-semibold text-brand hover:underline">
+                    {t('افتح فاحص الأعراض')}
+                  </Link>
+                </p>
               )}
             </div>
           )}

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import { Building2, MapPin, Search } from 'lucide-react'
-import { accuracyQuality, formatDistance, getAccuratePosition } from '../lib/location'
+import { accuracyQuality, formatDistance, getAccuratePosition, reverseGeocodePlace } from '../lib/location'
 
 const API = '/api'
 
@@ -10,7 +10,7 @@ const API = '/api'
  * للموقع (ترتيب بالمسافة لمن سجّلت إحداثياتها فقط — رسالة صادقة لو لا).
  */
 export default function PharmacyPicker({ token, value, onChange }) {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const [pharmacies, setPharmacies] = useState(null) // null = جاري التحميل
   const [search, setSearch] = useState('')
   const [nearest, setNearest] = useState(false)
@@ -38,9 +38,11 @@ export default function PharmacyPicker({ token, value, onChange }) {
       const best = await getAccuratePosition()
       setNearest(true)
       load({ lat: best.lat, lng: best.lng })
-      setLocationNote(accuracyQuality(best.accuracy) === 'weak'
+      const place = await reverseGeocodePlace(best.lat, best.lng, lang)
+      const placeText = place ? `${t('موقعك: {place}', { place })} · ` : `${t('تم تحديد موقعك')} · `
+      setLocationNote(placeText + (accuracyQuality(best.accuracy) === 'weak'
         ? t('دقة موقعك ضعيفة (±{accuracy} متر) فالترتيب بالمسافة تقريبي — فعّل GPS وأعد المحاولة.', { accuracy: Math.round(best.accuracy) })
-        : t('مرتبة بالمسافة الفعلية من موقعك (دقة ±{accuracy} متر) — المحددة موقعها أولًا.', { accuracy: Math.round(best.accuracy) }))
+        : t('مرتبة بالمسافة الفعلية من موقعك (دقة ±{accuracy} متر) — المحددة موقعها أولًا.', { accuracy: Math.round(best.accuracy) })))
     } catch (err) {
       setLocationNote(err?.code === 'denied'
         ? t('رفضت إذن الموقع — فعّله من إعدادات المتصفح، أو ابحث بالاسم أو المدينة.')

@@ -9,7 +9,7 @@ import {
 import { subscribeEmergencyPush } from '../lib/push'
 import EmergencyCard from '../components/EmergencyCard'
 import { printEmergencyCard } from '../lib/printDocument'
-import { accuracyQuality, formatDistance, getAccuratePosition } from '../lib/location'
+import { accuracyQuality, formatDistance, getAccuratePosition, reverseGeocodePlace } from '../lib/location'
 
 const API = '/api'
 
@@ -38,6 +38,7 @@ export default function EmergencyPage() {
   const [coords, setCoords]           = useState(null)
   const [locStatus, setLocStatus]     = useState('')
   const [locLoading, setLocLoading]   = useState(false)
+  const [placeName, setPlaceName]     = useState('')
 
   /* SOS */
   const [sosActive, setSosActive]     = useState(false)
@@ -102,6 +103,13 @@ export default function EmergencyPage() {
       // قراءات متكررة واختيار الأدق (مهلة أقصر لطبيعة الطوارئ).
       const best = await getAccuratePosition({ maxWaitMs: 8000, targetAccuracy: 30 })
       setCoords({ lat: best.lat, lng: best.lng, accuracy: best.accuracy })
+      setPlaceName('')
+      reverseGeocodePlace(best.lat, best.lng, lang).then(name => {
+        if (!name) return
+        setPlaceName(name)
+        setAmbForm(f => ({ ...f, location_text: name }))
+        setLocStatus(prev => `${t('موقعك: {place}', { place: name })} — ${prev}`)
+      })
       setAmbForm(f => ({ ...f, location_text: `${best.lat.toFixed(5)}, ${best.lng.toFixed(5)}` }))
       setLocStatus(accuracyQuality(best.accuracy) === 'weak'
         ? t('تم تحديد موقع تقريبي بدقة ±{accuracy} متر — الترتيب تقريبي. فعّل GPS واخرج لمكان مفتوح ثم حدّث الموقع، أو اختر محافظتك يدويًا.', { accuracy: Math.round(best.accuracy) })
@@ -114,7 +122,7 @@ export default function EmergencyPage() {
     } finally {
       setLocLoading(false)
     }
-  }, [t, loadHospitals])
+  }, [t, lang, loadHospitals])
 
   /* ── SOS countdown ── */
   const startSosCountdown = () => {
@@ -143,6 +151,7 @@ export default function EmergencyPage() {
         loc = { lat: best.lat, lng: best.lng, accuracy: best.accuracy, at: best.at }
         quality = best.accuracy > 100 ? 'approx' : 'fresh'
         setCoords({ lat: best.lat, lng: best.lng, accuracy: best.accuracy })
+        reverseGeocodePlace(best.lat, best.lng, lang).then(name => { if (name) setPlaceName(name) })
       } catch {
         if (coords) {
           loc = { lat: coords.lat, lng: coords.lng, accuracy: coords.accuracy, at: null }
@@ -156,7 +165,7 @@ export default function EmergencyPage() {
         accuracy_m:    loc?.accuracy,
         located_at:    loc?.at ? new Date(loc.at).toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '',
         location_quality: quality,
-        location_text: loc ? `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}` : '',
+        location_text: loc ? (placeName || `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`) : '',
         emergency_type:'SOS',
         severity:      'critical',
         description:   'طلب استغاثة طارئة',
@@ -287,7 +296,14 @@ export default function EmergencyPage() {
         longitude: best.lng,
         location_text: `${best.lat.toFixed(5)}, ${best.lng.toFixed(5)}`,
       }))
-      showToast(t('تم تحديث موقع التنبيه بدقة ±{accuracy} متر', { accuracy: Math.round(best.accuracy) }))
+      const place = await reverseGeocodePlace(best.lat, best.lng, lang)
+      if (place) {
+        setPlaceName(place)
+        setEditingAlert(form => (form ? { ...form, location_text: place } : form))
+      }
+      showToast(place
+        ? `${t('موقعك: {place}', { place })} — ${t('تم تحديث موقع التنبيه بدقة ±{accuracy} متر', { accuracy: Math.round(best.accuracy) })}`
+        : `${t('تم تحديد موقعك')} — ${t('تم تحديث موقع التنبيه بدقة ±{accuracy} متر', { accuracy: Math.round(best.accuracy) })}`)
     } catch {
       showToast(t('تعذر تحديد الموقع. تحقق من إذن الموقع وفعّل GPS.'), 'error')
     }
@@ -482,7 +498,7 @@ export default function EmergencyPage() {
                       <p className="text-gray-600">{t('رقم التنبيه:')} <span className="font-bold">#{sosResult.alert?.id}</span></p>
                       <p className="text-gray-600">{t('جهات أسرية مُشعَرة:')} <span className="font-bold">{sosResult.notified} / {sosResult.contacts_count}</span></p>
                       {sosLocInfo?.lat ? (
-                        <p className="text-gray-600">{t('الموقع المرسل بدقة ±{accuracy} متر', { accuracy: Math.round(sosLocInfo.accuracy || 0) })}
+                        <p className="text-gray-600">{placeName ? `${t('موقعك: {place}', { place: placeName })} — ` : `${t('تم تحديد موقعك')} — `}{t('الموقع المرسل بدقة ±{accuracy} متر', { accuracy: Math.round(sosLocInfo.accuracy || 0) })}
                           {sosLocInfo.quality === 'approx' && t(' — موقع تقريبي')}
                           {sosLocInfo.quality === 'stale' && t(' — آخر موقع متاح، قد لا يكون الحالي')}</p>
                       ) : (
@@ -520,7 +536,10 @@ export default function EmergencyPage() {
               {locStatus && <p className="text-xs text-gray-500 mt-2 text-center">{t(locStatus)}</p>}
               {coords && (
                 <div className="mt-3 flex items-center justify-between bg-green-50 rounded-lg px-3 py-2">
-                  <span className="text-xs text-green-700 font-mono">{coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}</span>
+                  <span className="min-w-0 text-xs font-semibold text-green-800">
+                    {placeName ? t('موقعك: {place}', { place: placeName }) : t('تم تحديد موقعك')}
+                    <span className="block font-mono font-normal">{coords.lat.toFixed(5)}, {coords.lng.toFixed(5)} · ±{Math.round(coords.accuracy || 0)} {t('متر')}</span>
+                  </span>
                   <a href={`https://maps.google.com/?q=${coords.lat},${coords.lng}`} target="_blank" rel="noopener noreferrer"
                     className="text-xs text-blue-600 hover:underline flex items-center gap-1">
                     <Navigation size={11} /> {t('خرائط')} </a>
@@ -600,7 +619,7 @@ export default function EmergencyPage() {
                         {locLoading ? '...' : <><Navigation size={14}/></>}
                       </button>
                     </div>
-                    {coords && <p className="text-xs text-green-600 mt-1">{t('✓ تم تحديد الإحداثيات')}</p>}
+                    {coords && <p className="text-xs font-semibold text-green-700 mt-1">{placeName ? t('موقعك: {place}', { place: placeName }) : t('تم تحديد موقعك')} · ±{Math.round(coords.accuracy || 0)} {t('متر')}</p>}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -651,9 +670,10 @@ export default function EmergencyPage() {
                     <option value="">{t('أو اختر محافظتك يدويًا')}</option>
                     {['القاهرة','الجيزة','الإسكندرية','البحيرة','الغربية','الدقهلية','الشرقية','القليوبية','المنوفية','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس','الفيوم','بني سويف','المنيا','أسيوط','سوهاج','قنا','الأقصر','أسوان','البحر الأحمر','مطروح','شمال سيناء','جنوب سيناء','الوادي الجديد'].map(g => <option key={g} value={g}>{g}</option>)}
                   </select>
-                  <button disabled={!manualGov} onClick={() => loadHospitals({ governorate: manualGov })}
+                  <button disabled={!manualGov} onClick={() => { setPlaceName(manualGov); loadHospitals({ governorate: manualGov }) }}
                     className="bg-gray-800 hover:bg-gray-900 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm">{t('عرض مستشفيات المحافظة')}</button>
                 </div>
+                {placeName && <p className="mt-2 text-center text-sm font-semibold text-ink">{t('الموقع المحدد: {place}', { place: placeName })}</p>}
               </div>
               {nearHospitals !== null && (
                 nearHospitals.length === 0 ? (

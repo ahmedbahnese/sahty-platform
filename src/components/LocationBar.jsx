@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import { Loader2, MapPin, Navigation, RotateCcw } from 'lucide-react'
 import {
-  accuracyQuality, getAccuratePosition, loadManualLocation, saveManualLocation,
+  accuracyQuality, getAccuratePosition, loadManualLocation, reverseGeocodePlace, saveManualLocation,
 } from '../lib/location'
 
 /**
@@ -17,12 +17,16 @@ import {
 export default function LocationBar({
   onCoords, onManual, showManual = false, buttonClassName = '',
 }) {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const [state, setState] = useState('idle') // idle|locating|done|error
   const [reading, setReading] = useState(null)
   const [error, setError] = useState('')
   const [metadata, setMetadata] = useState({ governorates: [], cities: [], cities_by_governorate: {} })
   const [manual, setManual] = useState(() => loadManualLocation() || { governorate: '', city: '' })
+  const [placeName, setPlaceName] = useState(() => {
+    const saved = loadManualLocation()
+    return saved ? [saved.city, saved.governorate].filter(Boolean).join('، ') : ''
+  })
 
   useEffect(() => {
     if (!showManual) return
@@ -33,11 +37,13 @@ export default function LocationBar({
   }, [showManual])
 
   const locate = async () => {
-    setState('locating'); setError(''); setReading(null)
+    setState('locating'); setError(''); setReading(null); setPlaceName('')
     try {
       const best = await getAccuratePosition({ onProgress: r => setReading(r) })
       setReading(best); setState('done')
       if (onCoords) onCoords(best)
+      // اسم المكان يصل بعد الترتيب بالمسافة، فلا يعطّل تحديد الموقع.
+      reverseGeocodePlace(best.lat, best.lng, lang).then(name => { if (name) setPlaceName(name) })
     } catch (err) {
       setState('error')
       setError(err?.code === 'denied'
@@ -51,6 +57,7 @@ export default function LocationBar({
   const applyManual = next => {
     setManual(next)
     saveManualLocation(next)
+    setPlaceName([next.city, next.governorate].filter(Boolean).join('، '))
     if (onManual) onManual(next)
   }
 
@@ -74,6 +81,12 @@ export default function LocationBar({
             className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50">
             <RotateCcw className="h-3.5 w-3.5" />{t('إعادة المحاولة')}
           </button>
+        )}
+        {(placeName || (reading && state === 'done')) && (
+          <span className="flex items-center gap-1 text-xs font-semibold text-ink">
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-brand" />
+            {placeName ? t('موقعك: {place}', { place: placeName }) : t('تم تحديد موقعك')}
+          </span>
         )}
         {reading && (
           <span className={`text-xs font-medium ${quality === 'weak' ? 'text-amber-700' : 'text-emerald-700'}`}>

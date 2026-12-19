@@ -3643,6 +3643,13 @@ const EN = {
   "بروفايلك وعياداتك وخدماتك وأسعارك وجدولك": "Your profile, clinics, services, prices and schedule",
   "مواعيد واستشارات وزيارات مرضاك بحالات موحدة": "Your patients' appointments, consultations and visits with unified statuses",
   "مرضاك المرتبطون بك وملفاتهم المصرح بها فقط": "Your linked patients and their authorised records only",
+  "موقعك: {place}": "Your location: {place}",
+  "تم تحديد موقعك": "Your location was set",
+  "مكان المنشأة: {place}": "Facility place: {place}",
+  "افتح فاحص الأعراض": "Open the symptom checker",
+  "لم نتعرف على تخصص من هذه الأعراض — جرّب فاحص الأعراض الكامل أو اختر التخصص يدويًا.": "We could not identify a specialty from these symptoms — try the full symptom checker or choose a specialty manually.",
+  "الموقع المحدد: {place}": "Selected location: {place}",
+  "متر": "m",
 }
 
 export function LanguageProvider({ children }) {

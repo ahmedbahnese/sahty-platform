@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import { Loader2, MapPin, Navigation } from 'lucide-react'
-import { accuracyQuality, getAccuratePosition, isInEgypt } from '../lib/location'
+import { accuracyQuality, getAccuratePosition, isInEgypt, reverseGeocodePlace } from '../lib/location'
 
 /**
  * موقع المنشأة الدقيق (صيدلية/معمل/أشعة/مستشفى صغيرة):
@@ -12,13 +12,24 @@ import { accuracyQuality, getAccuratePosition, isInEgypt } from '../lib/location
  * Props: value {latitude, longitude, accuracy_m}, onChange(next)
  */
 export default function FacilityLocationField({ value, onChange }) {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const [locating, setLocating] = useState(false)
   const [note, setNote] = useState('')
+  const [placeName, setPlaceName] = useState('')
   const lat = value?.latitude != null && value.latitude !== '' ? Number(value.latitude) : null
   const lng = value?.longitude != null && value.longitude !== '' ? Number(value.longitude) : null
   const valid = lat != null && lng != null && isInEgypt(lat, lng)
   const invalid = lat != null && lng != null && !valid
+
+  // اسم مكان المنشأة يتحدث مع التحديد أو تحريك الدبوس أو الإدخال اليدوي.
+  useEffect(() => {
+    if (!valid) { setPlaceName(''); return undefined }
+    let cancelled = false
+    const timer = setTimeout(() => {
+      reverseGeocodePlace(lat, lng, lang).then(name => { if (!cancelled) setPlaceName(name || '') })
+    }, 700)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [valid, lat, lng, lang])
 
   const emit = (nextLat, nextLng, accuracy) => {
     if (onChange) onChange({
@@ -99,6 +110,10 @@ export default function FacilityLocationField({ value, onChange }) {
       )}
       {valid && (
         <>
+          <p className="flex items-center gap-1 text-xs font-semibold text-ink">
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-brand" />
+            {placeName ? t('مكان المنشأة: {place}', { place: placeName }) : t('تم تحديد موقعك')}
+          </p>
           <p className="text-xs font-medium text-emerald-700">
             {t('الموقع الدقيق محدد ✓')}
             {value?.accuracy_m != null && <> · {t('دقة القراءة ±{accuracy} متر', { accuracy: value.accuracy_m })}</>}

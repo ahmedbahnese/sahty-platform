@@ -129,3 +129,40 @@ export function saveManualLocation(choice) {
     }
   } catch { /* ignore */ }
 }
+
+// اسم المكان من reverse geocoding مجاني (OpenStreetMap/Nominatim) عند
+// طلب المستخدم تحديد موقعه فقط. الإحداثيات تُرسل لخدمة الخرائط لجلب
+// الاسم، ولا تُحفظ عندنا؛ النتيجة تُكاش على الجهاز بالذاكرة فقط.
+const placeCache = new Map()
+
+/** حي/مدينة/محافظة من عنوان Nominatim، بلا تكرار وبلا اختراع. */
+export function formatPlaceName(address) {
+  if (!address || typeof address !== 'object') return null
+  const parts = [
+    address.neighbourhood || address.suburb || address.quarter || address.city_district,
+    address.city || address.town || address.village || address.municipality,
+    address.state || address.county,
+  ].map(v => (typeof v === 'string' ? v.trim() : '')).filter(Boolean)
+  const unique = [...new Set(parts)]
+  return unique.length ? unique.join('، ') : null
+}
+
+/** اسم المكان لإحداثيات، أو null عند أي فشل (لا اسم مخترع أبدًا). */
+export async function reverseGeocodePlace(lat, lng, lang = 'ar', fetchImpl = fetch) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+  const key = `${lat.toFixed(4)},${lng.toFixed(4)},${lang}`
+  if (placeCache.has(key)) return placeCache.get(key)
+  let name = null
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const timer = controller ? setTimeout(() => controller.abort(), 6000) : null
+    const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14'
+      + `&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`
+      + `&accept-language=${lang === 'en' ? 'en' : 'ar'}`
+    const res = await fetchImpl(url, controller ? { signal: controller.signal } : undefined)
+    if (timer) clearTimeout(timer)
+    if (res?.ok) name = formatPlaceName((await res.json())?.address)
+  } catch { name = null }
+  placeCache.set(key, name)
+  return name
+}
