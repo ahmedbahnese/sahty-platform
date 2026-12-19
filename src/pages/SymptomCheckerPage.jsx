@@ -8,6 +8,7 @@ import {
 import VoiceRecorder from '../components/VoiceRecorder'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useSerialQueue } from '../lib/chatQueue'
+import { buildConversationHistory } from '../lib/conversationContext'
 
 // التوكن يتبعت بس لو موجود — ممنوع Bearer null للضيف
 const authHeaders = () => {
@@ -61,7 +62,6 @@ export default function SymptomCheckerPage() {
   const [imageInfo, setImageInfo] = useState(null) // {name, originalSize, finalSize}
   const [preparingImage, setPreparingImage] = useState(false)
   const [imageError, setImageError] = useState(null)
-  const [, setHistory] = useState([])   // [{role, content}] for multi-turn
   const [messages, setMessages] = useState([]) // chat bubbles
   const queue = useSerialQueue()
   const loading = queue.running
@@ -78,14 +78,12 @@ export default function SymptomCheckerPage() {
   const messagesBoxRef = useRef(null)
   const nearBottomRef = useRef(true)
   const messagesRef = useRef([])
-  const historyRef = useRef([])
   const generationRef = useRef(0)
   const idSeqRef = useRef(0)
   const nextId = () => Date.now() * 1000 + (++idSeqRef.current % 1000)
   const replaceMessages = (next) => { messagesRef.current = next; setMessages(next) }
   const appendMessage = (msg) => replaceMessages([...messagesRef.current, msg])
   const updateMessage = (id, patch) => replaceMessages(messagesRef.current.map(m => m.id === id ? { ...m, ...patch } : m))
-  const replaceHistory = (next) => { historyRef.current = next; setHistory(next) }
 
   useEffect(() => {
     const box = messagesBoxRef.current
@@ -218,7 +216,6 @@ export default function SymptomCheckerPage() {
 
   const executeCheck = async (msgId, valid, imgFile, generation) => {
     updateMessage(msgId, { queueStatus: 'sending' })
-    const userContent = messagesRef.current.find(m => m.id === msgId)?.content || ''
     try {
       const data = await callAPI(valid, [], imgFile)
       if (generation !== generationRef.current) return
@@ -227,13 +224,11 @@ export default function SymptomCheckerPage() {
         content: data.analysis || data.response || data.error || data.message || t('عذراً، حدث خطأ.'),
         urgency: data.urgency_assessment,
         specialty: data.recommended_specialty,
+        contextKind: imgFile ? 'attachment_analysis' : undefined,
+        contextLabel: imgFile ? 'صورة المنطقة المصابة' : undefined,
       }
       updateMessage(msgId, { queueStatus: 'sent' })
       appendMessage(botMsg)
-      replaceHistory([
-        { role: 'user', content: userContent },
-        { role: 'assistant', content: botMsg.content },
-      ])
     } catch {
       if (generation !== generationRef.current) return
       updateMessage(msgId, { queueStatus: 'sent' })
@@ -247,8 +242,7 @@ export default function SymptomCheckerPage() {
     const generation = generationRef.current
     const userContent = `الأعراض:\n${valid.map(s => `• ${s}`).join('\n')}${image ? '\n(+ صورة مرفقة)' : ''}`
     const msgId = nextId()
-    replaceMessages([{ id: msgId, role: 'user', content: userContent, queueStatus: queue.running ? 'queued' : 'sending' }])
-    replaceHistory([])
+    replaceMessages([{ id: msgId, role: 'user', content: userContent, contextKind: imgFile ? 'attachment' : 'symptom', contextLabel: imgFile ? 'صورة المنطقة المصابة' : undefined, queueStatus: queue.running ? 'queued' : 'sending' }])
     setPhase('chat')
     const imgFile = image
     queue.enqueue(msgId, () => executeCheck(msgId, valid, imgFile, generation))
@@ -256,9 +250,9 @@ export default function SymptomCheckerPage() {
 
   const executeFollowUp = async (msgId, userText, generation) => {
     updateMessage(msgId, { queueStatus: 'sending' })
-    const newHistory = [...historyRef.current, { role: 'user', content: userText }]
+    const priorHistory = buildConversationHistory(messagesRef.current, { excludeId: msgId })
     try {
-      const data = await callAPI([userText], newHistory, null)
+      const data = await callAPI([userText], priorHistory, null)
       if (generation !== generationRef.current) return
       const botMsg = {
         id: nextId(), role: 'bot',
@@ -268,7 +262,6 @@ export default function SymptomCheckerPage() {
       }
       updateMessage(msgId, { queueStatus: 'sent' })
       appendMessage(botMsg)
-      replaceHistory([...newHistory, { role: 'assistant', content: botMsg.content }])
     } catch {
       if (generation !== generationRef.current) return
       updateMessage(msgId, { queueStatus: 'sent' })
@@ -282,7 +275,7 @@ export default function SymptomCheckerPage() {
     setFollowUpInput('')
     const generation = generationRef.current
     const msgId = nextId()
-    appendMessage({ id: msgId, role: 'user', content: userText, queueStatus: queue.running ? 'queued' : 'sending' })
+    appendMessage({ id: msgId, role: 'user', content: userText, contextKind: 'symptom', queueStatus: queue.running ? 'queued' : 'sending' })
     queue.enqueue(msgId, () => executeFollowUp(msgId, userText, generation))
   }
 
@@ -291,7 +284,6 @@ export default function SymptomCheckerPage() {
     queue.clearPending()
     setSymptoms([''])
     clearImage()
-    replaceHistory([])
     replaceMessages([])
     setPhase('input')
     setFollowUpInput('')

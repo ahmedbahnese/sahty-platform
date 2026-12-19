@@ -36,6 +36,7 @@ import VoicePlayer from '../components/VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useLanguage } from '../contexts/LanguageContext'
 import { useSerialQueue } from '../lib/chatQueue'
+import { buildConversationHistory, currentAuthToken, recordExecutionContext } from '../lib/conversationContext'
 
 // التوكن يتبعت بس لو موجود — ممنوع Bearer null للضيف
 const authHeaders = () => {
@@ -113,15 +114,24 @@ export default function AIAssistantPage() {
   const messagesBoxRef = useRef(null)
   const nearBottomRef = useRef(true)
   const messagesRef = useRef([])
+  const authTokenRef = useRef(currentAuthToken())
   const idSeqRef = useRef(0)
   const nextId = () => Date.now() * 1000 + (++idSeqRef.current % 1000)
   const replaceMessages = (next) => { messagesRef.current = next; setMessages(next) }
   const appendMessage = (msg) => replaceMessages([...messagesRef.current, msg])
   const updateMessage = (id, patch) => replaceMessages(messagesRef.current.map(m => m.id === id ? { ...m, ...patch } : m))
-  const historySnapshot = (excludeId) => messagesRef.current
-    .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim() && m.id !== excludeId && m.queueStatus !== 'queued')
-    .slice(-10)
-    .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
+  const historySnapshot = (excludeId = null) => {
+    const token = currentAuthToken()
+    if (token !== authTokenRef.current) {
+      authTokenRef.current = token
+      replaceMessages(welcomeMessages)
+      setConversationId(null)
+      setSaveEnabled(false)
+      return []
+    }
+    return buildConversationHistory(messagesRef.current, { excludeId })
+  }
+  const historyForRequest = historySnapshot
   const fileInputRef = useRef(null)
 
   // رسائل ترحيبية
@@ -130,12 +140,14 @@ export default function AIAssistantPage() {
       id: 1,
       type: 'bot',
       content: t('مرحباً بك في المساعد الطبي الذكي! أنا هنا لمساعدتك في الاستشارات الطبية الأولية.'),
+      contextExclude: true,
       timestamp: new Date().toISOString()
     },
     {
       id: 2,
       type: 'bot',
       content: t('يمكنني مساعدتك في:\n• الإجابة على الأسئلة الطبية\n• تحليل الأعراض\n• فحص الصور الطبية\n• تقديم نصائح صحية\n• فحص تفاعل الأدوية\n• قراءة تقاريرك الطبية وحفظها في ملفك بعد تأكيدك'),
+      contextExclude: true,
       timestamp: new Date().toISOString()
     }
   ]
@@ -150,6 +162,16 @@ export default function AIAssistantPage() {
     const box = messagesBoxRef.current
     if (box && nearBottomRef.current) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
   }, [messages, isLoading])
+
+  const startNewConversation = () => {
+    messagesRef.current.forEach(m => { if (m.audioUrl) URL.revokeObjectURL(m.audioUrl) })
+    replaceMessages(welcomeMessages.map(m => ({ ...m, timestamp: new Date().toISOString() })))
+    setInputMessage('')
+    setConversationId(null)
+    setSaveEnabled(false)
+    setSaveNotice(t('بدأت محادثة جديدة — سياق المحادثة السابقة لم يعد يُرسل للمساعد.'))
+    setShowRecorder(false)
+  }
 
   const executeText = async (msgId, text) => {
     updateMessage(msgId, { queueStatus: 'sending' })
@@ -179,6 +201,9 @@ export default function AIAssistantPage() {
         content: data.code === 'ai_daily_limit'
           ? (data.error || data.message)
           : (data.response || data.error || data.message || t('عذراً، لم أتمكن من فهم سؤالك. يرجى المحاولة مرة أخرى.')),
+        contextContent: recordExecutionContext(data),
+        contextKind: data.record_executed ? 'record_action' : undefined,
+        contextExclude: !data.response,
         urgency: data.urgency_level ?? data.urgency,
         specialty: data.recommended_specialty,
         recordGrounded: data.record_grounded === true,
@@ -192,6 +217,7 @@ export default function AIAssistantPage() {
         id: nextId(),
         type: 'bot',
         content: t('عذراً، حدث خطأ في النظام. يرجى المحاولة مرة أخرى.'),
+        contextExclude: true,
         timestamp: new Date().toISOString()
       })
     }
@@ -238,11 +264,13 @@ export default function AIAssistantPage() {
         throw new Error(serverErrorText(t, res, data, 'عذراً، لم أتمكن من معالجة الرسالة الصوتية. حاول مرة أخرى.'))
       }
       const transcribed = (data.transcribed_text || '').trim()
-      updateMessage(msgId, { content: transcribed, transcribedText: transcribed, voiceStatus: 'sent', voiceError: null, queueStatus: 'sent' })
+      updateMessage(msgId, { content: transcribed, transcribedText: transcribed, contextKind: 'voice', voiceStatus: 'sent', voiceError: null, queueStatus: 'sent' })
       appendMessage({
         id: nextId(),
         type: 'bot',
         content: reply,
+        contextContent: recordExecutionContext(data),
+        contextKind: data.record_executed ? 'record_action' : undefined,
         urgency: data.urgency ?? data.urgency_level,
         specialty: data.recommended_specialty,
         recordGrounded: data.record_grounded === true,
@@ -509,6 +537,7 @@ export default function AIAssistantPage() {
       formData.append('image', selectedImage)
       formData.append('image_type', docType)
     }
+    formData.append('history', JSON.stringify(historyForRequest()))
 
     try {
       const response = await fetch(isPdf ? '/api/ai/analyze-document' : '/api/ai/analyze-image', {
@@ -526,6 +555,25 @@ export default function AIAssistantPage() {
           urgency_level: data.urgency_level ?? data.urgency,
           recommendations: data.recommendations,
         })
+        const attachmentLabel = {
+          lab: 'تحليل مخبري', radiology: 'أشعة',
+          prescription: 'وصفة طبية', general: 'تقرير طبي',
+        }[docType] || 'مستند طبي'
+        const attachmentText = `📎 رفع ${attachmentLabel}: ${selectedFileInfo?.name || ''}`.trim()
+        replaceMessages([...messagesRef.current,
+          {
+            id: nextId(), type: 'user', content: attachmentText,
+            contextKind: 'attachment', contextLabel: attachmentLabel,
+            timestamp: new Date().toISOString(),
+          },
+          {
+            id: nextId(), type: 'bot', content: analysis,
+            contextKind: 'attachment_analysis', contextLabel: attachmentLabel,
+            urgency: data.urgency_level ?? data.urgency,
+            timestamp: new Date().toISOString(),
+          },
+        ])
+        persistTurn(attachmentText, analysis)
         // استخراج مسودة منظمة لمراجعة المريض وحفظها في ملفه —
         // للمسجلين فقط (الضيف لا ملف له، ولا نعرض له خطأ استخراج)
         if (!isPdf && localStorage.getItem('token')) {
@@ -586,6 +634,22 @@ export default function AIAssistantPage() {
       const data = await readJsonSafe(response)
       if (response.ok && data.success !== false) {
         setAnalysisResult(data)
+        const symptomText = `الأعراض:\n${validSymptoms.map(s => `• ${s}`).join('\n')}`
+        const symptomReply = data.analysis || data.response || data.message || ''
+        if (symptomReply) {
+          replaceMessages([...messagesRef.current,
+            {
+              id: nextId(), type: 'user', content: symptomText,
+              contextKind: 'symptom', timestamp: new Date().toISOString(),
+            },
+            {
+              id: nextId(), type: 'bot', content: symptomReply,
+              urgency: data.urgency_assessment ?? data.urgency_level,
+              timestamp: new Date().toISOString(),
+            },
+          ])
+          persistTurn(symptomText, symptomReply)
+        }
       } else {
         setAnalysisResult({
           success: false,
@@ -658,9 +722,7 @@ export default function AIAssistantPage() {
     }
     setSaveEnabled(true)
     if (conversationId) return
-    const existing = messages
-      .filter(m => (m.type === 'user' || m.type === 'bot') && m.id > 2 && m.content?.trim())
-      .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
+    const existing = buildConversationHistory(messagesRef.current)
     if (!existing.length) {
       setSaveNotice(t('سيُحفظ ما تكتبه من الآن في سجل محادثاتك.'))
       return
@@ -894,6 +956,15 @@ export default function AIAssistantPage() {
                   >
                     <Save className="h-4 w-4" />
                     {saveEnabled ? t('الحفظ مفعّل — اضغط للإيقاف') : t('حفظ المحادثة')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startNewConversation}
+                    disabled={isLoading}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-gray-100 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-40"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    {t('محادثة جديدة')}
                   </button>
                   <span className="text-xs text-gray-500">{t('افتراضياً لا تُحفظ المحادثة. الحفظ باختيارك ولمسجل فقط، ومحادثات الصحة النفسية لا تُحفظ أبداً.')}</span>
                   {saveNotice && <span className="w-full text-xs font-medium text-blue-700" role="status">{t(saveNotice)}</span>}

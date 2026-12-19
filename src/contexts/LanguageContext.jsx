@@ -3102,6 +3102,8 @@ const EN = {
   'مساعد معلوماتي، مش بديل عن استشارة دكتور. في الطوارئ اتصل بـ 123.': 'An information assistant, not a substitute for a doctor. In an emergency call 123.',
   'الحفظ مفعّل — اضغط للإيقاف': 'Saving on — tap to turn off',
   'حفظ المحادثة': 'Save conversation',
+  'محادثة جديدة': 'New conversation',
+  'بدأت محادثة جديدة — سياق المحادثة السابقة لم يعد يُرسل للمساعد.': 'A new conversation has started — the previous conversation context will no longer be sent to the assistant.',
   'افتراضياً لا تُحفظ المحادثة. الحفظ باختيارك ولمسجل فقط، ومحادثات الصحة النفسية لا تُحفظ أبداً.': 'Conversations are not saved by default. Saving is your choice, for signed-in users only, and mental-health chats are never saved.',
   'محادثاتي المحفوظة': 'My saved conversations',
   'محادثة محفوظة': 'Saved conversation',

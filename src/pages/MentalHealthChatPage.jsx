@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bot, Send, Heart, AlertTriangle, Calendar, Video, Phone, Loader2, ShieldAlert } from 'lucide-react'
+import { Bot, Send, Heart, AlertTriangle, Calendar, Video, Phone, Loader2, ShieldAlert, RotateCcw } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { buildConversationHistory } from '../lib/conversationContext'
 
 // لا يظهر أي عدّاد للحصة في هذه الصفحة (قرار المنتج): عند نفاد الحصة
 // يعرض الشات نص الخطأ 429 كما يصل من الخادم — وفيه وقت التجدد صراحةً.
@@ -48,6 +49,7 @@ export default function MentalHealthChatPage() {
     {
       id: 1, type: 'bot',
       content: t('أهلاً بك، أنا هنا أسمعك بدون أحكام. احكِ لي ما تشعر به — قلق، حزن، توتر، صعوبة في النوم — وسأساعدك خطوة بخطوة. ولو احتجت طبيباً حقيقياً، سأحوّلك إليه.'),
+      contextExclude: true,
       timestamp: new Date().toISOString(),
     },
   ])
@@ -58,6 +60,16 @@ export default function MentalHealthChatPage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  const startNewConversation = () => {
+    setMessages([{
+      id: Date.now(), type: 'bot',
+      content: t('أهلاً بك، أنا هنا أسمعك بدون أحكام. احكِ لي ما تشعر به — قلق، حزن، توتر، صعوبة في النوم — وسأساعدك خطوة بخطوة. ولو احتجت طبيباً حقيقياً، سأحوّلك إليه.'),
+      contextExclude: true,
+      timestamp: new Date().toISOString(),
+    }])
+    setInputMessage('')
+  }
 
   const pushBot = (content, extra = {}) => {
     setMessages(prev => [...prev, {
@@ -78,10 +90,7 @@ export default function MentalHealthChatPage() {
     setInputMessage('')
     setIsLoading(true)
     try {
-      const history = messages
-        .filter(m => m.type === 'user' || m.type === 'bot')
-        .slice(-10)
-        .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
+      const history = buildConversationHistory(messages)
       const response = await fetch('/api/ai/mental-chat', {
         method: 'POST',
         headers: {
@@ -92,22 +101,22 @@ export default function MentalHealthChatPage() {
       })
       const data = await response.json()
       if (response.status === 401) {
-        pushBot(t('سجّل دخولك أولاً لمتابعة المحادثة.'))
+        pushBot(t('سجّل دخولك أولاً لمتابعة المحادثة.'), { contextExclude: true })
       } else if (data.code === 'ai_daily_limit') {
         // نص الخطأ كما يصل من الخادم — فيه وقت التجدد صراحةً.
         // (دفاعياً: لو وصل كمصفوفة من نشر قديم، حوّله لنص.)
         const errText = Array.isArray(data.error) ? data.error.join(' ') : data.error
-        pushBot(errText || t('وصلت إلى الحد اليومي، حاول غداً.'), { limitHit: true })
+        pushBot(errText || t('وصلت إلى الحد اليومي، حاول غداً.'), { limitHit: true, contextExclude: true })
       } else if (data.success) {
         pushBot(data.response || t('عذراً، لم أتمكن من الرد. حاول مرة أخرى.'), {
           crisis: !!data.crisis_detected,
           referral: !!data.referral_suggested,
         })
       } else {
-        pushBot(data.error || t('عذراً، حدث خطأ. حاول مرة أخرى.'))
+        pushBot(data.error || t('عذراً، حدث خطأ. حاول مرة أخرى.'), { contextExclude: true })
       }
     } catch {
-      pushBot(t('عذراً، حدث خطأ في الاتصال. حاول مرة أخرى.'))
+      pushBot(t('عذراً، حدث خطأ في الاتصال. حاول مرة أخرى.'), { contextExclude: true })
     } finally {
       setIsLoading(false)
     }
@@ -146,9 +155,15 @@ export default function MentalHealthChatPage() {
                 <p className="text-xs text-slate-500">{t('دعم نفسي أولي — استماع بلا أحكام، في أي وقت')}</p>
               </div>
             </div>
-            <Link to="/mental-health" className="flex items-center gap-1.5 rounded-xl border border-violet-200 px-3 py-2 text-xs font-bold text-violet-700 hover:bg-violet-50 dark:text-violet-200">
-              <Heart size={14} /> {t('احجز مع طبيب نفسي')}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={startNewConversation} disabled={isLoading}
+                className="flex min-h-11 items-center gap-1.5 rounded-xl border border-violet-200 px-3 py-2 text-xs font-bold text-violet-700 hover:bg-violet-50 disabled:opacity-40 dark:text-violet-200">
+                <RotateCcw size={14} /> {t('محادثة جديدة')}
+              </button>
+              <Link to="/mental-health" className="flex min-h-11 items-center gap-1.5 rounded-xl border border-violet-200 px-3 py-2 text-xs font-bold text-violet-700 hover:bg-violet-50 dark:text-violet-200">
+                <Heart size={14} /> {t('احجز مع طبيب نفسي')}
+              </Link>
+            </div>
           </div>
 
           {/* الرسائل */}

@@ -22,6 +22,11 @@ from src.services.ai_orchestrator import (  # noqa: E402
     record_model_run,
     usage_tokens,
 )
+from src.services.conversation_context import (  # noqa: E402
+    compact_history,
+    history_context_text,
+    is_summary_request,
+)
 
 _MODEL_KEY = {'chat': 'chat_model', 'vision': 'vision_model', 'voice': 'voice_model'}
 _FREE_LIMIT_MESSAGE = (
@@ -560,7 +565,7 @@ class AIService:
     # تحليل الصور الطبية
     # ──────────────────────────────────────────────
     def analyze_medical_image(self, image_data: bytes, image_type: str, patient_info: Dict = None,
-                              mime_type: str = 'image/jpeg') -> Dict:
+                              mime_type: str = 'image/jpeg', history: List[Dict] = None) -> Dict:
         """تحليل الصور الطبية باستخدام الذكاء الاصطناعي"""
         try:
             image_base64 = base64.b64encode(image_data).decode('utf-8')
@@ -587,6 +592,13 @@ class AIService:
                     f"- التاريخ المرضي: {patient_info.get('medical_history', 'غير محدد')}"
                 )
                 messages[1]["content"][0]["text"] += patient_context
+            conversation_context = history_context_text(history)
+            if conversation_context:
+                messages[1]["content"][0]["text"] += (
+                    "\n\nسياق نفس المحادثة قبل هذا المرفق — اربط التحليل به "
+                    "وقارن بالمرفقات أو الأعراض السابقة عند الصلة، لكن حلّل "
+                    "المرفق الحالي من محتواه نفسه ولا تفترض أنه لنفس الشخص "
+                    "إذا تعارضت البيانات:\n" + conversation_context)
 
             analysis_result = self._chat_complete(
                 'vision', messages, task='image_analysis',
@@ -702,18 +714,15 @@ class AIService:
                 )
                 messages.append({"role": "system", "content": ctx})
 
-            # إضافة سياق المحادثة السابقة (حتى 10 رسائل للتوازن بين السياق والتكلفة)
-            if history:
-                for msg in history[-10:]:
-                    role = msg.get('role')
-                    content = msg.get('content', '')
-                    if role in ('user', 'assistant') and content:
-                        messages.append({"role": role, "content": content})
-
+            # سياق المحادثة كلها: الأحدث حرفياً والأقدم بملخص تدريجي،
+            # شاملاً المرفقات والفويس المفرّغ وأوامر الملف المنفذة.
+            messages.extend(compact_history(history, current_input=user_input))
             messages.append({"role": "user", "content": user_input})
 
             assistant_response = self._chat_complete(
-                'chat', messages, task=task, max_tokens=500, temperature=0.7
+                'chat', messages, task=task,
+                max_tokens=900 if is_summary_request(user_input) else 500,
+                temperature=0.7
             )
             analysis = self._analyze_assistant_response(assistant_response)
 
@@ -768,12 +777,8 @@ class AIService:
                     f"جنس={context.get('gender', 'غير محدد')}"
                 )
                 messages.append({"role": "system", "content": ctx})
-            if history:
-                for msg in history[-10:]:
-                    role = msg.get('role')
-                    content = msg.get('content', '')
-                    if role in ('user', 'assistant') and content:
-                        messages.append({"role": role, "content": content})
+            # سياق الجلسة الحالية فقط في الذاكرة؛ لا حفظ على الخادم أبداً.
+            messages.extend(compact_history(history, current_input=user_input))
             messages.append({"role": "user", "content": user_input})
 
             assistant_response = self._chat_complete(
@@ -1110,7 +1115,8 @@ class AIService:
     # ──────────────────────────────────────────────
     def analyze_medical_document(self, image_data: bytes, doc_type: str = 'general',
                                   patient_info: dict = None,
-                                  mime_type: str = 'image/jpeg') -> dict:
+                                  mime_type: str = 'image/jpeg',
+                                  history: List[Dict] = None) -> dict:
         """تحليل مستند طبي بلغة مبسطة — صورة أو PDF.
 
         PDF يُرسل inline بميم application/pdf إلى Gemini فقط (واجهته
@@ -1137,6 +1143,13 @@ class AIService:
                     f"- العمر: {patient_info.get('age', 'غير محدد')}\n"
                     f"- الجنس: {patient_info.get('gender', 'غير محدد')}\n"
                 )
+            conversation_context = history_context_text(history)
+            if conversation_context:
+                user_text += (
+                    "\n\nسياق نفس المحادثة قبل هذا المرفق — اربط التحليل به "
+                    "وقارن بالمرفقات أو الأعراض السابقة عند الصلة، لكن حلّل "
+                    "المرفق الحالي من محتواه نفسه ولا تفترض أنه لنفس الشخص "
+                    "إذا تعارضت البيانات:\n" + conversation_context)
             messages = [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": [
@@ -1363,12 +1376,9 @@ class AIService:
                     f"تاريخ مرضي={patient_info.get('medical_history','غير محدد')}"
                 )
                 messages.append({"role": "system", "content": ctx})
-            if conversation_history:
-                for msg in conversation_history[-8:]:
-                    role = msg.get('role')
-                    content = msg.get('content', '')
-                    if role in ('user', 'assistant') and content:
-                        messages.append({"role": role, "content": content})
+            current_text = "\n".join(str(s).strip() for s in symptoms if str(s).strip())
+            messages.extend(compact_history(
+                conversation_history, current_input=current_text))
             symptom_text = "الأعراض التي أشعر بها:\n" + "\n".join(f"- {s}" for s in symptoms if s)
             if image_data:
                 image_base64 = base64.b64encode(image_data).decode('utf-8')

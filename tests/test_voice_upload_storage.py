@@ -50,13 +50,13 @@ class FakeAIService:
         return ''
 
     def analyze_medical_image(self, data, image_type, patient_info,
-                              mime_type=None):
-        self.calls.append(('image', mime_type))
+                              mime_type=None, history=None):
+        self.calls.append(('image', mime_type, history))
         return {'success': True, 'analysis': 'تحليل صورة'}
 
     def analyze_medical_document(self, data, doc_type, patient_info,
-                                 mime_type=None):
-        self.calls.append(('document', mime_type, len(data)))
+                                 mime_type=None, history=None):
+        self.calls.append(('document', mime_type, len(data), history))
         return {'success': True, 'analysis': 'تحليل مستند'}
 
     def extract_record_entries(self, data, doc_type, patient_info,
@@ -260,7 +260,7 @@ def test_guest_analyze_image_allowed(client, monkeypatch):
         content_type='multipart/form-data')
     assert r.status_code == 200, r.get_json()
     assert r.get_json()['success'] is True
-    assert fake.calls[0] == ('image', 'image/png')
+    assert fake.calls[0][:2] == ('image', 'image/png')
 
 
 def test_heic_specific_arabic_message(client, monkeypatch):

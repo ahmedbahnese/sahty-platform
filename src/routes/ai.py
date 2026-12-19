@@ -28,6 +28,7 @@ from src.services.ai_knowledge import (
     DrugInfoError, RAG_STATUS, ensure_ai_batch2_tables, lookup_drug_info,
     seed_knowledge_sources, valid_drug_name)
 from src.services.storage_service import StorageError, get_storage_service
+from src.services.conversation_context import normalize_history
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 
@@ -200,24 +201,12 @@ def _ensure_error(result, fallback='تعذر إتمام الطلب حالياً.
 
 
 def _parse_history(raw):
-    """history اختياري: قائمة JSON في حقل multipart أو قائمة جاهزة."""
-    if isinstance(raw, list):
-        history = raw
-    elif isinstance(raw, str) and raw.strip():
-        try:
-            history = json.loads(raw)
-        except Exception:
-            return []
-    else:
-        return []
-    if not isinstance(history, list):
-        return []
-    clean = []
-    for item in history[-10:]:
-        if isinstance(item, dict) and item.get('role') in ('user', 'assistant') \
-                and isinstance(item.get('content'), str) and item['content']:
-            clean.append({'role': item['role'], 'content': item['content']})
-    return clean
+    """history اختياري: كل سياق الجلسة، ويضغطه الخادم تدريجياً عند الحاجة.
+
+    يقبل قائمة JSON في حقل multipart أو قائمة جاهزة، ويحتفظ بنوع كل دور
+    (نص/فويس/مرفق/تحليل مرفق/تنفيذ ملف) حتى يرتبط ببعضه في النموذج.
+    """
+    return normalize_history(raw)
 
 
 @ai_bp.before_request
@@ -1533,9 +1522,7 @@ def mental_health_chat(current_user):
         return jsonify({'success': False, 'error': 'الرسالة مطلوبة'}), 400
 
     message = data['message']
-    history = data.get('history', [])
-    if not isinstance(history, list):
-        history = []
+    history = _parse_history(data.get('history', []))
 
     if _contains_crisis(message):
         record_safety_event('crisis')
@@ -1615,7 +1602,8 @@ def analyze_medical_image(current_user):
     if quota_error:
         return quota_error
     result = get_ai_service().analyze_medical_image(
-        file_data, image_type, patient_info, mime_type=mime_type)
+        file_data, image_type, patient_info, mime_type=mime_type,
+        history=_parse_history(request.form.get('history')))
     if isinstance(result, dict):
         result['compression'] = {
             'original_size': _info['original_size'],
@@ -1907,7 +1895,8 @@ def analyze_medical_document(current_user):
     if quota_error:
         return quota_error
     result = get_ai_service().analyze_medical_document(
-        file_data, doc_type, patient_info, mime_type=mime_type)
+        file_data, doc_type, patient_info, mime_type=mime_type,
+        history=_parse_history(request.form.get('history')))
     if isinstance(result, dict) and compression is not None:
         result['compression'] = compression
     if result.get('success'):
@@ -2047,16 +2036,15 @@ def symptom_checker_v2(current_user):
         try:
             import json as _json
             symptoms = _json.loads(symptoms_raw) if symptoms_raw.startswith('[') else [symptoms_raw]
-            history = _json.loads(history_raw) if history_raw.startswith('[') else []
         except Exception:
             symptoms = [symptoms_raw] if symptoms_raw else []
-            history = []
+        history = _parse_history(history_raw)
     else:
         data = request.get_json() or {}
         symptoms = data.get('symptoms', [])
         if isinstance(symptoms, str):
             symptoms = [s.strip() for s in symptoms.split('،') if s.strip()]
-        history = data.get('history', [])
+        history = _parse_history(data.get('history', []))
         medical_history = data.get('medical_history', '')
 
     if not symptoms:
