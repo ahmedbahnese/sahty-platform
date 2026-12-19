@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Stethoscope,
   Users,
+  Video,
   X,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
@@ -47,6 +48,7 @@ const NAVIGATION = {
     ['clinical-summary', '/clinical-summary', 'الملخص السريري', FileText],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
     ['medications', '/medications', 'الأدوية', Pill],
+    ['medication-orders', '/medication-orders', 'طلب الأدوية', Pill],
     ['lab-requests', '/lab-requests', 'التحاليل', Beaker],
     ['radiology', '/radiology', 'الأشعة', Activity],
     ['family-health', '/family-health', 'صحة الأسرة', Users],
@@ -59,8 +61,13 @@ const NAVIGATION = {
   doctor: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
     ['directory', '/directory', 'الدليل الطبي', Building2],
+    ['doctor-patients', '/doctor/patients', 'إدارة المرضى', Users],
     ['appointments', '/appointments', 'مواعيد المرضى', CalendarDays],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
+    ['consultations', '/consultations', 'الاستشارات', Video],
+    ['lab-requests', '/lab-requests', 'التحاليل', Beaker],
+    ['radiology', '/radiology', 'الأشعة', Activity],
+    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['ai-assistant', '/ai-assistant', 'المساعد الذكي', Bot],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
@@ -69,6 +76,8 @@ const NAVIGATION = {
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['nursing', '/nursing', 'خدمات التمريض', Heart],
+    ['consultations', '/consultations', 'الاستشارات', Video],
+    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   pharmacy: [
@@ -76,6 +85,8 @@ const NAVIGATION = {
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
     ['medications', '/medications', 'متابعة الأدوية', Activity],
+    ['medication-orders', '/medication-orders', 'طلبات الأدوية', Pill],
+    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   lab: [
@@ -83,6 +94,7 @@ const NAVIGATION = {
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
+    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   radiology_center: [
@@ -90,6 +102,7 @@ const NAVIGATION = {
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['radiology', '/radiology', 'طلبات الأشعة', Activity],
+    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   hospital: [
@@ -98,6 +111,7 @@ const NAVIGATION = {
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
     ['radiology', '/radiology', 'طلبات الأشعة', Activity],
+    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   admin: [
@@ -138,18 +152,8 @@ function SidebarContent({ collapsed, onClose, mobile = false }) {
 
   return (
     <div className="flex h-full flex-col bg-white text-slate-700">
-      <div className={`flex items-center border-b border-slate-100 px-4 py-4 ${collapsed ? 'justify-center' : 'justify-between'}`}>
-        {!collapsed && (
-          <Link to="/" onClick={onClose} className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-(--brand-ink) to-(--brand) text-white shadow-sm">
-              <Heart className="h-5 w-5 fill-current" />
-            </span>
-            <span>
-              <span className="block text-base font-extrabold" style={{ color: 'var(--text)' }}>{t('صحتي')}</span>
-              <span className="block text-[10px] font-medium text-slate-400">{t('رعايتك تبدأ هنا')}</span>
-            </span>
-          </Link>
-        )}
+      {/* بلا لوجو: اللوجو الوحيد في الهيدر (المرحلة 2) — السايدبار يبدأ بأدواته ثم أول أيقونة تنقّل */}
+      <div className={`flex items-center border-b px-3 py-2 ${collapsed ? 'justify-center' : 'justify-end'}`} style={{ borderColor: 'var(--border)' }}>
         {mobile && (
           <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100" aria-label={t('إغلاق القائمة')}>
             <X className="h-5 w-5" />

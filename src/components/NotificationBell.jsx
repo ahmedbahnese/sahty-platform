@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, BellRing, Check, Calendar, Droplets, Activity, AlertCircle, X, Volume2 } from 'lucide-react'
+import { Bell, BellRing, Check, Calendar, Droplets, Activity, AlertCircle, X, Volume2, RefreshCw } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 
@@ -9,10 +9,11 @@ const TYPE_ICON = {
   blood_bank:  Droplets,
   system:      Activity,
 }
+// ألوان من توكينز المرحلة 1 فقط
 const TYPE_COLOR = {
-  appointment: 'text-blue-500',
-  blood_bank:  'text-red-500',
-  system:      'text-gray-500',
+  appointment: 'var(--info)',
+  blood_bank:  'var(--danger)',
+  system:      'var(--text-muted)',
 }
 
 export default function NotificationBell() {
@@ -22,8 +23,10 @@ export default function NotificationBell() {
   const [notifications, setNotifs]    = useState([])
   const [open, setOpen]               = useState(false)
   const [loading, setLoading]         = useState(false)
+  const [panelTop, setPanelTop]       = useState(null)
   const [mutedUntil, setMutedUntil]   = useState(() => Number(localStorage.getItem('sehaty_notifications_mute_until') || 0))
   const dropdownRef = useRef(null)
+  const buttonRef   = useRef(null)
   const pollRef     = useRef(null)
 
   const authHeaders = useCallback(() => ({
@@ -57,31 +60,58 @@ export default function NotificationBell() {
     }
   }
 
-  // Close on outside click
+  // Close on outside click / Escape (الموبايل والديسكتوب)
   useEffect(() => {
+    if (!open) return
     const handler = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setOpen(false)
       }
     }
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [])
-
-  const openDropdown = async () => {
-    setOpen(o => !o)
-    if (!open) {
-      setLoading(true)
-      try {
-        const res = await fetch('/api/notifications?per_page=15', { headers: authHeaders() })
-        if (res.ok) {
-          const data = await res.json()
-          setNotifs(data.notifications || [])
-          setUnread(data.unread_count || 0)
-        }
-      } catch { /* silent */ }
-      setLoading(false)
+    document.addEventListener('touchstart', handler)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', handler)
+      document.removeEventListener('touchstart', handler)
+      document.removeEventListener('keydown', onKey)
     }
+  }, [open])
+
+  // تحميل القائمة بحد أقصى 8 ثوانٍ للسبينر؛ بعدها (أو عند الخطأ)
+  // تظهر الحالة الفاضية مع زر «تحديث» بدل سبينر لا ينتهي.
+  const loadNotifications = useCallback(async () => {
+    setLoading(true)
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 8000)
+    try {
+      const res = await fetch('/api/notifications?per_page=15', {
+        headers: authHeaders(),
+        signal: controller.signal,
+      })
+      if (res.ok) {
+        const data = await res.json()
+        setNotifs(data.notifications || [])
+        setUnread(data.unread_count || 0)
+      }
+    } catch { /* مهلة/خطأ: الحالة الفاضية + تحديث */ }
+    clearTimeout(timer)
+    setLoading(false)
+  }, [authHeaders])
+
+  const openDropdown = () => {
+    if (!open) {
+      // الموبايل: البانل fixed، فنحسب مكانه تحت الجرس بـ8px فعليًا
+      // (يغطي وجود شريط إعلان فوق الهيدر). الديسكتوب absolute من CSS.
+      if (window.innerWidth < 1024 && buttonRef.current) {
+        setPanelTop(buttonRef.current.getBoundingClientRect().bottom + 8)
+      } else {
+        setPanelTop(null)
+      }
+      loadNotifications()
+    }
+    setOpen(o => !o)
   }
 
   const markAllRead = async () => {
@@ -135,46 +165,51 @@ export default function NotificationBell() {
   if (!isAuthenticated) return null
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="relative shrink-0" ref={dropdownRef}>
       {/* Bell button */}
       <button
+        ref={buttonRef}
+        type="button"
         onClick={openDropdown}
-        className="relative p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition-colors"
+        className="relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+        style={{ color: 'var(--text-muted)' }}
         aria-label={t('الإشعارات')}
+        aria-expanded={open}
       >
         {unread > 0 ? (
-          <BellRing className="h-5 w-5 text-blue-600" />
+          <BellRing className="h-5 w-5" style={{ color: 'var(--brand)' }} />
         ) : (
           <Bell className="h-5 w-5" />
         )}
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full text-white text-[10px] font-bold px-1"
-            style={{ background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)' }}>
+          <span className="absolute -top-0.5 -end-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold"
+            style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}>
             {unread > 99 ? '99+' : unread}
           </span>
         )}
       </button>
 
-      {/* Dropdown */}
+      {/* Dropdown — الموضع والحجم في .sahty-notification-panel (App.css) */}
       {open && (
-        <div className="absolute left-0 rtl:right-0 rtl:left-auto mt-2 w-80 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden"
-          style={{ maxHeight: '480px', display: 'flex', flexDirection: 'column' }}>
+        <div className="sahty-notification-panel z-50 overflow-hidden rounded-2xl shadow-2xl"
+          style={panelTop != null ? { top: `${panelTop}px` } : undefined}
+          role="dialog" aria-label={t('الإشعارات')}>
 
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-gray-900">{t('الإشعارات')}</h3>
+              <h3 className="text-sm font-bold" style={{ color: 'var(--text)' }}>{t('الإشعارات')}</h3>
               {'Notification' in window && Notification.permission !== 'granted' && (
-                <button onClick={enableBrowserNotifications} className="text-xs text-blue-600 hover:underline">
+                <button onClick={enableBrowserNotifications} className="text-xs hover:underline" style={{ color: 'var(--brand)' }}>
                   {t('تفعيل المتصفح')}
                 </button>
               )}
             </div>
             <div className="flex items-center gap-2">
-              {mutedUntil > Date.now() ? <button onClick={() => toggleMute(0)} className="flex items-center gap-1 text-xs text-amber-700 hover:text-amber-900"><Volume2 className="h-3.5 w-3.5" /> {t('إلغاء الصمت')}</button> : <select onChange={e => toggleMute(Number(e.target.value))} defaultValue="" className="rounded-lg border border-gray-200 bg-white px-1.5 py-1 text-[10px] text-gray-600"><option value="">{t('صمت')}</option><option value="1">{t('ساعة')}</option><option value="4">{t('4 ساعات')}</option><option value="8">{t('8 ساعات')}</option></select>}
+              {mutedUntil > Date.now() ? <button onClick={() => toggleMute(0)} className="flex items-center gap-1 text-xs" style={{ color: 'var(--warning)' }}><Volume2 className="h-3.5 w-3.5" /> {t('إلغاء الصمت')}</button> : <select onChange={e => toggleMute(Number(e.target.value))} defaultValue="" aria-label={t('صمت')} className="rounded-lg px-1.5 py-1 text-[10px]" style={{ border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text-muted)' }}><option value="">{t('صمت')}</option><option value="1">{t('ساعة')}</option><option value="4">{t('4 ساعات')}</option><option value="8">{t('8 ساعات')}</option></select>}
               {unread > 0 && (
               <button onClick={markAllRead}
-                className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 transition-colors">
+                className="flex items-center gap-1 text-xs transition-colors" style={{ color: 'var(--brand)' }}>
                 <Check className="h-3.5 w-3.5" />
                 {t('تعيين الكل كمقروء')}
               </button>
@@ -183,47 +218,57 @@ export default function NotificationBell() {
           </div>
 
           {/* List */}
-          <div className="overflow-y-auto flex-1">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {loading ? (
-              <div className="flex items-center justify-center py-10">
-                <div className="w-6 h-6 border-2 border-blue-300 border-t-blue-600 rounded-full animate-spin" />
+              <div className="flex items-center justify-center py-10" role="status" aria-label={t('جارٍ التحميل...')}>
+                <div className="h-6 w-6 animate-spin rounded-full border-2"
+                  style={{ borderColor: 'var(--border)', borderTopColor: 'var(--brand)' }} />
               </div>
             ) : notifications.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-10 text-gray-400 gap-2">
+              <div className="flex flex-col items-center justify-center gap-2 py-10" style={{ color: 'var(--text-muted)' }}>
                 <Bell className="h-8 w-8 opacity-30" />
-                <p className="text-sm">{t('لا توجد إشعارات')}</p>
+                <p className="text-sm">{t('مفيش إشعارات جديدة')}</p>
+                <button type="button" onClick={loadNotifications}
+                  className="mt-1 flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors hover:bg-(--surface-2)"
+                  style={{ color: 'var(--brand)', border: '1px solid var(--border)' }}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {t('تحديث')}
+                </button>
               </div>
             ) : (
               notifications.map(n => {
                 const Icon = TYPE_ICON[n.type] || AlertCircle
-                const color = TYPE_COLOR[n.type] || 'text-gray-500'
+                const color = TYPE_COLOR[n.type] || 'var(--text-muted)'
                 return (
                   <div
                     key={n.id}
                     onClick={() => markOne(n.id)}
-                    className={`flex items-start gap-3 px-4 py-3 cursor-pointer transition-colors border-b border-gray-50 group hover:bg-gray-50 ${
-                      !n.is_read ? 'bg-blue-50/60' : ''
-                    }`}
+                    className="group flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-(--surface-2)"
+                    style={{
+                      borderBottom: '1px solid var(--border)',
+                      background: !n.is_read ? 'var(--info-surface)' : undefined,
+                    }}
                   >
-                    <div className={`mt-0.5 flex-shrink-0 ${color}`}>
+                    <div className="mt-0.5 shrink-0" style={{ color }}>
                       <Icon className="h-4 w-4" />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-xs font-semibold leading-tight truncate ${!n.is_read ? 'text-gray-900' : 'text-gray-700'}`}>
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-xs font-semibold leading-relaxed" style={{ color: 'var(--text)' }}>
                         {t(n.title)}
                       </p>
-                      <p className="text-xs text-gray-500 mt-0.5 line-clamp-2 leading-relaxed">
+                      <p className="mt-0.5 break-words text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                         {t(n.message)}
                       </p>
-                      <p className="text-[10px] text-gray-400 mt-1">{timeAgo(n.created_at)}</p>
+                      <p className="mt-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>{timeAgo(n.created_at)}</p>
                     </div>
-                    <div className="flex flex-col items-center gap-1 flex-shrink-0">
+                    <div className="flex shrink-0 flex-col items-center gap-1">
                       {!n.is_read && (
-                        <span className="w-2 h-2 rounded-full bg-blue-500 mt-1" />
+                        <span className="mt-1 h-2 w-2 rounded-full" style={{ background: 'var(--brand)' }} />
                       )}
                       <button
                         onClick={(e) => deleteNotif(e, n.id)}
-                        className="rounded p-0.5 text-gray-300 transition-colors hover:text-red-500"
+                        className="rounded p-0.5 transition-colors"
+                        style={{ color: 'var(--text-muted)' }}
                         aria-label={t('حذف الإشعار')}
                       >
                         <X className="h-3 w-3" />
@@ -237,9 +282,9 @@ export default function NotificationBell() {
 
           {/* Footer */}
           {notifications.length > 0 && (
-            <div className="border-t border-gray-100 px-4 py-2 text-center">
+            <div className="px-4 py-2 text-center" style={{ borderTop: '1px solid var(--border)' }}>
               <Link to="/dashboard"
-                className="text-xs text-blue-600 hover:text-blue-800 font-medium"
+                className="text-xs font-medium hover:underline" style={{ color: 'var(--brand)' }}
                 onClick={() => setOpen(false)}>
                 {t('عرض جميع الإشعارات')}
               </Link>

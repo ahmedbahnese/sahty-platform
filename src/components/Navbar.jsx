@@ -27,13 +27,10 @@ import {
   Bot,
   Bell,
   Pill,
-  Users,
   ChevronDown,
   LayoutDashboard,
-  Building2,
   Sun,
   Moon,
-  Video,
   Download,
   Check
 } from 'lucide-react'
@@ -41,7 +38,6 @@ import {
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
-  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
   const { installed: pwaInstalled } = usePwaInstall()
@@ -104,64 +100,7 @@ export default function Navbar() {
     { path: '/emergency', label: 'الطوارئ', icon: Phone }
   ]
 
-  const roleTopLinks = {
-    patient: [
-      { path: '/dashboard', label: 'لوحتي', icon: LayoutDashboard },
-      { path: '/appointments', label: 'المواعيد', icon: Calendar },
-      { path: '/medical-record', label: 'الملف الطبي', icon: FileText },
-    ],
-    doctor: [
-      { path: '/dashboard', label: 'لوحتي', icon: LayoutDashboard },
-      { path: '/doctor/patients', label: 'إدارة المرضى', icon: Users },
-      { path: '/appointments', label: 'مواعيد المرضى', icon: Calendar },
-      { path: '/prescriptions', label: 'الوصفات', icon: ClipboardList },
-      { path: '/consultations', label: 'الاستشارات', icon: Video },
-    ],
-    nurse: [
-      { path: '/dashboard', label: 'لوحتي', icon: LayoutDashboard },
-      { path: '/appointments', label: 'المواعيد', icon: Calendar },
-      { path: '/nursing', label: 'خدمات التمريض', icon: Heart },
-      { path: '/consultations', label: 'الاستشارات', icon: Video },
-    ],
-    pharmacy: [
-      { path: '/dashboard', label: 'لوحتي', icon: LayoutDashboard },
-      { path: '/prescriptions', label: 'الوصفات', icon: ClipboardList },
-      { path: '/medications', label: 'الأدوية', icon: Pill },
-    ],
-    lab: [
-      { path: '/dashboard', label: 'لوحتي', icon: LayoutDashboard },
-      { path: '/appointments', label: 'المواعيد', icon: Calendar },
-      { path: '/lab-requests', label: 'التحاليل', icon: FlaskConical },
-    ],
-    radiology_center: [
-      { path: '/dashboard', label: 'لوحتي', icon: LayoutDashboard },
-      { path: '/appointments', label: 'المواعيد', icon: Calendar },
-      { path: '/radiology', label: 'الأشعة', icon: Scan },
-    ],
-    hospital: [
-      { path: '/dashboard', label: 'لوحتي', icon: LayoutDashboard },
-      { path: '/appointments', label: 'المواعيد', icon: Calendar },
-      { path: '/lab-requests', label: 'التحاليل', icon: FlaskConical },
-    ],
-    blood_bank: [
-      { path: '/dashboard', label: 'لوحتي', icon: LayoutDashboard },
-      { path: '/blood-bank', label: 'طلبات الدم', icon: Droplets },
-      { path: '/account-settings', label: 'الإعدادات', icon: Settings },
-    ],
-    admin: [
-      { path: '/admin', label: 'لوحة الإدارة', icon: LayoutDashboard },
-      { path: '/directory', label: 'الجهات الطبية', icon: Building2 },
-      { path: '/account-settings', label: 'الإعدادات', icon: Settings },
-    ],
-    super_admin: [
-      { path: '/admin', label: 'لوحة الإدارة', icon: LayoutDashboard },
-      { path: '/directory', label: 'الجهات الطبية', icon: Building2 },
-      { path: '/account-settings', label: 'الإعدادات', icon: Settings },
-    ],
-  }
-
-  const topLinks = isAuthenticated ? (roleTopLinks[user?.user_type] || roleTopLinks.patient) : navLinks
-
+  // اختصارات قائمة الضيف على الموبايل فقط (الهيدر بلا بيلز — المرحلة 2)
   const serviceShortcuts = [
     { path: '/lab-requests', label: 'التحاليل', icon: FlaskConical },
     { path: '/radiology', label: 'الأشعة', icon: Scan },
@@ -170,238 +109,205 @@ export default function Navbar() {
   ]
 
   return (
-    <nav className="sticky top-0 z-50 shadow-sm bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
+    <nav className="sticky top-0 z-50 shadow-sm" style={{ background: 'var(--surface)', borderBottom: '1px solid var(--border)' }}>
+      <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
+        {/* هيدر سطر واحد 64px (المرحلة 2): لوجو يمين (RTL) ← مساحة ←
+            تثبيت + جرس + لغة (كرة أرضية، ملاصقة للجرس) + وضع ليلي + أفاتار أقصى الشمال.
+            بلا بيلز تنقّل: وجهاتها في السايدبار/البوتوم ناف/الفوتر. */}
+        <div className="flex h-16 items-center gap-1 sm:gap-2">
 
-          {/* Logo */}
-          <Link to="/" className="flex items-center gap-2.5 flex-shrink-0">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center"
+          {/* Logo — اللوجو الوحيد في الموقع */}
+          <Link to="/" className="flex shrink-0 items-center gap-2" aria-label={t('صحتي')}>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl sm:h-9 sm:w-9"
               style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
-              <Heart className="h-5 w-5 text-white" />
+              <Heart className="h-5 w-5" style={{ color: 'var(--brand-contrast)' }} />
             </div>
-            <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>{t('صحتي')}</span>
+            <span className="whitespace-nowrap text-base font-bold sm:text-lg" style={{ color: 'var(--text)' }}>{t('صحتي')}</span>
           </Link>
 
-          {/* Shared desktop top navigation. Authenticated users receive role-aware links. */}
-          <div className="hidden min-w-0 flex-1 justify-center gap-1 lg:flex">
-            {topLinks.map((link) => {
-              const Icon = link.icon
-              return (
-                <Link
-                  key={link.path}
-                  to={link.path}
-                  className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${
-                    isActive(link.path)
-                      ? 'text-white'
-                      : 'text-gray-600 hover:text-blue-700 hover:bg-blue-50'
-                  }`}
-                  style={isActive(link.path) ? { background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' } : {}}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{t(link.label)}</span>
-                </Link>
-              )
-            })}
-            <div className="relative">
-              <button
-                onClick={() => setShortcutsOpen(value => !value)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-200 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-slate-800"
-                aria-expanded={shortcutsOpen}
-              >
-                <ClipboardList className="h-4 w-4" /> {t('الخدمات الطبية')}
-                <ChevronDown className="h-3.5 w-3.5" />
-              </button>
-              {shortcutsOpen && (
-                <div className="absolute left-0 top-11 w-48 rounded-xl border border-gray-100 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 shadow-xl">
-                  {serviceShortcuts.map(({ path, label, icon: Icon }) => (
-                    <Link key={path} to={path} onClick={() => setShortcutsOpen(false)}
-                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-blue-50 dark:hover:bg-slate-800">
-                      <Icon className="h-4 w-4 text-blue-600" /> {t(label)}
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <div className="min-w-0 flex-1" />
 
-          {/* Desktop User */}
-          <div className="hidden lg:flex items-center gap-2">
-            <LanguageSwitcher />
-            {/* Install as app — always available, opens the install modal */}
-            <button type="button" onClick={() => setInstallOpen(true)}
-              aria-label={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
-              title={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold transition-colors ${pwaInstalled ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
-              {pwaInstalled ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
-              <span>{pwaInstalled ? t('مثبّت') : t('تثبيت التطبيق')}</span>
-            </button>
-            <button type="button" onClick={() => setDarkMode(value => !value)}
-              aria-label={darkMode ? t('تفعيل الوضع الفاتح') : t('تفعيل الوضع الداكن')}
-              title={darkMode ? t('الوضع الفاتح') : t('الوضع الداكن')}
-              className="rounded-xl p-2 text-gray-600 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800">
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-            {/* Notification Bell — shows only when logged in */}
-            <NotificationBell />
+          {/* Install as app — دائمًا متاح، يفتح نافذة التثبيت (أيقونة على الموبايل) */}
+          <button type="button" onClick={() => setInstallOpen(true)}
+            aria-label={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
+            title={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-2 text-sm font-bold transition-colors lg:px-3"
+            style={pwaInstalled
+              ? { color: 'var(--success)' }
+              : { background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+            {pwaInstalled ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+            <span className="hidden lg:inline">{pwaInstalled ? t('مثبّت') : t('تثبيت التطبيق')}</span>
+          </button>
 
-            {isAuthenticated ? (
-              <div className="relative">
-                <button
-                  onClick={() => setUserMenuOpen(!userMenuOpen)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50 border border-gray-200 transition-all"
-                >
-                  {user?.profile?.profile_image_url ? (
-                    <img src={user.profile.profile_image_url} alt={t('الصورة الشخصية')} className="w-7 h-7 rounded-lg object-cover" />
-                  ) : (
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs font-bold"
-                    style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
-                    {(user?.profile?.first_name || user?.email || 'U').charAt(0).toUpperCase()}
-                  </div>
-                  )}
-                  <span className="max-w-[120px] truncate">
-                    {user?.profile?.first_name || user?.email?.split('@')[0] || t('المستخدم')}
-                  </span>
-                  <ChevronDown className={`h-4 w-4 text-gray-400 transition-transform ${userMenuOpen ? 'rotate-180' : ''}`} />
-                </button>
+          {/* Notification Bell — بجانب الكرة الأرضية مباشرة */}
+          {isAuthenticated && <NotificationBell />}
 
-                {userMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-10" onClick={() => setUserMenuOpen(false)} />
-                    <div className="absolute left-0 rtl:right-0 rtl:left-auto mt-2 w-56 bg-white rounded-2xl shadow-xl py-2 z-20 border border-gray-100">
-                      <div className="px-4 py-3 border-b border-gray-100">
-                        <p className="text-sm font-semibold text-gray-900 truncate">
-                          {user?.profile?.first_name} {user?.profile?.last_name}
-                        </p>
-                        <p className="text-xs text-gray-400 truncate">{user?.email}</p>
-                        <p className="mt-1 text-xs font-semibold text-blue-600">{t(roleLabel)}</p>
-                      </div>
-                      <div className="max-h-[calc(100vh-9rem)] overflow-y-auto py-1">
-                         {user?.active_roles?.length > 1 && (
-                          <div className="border-b border-gray-100 px-4 py-2">
-                            <p className="mb-2 text-xs font-semibold text-gray-400">{t('تبديل الدور')}</p>
-                            <div className="flex flex-wrap gap-1">
-                              {user.active_roles.map(role => (
-                                <button
-                                  key={role}
-                                  onClick={async () => {
-                                    const result = await switchRole(role)
-                                    if (result.success) {
-                                      notifications.success(t('تم تبديل الدور وتحديث الصلاحيات.'), t('تم تبديل الدور'))
-                                      setUserMenuOpen(false)
-                                    } else {
-                                      notifications.error(t(result.message || 'تعذر تبديل الدور.'), t('لم يتم تبديل الدور'))
-                                    }
-                                  }}
-                                  className={`rounded-lg px-2 py-1 text-xs ${user.user_type === role ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-blue-50'}`}
-                                >
-                                  {t({ patient: 'مستخدم', doctor: 'طبيب', nurse: 'ممرض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'أشعة', hospital: 'مستشفى' }[role] || role)}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {user?.user_type === 'patient' && (
-                          <button
-                            onClick={() => { setRoleFormOpen(true); setUserMenuOpen(false); setRoleMessage(null) }}
-                            className="mx-3 mb-2 w-[calc(100%-1.5rem)] rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-right text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                          >
-                            {t('تقديم كطبيب أو تمريض')}
-                          </button>
-                        )}
-                         {[
-                           { path: '/account-settings', label: 'الملف الشخصي', icon: User },
-                           { path: '/account-settings#settings', label: 'الإعدادات', icon: Settings },
-                           { path: '/account-settings#password', label: 'تغيير كلمة المرور', icon: Settings },
-                           { path: '/dashboard', label: 'الإشعارات', icon: Bell },
-                           { path: '/services', label: 'المساعدة', icon: Bot },
-                         ].map(item => {
-                          const Icon = item.icon
-                          return (
-                            <Link
-                              key={item.path}
-                              to={item.path}
-                              className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
-                              onClick={() => setUserMenuOpen(false)}
-                            >
-                              <Icon className="h-4 w-4 text-gray-400" />
-                              {t(item.label)}
-                            </Link>
-                          )
-                        })}
-                        {isAdmin && (
-                          <Link
-                            to="/admin"
-                            className="flex items-center gap-3 px-4 py-2.5 text-sm text-indigo-700 hover:bg-indigo-50 transition-colors"
-                            onClick={() => setUserMenuOpen(false)}
-                          >
-                            <Settings className="h-4 w-4" />
-                            {t('لوحة الإدارة')}
-                          </Link>
-                        )}
-                        <Link
-                          to="/ai-assistant"
-                          className="flex items-center gap-3 px-4 py-2.5 text-sm font-medium hover:bg-blue-50 transition-colors"
-                          style={{ color: 'var(--brand)' }}
-                          onClick={() => setUserMenuOpen(false)}
-                        >
-                          <Bot className="h-4 w-4" />
-                          {t('المساعد الذكي')}
-                        </Link>
-                      </div>
-                      <div className="border-t border-gray-100 pt-1">
-                        <button
-                          onClick={handleLogout}
-                          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors"
-                        >
-                          <LogOut className="h-4 w-4" />
-                          {t('تسجيل الخروج')}
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <Link to="/login">
-                  <button className="px-4 py-2 text-sm font-medium text-gray-700 hover:text-blue-700 hover:bg-blue-50 rounded-xl transition-all">
-                    {t('تسجيل الدخول')}
-                  </button>
-                </Link>
-                <Link to="/register">
-                  <button className="px-5 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90 shadow-sm"
-                    style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
-                    {t('إنشاء حساب')}
-                  </button>
-                </Link>
-              </div>
-            )}
-          </div>
+          <span className="hidden shrink-0 lg:block"><LanguageSwitcher /></span>
+          <span className="shrink-0 lg:hidden"><LanguageSwitcher compact /></span>
 
-          {/* Mobile install + menu toggle */}
-          <div className="flex items-center gap-1 lg:hidden">
-            <LanguageSwitcher compact />
-            {isAuthenticated && <NotificationBell />}
-            <button type="button" onClick={() => setInstallOpen(true)}
-              aria-label={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
-              title={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
-              className={`flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-bold transition-colors ${pwaInstalled ? 'text-emerald-600 hover:bg-emerald-50' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
-              {pwaInstalled ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
-              <span>{pwaInstalled ? t('مثبّت') : t('تثبيت')}</span>
-            </button>
-            {!isAdminPage && (
+          {/* الوضع الليلي */}
+          <button type="button" onClick={() => setDarkMode(value => !value)}
+            aria-label={darkMode ? t('تفعيل الوضع الفاتح') : t('تفعيل الوضع الداكن')}
+            title={darkMode ? t('الوضع الفاتح') : t('الوضع الداكن')}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+            style={{ color: 'var(--text-muted)' }}>
+            {darkMode ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+          </button>
+
+          {isAuthenticated ? (
+            <div className="relative shrink-0">
               <button
                 type="button"
-                className="p-2 rounded-xl text-gray-600 hover:bg-gray-100 transition-colors"
-                onClick={() => setIsOpen(!isOpen)}
-                aria-label={isOpen ? t('إغلاق القائمة') : t('فتح القائمة')}
-                aria-expanded={isOpen}
+                onClick={() => setUserMenuOpen(!userMenuOpen)}
+                aria-label={t('حسابي')}
+                aria-expanded={userMenuOpen}
+                className="flex h-9 items-center gap-2 rounded-xl text-sm font-medium transition-colors hover:bg-(--surface-2) lg:border lg:px-3"
+                style={{ color: 'var(--text)', borderColor: 'var(--border)' }}
               >
-                {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                {user?.profile?.profile_image_url ? (
+                  <img src={user.profile.profile_image_url} alt={t('الصورة الشخصية')} className="h-8 w-8 rounded-lg object-cover lg:h-7 lg:w-7" />
+                ) : (
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold lg:h-7 lg:w-7"
+                  style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)', color: 'var(--brand-contrast)' }}>
+                  {(user?.profile?.first_name || user?.email || 'U').charAt(0).toUpperCase()}
+                </div>
+                )}
+                <span className="hidden max-w-[120px] truncate lg:inline">
+                  {user?.profile?.first_name || user?.email?.split('@')[0] || t('المستخدم')}
+                </span>
+                <ChevronDown className={`hidden h-4 w-4 transition-transform lg:block ${userMenuOpen ? 'rotate-180' : ''}`} style={{ color: 'var(--text-muted)' }} />
               </button>
-            )}
-          </div>
+
+              {userMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setUserMenuOpen(false)} />
+                  <div className="absolute top-full z-20 mt-2 w-56 max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl py-2 shadow-xl"
+                    style={{ insetInlineEnd: 0, background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                    <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
+                      <p className="truncate text-sm font-semibold" style={{ color: 'var(--text)' }}>
+                        {user?.profile?.first_name} {user?.profile?.last_name}
+                      </p>
+                      <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>{user?.email}</p>
+                      <p className="mt-1 text-xs font-semibold" style={{ color: 'var(--brand)' }}>{t(roleLabel)}</p>
+                    </div>
+                    <div className="max-h-[calc(100vh-9rem)] overflow-y-auto py-1">
+                       {user?.active_roles?.length > 1 && (
+                        <div className="px-4 py-2" style={{ borderBottom: '1px solid var(--border)' }}>
+                          <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>{t('تبديل الدور')}</p>
+                          <div className="flex flex-wrap gap-1">
+                            {user.active_roles.map(role => (
+                              <button
+                                key={role}
+                                onClick={async () => {
+                                  const result = await switchRole(role)
+                                  if (result.success) {
+                                    notifications.success(t('تم تبديل الدور وتحديث الصلاحيات.'), t('تم تبديل الدور'))
+                                    setUserMenuOpen(false)
+                                  } else {
+                                    notifications.error(t(result.message || 'تعذر تبديل الدور.'), t('لم يتم تبديل الدور'))
+                                  }
+                                }}
+                                className="rounded-lg px-2 py-1 text-xs"
+                                style={user.user_type === role
+                                  ? { background: 'var(--brand)', color: 'var(--brand-contrast)' }
+                                  : { background: 'var(--surface-2)', color: 'var(--text)' }}
+                              >
+                                {t({ patient: 'مستخدم', doctor: 'طبيب', nurse: 'ممرض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'أشعة', hospital: 'مستشفى' }[role] || role)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {user?.user_type === 'patient' && (
+                        <button
+                          onClick={() => { setRoleFormOpen(true); setUserMenuOpen(false); setRoleMessage(null) }}
+                          className="mx-3 mb-2 w-[calc(100%-1.5rem)] rounded-lg px-3 py-2 text-right text-xs font-semibold"
+                          style={{ border: '1px solid var(--border)', background: 'var(--info-surface)', color: 'var(--info)' }}
+                        >
+                          {t('تقديم كطبيب أو تمريض')}
+                        </button>
+                      )}
+                       {[
+                         { path: '/account-settings', label: 'الملف الشخصي', icon: User },
+                         { path: '/account-settings#settings', label: 'الإعدادات', icon: Settings },
+                         { path: '/account-settings#password', label: 'تغيير كلمة المرور', icon: Settings },
+                         { path: '/dashboard', label: 'الإشعارات', icon: Bell },
+                         { path: '/services', label: 'المساعدة', icon: Bot },
+                       ].map(item => {
+                        const Icon = item.icon
+                        return (
+                          <Link
+                            key={item.path}
+                            to={item.path}
+                            className="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-(--surface-2)"
+                            style={{ color: 'var(--text)' }}
+                            onClick={() => setUserMenuOpen(false)}
+                          >
+                            <Icon className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
+                            {t(item.label)}
+                          </Link>
+                        )
+                      })}
+                      {isAdmin && (
+                        <Link
+                          to="/admin"
+                          className="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-(--surface-2)"
+                          style={{ color: 'var(--info)' }}
+                          onClick={() => setUserMenuOpen(false)}
+                        >
+                          <Settings className="h-4 w-4" />
+                          {t('لوحة الإدارة')}
+                        </Link>
+                      )}
+                      <Link
+                        to="/ai-assistant"
+                        className="flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-(--surface-2)"
+                        style={{ color: 'var(--brand)' }}
+                        onClick={() => setUserMenuOpen(false)}
+                      >
+                        <Bot className="h-4 w-4" />
+                        {t('المساعد الذكي')}
+                      </Link>
+                    </div>
+                    <div className="pt-1" style={{ borderTop: '1px solid var(--border)' }}>
+                      <button
+                        onClick={handleLogout}
+                        className="flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-(--surface-2)"
+                        style={{ color: 'var(--danger)' }}
+                      >
+                        <LogOut className="h-4 w-4" />
+                        {t('تسجيل الخروج')}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="hidden shrink-0 items-center gap-2 lg:flex">
+              <Link to="/login" className="rounded-xl px-4 py-2 text-sm font-medium transition-colors hover:bg-(--surface-2)" style={{ color: 'var(--text)' }}>
+                {t('تسجيل الدخول')}
+              </Link>
+              <Link to="/register" className="rounded-xl px-5 py-2 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90"
+                style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)', color: 'var(--brand-contrast)' }}>
+                {t('إنشاء حساب')}
+              </Link>
+            </div>
+          )}
+
+          {/* قائمة الموبايل (سايدبار المسجل / قائمة الضيف) */}
+          {!isAdminPage && (
+            <button
+              type="button"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2) lg:hidden"
+              style={{ color: 'var(--text-muted)' }}
+              onClick={() => setIsOpen(!isOpen)}
+              aria-label={isOpen ? t('إغلاق القائمة') : t('فتح القائمة')}
+              aria-expanded={isOpen}
+            >
+              {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          )}
         </div>
       </div>
 

@@ -566,3 +566,29 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 
 /* المعطّل opacity .5 (مواصفة الواجهة) */
 [data-slot="button"]:disabled, button:disabled { opacity: 0.5; }
+
+/* ══ المرحلة 2: بانل الإشعارات (بند 3) ══
+   موبايل: fixed بعرض الشاشة ناقص 32px تحت الهيدر (64+8).
+   ديسكتوب: absolute ملزوق تحت الجرس بـ8px، عرض 360px،
+   محاذاة منطقية inset-inline-end:0 (لا left/right فيزيائية). */
+.sahty-notification-panel {
+  position: fixed;
+  top: 72px;
+  inset-inline: 16px;
+  width: calc(100vw - 32px);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+@media (min-width: 1024px) {
+  .sahty-notification-panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    inset-inline: auto;
+    inset-inline-end: 0;
+    width: 360px;
+  }
+}

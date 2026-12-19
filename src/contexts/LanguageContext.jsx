@@ -2496,6 +2496,7 @@ const EN = {
   'لا توجد أهداف صحية بعد': 'No health goals yet',
   'لا توجد أوقات متاحة خلال هذه الفترة': 'No times available during this period',
   'لا توجد إشعارات': 'No notifications',
+  'مفيش إشعارات جديدة': 'No new notifications',
   'لا توجد استشارات بعد': 'No consultations yet',
   'لا توجد بنوك دم مطابقة للفلاتر الحالية.': 'No blood banks match the current filters.',
   'لا توجد بيانات بعد.': 'No data yet.',

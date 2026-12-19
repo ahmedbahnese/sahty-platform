@@ -62,6 +62,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link to="/hospitals" className="text-gray-300 hover:text-white transition-colors">
+                  {t('الدليل الطبي')}
+                </Link>
+              </li>
+              <li>
                 <Link to="/services" className="text-gray-300 hover:text-white transition-colors">
                   {t('الخدمات')}
                 </Link>
