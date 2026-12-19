@@ -35,6 +35,7 @@ import VoiceRecorder from '../components/VoiceRecorder'
 import VoicePlayer from '../components/VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useLanguage } from '../contexts/LanguageContext'
+import { useSerialQueue } from '../lib/chatQueue'
 
 // التوكن يتبعت بس لو موجود — ممنوع Bearer null للضيف
 const authHeaders = () => {
@@ -72,7 +73,8 @@ export default function AIAssistantPage() {
   const [activeTab, setActiveTab] = useState('chat')
   const [messages, setMessages] = useState([])
   const [inputMessage, setInputMessage] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
+  const queue = useSerialQueue()
+  const isLoading = queue.running
   const [showRecorder, setShowRecorder] = useState(false)
   const [selectedImage, setSelectedImage] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
@@ -108,6 +110,18 @@ export default function AIAssistantPage() {
   const [isLoadingKnowledge, setIsLoadingKnowledge] = useState(false)
   const [isLoadingReport, setIsLoadingReport] = useState(false)
   const messagesEndRef = useRef(null)
+  const messagesBoxRef = useRef(null)
+  const nearBottomRef = useRef(true)
+  const messagesRef = useRef([])
+  const idSeqRef = useRef(0)
+  const nextId = () => Date.now() * 1000 + (++idSeqRef.current % 1000)
+  const replaceMessages = (next) => { messagesRef.current = next; setMessages(next) }
+  const appendMessage = (msg) => replaceMessages([...messagesRef.current, msg])
+  const updateMessage = (id, patch) => replaceMessages(messagesRef.current.map(m => m.id === id ? { ...m, ...patch } : m))
+  const historySnapshot = (excludeId) => messagesRef.current
+    .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim() && m.id !== excludeId && m.queueStatus !== 'queued')
+    .slice(-10)
+    .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
   const fileInputRef = useRef(null)
 
   // رسائل ترحيبية
@@ -127,60 +141,30 @@ export default function AIAssistantPage() {
   ]
 
   useEffect(() => {
-    setMessages(welcomeMessages)
+    replaceMessages(welcomeMessages)
   // welcomeMessages is an immutable initial value for this component.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
-    scrollToBottom()
-  }, [messages])
+    const box = messagesBoxRef.current
+    if (box && nearBottomRef.current) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
+  }, [messages, isLoading])
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }
-
-  const handleSendMessage = async (preset) => {
-    const text = typeof preset === 'string' ? preset : inputMessage
-    if (!text.trim()) return
-
-    const userMessage = {
-      id: Date.now(),
-      type: 'user',
-      content: text,
-      timestamp: new Date().toISOString()
-    }
-
-    setMessages(prev => [...prev, userMessage])
-    setInputMessage('')
-    setIsLoading(true)
-
+  const executeText = async (msgId, text) => {
+    updateMessage(msgId, { queueStatus: 'sending' })
     try {
-      // إرسال سياق المحادثة الكاملة للحصول على ردود أكثر دقة
-      const conversationHistory = messages
-        .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim())
-        .slice(-10)  // آخر 10 رسائل
-        .map(m => ({
-          role: m.type === 'user' ? 'user' : 'assistant',
-          content: m.content,
-        }))
-
       const response = await fetch('/api/ai/voice-assistant', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders()
-        },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           message: text,
-          history: conversationHistory,
-          // حفظ فقط باختيار صريح من مستخدم مسجل
+          history: historySnapshot(msgId),
           ...(saveEnabled && isLoggedIn
             ? { save_conversation: true, conversation_id: conversationId }
             : {}),
         })
       })
-
       const data = await readJsonSafe(response)
       if (data.conversation_id) setConversationId(data.conversation_id)
       if (saveEnabled && data.conversation_saved === false) {
@@ -188,9 +172,9 @@ export default function AIAssistantPage() {
       } else if (saveEnabled && data.conversation_saved) {
         loadConversations()
       }
-
-      const botMessage = {
-        id: Date.now() + 1,
+      updateMessage(msgId, { queueStatus: 'sent' })
+      appendMessage({
+        id: nextId(),
         type: 'bot',
         content: data.code === 'ai_daily_limit'
           ? (data.error || data.message)
@@ -200,23 +184,33 @@ export default function AIAssistantPage() {
         recordGrounded: data.record_grounded === true,
         actions: Array.isArray(data.actions) ? data.actions : [],
         timestamp: new Date().toISOString()
-      }
-
-      setMessages(prev => [...prev, botMessage])
+      })
     } catch (error) {
       console.error('خطأ في إرسال الرسالة:', error)
-      const errorMessage = {
-        id: Date.now() + 1,
+      updateMessage(msgId, { queueStatus: 'sent' })
+      appendMessage({
+        id: nextId(),
         type: 'bot',
         content: t('عذراً، حدث خطأ في النظام. يرجى المحاولة مرة أخرى.'),
         timestamp: new Date().toISOString()
-      }
-      setMessages(prev => [...prev, errorMessage])
-    } finally {
-      setIsLoading(false)
+      })
     }
   }
 
+  const handleSendMessage = (preset) => {
+    const text = typeof preset === 'string' ? preset : inputMessage
+    if (!text.trim()) return
+    const msgId = nextId()
+    appendMessage({
+      id: msgId,
+      type: 'user',
+      content: text,
+      queueStatus: queue.running ? 'queued' : 'sending',
+      timestamp: new Date().toISOString()
+    })
+    if (typeof preset !== 'string') setInputMessage('')
+    queue.enqueue(msgId, () => executeText(msgId, text))
+  }
 
   const handleKeyPress = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -226,13 +220,10 @@ export default function AIAssistantPage() {
   }
 
   // ── رسالة صوتية: تسجيل فعلي يتبعت للخادم (تفريغ + رد + أزرار) ──
-  const uploadVoice = async (msgId, blob, mimeType) => {
-    setIsLoading(true)
+  const executeVoice = async (msgId, blob, mimeType) => {
+    updateMessage(msgId, { queueStatus: 'sending', voiceStatus: 'sending', voiceError: null })
     try {
-      const history = messages
-        .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim())
-        .slice(-10)
-        .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
+      const history = historySnapshot(msgId)
       const fd = new FormData()
       fd.append('audio', blob, audioFileName(mimeType))
       fd.append('history', JSON.stringify(history))
@@ -247,11 +238,9 @@ export default function AIAssistantPage() {
         throw new Error(serverErrorText(t, res, data, 'عذراً، لم أتمكن من معالجة الرسالة الصوتية. حاول مرة أخرى.'))
       }
       const transcribed = (data.transcribed_text || '').trim()
-      setMessages(prev => prev.map(m => m.id === msgId
-        ? { ...m, content: transcribed, transcribedText: transcribed, voiceStatus: 'sent', voiceError: null }
-        : m))
-      setMessages(prev => [...prev, {
-        id: Date.now() + 1,
+      updateMessage(msgId, { content: transcribed, transcribedText: transcribed, voiceStatus: 'sent', voiceError: null, queueStatus: 'sent' })
+      appendMessage({
+        id: nextId(),
         type: 'bot',
         content: reply,
         urgency: data.urgency ?? data.urgency_level,
@@ -259,21 +248,22 @@ export default function AIAssistantPage() {
         recordGrounded: data.record_grounded === true,
         actions: Array.isArray(data.actions) ? data.actions : [],
         timestamp: new Date().toISOString()
-      }])
+      })
       if (transcribed) persistTurn(transcribed, reply)
     } catch (err) {
-      setMessages(prev => prev.map(m => m.id === msgId
-        ? { ...m, voiceStatus: 'failed', voiceError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.') }
-        : m))
-    } finally {
-      setIsLoading(false)
+      updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.') })
     }
+  }
+
+  const uploadVoice = (msgId, blob, mimeType) => {
+    updateMessage(msgId, { queueStatus: queue.running ? 'queued' : 'sending', voiceStatus: queue.running ? 'queued' : 'sending', voiceError: null })
+    queue.enqueue(msgId, () => executeVoice(msgId, blob, mimeType))
   }
 
   const handleSendVoice = (blob, mimeType, durationSec) => {
     setShowRecorder(false)
-    const msgId = Date.now()
-    setMessages(prev => [...prev, {
+    const msgId = nextId()
+    appendMessage({
       id: msgId,
       type: 'user',
       content: '',
@@ -282,10 +272,11 @@ export default function AIAssistantPage() {
       voiceBlob: blob,
       voiceMime: mimeType,
       transcribedText: null,
-      voiceStatus: 'sending',
+      voiceStatus: queue.running ? 'queued' : 'sending',
+      queueStatus: queue.running ? 'queued' : 'sending',
       timestamp: new Date().toISOString()
-    }])
-    uploadVoice(msgId, blob, mimeType)
+    })
+    queue.enqueue(msgId, () => executeVoice(msgId, blob, mimeType))
   }
 
   // اختيار ملف: ضغط الصورة في المتصفح أولاً ثم معاينة قبل التحليل
@@ -506,11 +497,9 @@ export default function AIAssistantPage() {
     setNameAck(false)
   }
 
-  const handleImageAnalysis = async () => {
-    if (!selectedImage) return
-
-    setIsLoading(true)
-    const isPdf = selectedFileInfo?.isPdf
+  const executeImageAnalysis = async (file, isPdf, type) => {
+    const selectedImage = file
+    const docType = type
     const formData = new FormData()
     // PDF يروح لمسار المستندات، والصورة لمسار تحليل الصور — الاثنان يقبلان الضيف
     if (isPdf) {
@@ -554,9 +543,13 @@ export default function AIAssistantPage() {
         success: false,
         error: t('حدث خطأ في الاتصال أثناء التحليل — تأكد من الإنترنت وحاول مرة أخرى.'),
       })
-    } finally {
-      setIsLoading(false)
     }
+  }
+
+  const handleImageAnalysis = () => {
+    if (!selectedImage) return
+    const jobId = `image-${nextId()}`
+    queue.enqueue(jobId, () => executeImageAnalysis(selectedImage, selectedFileInfo?.isPdf, docType))
   }
 
   const handleSymptomChange = (index, value) => {
@@ -576,11 +569,7 @@ export default function AIAssistantPage() {
     }
   }
 
-  const handleSymptomCheck = async () => {
-    const validSymptoms = symptoms.filter(s => s.trim())
-    if (validSymptoms.length === 0) return
-
-    setIsLoading(true)
+  const executeSymptomCheck = async (validSymptoms) => {
 
     try {
       const response = await fetch('/api/ai/symptom-checker', {
@@ -609,9 +598,13 @@ export default function AIAssistantPage() {
         success: false,
         error: t('حدث خطأ في الاتصال أثناء الفحص — تأكد من الإنترنت وحاول مرة أخرى.'),
       })
-    } finally {
-      setIsLoading(false)
     }
+  }
+
+  const handleSymptomCheck = () => {
+    const validSymptoms = symptoms.filter(s => s.trim())
+    if (validSymptoms.length === 0) return
+    queue.enqueue(`symptoms-${nextId()}`, () => executeSymptomCheck(validSymptoms))
   }
 
   // ── سجل المحادثات: حفظ اختياري صريح لمسجل فقط ──
@@ -694,7 +687,7 @@ export default function AIAssistantPage() {
       const response = await fetch(`/api/ai/conversations/${id}`, { headers: authHeaders() })
       const data = await readJsonSafe(response)
       if (!response.ok || !data.success) throw new Error(data.error || 'تعذر فتح المحادثة')
-      setMessages((data.messages || []).map(m => ({
+      replaceMessages((data.messages || []).map(m => ({
         id: m.id,
         type: m.role === 'user' ? 'user' : 'bot',
         content: m.content,
@@ -923,7 +916,13 @@ export default function AIAssistantPage() {
                     </ul>
                   </div>
                 )}
-              <div className="bg-gray-50 rounded-lg p-4 h-96 overflow-y-auto">
+              <div
+                ref={messagesBoxRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget
+                  nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+                }}
+                className="bg-gray-50 rounded-lg p-4 h-96 overflow-y-auto">
                   <div className="space-y-4">
                     {messages.map((message) => (
                       <div
@@ -943,13 +942,13 @@ export default function AIAssistantPage() {
                               <p className="text-xs opacity-80">{t('🎙️ رسالة صوتية')} · <span dir="ltr">{formatDuration(message.audioDuration)}</span></p>
                               <VoicePlayer src={message.audioUrl} durationSec={message.audioDuration} className="mt-1 w-full max-w-[260px]" />
                               {message.transcribedText && <p className="mt-1 whitespace-pre-wrap">{message.transcribedText}</p>}
+                              {message.voiceStatus === 'queued' && <p className="mt-1 text-xs opacity-80">{t('في الانتظار — سيُرسل بعد الرد الحالي')}</p>}
                               {message.voiceStatus === 'sending' && <p className="mt-1 text-xs opacity-80">{t('جاري إرسال الصوت وتفريغه...')}</p>}
                               {message.voiceStatus === 'failed' && (
                                 <div className="mt-1">
                                   <p className="text-xs text-red-100">{message.voiceError}</p>
                                   <button
                                     onClick={() => uploadVoice(message.id, message.voiceBlob, message.voiceMime)}
-                                    disabled={isLoading}
                                     className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/30 disabled:opacity-40"
                                   >
                                     <RotateCcw className="h-3.5 w-3.5" /> {t('إعادة المحاولة')}
@@ -980,6 +979,7 @@ export default function AIAssistantPage() {
                           ))}
                           <div className="text-xs opacity-70 mt-1">
                             {new Date(message.timestamp).toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
+                            {message.queueStatus === 'queued' && <span className="ms-2 font-semibold">{t('في الانتظار')}</span>}
                           </div>
                         </div>
                       </div>
@@ -1002,7 +1002,6 @@ export default function AIAssistantPage() {
                 {showRecorder && (
                   <VoiceRecorder
                     autoStart
-                    disabled={isLoading}
                     onSend={handleSendVoice}
                     onCancel={() => setShowRecorder(false)}
                   />
@@ -1015,13 +1014,11 @@ export default function AIAssistantPage() {
                       onChange={(e) => setInputMessage(e.target.value)}
                       onKeyPress={handleKeyPress}
                       placeholder={t('اكتب سؤالك الطبي هنا...')}
-                      disabled={isLoading}
-                    />
+                      />
                   </div>
                   <Button
                     onClick={() => setShowRecorder(v => !v)}
                     variant="outline"
-                    disabled={isLoading}
                     className={showRecorder ? 'bg-red-100 text-red-600' : ''}
                     title={t('تسجيل رسالة صوتية')}
                   >
@@ -1029,7 +1026,7 @@ export default function AIAssistantPage() {
                   </Button>
                   <Button
                     onClick={handleSendMessage}
-                    disabled={isLoading || !inputMessage.trim()}
+                    disabled={!inputMessage.trim()}
                     className="bg-blue-600 hover:bg-blue-700"
                   >
                     <Send className="h-4 w-4" />
@@ -1120,10 +1117,9 @@ export default function AIAssistantPage() {
                       <div className="flex justify-center space-x-2 rtl:space-x-reverse">
                         <Button
                           onClick={handleImageAnalysis}
-                          disabled={isLoading}
-                          className="bg-blue-600 hover:bg-blue-700"
+                                className="bg-blue-600 hover:bg-blue-700"
                         >
-                          {isLoading ? t('جاري التحليل...') : (selectedFileInfo?.isPdf ? t('تحليل الملف') : t('تحليل الصورة'))}
+                          {queue.queuedIds.some(id => String(id).startsWith('image-')) ? t('في الانتظار') : isLoading ? t('جاري التحليل...') : (selectedFileInfo?.isPdf ? t('تحليل الملف') : t('تحليل الصورة'))}
                         </Button>
                         <Button
                           onClick={clearSelectedFile}
@@ -1198,8 +1194,7 @@ export default function AIAssistantPage() {
                           {selectedImage && (
                             <Button
                               onClick={handleImageAnalysis}
-                              disabled={isLoading}
-                              variant="outline"
+                                        variant="outline"
                               className="mt-3"
                             >
                               <RotateCcw className="h-4 w-4 ml-1" />
@@ -1452,10 +1447,10 @@ export default function AIAssistantPage() {
                     </Button>
                     <Button
                       onClick={handleSymptomCheck}
-                      disabled={isLoading || symptoms.every(s => !s.trim())}
+                      disabled={symptoms.every(s => !s.trim())}
                       className="bg-blue-600 hover:bg-blue-700"
                     >
-                      {isLoading ? t('جاري الفحص...') : t('فحص الأعراض')}
+                      {queue.queuedIds.some(id => String(id).startsWith('symptoms-')) ? t('في الانتظار') : isLoading ? t('جاري الفحص...') : t('فحص الأعراض')}
                     </Button>
                   </div>
                 </div>

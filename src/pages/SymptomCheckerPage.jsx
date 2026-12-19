@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import VoiceRecorder from '../components/VoiceRecorder'
 import { compressImage, formatFileSize } from '../lib/compressImage'
+import { useSerialQueue } from '../lib/chatQueue'
 
 // التوكن يتبعت بس لو موجود — ممنوع Bearer null للضيف
 const authHeaders = () => {
@@ -60,12 +61,13 @@ export default function SymptomCheckerPage() {
   const [imageInfo, setImageInfo] = useState(null) // {name, originalSize, finalSize}
   const [preparingImage, setPreparingImage] = useState(false)
   const [imageError, setImageError] = useState(null)
-  const [history, setHistory] = useState([])   // [{role, content}] for multi-turn
+  const [, setHistory] = useState([])   // [{role, content}] for multi-turn
   const [messages, setMessages] = useState([]) // chat bubbles
-  const [loading, setLoading] = useState(false)
+  const queue = useSerialQueue()
+  const loading = queue.running
   // هدف التسجيل الصوتي: {kind:'symptom', idx} أو {kind:'followup'}
   const [voiceTarget, setVoiceTarget] = useState(null)
-  const [transcribing, setTranscribing] = useState(false)
+  const transcribing = String(queue.runningId || '').startsWith('voice-') || queue.queuedIds.some(id => String(id).startsWith('voice-'))
   const [voiceError, setVoiceError] = useState(null)
   const [failedVoice, setFailedVoice] = useState(null) // {blob, mimeType, target} لإعادة المحاولة
   const [followUpInput, setFollowUpInput] = useState('')
@@ -73,10 +75,22 @@ export default function SymptomCheckerPage() {
 
   const fileRef = useRef(null)
   const messagesEndRef = useRef(null)
+  const messagesBoxRef = useRef(null)
+  const nearBottomRef = useRef(true)
+  const messagesRef = useRef([])
+  const historyRef = useRef([])
+  const generationRef = useRef(0)
+  const idSeqRef = useRef(0)
+  const nextId = () => Date.now() * 1000 + (++idSeqRef.current % 1000)
+  const replaceMessages = (next) => { messagesRef.current = next; setMessages(next) }
+  const appendMessage = (msg) => replaceMessages([...messagesRef.current, msg])
+  const updateMessage = (id, patch) => replaceMessages(messagesRef.current.map(m => m.id === id ? { ...m, ...patch } : m))
+  const replaceHistory = (next) => { historyRef.current = next; setHistory(next) }
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    const box = messagesBoxRef.current
+    if (box && nearBottomRef.current) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
+  }, [messages, loading])
 
   const addSymptom = () => setSymptoms(s => [...s, ''])
   const removeSymptom = (i) => setSymptoms(s => s.filter((_, idx) => idx !== i))
@@ -116,8 +130,7 @@ export default function SymptomCheckerPage() {
   }
 
   // ── صوت: تسجيل فعلي يتبعت للتفريغ، والنص يملأ الخانة للمراجعة قبل الإرسال ──
-  const transcribeVoice = async (blob, mimeType, target) => {
-    setTranscribing(true)
+  const executeTranscribe = async (blob, mimeType, target) => {
     setVoiceError(null)
     try {
       const fd = new FormData()
@@ -148,9 +161,11 @@ export default function SymptomCheckerPage() {
     } catch (err) {
       setFailedVoice({ blob, mimeType, target })
       setVoiceError(err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.'))
-    } finally {
-      setTranscribing(false)
     }
+  }
+
+  const transcribeVoice = (blob, mimeType, target) => {
+    queue.enqueue(`voice-${nextId()}`, () => executeTranscribe(blob, mimeType, target))
   }
 
   const handleSendVoice = (blob, mimeType) => {
@@ -166,7 +181,6 @@ export default function SymptomCheckerPage() {
       {failedVoice && (
         <button
           onClick={() => transcribeVoice(failedVoice.blob, failedVoice.mimeType, failedVoice.target)}
-          disabled={transcribing}
           className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40"
         >
           <RotateCcw className="h-3.5 w-3.5" /> {t('إعادة المحاولة')}
@@ -202,65 +216,83 @@ export default function SymptomCheckerPage() {
     return data
   }
 
-  const startCheck = async () => {
-    const valid = symptoms.filter(s => s.trim())
-    if (!valid.length) return
-
-    const userContent = `الأعراض:\n${valid.map(s => `• ${s}`).join('\n')}${image ? '\n(+ صورة مرفقة)' : ''}`
-    const newMessages = [{ id: Date.now(), role: 'user', content: userContent }]
-    setMessages(newMessages)
-    setPhase('chat')
-    setLoading(true)
-
+  const executeCheck = async (msgId, valid, imgFile, generation) => {
+    updateMessage(msgId, { queueStatus: 'sending' })
+    const userContent = messagesRef.current.find(m => m.id === msgId)?.content || ''
     try {
-      const data = await callAPI(valid, [], image)
+      const data = await callAPI(valid, [], imgFile)
+      if (generation !== generationRef.current) return
       const botMsg = {
-        id: Date.now() + 1, role: 'bot',
+        id: nextId(), role: 'bot',
         content: data.analysis || data.response || data.error || data.message || t('عذراً، حدث خطأ.'),
         urgency: data.urgency_assessment,
         specialty: data.recommended_specialty,
       }
-      setMessages(prev => [...prev, botMsg])
-      setHistory([
+      updateMessage(msgId, { queueStatus: 'sent' })
+      appendMessage(botMsg)
+      replaceHistory([
         { role: 'user', content: userContent },
         { role: 'assistant', content: botMsg.content },
       ])
     } catch {
-      setMessages(prev => [...prev, { id: Date.now() + 2, role: 'bot', content: t('حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.') }])
-    } finally { setLoading(false) }
+      if (generation !== generationRef.current) return
+      updateMessage(msgId, { queueStatus: 'sent' })
+      appendMessage({ id: nextId(), role: 'bot', content: t('حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.') })
+    }
   }
 
-  const sendFollowUp = async () => {
-    if (!followUpInput.trim() || loading) return
-    const userText = followUpInput.trim()
-    setFollowUpInput('')
+  const startCheck = () => {
+    const valid = symptoms.filter(s => s.trim())
+    if (!valid.length) return
+    const generation = generationRef.current
+    const userContent = `الأعراض:\n${valid.map(s => `• ${s}`).join('\n')}${image ? '\n(+ صورة مرفقة)' : ''}`
+    const msgId = nextId()
+    replaceMessages([{ id: msgId, role: 'user', content: userContent, queueStatus: queue.running ? 'queued' : 'sending' }])
+    replaceHistory([])
+    setPhase('chat')
+    const imgFile = image
+    queue.enqueue(msgId, () => executeCheck(msgId, valid, imgFile, generation))
+  }
 
-    const userMsg = { id: Date.now(), role: 'user', content: userText }
-    setMessages(prev => [...prev, userMsg])
-    setLoading(true)
-
-    const newHistory = [...history, { role: 'user', content: userText }]
-
+  const executeFollowUp = async (msgId, userText, generation) => {
+    updateMessage(msgId, { queueStatus: 'sending' })
+    const newHistory = [...historyRef.current, { role: 'user', content: userText }]
     try {
       const data = await callAPI([userText], newHistory, null)
+      if (generation !== generationRef.current) return
       const botMsg = {
-        id: Date.now() + 1, role: 'bot',
+        id: nextId(), role: 'bot',
         content: data.analysis || data.response || data.error || data.message || t('عذراً، حدث خطأ.'),
         urgency: data.urgency_assessment,
         specialty: data.recommended_specialty,
       }
-      setMessages(prev => [...prev, botMsg])
-      setHistory([...newHistory, { role: 'assistant', content: botMsg.content }])
+      updateMessage(msgId, { queueStatus: 'sent' })
+      appendMessage(botMsg)
+      replaceHistory([...newHistory, { role: 'assistant', content: botMsg.content }])
     } catch {
-      setMessages(prev => [...prev, { id: Date.now() + 2, role: 'bot', content: t('حدث خطأ في الاتصال.') }])
-    } finally { setLoading(false) }
+      if (generation !== generationRef.current) return
+      updateMessage(msgId, { queueStatus: 'sent' })
+      appendMessage({ id: nextId(), role: 'bot', content: t('حدث خطأ في الاتصال.') })
+    }
+  }
+
+  const sendFollowUp = () => {
+    const userText = followUpInput.trim()
+    if (!userText) return
+    setFollowUpInput('')
+    const generation = generationRef.current
+    const msgId = nextId()
+    appendMessage({ id: msgId, role: 'user', content: userText, queueStatus: queue.running ? 'queued' : 'sending' })
+    queue.enqueue(msgId, () => executeFollowUp(msgId, userText, generation))
   }
 
   const reset = () => {
+    generationRef.current += 1
+    queue.clearPending()
     setSymptoms([''])
     clearImage()
-    setHistory([])
-    setMessages([])
+    replaceHistory([])
+    replaceMessages([])
     setPhase('input')
     setFollowUpInput('')
     setVoiceTarget(null)
@@ -311,8 +343,7 @@ export default function SymptomCheckerPage() {
                         className="flex-1 bg-transparent text-sm outline-none"
                       />
                       <button onClick={() => setVoiceTarget({ kind: 'symptom', idx: i })}
-                        disabled={transcribing}
-                        title={t('تسجيل العرض صوتياً')}
+                                      title={t('تسجيل العرض صوتياً')}
                         className={`p-1.5 rounded-lg transition-colors ${voiceTarget?.kind === 'symptom' && voiceTarget.idx === i ? 'text-red-500 bg-red-50' : 'text-gray-400 hover:text-gray-600'}`}>
                         <Mic className="w-4 h-4" />
                       </button>
@@ -332,7 +363,6 @@ export default function SymptomCheckerPage() {
                 <div className="mt-3">
                   <VoiceRecorder
                     autoStart
-                    disabled={transcribing}
                     onSend={handleSendVoice}
                     onCancel={() => setVoiceTarget(null)}
                   />
@@ -419,7 +449,13 @@ export default function SymptomCheckerPage() {
         {phase === 'chat' && (
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
             {/* Chat messages */}
-            <div className="p-5 space-y-4 max-h-[500px] overflow-y-auto bg-gray-50">
+            <div
+              ref={messagesBoxRef}
+              onScroll={(e) => {
+                const el = e.currentTarget
+                nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+              }}
+              className="p-5 space-y-4 max-h-[500px] overflow-y-auto bg-gray-50">
               {messages.map(msg => (
                 <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-start' : 'justify-end'}`}>
                   {msg.role === 'bot' && (
@@ -434,6 +470,7 @@ export default function SymptomCheckerPage() {
                         : 'bg-white text-gray-800 shadow-sm rounded-bl-sm border border-gray-100'
                     }`}>
                       {msg.role === 'bot' ? t(msg.content) : msg.content}
+                      {msg.queueStatus === 'queued' && <p className="mt-1 text-xs font-semibold opacity-80">{t('في الانتظار — سيُرسل بعد الرد الحالي')}</p>}
                     </div>
                     {msg.role === 'bot' && (msg.urgency || msg.specialty) && (
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -471,7 +508,6 @@ export default function SymptomCheckerPage() {
                 <div className="mb-3">
                   <VoiceRecorder
                     autoStart
-                    disabled={transcribing}
                     onSend={handleSendVoice}
                     onCancel={() => setVoiceTarget(null)}
                   />
@@ -489,18 +525,16 @@ export default function SymptomCheckerPage() {
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFollowUp() } }}
                   placeholder={t('أجب على أسئلة الطبيب أو أضف تفاصيل...')}
                   className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-300 transition-all bg-gray-50"
-                  disabled={loading}
                 />
                 <Button
                   variant="outline"
                   onClick={() => setVoiceTarget({ kind: 'followup' })}
-                  disabled={loading || transcribing}
                   className={`rounded-xl ${voiceTarget?.kind === 'followup' ? 'bg-red-50 text-red-600' : 'text-gray-500'}`}
                   title={t('تسجيل الرد صوتياً')}
                 >
                   <Mic className="w-4 h-4" />
                 </Button>
-                <Button onClick={sendFollowUp} disabled={!followUpInput.trim() || loading}
+                <Button onClick={sendFollowUp} disabled={!followUpInput.trim()}
                   className="bg-blue-600 hover:bg-blue-700 px-4 rounded-xl">
                   <Send className="w-4 h-4" />
                 </Button>

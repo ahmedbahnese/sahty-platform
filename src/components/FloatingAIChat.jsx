@@ -5,6 +5,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 import VoiceRecorder from './VoiceRecorder'
 import VoicePlayer from './VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
+import { useSerialQueue } from '../lib/chatQueue'
 
 const DOC_TYPES = [
   { value: 'lab', label: 'تحليل مخبري', icon: FlaskConical },
@@ -62,7 +63,8 @@ export default function FloatingAIChat() {
     }
   ])
   const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
+  const queue = useSerialQueue()
+  const loading = queue.running
   const [showRecorder, setShowRecorder] = useState(false)
   const [position, setPosition] = useState({ x: null, y: null })
   const [dragging, setDragging] = useState(false)
@@ -81,10 +83,30 @@ export default function FloatingAIChat() {
   const closedRef = useRef(null)    // ref for the closed-button container
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
+  const messagesRef = useRef(messages)
+  const messagesBoxRef = useRef(null)
+  const nearBottomRef = useRef(true)
+  const idSeqRef = useRef(0)
+  const nextId = () => Date.now() * 1000 + (++idSeqRef.current % 1000)
+  const appendMessage = (msg) => {
+    messagesRef.current = [...messagesRef.current, msg]
+    setMessages(messagesRef.current)
+  }
+  const updateMessage = (id, patch) => {
+    messagesRef.current = messagesRef.current.map(m => m.id === id ? { ...m, ...patch } : m)
+    setMessages(messagesRef.current)
+  }
+  const historySnapshot = (excludeId) => messagesRef.current
+    .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim() && m.id !== excludeId && m.queueStatus !== 'queued')
+    .slice(-8)
+    .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    // تمرير داخل صندوق الرسائل فقط، ولو المستخدم قريب من الآخر —
+    // ما يسرقش التركيز من خانة الكتابة ولا يزعجه وهو بيكتب/بيقرأ فوق.
+    const box = messagesBoxRef.current
+    if (box && nearBottomRef.current) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
+  }, [messages, loading])
 
   useEffect(() => {
     try {
@@ -211,43 +233,45 @@ export default function FloatingAIChat() {
     }
   }, [dragging])
 
-  const sendMessage = async () => {
-    if (!input.trim() || loading) return
-    const userMsg = {
-      id: Date.now(), type: 'user', content: input.trim(),
-      time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
-    }
-    setMessages(prev => [...prev, userMsg])
-    const userInput = input.trim()
-    setInput('')
-    setLoading(true)
-
+  const executeText = async (msgId, userInput) => {
+    updateMessage(msgId, { queueStatus: 'sending' })
     try {
-      const history = messages
-        .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim())
-        .slice(-8)
-        .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
-
       const response = await fetch('/api/ai/voice-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ message: userInput, history })
+        body: JSON.stringify({ message: userInput, history: historySnapshot(msgId) })
       })
       const data = await readJsonSafe(response)
-      setMessages(prev => [...prev, {
-        id: Date.now() + 1, type: 'bot',
+      updateMessage(msgId, { queueStatus: 'sent' })
+      appendMessage({
+        id: nextId(), type: 'bot',
         content: data.response || data.error || data.message || t('عذراً، لم أتمكن من معالجة طلبك.'),
         urgency: data.urgency_level ?? data.urgency,
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
-      }])
+      })
     } catch {
-      setMessages(prev => [...prev, {
-        id: Date.now() + 1, type: 'bot',
+      updateMessage(msgId, { queueStatus: 'sent' })
+      appendMessage({
+        id: nextId(), type: 'bot',
         content: t('عذراً، حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.'),
         time: nowTime()
-      }])
-    } finally { setLoading(false) }
+      })
+    }
+  }
+
+  const sendMessage = () => {
+    const userInput = input.trim()
+    if (!userInput) return
+    const msgId = nextId()
+    appendMessage({
+      id: msgId, type: 'user', content: userInput,
+      queueStatus: queue.running ? 'queued' : 'sending',
+      time: nowTime()
+    })
+    setInput('')
+    if (inputRef.current) inputRef.current.style.height = 'auto'
+    queue.enqueue(msgId, () => executeText(msgId, userInput))
   }
 
   const handleKeyDown = (e) => {
@@ -255,13 +279,10 @@ export default function FloatingAIChat() {
   }
 
   // ── رسالة صوتية: تسجيل فعلي يتبعت للخادم (تفريغ + رد + أزرار) ──
-  const uploadVoice = async (msgId, blob, mimeType) => {
-    setLoading(true)
+  const executeVoice = async (msgId, blob, mimeType) => {
+    updateMessage(msgId, { queueStatus: 'sending', voiceStatus: 'sending', voiceError: null })
     try {
-      const history = messages
-        .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim())
-        .slice(-8)
-        .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
+      const history = historySnapshot(msgId)
       const fd = new FormData()
       fd.append('audio', blob, audioFileName(mimeType))
       fd.append('history', JSON.stringify(history))
@@ -276,37 +297,39 @@ export default function FloatingAIChat() {
         throw new Error(serverErrorText(t, res, data, 'عذراً، لم أتمكن من معالجة الرسالة الصوتية. حاول مرة أخرى.'))
       }
       const transcribed = (data.transcribed_text || '').trim()
-      setMessages(prev => prev.map(m => m.id === msgId
-        ? { ...m, content: transcribed, transcribedText: transcribed, voiceStatus: 'sent', voiceError: null }
-        : m))
-      setMessages(prev => [...prev, {
-        id: Date.now() + 1, type: 'bot',
+      updateMessage(msgId, { content: transcribed, transcribedText: transcribed, voiceStatus: 'sent', voiceError: null, queueStatus: 'sent' })
+      appendMessage({
+        id: nextId(), type: 'bot',
         content: reply,
         urgency: data.urgency ?? data.urgency_level,
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
-      }])
+      })
     } catch (err) {
-      setMessages(prev => prev.map(m => m.id === msgId
-        ? { ...m, voiceStatus: 'failed', voiceError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.') }
-        : m))
-    } finally { setLoading(false) }
+      updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.') })
+    }
+  }
+
+  const uploadVoice = (msgId, blob, mimeType) => {
+    updateMessage(msgId, { queueStatus: queue.running ? 'queued' : 'sending', voiceStatus: queue.running ? 'queued' : 'sending', voiceError: null })
+    queue.enqueue(msgId, () => executeVoice(msgId, blob, mimeType))
   }
 
   const handleSendVoice = (blob, mimeType, durationSec) => {
     setShowRecorder(false)
-    const msgId = Date.now()
-    setMessages(prev => [...prev, {
+    const msgId = nextId()
+    appendMessage({
       id: msgId, type: 'user', content: '',
       audioUrl: URL.createObjectURL(blob),
       audioDuration: durationSec,
       voiceBlob: blob,
       voiceMime: mimeType,
       transcribedText: null,
-      voiceStatus: 'sending',
+      voiceStatus: queue.running ? 'queued' : 'sending',
+      queueStatus: queue.running ? 'queued' : 'sending',
       time: nowTime()
-    }])
-    uploadVoice(msgId, blob, mimeType)
+    })
+    queue.enqueue(msgId, () => executeVoice(msgId, blob, mimeType))
   }
 
   // Document upload & analysis — ضغط ثم معاينة ثم إرسال صريح
@@ -338,8 +361,8 @@ export default function FloatingAIChat() {
     setPendingFile(null)
   }
 
-  const uploadDocument = async (msgId, file, docType, docTypeLabel) => {
-    setLoading(true)
+  const executeDocument = async (msgId, file, docType, docTypeLabel) => {
+    updateMessage(msgId, { queueStatus: 'sending', docStatus: 'sending', docError: null })
     try {
       const fd = new FormData()
       fd.append('file', file)
@@ -354,41 +377,43 @@ export default function FloatingAIChat() {
       if (!res.ok || data.success === false || !analysis) {
         throw new Error(serverErrorText(t, res, data, 'عذراً، لم أتمكن من تحليل الملف. حاول مرة أخرى.'))
       }
-      setMessages(prev => prev.map(m => m.id === msgId
-        ? { ...m, docStatus: 'sent', docError: null }
-        : m))
-      setMessages(prev => [...prev, {
-        id: Date.now() + 1, type: 'bot',
+      updateMessage(msgId, { docStatus: 'sent', docError: null, queueStatus: 'sent' })
+      appendMessage({
+        id: nextId(), type: 'bot',
         content: `${t('📋 **تحليل {label}**', { label: t(docTypeLabel) })}\n\n${analysis}`,
         urgency: data.urgency_level ?? data.urgency,
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
-      }])
+      })
     } catch (err) {
-      setMessages(prev => prev.map(m => m.id === msgId
-        ? { ...m, docStatus: 'failed', docError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء رفع الملف.') }
-        : m))
-    } finally { setLoading(false) }
+      updateMessage(msgId, { docStatus: 'failed', queueStatus: 'sent', docError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء رفع الملف.') })
+    }
+  }
+
+  const uploadDocument = (msgId, file, docType, docTypeLabel) => {
+    updateMessage(msgId, { queueStatus: queue.running ? 'queued' : 'sending', docStatus: queue.running ? 'queued' : 'sending', docError: null })
+    queue.enqueue(msgId, () => executeDocument(msgId, file, docType, docTypeLabel))
   }
 
   const sendPendingFile = () => {
-    if (!pendingFile || loading) return
+    if (!pendingFile) return
     const { file, previewUrl, isPdf, docType, name } = pendingFile
     const docTypeLabel = DOC_TYPES.find(d => d.value === docType)?.label || 'مستند'
-    const msgId = Date.now()
+    const msgId = nextId()
     // ملكية رابط المعاينة تنتقل للرسالة — لا نلغيه هنا
     setPendingFile(null)
-    setMessages(prev => [...prev, {
+    appendMessage({
       id: msgId, type: 'user',
       content: t('📎 رفع {label}: {fileName}', { label: t(docTypeLabel), fileName: name }),
       imageUrl: isPdf ? null : previewUrl,
       docFile: file,
       docType,
       docTypeLabel,
-      docStatus: 'sending',
+      docStatus: queue.running ? 'queued' : 'sending',
+      queueStatus: queue.running ? 'queued' : 'sending',
       time: nowTime()
-    }])
-    uploadDocument(msgId, file, docType, docTypeLabel)
+    })
+    queue.enqueue(msgId, () => executeDocument(msgId, file, docType, docTypeLabel))
   }
 
   const chatStyle = position.x !== null ? {
@@ -469,7 +494,13 @@ export default function FloatingAIChat() {
           <>
             <p className="bg-amber-50 text-amber-800 text-[11px] leading-snug px-3 py-1.5 text-center border-b border-amber-100" role="note">{t('مساعد معلوماتي، مش بديل عن استشارة دكتور. في الطوارئ اتصل بـ 123.')}</p>
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto break-words p-4 space-y-3 bg-gray-50">
+            <div
+              ref={messagesBoxRef}
+              onScroll={(e) => {
+                const el = e.currentTarget
+                nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+              }}
+              className="flex-1 overflow-y-auto break-words p-4 space-y-3 bg-gray-50">
               {messages.map((msg) => (
                 <div key={msg.id} className={`flex ${msg.type === 'user' ? 'justify-start' : 'justify-end'}`}>
                   {msg.type === 'bot' && (
@@ -489,13 +520,13 @@ export default function FloatingAIChat() {
                           <p className="text-xs opacity-80">{t('🎙️ رسالة صوتية')} · <span dir="ltr">{formatDuration(msg.audioDuration)}</span></p>
                           <VoicePlayer src={msg.audioUrl} durationSec={msg.audioDuration} className="mt-1 w-full max-w-[240px]" />
                           {msg.transcribedText && <p className="mt-1">{msg.transcribedText}</p>}
+                          {msg.voiceStatus === 'queued' && <p className="mt-1 text-xs opacity-80">{t('في الانتظار — سيُرسل بعد الرد الحالي')}</p>}
                           {msg.voiceStatus === 'sending' && <p className="mt-1 text-xs opacity-80">{t('جاري إرسال الصوت وتفريغه...')}</p>}
                           {msg.voiceStatus === 'failed' && (
                             <div className="mt-1">
                               <p className="text-xs text-red-100">{msg.voiceError}</p>
                               <button
                                 onClick={() => uploadVoice(msg.id, msg.voiceBlob, msg.voiceMime)}
-                                disabled={loading}
                                 className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/30 disabled:opacity-40"
                               >
                                 <RotateCcw className="h-3.5 w-3.5" /> {t('إعادة المحاولة')}
@@ -507,13 +538,13 @@ export default function FloatingAIChat() {
                       {msg.imageUrl && (
                         <img src={msg.imageUrl} alt={t('صورة مرفقة')} className="mt-1.5 max-h-40 w-auto rounded-xl object-cover" />
                       )}
+                      {msg.docStatus === 'queued' && <p className="mt-1 text-xs opacity-80">{t('في الانتظار — سيُرسل بعد الرد الحالي')}</p>}
                       {msg.docStatus === 'sending' && <p className="mt-1 text-xs opacity-80">{t('جاري رفع الملف وتحليله...')}</p>}
                       {msg.docStatus === 'failed' && (
                         <div className="mt-1">
                           <p className="text-xs text-red-100">{msg.docError}</p>
                           <button
                             onClick={() => uploadDocument(msg.id, msg.docFile, msg.docType, msg.docTypeLabel)}
-                            disabled={loading}
                             className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/30 disabled:opacity-40"
                           >
                             <RotateCcw className="h-3.5 w-3.5" /> {t('إعادة المحاولة')}
@@ -529,6 +560,7 @@ export default function FloatingAIChat() {
                     </div>
                     <p className={`text-xs text-gray-400 mt-1 ${msg.type === 'user' ? 'text-right' : 'text-left'}`}>
                       {msg.time}
+                      {msg.queueStatus === 'queued' && <span className="ms-2 font-semibold text-blue-600">{t('في الانتظار')}</span>}
                     </p>
                   </div>
                 </div>
@@ -618,7 +650,6 @@ export default function FloatingAIChat() {
                 </div>
                 <button
                   onClick={sendPendingFile}
-                  disabled={loading}
                   className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl bg-blue-600 px-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
                 >
                   <Send className="h-4 w-4" /> {t('إرسال')}
@@ -639,7 +670,6 @@ export default function FloatingAIChat() {
                 <VoiceRecorder
                   compact
                   autoStart
-                  disabled={loading}
                   onSend={handleSendVoice}
                   onCancel={() => setShowRecorder(false)}
                 />
@@ -653,7 +683,6 @@ export default function FloatingAIChat() {
                 {/* Attach button */}
                 <button
                   onClick={() => setShowDocMenu(m => !m)}
-                  disabled={loading}
                   className={`p-2 rounded-xl transition-colors flex-shrink-0 ${showDocMenu ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}
                   title={t('رفع مستند طبي')}
                 >
@@ -662,7 +691,6 @@ export default function FloatingAIChat() {
 
                 <button
                   onClick={() => setShowRecorder(v => !v)}
-                  disabled={loading}
                   className={`p-2 rounded-xl transition-colors flex-shrink-0 ${
                     showRecorder ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
                   }`}
@@ -688,7 +716,7 @@ export default function FloatingAIChat() {
 
                 <button
                   onClick={sendMessage}
-                  disabled={!input.trim() || loading}
+                  disabled={!input.trim()}
                   className="p-2 rounded-xl text-white transition-all flex-shrink-0 disabled:opacity-40"
                   style={{ background: 'linear-gradient(135deg, #1e3a5f 0%, #2563eb 100%)' }}
                   title={t('إرسال')}

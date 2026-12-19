@@ -3109,6 +3109,8 @@ const EN = {
   'حذف المحادثة': 'Delete conversation',
   '🎙️ رسالة صوتية': '🎙️ Voice message',
   'جاري إرسال الصوت وتفريغه...': 'Sending and transcribing voice...',
+  'في الانتظار': 'Queued',
+  'في الانتظار — سيُرسل بعد الرد الحالي': 'Queued — will send after the current reply',
   'تسجيل رسالة صوتية': 'Record a voice message',
   'ارفع صورة طبية أو ملف PDF (أشعة، تحاليل، إلخ) للحصول على تحليل أولي': 'Upload a medical image or PDF (X-rays, labs, etc.) for an initial analysis',
   'جاري تجهيز الملف وضغط الصورة إن لزم...': 'Preparing the file and compressing the image if needed...',
