@@ -23,10 +23,17 @@ def _notify(user_id, title, message, reference_id=None):
 
 
 def _change_status(item, status, user_id, note=None):
+    previous = item.status
     item.status = status
     db.session.add(NursingRequestStatusHistory(
         request_id=item.id, status=status, changed_by=user_id, note=note,
     ))
+    from src.models.provider_foundation import record_request_event
+    record_request_event(
+        "nursing_request", item.id, status,
+        changed_by=db.session.get(User, user_id) if user_id else None,
+        from_status=previous if previous != status else None,
+        provider_user_id=item.nurse_id, provider_role="nurse", note=note)
 
 
 @nursing_bp.route("/role-request", methods=["POST"])

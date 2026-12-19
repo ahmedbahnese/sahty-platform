@@ -89,6 +89,14 @@ def consultations(current_user):
     except ValueError:
         return jsonify({"message": "موعد الاستشارة غير صالح"}), 400
 
+    # ساعات عمل الطبيب وإغلاقاته تُفحص خادميًا (الأساس المشترك).
+    from src.models.provider_foundation import booking_block_reason
+    block = booking_block_reason(
+        doctor.id, 'doctor',
+        scheduled_at.replace(tzinfo=None) if scheduled_at.tzinfo else scheduled_at)
+    if block:
+        return jsonify({"message": block}), 400
+
     room = f"sehaty-consultation-{uuid.uuid4().hex}"
     row = Consultation(
         patient_id=current_user.id,
@@ -101,6 +109,8 @@ def consultations(current_user):
     )
     db.session.add(row)
     db.session.flush()
+    from src.models.provider_foundation import record_request_event
+    record_request_event("consultation", row.id, "requested", changed_by=current_user, provider_user_id=doctor.id, provider_role="doctor")
     _notify(doctor.id, "طلب استشارة مرئية جديد", "لديك طلب استشارة مرئية جديد من مريض.", row.id)
     db.session.commit()
     return jsonify({"message": "تم إرسال طلب الاستشارة", "consultation": row.to_dict()}), 201
@@ -169,6 +179,8 @@ def accept_consultation(current_user, consultation_id):
     if row.status != "requested":
         return jsonify({"message": "لا يمكن تأكيد هذه الاستشارة في حالتها الحالية"}), 400
     row.status = "accepted"
+    from src.models.provider_foundation import record_request_event
+    record_request_event("consultation", row.id, "accepted", changed_by=current_user, from_status="requested", provider_user_id=current_user.id, provider_role="doctor")
     _notify(row.patient_id, "تم تأكيد استشارتك", "أكّد الطبيب موعد الاستشارة المرئية.", row.id)
     db.session.commit()
     return jsonify({"consultation": row.to_dict()}), 200
@@ -184,6 +196,8 @@ def decline_consultation(current_user, consultation_id):
     if row.status != "requested":
         return jsonify({"message": "لا يمكن رفض هذه الاستشارة في حالتها الحالية"}), 400
     row.status = "declined"
+    from src.models.provider_foundation import record_request_event
+    record_request_event("consultation", row.id, "declined", changed_by=current_user, from_status="requested", provider_user_id=current_user.id, provider_role="doctor")
     _notify(row.patient_id, "تم الاعتذار عن الاستشارة", "اعتذر الطبيب عن موعد الاستشارة المرئية.", row.id)
     db.session.commit()
     return jsonify({"consultation": row.to_dict()}), 200
@@ -197,7 +211,10 @@ def complete_consultation(current_user, consultation_id):
     if not row or row.doctor_id != current_user.id:
         return jsonify({"message": "الاستشارة غير موجودة أو غير مسندة إليك"}), 404
     data = request.get_json(silent=True) or {}
+    _previous = row.status
     row.status = "completed"
+    from src.models.provider_foundation import record_request_event
+    record_request_event("consultation", row.id, "completed", changed_by=current_user, from_status=_previous, provider_user_id=current_user.id, provider_role="doctor")
     row.diagnosis = data.get("diagnosis")
     row.treatment_plan = data.get("treatment_plan")
     row.prescription_data = data.get("prescription") or {}

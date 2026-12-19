@@ -1,0 +1,345 @@
+"""الأساس المشترك للوحات مقدّمي الخدمات — مرحلة 1.
+
+طبقة واحدة فوق السجلات القائمة (Doctor / NurseProfile /
+ProviderRegistration) من غير تكرار أو حذف:
+- ProviderProfile: الملف المهني الموحّد لكل (مستخدم، دور).
+- ProviderService: خدمة بسعر/متطلبات/مدة/أماكن تقديم، لا تظهر
+  للمرضى إلا بعد تفعيل المزود لها (is_active) واعتماد/نشر حسابه.
+- ProviderWorkingHours + ProviderClosure: أيام وساعات العمل
+  وفترات الإغلاق/الإجازات؛ تُفحص خادميًا عند الحجز.
+- ProviderRequestEvent: سجل موحّد لمن غيّر حالة أي طلب ومتى،
+  فوق جداول الطلبات القائمة (لا تُنقل ولا تُكرَّر بياناتها).
+
+الجداول تُنشأ ذاتيًا (checkfirst) عند أول استخدام بنفس نمط
+المشروع، لأن التطبيق لا يشغّل Alembic عند الإقلاع في الإنتاج.
+"""
+from datetime import datetime
+
+from src.models.user import db
+
+PROVIDER_FOUNDATION_ROLES = (
+    'doctor', 'nurse', 'hospital', 'lab',
+    'radiology_center', 'pharmacy', 'blood_bank',
+)
+
+# الحالات الموحّدة لصندوق الطلبات (عربي في الواجهة)
+UNIFIED_STATUSES = (
+    'new', 'under_review', 'accepted', 'rejected', 'completed', 'cancelled',
+)
+
+# خريطة حالة كل كيان قائم → الحالة الموحّدة. لا تُغيَّر قيم
+# الحالات الأصلية في جداولها؛ الترجمة للعرض والفلترة فقط.
+STATUS_MAP = {
+    'appointment': {
+        'scheduled': 'new', 'confirmed': 'accepted',
+        'completed': 'completed', 'cancelled': 'cancelled',
+        'no_show': 'cancelled',
+    },
+    'consultation': {
+        'requested': 'new', 'accepted': 'accepted',
+        'declined': 'rejected', 'completed': 'completed',
+        'cancelled': 'cancelled',
+    },
+    'nursing_request': {
+        'PENDING': 'new', 'UNDER_REVIEW': 'under_review',
+        'ACCEPTED': 'accepted', 'SCHEDULED': 'accepted',
+        'IN_PROGRESS': 'under_review', 'REJECTED': 'rejected',
+        'COMPLETED': 'completed', 'CANCELLED': 'cancelled',
+    },
+    'lab_request': {
+        'requested': 'new', 'approved': 'accepted',
+        'results_uploaded': 'under_review', 'completed': 'completed',
+        'rejected': 'rejected', 'cancelled': 'cancelled',
+    },
+    'radiology_request': {
+        'requested': 'new', 'approved': 'accepted',
+        'images_uploaded': 'under_review',
+        'report_uploaded': 'under_review', 'shared': 'completed',
+        'rejected': 'rejected', 'cancelled': 'cancelled',
+    },
+    'pharmacy_order': {
+        'pending': 'new', 'confirmed': 'accepted',
+        'dispensed': 'completed', 'out_for_delivery': 'under_review',
+        'delivered': 'completed', 'cancelled': 'cancelled',
+        'rejected': 'rejected',
+    },
+    'blood_request': {
+        'active': 'new', 'fulfilled': 'completed',
+        'cancelled': 'cancelled', 'expired': 'cancelled',
+    },
+}
+
+
+def unified_status(entity_type, raw_status):
+    return STATUS_MAP.get(entity_type, {}).get(raw_status, 'under_review')
+
+
+class ProviderProfile(db.Model):
+    """الملف المهني الموحّد: صورة/شعار، اسم، وصف، تخصص/نوع منشأة،
+    عنوان وموقع خريطة دقيق، أرقام تواصل — لكل دور على حدة حتى
+    يعمل تبديل دور المدير بسجل خاص لكل دور."""
+
+    __tablename__ = 'provider_profiles'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    role = db.Column(db.String(40), nullable=False)
+    display_name = db.Column(db.String(200), default='')
+    description = db.Column(db.Text, default='')
+    specialty = db.Column(db.String(200), default='')  # تخصص أو نوع منشأة
+    image_url = db.Column(db.Text)  # رابط أو data URL مضغوطة (شعار/صورة)
+    address = db.Column(db.Text, default='')
+    city = db.Column(db.String(100), default='')
+    latitude = db.Column(db.Float)
+    longitude = db.Column(db.Float)
+    location_accuracy_m = db.Column(db.Float)
+    phones = db.Column(db.JSON, default=list)  # أرقام تواصل كما كتبها المزود
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'role', name='uq_provider_profile_user_role'),
+    )
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'role': self.role,
+            'display_name': self.display_name or '',
+            'description': self.description or '',
+            'specialty': self.specialty or '',
+            'image_url': self.image_url,
+            'address': self.address or '',
+            'city': self.city or '',
+            'latitude': self.latitude,
+            'longitude': self.longitude,
+            'has_precise_location': self.latitude is not None and self.longitude is not None,
+            'location_accuracy_m': self.location_accuracy_m,
+            'phones': self.phones or [],
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class ProviderService(db.Model):
+    """خدمة يقدّمها المزود. السعر من المزود نفسه فقط؛ الفارغ يعني
+    «السعر يحدد عند الطلب» — لا سعر مخترع أبدًا. لا تظهر للمرضى
+    إلا مفعّلة (is_active) ومن حساب معتمد/منشور."""
+
+    __tablename__ = 'provider_services'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    role = db.Column(db.String(40), nullable=False)
+    name = db.Column(db.String(200), nullable=False)
+    description = db.Column(db.Text, default='')
+    price = db.Column(db.Float)  # None = السعر يحدد عند الطلب
+    requirements = db.Column(db.Text, default='')
+    duration_minutes = db.Column(db.Integer)
+    delivery_places = db.Column(db.JSON, default=list)  # clinic/home/online/...
+    is_active = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'role': self.role,
+            'name': self.name,
+            'description': self.description or '',
+            'price': self.price,
+            'price_label': (
+                f'{self.price:g} جنيه' if self.price is not None
+                else 'السعر يحدد عند الطلب'),
+            'requirements': self.requirements or '',
+            'duration_minutes': self.duration_minutes,
+            'delivery_places': self.delivery_places or [],
+            'is_active': bool(self.is_active),
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class ProviderWorkingHours(db.Model):
+    """يوم عمل واحد (0=الاثنين … 6=الأحد، نفس اتفاق DoctorAvailability)."""
+
+    __tablename__ = 'provider_working_hours'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    role = db.Column(db.String(40), nullable=False)
+    day_of_week = db.Column(db.Integer, nullable=False)
+    start_time = db.Column(db.Time, nullable=False)
+    end_time = db.Column(db.Time, nullable=False)
+    is_open = db.Column(db.Boolean, default=True, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            'user_id', 'role', 'day_of_week', name='uq_provider_hours_day'),
+    )
+
+    def to_dict(self):
+        return {
+            'day_of_week': self.day_of_week,
+            'start_time': self.start_time.strftime('%H:%M') if self.start_time else None,
+            'end_time': self.end_time.strftime('%H:%M') if self.end_time else None,
+            'is_open': bool(self.is_open),
+        }
+
+
+class ProviderClosure(db.Model):
+    """فترة إغلاق/إجازة بتاريخين ميلاديين (شاملة الطرفين)."""
+
+    __tablename__ = 'provider_closures'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    role = db.Column(db.String(40), nullable=False)
+    start_date = db.Column(db.Date, nullable=False)
+    end_date = db.Column(db.Date, nullable=False)
+    reason = db.Column(db.String(300), default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'start_date': self.start_date.isoformat() if self.start_date else None,
+            'end_date': self.end_date.isoformat() if self.end_date else None,
+            'reason': self.reason or '',
+        }
+
+
+class ProviderRequestEvent(db.Model):
+    """سجل تغيير حالة طلب: من غيّر ومتى، بالحالة الأصلية والموحّدة."""
+
+    __tablename__ = 'provider_request_events'
+
+    id = db.Column(db.Integer, primary_key=True)
+    entity_type = db.Column(db.String(40), nullable=False, index=True)
+    entity_id = db.Column(db.Integer, nullable=False, index=True)
+    provider_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), index=True)
+    provider_role = db.Column(db.String(40))
+    from_status = db.Column(db.String(40))
+    to_status = db.Column(db.String(40), nullable=False)
+    unified_status = db.Column(db.String(30), nullable=False)
+    changed_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    changed_by_name = db.Column(db.String(200), default='')
+    note = db.Column(db.Text, default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'entity_type': self.entity_type,
+            'entity_id': self.entity_id,
+            'from_status': self.from_status,
+            'to_status': self.to_status,
+            'unified_status': self.unified_status,
+            'changed_by_user_id': self.changed_by_user_id,
+            'changed_by_name': self.changed_by_name or '',
+            'note': self.note or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+_MODELS = (
+    ProviderProfile, ProviderService, ProviderWorkingHours,
+    ProviderClosure, ProviderRequestEvent,
+)
+_ensured_engines = set()
+
+
+def ensure_provider_foundation_tables():
+    """إنشاء ذاتي آمن (checkfirst) بنفس نمط المشروع في الإنتاج."""
+    try:
+        engine_key = id(db.engine)
+    except Exception:
+        return
+    if engine_key in _ensured_engines:
+        return
+    try:
+        for model in _MODELS:
+            model.__table__.create(db.engine, checkfirst=True)
+        _ensured_engines.add(engine_key)
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+
+
+def record_request_event(entity_type, entity_id, to_status, changed_by=None,
+                         from_status=None, provider_user_id=None,
+                         provider_role=None, note=None):
+    """تسجيل تغيير حالة في السجل الموحّد دون commit (المستدعي يلتزم).
+
+    فشل التسجيل لا يكسر العملية الأصلية أبدًا: يُبتلع الخطأ بعد
+    rollback لنقطة الحفظ حتى لا تتلوث معاملة الطلب.
+    """
+    try:
+        ensure_provider_foundation_tables()
+        name = ''
+        if changed_by is not None:
+            name = (getattr(changed_by, 'username', None)
+                    or getattr(changed_by, 'email', '') or '')
+        with db.session.begin_nested():
+            db.session.add(ProviderRequestEvent(
+                entity_type=entity_type,
+                entity_id=entity_id,
+                provider_user_id=provider_user_id,
+                provider_role=provider_role,
+                from_status=from_status,
+                to_status=to_status,
+                unified_status=unified_status(entity_type, to_status),
+                changed_by_user_id=getattr(changed_by, 'id', None),
+                changed_by_name=name,
+                note=(note or '')[:1000],
+            ))
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+
+
+def booking_block_reason(user_id, role, when, duration_minutes=None):
+    """سبب منع حجز في وقت معيّن، أو None إن كان مسموحًا.
+
+    - فترة إغلاق/إجازة تشمل التاريخ → منع دائمًا.
+    - إن حدّد المزود ساعات عمل: يجب أن يقع الموعد (وبدايته+مدته)
+      داخل يوم مفتوح. إن لم يحدّد ساعات بعد فلا منع من الساعات
+      (سلوك قائم: لا نكسر حجزًا لم يعلن صاحبه جدولًا).
+    `when` datetime ميلادي كما أرسله العميل.
+    """
+    if when is None:
+        return None
+    ensure_provider_foundation_tables()
+    day = when.date()
+    closure = ProviderClosure.query.filter(
+        ProviderClosure.user_id == user_id,
+        ProviderClosure.role == role,
+        ProviderClosure.start_date <= day,
+        ProviderClosure.end_date >= day,
+    ).first()
+    if closure:
+        reason = f' ({closure.reason})' if closure.reason else ''
+        return (f'المقدّم في إجازة/إغلاق من {closure.start_date.isoformat()} '
+                f'إلى {closure.end_date.isoformat()}{reason}. اختر تاريخًا آخر.')
+    hours = ProviderWorkingHours.query.filter_by(
+        user_id=user_id, role=role).all()
+    if not hours:
+        return None
+    start_t = when.time()
+    end_minutes = when.hour * 60 + when.minute + int(duration_minutes or 0)
+    for row in hours:
+        if not row.is_open or row.day_of_week != when.weekday():
+            continue
+        if row.start_time <= start_t and (
+                end_minutes <= row.end_time.hour * 60 + row.end_time.minute):
+            return None
+    return 'الموعد خارج أيام/ساعات العمل المعلنة للمقدّم. اختر وقتًا من الأوقات المتاحة.'

@@ -120,6 +120,17 @@ def _save_file(file_storage, subdir):
     return unique, f"/api/uploads/{subdir}/{unique}"
 
 
+
+def _record_order_event(order, to_status, current_user, previous, note=None):
+    from src.models.provider_foundation import record_request_event
+    reg = ProviderRegistration.query.get(order.preferred_pharmacy_id) \
+        if order.preferred_pharmacy_id else None
+    record_request_event(
+        'pharmacy_order', order.id, to_status, changed_by=current_user,
+        from_status=previous,
+        provider_user_id=reg.user_id if reg else None,
+        provider_role='pharmacy', note=note)
+
 def _notify(user_id, title, message, ref_id=None):
     db.session.add(Notification(
         user_id=user_id, title=title, message=message,
@@ -394,7 +405,9 @@ def confirm_pharmacy_order(current_user, order_id):
         return jsonify({'message': 'غير مصرح'}), 403
     if order.status != 'pending':
         return jsonify({'message': 'الطلب ليس في حالة انتظار'}), 400
+    _prev = order.status
     order.status = 'confirmed'
+    _record_order_event(order, 'confirmed', current_user, _prev)
     order.updated_at = datetime.utcnow()
     db.session.commit()
 
@@ -418,7 +431,9 @@ def dispense_pharmacy_order(current_user, order_id):
         return jsonify({'message': 'لا يمكن صرف هذا الطلب في حالته الحالية'}), 400
     if order.fulfillment_method == 'delivery':
         return jsonify({'message': 'طلبات التوصيل تُصرف بإرسال مندوب توصيل، وليس من هنا'}), 400
+    _prev = order.status
     order.status = 'dispensed'
+    _record_order_event(order, 'dispensed', current_user, _prev)
     order.dispensed_at = datetime.utcnow()
     order.updated_at = datetime.utcnow()
     db.session.commit()
@@ -457,7 +472,9 @@ def assign_courier(current_user, order_id):
     order.courier_name = courier_name
     order.courier_phone = courier_phone
     order.courier_notes = data.get('courier_notes') or None
+    _prev = order.status
     order.status = 'out_for_delivery'
+    _record_order_event(order, 'out_for_delivery', current_user, _prev)
     order.dispensed_at = datetime.utcnow()
     order.out_for_delivery_at = datetime.utcnow()
     order.updated_at = datetime.utcnow()
@@ -483,7 +500,9 @@ def mark_delivered(current_user, order_id):
         return jsonify({'message': 'غير مصرح'}), 403
     if order.status != 'out_for_delivery':
         return jsonify({'message': 'الطلب ليس في حالة توصيل'}), 400
+    _prev = order.status
     order.status = 'delivered'
+    _record_order_event(order, 'delivered', current_user, _prev)
     order.delivered_at = datetime.utcnow()
     order.updated_at = datetime.utcnow()
     db.session.commit()
@@ -506,7 +525,9 @@ def cancel_pharmacy_order(current_user, order_id):
     if order.status not in ('pending', 'confirmed'):
         return jsonify({'message': 'لا يمكن إلغاء الطلب بعد بدء تنفيذه. للطلب المستلم يمكنك طلب استرجاع.'}), 400
     data = request.get_json(silent=True) or {}
+    _prev = order.status
     order.status = 'cancelled'
+    _record_order_event(order, 'cancelled', current_user, _prev, data.get('reason'))
     order.cancelled_reason = data.get('reason', '')
     order.updated_at = datetime.utcnow()
     db.session.commit()

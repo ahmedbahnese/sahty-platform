@@ -79,6 +79,11 @@ from src.routes.egypt_healthcare import egypt_healthcare_bp
 from src.routes.nursing import nursing_bp
 from src.models.consultation import Consultation, ConsultationMessage, ConsultationAttachment
 from src.routes.consultation import consultation_bp
+from src.routes.provider_foundation import provider_foundation_bp
+from src.models.provider_foundation import (  # noqa: F401 — أساس مقدّمي الخدمات مرحلة 1
+    ProviderProfile, ProviderService, ProviderWorkingHours,
+    ProviderClosure, ProviderRequestEvent,
+)
 from src.database.egypt_healthcare_seed import (
     GOVERNORATES,
     FACILITY_TYPES,
@@ -431,6 +436,7 @@ app.register_blueprint(egypt_healthcare_bp)
 app.register_blueprint(pharmacy_order_bp, url_prefix='/api')
 app.register_blueprint(nursing_bp)
 app.register_blueprint(consultation_bp)
+app.register_blueprint(provider_foundation_bp)
 
 # ── Database ──────────────────────────────────────────────────────────────────
 db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src', 'database', 'app.db')

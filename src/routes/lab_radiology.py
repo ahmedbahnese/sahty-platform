@@ -192,6 +192,32 @@ def _notify_center(center_name, title, message, ref_type, ref_id):
         if reg.legal_name and _center_matches(center_name, [reg.legal_name.strip()]):
             _notify(reg.user_id, title, message, ref_type, ref_id)
 
+def _center_booking_block(center_name, provider_type, when):
+    """منع حجز موعد عند مركز مشترك خارج ساعاته/في إغلاقه (مرحلة 1).
+
+    المركز من الدليل بلا حساب مشترك لا جدول له هنا فلا منع مخترع.
+    """
+    if not when or not center_name:
+        return None
+    from src.models.provider_foundation import booking_block_reason
+    for reg in ProviderRegistration.query.filter_by(
+            provider_type=provider_type, status='approved').all():
+        details = reg.details if isinstance(reg.details, dict) else {}
+        if details.get('admin_role_account') and not details.get('published'):
+            continue
+        if reg.legal_name and _center_matches(center_name, [reg.legal_name.strip()]):
+            return booking_block_reason(reg.user_id, provider_type, when)
+    return None
+
+
+def _record(entity_type, item, to_status, current_user, previous, role, note=None):
+    from src.models.provider_foundation import record_request_event
+    record_request_event(
+        entity_type, item.id, to_status, changed_by=current_user,
+        from_status=previous, provider_user_id=current_user.id,
+        provider_role=role, note=note)
+
+
 def _can_access_request(current_user, item):
     if _can_access_patient_record(
         current_user,
@@ -453,6 +479,11 @@ def create_lab_request(current_user):
         except Exception:
             pass
 
+    block = _center_booking_block(
+        data.get('lab_center_name'), 'lab', scheduled_dt)
+    if block:
+        return jsonify({'message': block}), 400
+
     lab_req = LabRequest(
         patient_id=patient.id,
         requesting_user_id=current_user.id,
@@ -477,6 +508,7 @@ def create_lab_request(current_user):
     )
     db.session.add(lab_req)
     db.session.flush()
+    _record('lab_request', lab_req, 'requested', current_user, None, role)
 
     # رفع وثيقة الطلب الأصلي
     if 'request_doc' in request.files:
@@ -624,6 +656,7 @@ def approve_lab_request(current_user, req_id):
         return jsonify({'message': f'الطلب بحالة "{lab_req.status}" ولا يمكن اعتماده'}), 400
     data = request.get_json(silent=True) or {}
     lab_req.status              = 'approved'
+    _record('lab_request', lab_req, 'approved', current_user, 'requested', 'lab')
     lab_req.approved_by_user_id = current_user.id
     lab_req.approved_at         = datetime.utcnow()
     lab_req.approval_notes      = data.get('approval_notes', '')
@@ -675,6 +708,7 @@ def reject_lab_request(current_user, req_id):
         return jsonify({'message': 'الطلب لا يمكن رفضه في حالته الحالية'}), 400
     data = request.get_json(silent=True) or {}
     lab_req.status           = 'rejected'
+    _record('lab_request', lab_req, 'rejected', current_user, 'requested', 'lab', None)
     lab_req.rejection_reason = data.get('rejection_reason', '')
     db.session.commit()
 
@@ -714,6 +748,7 @@ def upload_lab_results(current_user, req_id):
     lab_req.result_uploaded_at    = datetime.utcnow()
     lab_req.result_uploaded_by    = current_user.id
     lab_req.status                = 'results_uploaded'
+    _record('lab_request', lab_req, 'results_uploaded', current_user, None, 'lab')
 
     if 'result_file' in request.files:
         saved_name, _ = _save_uploaded_file(request.files['result_file'], 'lab_results')
@@ -760,6 +795,7 @@ def notify_lab_results(current_user, req_id):
 
     lab_req.notified_at = datetime.utcnow()
     lab_req.status      = 'completed'
+    _record('lab_request', lab_req, 'completed', current_user, 'results_uploaded', 'lab')
 
     # ── حفظ في السجل الطبي تلقائياً ──────────────────────
     if patient:
@@ -845,6 +881,11 @@ def create_radiology_request(current_user):
         except Exception:
             pass
 
+    block = _center_booking_block(
+        data.get('radiology_center_name'), 'radiology_center', scheduled_dt)
+    if block:
+        return jsonify({'message': block}), 400
+
     rad_req = RadiologyRequest(
         patient_id=patient.id,
         requesting_user_id=current_user.id,
@@ -865,6 +906,7 @@ def create_radiology_request(current_user):
     )
     db.session.add(rad_req)
     db.session.flush()
+    _record('radiology_request', rad_req, 'requested', current_user, None, role)
 
     # رفع وثيقة الطلب الأصلي (PDF/صورة)
     if 'request_doc' in request.files:
@@ -981,6 +1023,7 @@ def approve_radiology_request(current_user, req_id):
         return jsonify({'message': f'الطلب بحالة "{rad_req.status}" ولا يمكن اعتماده'}), 400
     data = request.get_json(silent=True) or {}
     rad_req.status              = 'approved'
+    _record('radiology_request', rad_req, 'approved', current_user, 'requested', 'radiology_center')
     rad_req.approved_by_user_id = current_user.id
     rad_req.approved_at         = datetime.utcnow()
     rad_req.approval_notes      = data.get('approval_notes', '')
@@ -1031,6 +1074,7 @@ def reject_radiology_request(current_user, req_id):
         return jsonify({'message': 'الطلب لا يمكن رفضه في حالته الحالية'}), 400
     data = request.get_json(silent=True) or {}
     rad_req.status           = 'rejected'
+    _record('radiology_request', rad_req, 'rejected', current_user, 'requested', 'radiology_center')
     rad_req.rejection_reason = data.get('rejection_reason', '')
     db.session.commit()
 
@@ -1071,6 +1115,7 @@ def upload_radiology_images(current_user, req_id):
     rad_req.images_uploaded_by = current_user.id
     if rad_req.status in ('requested', 'approved'):
         rad_req.status = 'images_uploaded'
+        _record('radiology_request', rad_req, 'images_uploaded', current_user, None, 'radiology_center')
 
     if request.form.get('facility'):
         rad_req.facility = request.form.get('facility')
@@ -1105,6 +1150,7 @@ def upload_radiology_report(current_user, req_id):
     rad_req.report_uploaded_at = datetime.utcnow()
     rad_req.report_uploaded_by = current_user.id
     rad_req.status             = 'report_uploaded'
+    _record('radiology_request', rad_req, 'report_uploaded', current_user, None, 'radiology_center')
 
     if 'report_file' in request.files:
         saved_name, _ = _save_uploaded_file(request.files['report_file'], 'radiology_reports')
@@ -1151,6 +1197,7 @@ def share_radiology_results(current_user, req_id):
 
     rad_req.shared_at = datetime.utcnow()
     rad_req.status    = 'shared'
+    _record('radiology_request', rad_req, 'shared', current_user, 'report_uploaded', 'radiology_center')
 
     # ── حفظ في السجل الطبي تلقائياً ──────────────────────
     if patient:

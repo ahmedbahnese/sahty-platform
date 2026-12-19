@@ -19,6 +19,8 @@ import {
   Phone,
   ClipboardList,
   Calendar,
+  Inbox,
+  Building2,
   AlertTriangle,
   ChevronDown,
   LayoutDashboard,
@@ -117,7 +119,27 @@ export default function Navbar() {
   // (عدّ آلي قبل/بعد — لا وجهة ضائعة). «حسابي» يفتح لوحة الحساب (المرحلة 5)
   // فوق البوتوم ناف بكل وجهاتها. الضيف: الخدمات/الطوارئ بدل المواعيد/
   // الملف الطبي (وجهات تحتاج حسابًا أصلًا) حتى لا تضيع وجهات قائمة الضيف.
-  const bottomNavItems = isAuthenticated ? [
+  // ضبط الواجهة حسب الدور (أساس مقدّمي الخدمات مرحلة 1): المريض
+  // كما هو؛ المقدّم لا يرى ملفًا طبيًا/مواعيد مريض في شريطه، بل
+  // مساحته وصندوق طلباته وصفحة عمله. لا وظيفة محذوفة — كل وجهة
+  // باقية لصاحبها وفي السايدبار/لوحة الحساب.
+  const PROVIDER_WORK_PATH = {
+    doctor: { path: '/appointments', label: 'المواعيد', icon: Calendar },
+    nurse: { path: '/nursing', label: 'طلبات التمريض', icon: Heart },
+    pharmacy: { path: '/medication-orders', label: 'طلبات الأدوية', icon: ClipboardList },
+    lab: { path: '/lab-requests', label: 'طلبات التحاليل', icon: ClipboardList },
+    radiology_center: { path: '/radiology', label: 'طلبات الأشعة', icon: ClipboardList },
+    hospital: { path: '/lab-requests', label: 'طلبات التحاليل', icon: ClipboardList },
+    blood_bank: { path: '/blood-bank', label: 'بنك الدم', icon: Heart },
+  }
+  const providerWork = PROVIDER_WORK_PATH[user?.user_type]
+  const bottomNavItems = isAuthenticated && providerWork ? [
+    { path: '/dashboard', label: 'الرئيسية', icon: LayoutDashboard },
+    { path: '/provider?tab=inbox', label: 'صندوق الطلبات', icon: Inbox },
+    providerWork,
+    { path: '/provider', label: 'مساحتي', icon: Building2 },
+    { account: true, label: 'حسابي', icon: User },
+  ] : isAuthenticated ? [
     { path: '/dashboard', label: 'الرئيسية', icon: LayoutDashboard },
     { path: '/doctors', label: 'الأطباء', icon: Stethoscope },
     { path: '/appointments', label: 'المواعيد', icon: Calendar },
@@ -132,7 +154,7 @@ export default function Navbar() {
   ]
   const bottomItemActive = (item) => item.account
     ? accountSheetOpen || isActive('/account-settings')
-    : isActive(item.path) || (item.path === '/dashboard' && location.pathname === '/')
+    : isActive(item.path.split('?')[0]) || (item.path === '/dashboard' && location.pathname === '/')
 
   return (
     <>

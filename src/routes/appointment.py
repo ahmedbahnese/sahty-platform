@@ -31,14 +31,24 @@ def _notify(user_id, title, message, ref_type='appointment', ref_id=None):
 
 
 def _record_history(appointment, new_status, reason, changed_by_id):
+    previous = appointment.status
     db.session.add(AppointmentHistory(
         appointment_id=appointment.id,
-        previous_status=appointment.status,
+        previous_status=previous,
         new_status=new_status,
         change_reason=reason,
         changed_by=changed_by_id,
     ))
     appointment.status = new_status
+    # سجل صندوق الطلبات الموحّد (مرحلة 1): من غيّر الحالة ومتى.
+    from src.models.provider_foundation import record_request_event
+    doctor = Doctor.query.get(appointment.doctor_id)
+    record_request_event(
+        'appointment', appointment.id, new_status,
+        changed_by=User.query.get(changed_by_id) if changed_by_id else None,
+        from_status=previous,
+        provider_user_id=doctor.user_id if doctor else None,
+        provider_role='doctor', note=reason)
 
 
 def _enrich(appt, include_doctor=True, include_patient=True):
@@ -193,19 +203,32 @@ def book_appointment(current_user):
     ).filter(Appointment.status.in_(['scheduled', 'confirmed'])).first()
     if existing:
         return jsonify({'message': 'هذا الموعد لم يعد متاحاً، يرجى اختيار وقت آخر'}), 409
-    # If the doctor published availability, bookings must fall inside it.
+    # أيام/ساعات العمل وفترات الإغلاق/الإجازات تُفحص خادميًا
+    # (الأساس المشترك مرحلة 1) — لا حجز خارج الأوقات المتاحة.
+    from src.models.provider_foundation import booking_block_reason
+    duration = data.get('duration', doctor.consultation_duration or 30)
+    try:
+        duration = int(duration)
+    except (TypeError, ValueError):
+        duration = doctor.consultation_duration or 30
+    block = booking_block_reason(doctor.user_id, 'doctor', appt_date, duration)
+    if block:
+        return jsonify({'message': block}), 400
+    # توافق مع جدول الطبيب القائم إن لم تُزامَن ساعات الأساس بعد.
     from src.models.doctor import DoctorAvailability
-    avail = DoctorAvailability.query.filter_by(
-        doctor_id=doctor.id, is_available=True).all()
-    if avail:
-        # Python weekday Mon=0 matches stored day_of_week convention.
-        slot_ok = any(
-            a.day_of_week == appt_date.weekday()
-            and (a.start_time is None or a.start_time <= appt_date.time())
-            and (a.end_time is None or appt_date.time() < a.end_time)
-            for a in avail)
-        if not slot_ok:
-            return jsonify({'message': 'الموعد خارج مواعيد توفر الطبيب المعلنة. اختر وقتًا من الأوقات المتاحة.'}), 400
+    from src.models.provider_foundation import ProviderWorkingHours
+    if not ProviderWorkingHours.query.filter_by(
+            user_id=doctor.user_id, role='doctor').first():
+        avail = DoctorAvailability.query.filter_by(
+            doctor_id=doctor.id, is_available=True).all()
+        if avail:
+            slot_ok = any(
+                a.day_of_week == appt_date.weekday()
+                and (a.start_time is None or a.start_time <= appt_date.time())
+                and (a.end_time is None or appt_date.time() < a.end_time)
+                for a in avail)
+            if not slot_ok:
+                return jsonify({'message': 'الموعد خارج مواعيد توفر الطبيب المعلنة. اختر وقتًا من الأوقات المتاحة.'}), 400
 
     # ── دعم الحجز لفرد من الأسرة ──────────────────────────────────────────────
     for_member_id = data.get('for_family_member_id')
@@ -349,6 +372,13 @@ def reschedule_appointment(current_user, appt_id):
                  Appointment.id != appt.id).first()
         if conflict:
             return jsonify({'message': 'هذا الموعد لم يعد متاحاً، يرجى اختيار وقت آخر'}), 409
+        doctor_row = Doctor.query.get(appt.doctor_id)
+        if doctor_row:
+            from src.models.provider_foundation import booking_block_reason
+            block = booking_block_reason(
+                doctor_row.user_id, 'doctor', new_date, appt.duration or 30)
+            if block:
+                return jsonify({'message': block}), 400
         appt.appointment_date = new_date
 
     if 'appointment_type' in data:

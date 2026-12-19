@@ -61,29 +61,23 @@ const PROVIDER_QUICK_LINKS = {
   ],
   lab: [
     { label: 'طلبات التحاليل',    desc: 'ارفع النتائج وأدر الطلبات',        icon: TestTube2,    color: 'green',  to: '/lab-requests' },
-    { label: 'المواعيد',          desc: 'جدولة المواعيد',                   icon: Clock3,       color: 'blue',   to: '/appointments' },
   ],
   radiology_center: [
     { label: 'طلبات الأشعة',      desc: 'ارفع الصور والتقارير',             icon: Languages,    color: 'amber',  to: '/radiology' },
-    { label: 'المواعيد',          desc: 'جدولة المواعيد',                   icon: Clock3,       color: 'blue',   to: '/appointments' },
   ],
   pharmacy: [
     { label: 'الوصفات الطبية',    desc: 'استعرض الوصفات المرسلة إليك',      icon: ClipboardList, color: 'purple', to: '/prescriptions' },
-    { label: 'متابعة الأدوية',    desc: 'سجل إخراج الأدوية',               icon: Activity,     color: 'green',  to: '/medications' },
   ],
   hospital: [
-    { label: 'المواعيد',          desc: 'إدارة مواعيد المستشفى',            icon: Clock3,       color: 'blue',   to: '/appointments' },
     { label: 'التحاليل',          desc: 'إدارة طلبات التحاليل',             icon: TestTube2,    color: 'green',  to: '/lab-requests' },
     { label: 'الأشعة',            desc: 'إدارة طلبات الأشعة',              icon: Languages,    color: 'amber',  to: '/radiology' },
   ],
   blood_bank: [
     { label: 'بنك الدم', desc: 'طلبات الدم والمخزون والمتبرعون', icon: Heart, color: 'green', to: '/blood-bank' },
-    { label: 'المواعيد', desc: 'جدولة المواعيد', icon: Clock3, color: 'blue', to: '/appointments' },
   ],
   nurse: [
     { label: 'طلبات التمريض', desc: 'راجع واقبل زيارات المرضى', icon: Heart, color: 'green', to: '/nursing' },
     { label: 'الاستشارات', desc: 'استشاراتك المرئية مع المرضى', icon: Video, color: 'blue', to: '/consultations' },
-    { label: 'المواعيد', desc: 'راجع الزيارات المجدولة', icon: Clock3, color: 'blue', to: '/appointments' },
   ],
 }
 
@@ -1354,6 +1348,22 @@ export default function DashboardPage() {
           <div><p className="text-sm font-semibold text-blue-600">{t(roleLabel)}</p><h1 className="mt-1 text-2xl font-bold text-gray-900 sm:text-3xl">{t('مرحباً، {name}', { name })}</h1><p className="mt-1 text-gray-500">{t(roleDescriptions[role] || 'إدارة المنصة والصلاحيات')}</p></div>
           {isAdmin && <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800"><ShieldCheck className="h-5 w-5" /> {t('صلاحيات الإدارة مفعلة')}</div>}
         </div>
+        {role && role !== 'patient' && (
+          <Link to="/provider"
+            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4 shadow-sm"
+            style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+            <span>
+              <span className="block font-black">{t('مساحة مقدّم الخدمة')}</span>
+              <span className="mt-0.5 block text-sm" style={{ color: 'var(--text-muted)' }}>
+                {t('الملف المهني والخدمات وأوقات العمل وصندوق الطلبات')}
+              </span>
+            </span>
+            <span className="rounded-xl px-4 py-2 text-sm font-bold"
+              style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+              {t('فتح المساحة')}
+            </span>
+          </Link>
+        )}
         {role === 'patient' ? <PatientDashboard user={user} />
           : role === 'doctor' ? <DoctorHub user={user} token={token} />
           : role === 'hospital' ? <HospitalHub user={user} token={token} />

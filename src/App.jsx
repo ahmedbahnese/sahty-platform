@@ -43,6 +43,7 @@ const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
 const TermsPage = lazy(() => import('./pages/TermsPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const DoctorPatientsPage = lazy(() => import('./pages/DoctorPatientsPage'))
+const ProviderWorkspacePage = lazy(() => import('./pages/ProviderWorkspacePage'))
 import ScrollToTop from './components/ScrollToTop'
 import InstallPrompt from './components/InstallPrompt'
 import FloatingAIChat from './components/FloatingAIChat'
@@ -121,7 +122,7 @@ function AppContent() {
 
   // SEO من CMS لكل صفحة عامة + منع فهرسة الحسابات والسجلات إجباريًا.
   useEffect(() => {
-    const PRIVATE = ['/dashboard','/admin','/medical-record','/clinical-summary','/account-settings','/appointments','/consultations','/prescriptions','/medications','/medication-orders','/lab-requests','/radiology-orders','/family-health','/vaccinations','/mental-health/chat','/doctor/','/public-record','/auth/','/login','/register','/forgot-password','/pending','/nursing']
+    const PRIVATE = ['/dashboard','/admin','/medical-record','/clinical-summary','/account-settings','/appointments','/consultations','/prescriptions','/medications','/medication-orders','/lab-requests','/radiology-orders','/family-health','/vaccinations','/mental-health/chat','/doctor/','/provider','/public-record','/auth/','/login','/register','/forgot-password','/pending','/nursing']
     const isPrivate = PRIVATE.some((prefix) => location.pathname === prefix || location.pathname.startsWith(prefix))
     const page = (cms?.seo?.pages || []).find((item) => item.path === location.pathname)
     const setMeta = (selector, attr, value) => {
@@ -223,6 +224,16 @@ function AppContent() {
             }
           />
 
+          {/* ── مساحة مقدّم الخدمة: ملف/خدمات/ساعات/صندوق طلبات ── */}
+          <Route
+            path="/provider"
+            element={
+              <RoleRoute roles={PROFESSIONAL_ROLES}>
+                <ProviderWorkspacePage />
+              </RoleRoute>
+            }
+          />
+
           {/* ── لوحة الإدارة (مدير ومدير النظام فقط) ── */}
           <Route
             path="/admin"
@@ -234,9 +245,9 @@ function AppContent() {
           />
 
           {/* ── صفحات المريض ── */}
-          <Route path="/medical-record" element={<RoleRoute roles={['patient', 'doctor', 'nurse', 'pharmacy', 'lab', 'radiology_center', 'hospital', 'blood_bank', 'admin', 'super_admin']}><MedicalRecordPage /></RoleRoute>} />
+          <Route path="/medical-record" element={<RoleRoute roles={['patient']}><MedicalRecordPage /></RoleRoute>} />
           <Route path="/clinical-summary" element={<RoleRoute roles={['patient']}><ClinicalSummaryPage /></RoleRoute>} />
-          <Route path="/medical-record/report" element={<RoleRoute roles={['patient', 'doctor', 'nurse', 'pharmacy', 'lab', 'radiology_center', 'hospital', 'blood_bank', 'admin', 'super_admin']}><MedicalReportPage /></RoleRoute>} />
+          <Route path="/medical-record/report" element={<RoleRoute roles={['patient']}><MedicalReportPage /></RoleRoute>} />
           <Route path="/family-health" element={<RoleRoute roles={['patient']}><FamilyHealthPage /></RoleRoute>} />
           <Route path="/account-settings" element={<ProtectedRoute><AccountSettingsPage /></ProtectedRoute>} />
           <Route path="/vaccinations" element={<RoleRoute roles={['patient']}><VaccinationPage /></RoleRoute>} />
@@ -249,7 +260,7 @@ function AppContent() {
           <Route
             path="/appointments"
             element={
-              <RoleRoute roles={['patient', 'doctor', 'lab', 'radiology_center', 'hospital', 'nurse', 'blood_bank']}>
+              <RoleRoute roles={['patient', 'doctor']}>
                 <AppointmentsPage />
               </RoleRoute>
             }

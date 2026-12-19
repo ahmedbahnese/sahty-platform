@@ -13,6 +13,7 @@ import {
   FileText,
   Heart,
   Home,
+  Inbox,
   LayoutDashboard,
   Pill,
   Search,
@@ -60,6 +61,8 @@ const NAVIGATION = {
   ],
   doctor: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['doctor-patients', '/doctor/patients', 'إدارة المرضى', Users],
     ['appointments', '/appointments', 'مواعيد المرضى', CalendarDays],
@@ -73,8 +76,9 @@ const NAVIGATION = {
   ],
   nurse: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
     ['directory', '/directory', 'الدليل الطبي', Building2],
-    ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['nursing', '/nursing', 'خدمات التمريض', Heart],
     ['consultations', '/consultations', 'الاستشارات', Video],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
@@ -82,33 +86,37 @@ const NAVIGATION = {
   ],
   pharmacy: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
-    ['medications', '/medications', 'متابعة الأدوية', Activity],
     ['medication-orders', '/medication-orders', 'طلبات الأدوية', Pill],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   lab: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
     ['directory', '/directory', 'الدليل الطبي', Building2],
-    ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   radiology_center: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
     ['directory', '/directory', 'الدليل الطبي', Building2],
-    ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['radiology', '/radiology', 'طلبات الأشعة', Activity],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   hospital: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
     ['directory', '/directory', 'الدليل الطبي', Building2],
-    ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
     ['radiology', '/radiology', 'طلبات الأشعة', Activity],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
@@ -116,9 +124,10 @@ const NAVIGATION = {
   ],
   blood_bank: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
-    ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   admin: [
@@ -153,7 +162,7 @@ function SidebarContent({ collapsed, onClose }) {
   // البحث يظهر كل النتائج، ولا تُحذف أي صفحة أو رابط.
   const visibleLinks = (query.trim() || showMore || collapsed) ? filteredLinks : filteredLinks.slice(0, 6)
 
-  const isActive = path => location.pathname === path || (path === '/admin' && location.pathname.startsWith('/admin/'))
+  const isActive = path => location.pathname === path.split('?')[0] || (path === '/admin' && location.pathname.startsWith('/admin/'))
   const name = [user?.profile?.first_name, user?.profile?.last_name].filter(Boolean).join(' ') || user?.email?.split('@')[0] || t('المستخدم')
   const initial = name.charAt(0).toUpperCase()
 

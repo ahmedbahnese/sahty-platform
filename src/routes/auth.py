@@ -1412,14 +1412,17 @@ def list_patients(current_user):
     يُرجع فقط الحقول الضرورية لتعريف المريض (لا رقم هوية ولا بيانات حساسة).
     مقيد بالأطباء والمديرين فقط.
     """
-    if current_user.user_type not in ('doctor', 'admin', 'super_admin'):
+    # الدور الحالي لا الحقيقي: مدير بدّل لدور طبيب يرى مرضى حساب
+    # دوره فقط، ولا اطلاع عام على المرضى لأي مقدّم خدمة.
+    role = getattr(g, 'current_role', None) or current_user.user_type
+    if role not in ('doctor', 'admin', 'super_admin'):
         return jsonify({'message': 'غير مصرح'}), 403
     from src.models.patient import Patient
     from src.models.appointment import Appointment
     from src.models.doctor import Doctor
 
     # الأطباء يرون مرضاهم فقط (من لديهم موعد سابق أو حالي معهم)
-    if current_user.user_type == 'doctor':
+    if role == 'doctor':
         doctor = Doctor.query.filter_by(user_id=current_user.id).first()
         if not doctor:
             return jsonify({'patients': []}), 200

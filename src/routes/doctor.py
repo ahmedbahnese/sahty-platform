@@ -187,11 +187,20 @@ def get_available_slots(doctor_id):
     ).all()
     booked_times = {a.appointment_date.replace(second=0, microsecond=0) for a in booked}
 
+    # فترات إغلاق/إجازة الطبيب (الأساس المشترك) تخرج من المواعيد المتاحة.
+    from src.models.provider_foundation import (
+        ProviderClosure, ensure_provider_foundation_tables)
+    ensure_provider_foundation_tables()
+    closures = ProviderClosure.query.filter_by(
+        user_id=doctor.user_id, role='doctor').all()
+
     slots = []
     for day_offset in range(days_ahead):
         day_date = (start_dt + timedelta(days=day_offset)).date()
         weekday  = day_date.weekday()  # 0=Monday … 6=Sunday
 
+        if any(c.start_date <= day_date <= c.end_date for c in closures):
+            continue
         if weekday not in avail_by_day:
             continue
 

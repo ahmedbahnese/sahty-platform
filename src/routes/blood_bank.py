@@ -397,6 +397,12 @@ def forward_to_centers(current_user, request_id):
     if not blood_request.transfusion_request_file_path or blood_request.document_status not in ('verified', 'forwarded'):
         return jsonify({'success': False, 'error': 'لا يمكن الإرسال قبل إرفاق طلب نقل دم مختوم ومراجع'}), 400
     blood_request.document_status = 'forwarded'
+    from src.models.provider_foundation import record_request_event
+    record_request_event(
+        'blood_request', blood_request.id, blood_request.status,
+        changed_by=current_user, from_status=None,
+        provider_user_id=current_user.id, provider_role='blood_bank',
+        note='أُرسل الطلب إلى مراكز بنك الدم بعد مراجعة المستند')
     blood_request.forwarded_to_centers_at = datetime.utcnow()
     blood_request.forwarded_by_user_id = current_user.id
     for center in User.query.filter_by(user_type='blood_bank', is_active=True).limit(100).all():
@@ -488,7 +494,13 @@ def close_request(current_user, request_id):
         return jsonify({'success': False, 'error': 'غير مصرح'}), 403
 
     data = request.get_json() or {}
+    _prev = blood_request.status
     blood_request.status = data.get('status', 'fulfilled')
+    from src.models.provider_foundation import record_request_event
+    record_request_event(
+        'blood_request', blood_request.id, blood_request.status,
+        changed_by=current_user, from_status=_prev,
+        provider_user_id=current_user.id, provider_role='blood_bank')
     db.session.commit()
     return jsonify({'success': True, 'message': 'تم إغلاق الطلب'}), 200
 

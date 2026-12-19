@@ -18,6 +18,7 @@ export default function DoctorProfilePage() {
 
   const [doctor, setDoctor] = useState(null)
   const [slots, setSlots] = useState([])
+  const [services, setServices] = useState([])
   const [loading, setLoading] = useState(true)
   const [slotsLoading, setSlotsLoading] = useState(false)
   const [selectedSlot, setSelectedSlot] = useState(null)
@@ -84,6 +85,13 @@ export default function DoctorProfilePage() {
       if (!res.ok) throw new Error('الطبيب غير موجود')
       const data = await res.json()
       setDoctor(data.doctor)
+      // خدمات الطبيب المفعّلة فقط (الأساس المشترك مرحلة 1)
+      if (data.doctor?.user_id) {
+        fetch(`/api/provider/public/doctor/${data.doctor.user_id}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((pub) => setServices(pub?.services || []))
+          .catch(() => {})
+      }
     } catch (e) {
       setError(e.message)
     } finally {
@@ -437,6 +445,42 @@ export default function DoctorProfilePage() {
                 </div>
               )}
             </div>
+
+            {/* خدمات مفعّلة من الطبيب نفسه */}
+            {services.length > 0 && (
+              <div className="rounded-2xl p-5 shadow-sm"
+                style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+                <h2 className="mb-4 text-base font-bold">{t('خدمات الطبيب')}</h2>
+                <div className="grid gap-3">
+                  {services.map((service) => (
+                    <div key={service.id} className="rounded-xl px-4 py-3"
+                      style={{ background: 'var(--surface-2)' }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-bold">{service.name}</p>
+                        <p className="text-sm font-bold" style={{ color: 'var(--brand)' }}>
+                          {service.price != null
+                            ? `${service.price} ${t('جنيه')}`
+                            : t('السعر يحدد عند الطلب')}
+                        </p>
+                      </div>
+                      {service.description && (
+                        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                          {service.description}
+                        </p>
+                      )}
+                      {(service.requirements || service.duration_minutes) && (
+                        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                          {service.requirements
+                            ? `${t('المتطلبات')}: ${service.requirements}` : ''}
+                          {service.duration_minutes
+                            ? ` · ${service.duration_minutes} ${t('دقيقة')}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Reviews */}
             {doctor.reviews?.length > 0 && (
