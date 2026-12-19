@@ -435,8 +435,7 @@ function PatientDashboard({ user }) {
       okJson(fetch('/api/medications/today-summary', { headers })),
       okJson(fetch('/api/vaccinations', { headers })),
       okJson(fetch('/api/vaccinations/upcoming', { headers })),
-      okJson(fetch('/api/family/groups', { headers })),
-    ]).then(([appointmentsData, appointmentsStats, medicationsData, todayData, vaccinationsData, vaccinationsUpcoming, familyData]) => {
+    ]).then(([appointmentsData, appointmentsStats, medicationsData, todayData, vaccinationsData, vaccinationsUpcoming]) => {
       if (cancelled) return
       const appointmentList = Array.isArray(appointmentsData?.appointments) ? appointmentsData.appointments : []
       const now = new Date()
@@ -449,11 +448,11 @@ function PatientDashboard({ user }) {
       const vaccinationList = Array.isArray(vaccinationsData) ? vaccinationsData : (vaccinationsData?.vaccinations || [])
       const overdueList = Array.isArray(vaccinationsUpcoming?.overdue) ? vaccinationsUpcoming.overdue : []
       const upcomingVaccinations = Array.isArray(vaccinationsUpcoming?.upcoming) ? vaccinationsUpcoming.upcoming : []
-      const groupList = Array.isArray(familyData?.groups) ? familyData.groups : []
       setOverview({
         upcomingCount: appointmentsStats?.upcoming ?? upcomingList.length,
         nextAppointment: upcomingList[0] ? {
           doctor: upcomingList[0].doctor?.name || null,
+          specialization: upcomingList[0].doctor?.specialization || null,
           date: upcomingList[0].appointment_date,
           forMember: upcomingList[0].for_member_name || null,
         } : null,
@@ -466,129 +465,219 @@ function PatientDashboard({ user }) {
           name: upcomingVaccinations[0].vaccine_name,
           date: upcomingVaccinations[0].next_due_date,
         } : null,
-        familyMembers: groupList.reduce((n, g) => n + (g.members_count || 0), 0),
       })
     }).catch(() => {})
     return () => { cancelled = true }
   }, [token])
 
   const firstName = user?.profile?.first_name || ''
+  const [expandedSections, setExpandedSections] = useState({})
 
-  // إجراءات سريعة — نقرة واحدة إلى الصفحة الحقيقية
-  const quickActions = [
-    { label: t('أقرب منشأة طبية'), desc: t('مستشفى أو صيدلية أو معمل قريب منك'), icon: MapPin, color: 'blue', to: '/hospitals' },
-    { label: t('احجز موعداً'), desc: t('ابحث عن طبيب واحجز موعدك'), icon: Calendar, color: 'green', to: '/doctors' },
-    { label: t('اسأل المساعد الذكي'), desc: t('اسأل عن صحتك بالكتابة أو الصوت أو صورة'), icon: Brain, color: 'purple', to: '/ai-assistant' },
-    { label: t('فاحص الأعراض'), desc: t('حلّل أعراضك واحصل على إرشاد أولي'), icon: Activity, color: 'amber', to: '/symptom-checker' },
+  // شريط إجراءات سريعة — chips بارتفاع 64px، تمرير أفقي على الموبايل
+  const quickChips = [
+    { label: 'المساعد الذكي', icon: Brain, to: '/ai-assistant' },
+    { label: 'فاحص الأعراض', icon: Activity, to: '/symptom-checker' },
+    { label: 'احجز موعد', icon: Calendar, to: '/doctors' },
+    { label: 'أقرب منشأة', icon: MapPin, to: '/hospitals' },
+    { label: 'الطوارئ', icon: AlertTriangle, to: '/emergency', danger: true },
   ]
 
-  // (أ) الرعاية — الحجز والملف الطبي والأدوية والتحاليل والأشعة والأسرة
-  const careServices = [
-    { label: t('الأطباء'), desc: t('ابحث عن طبيب واحجز موعداً'), icon: Stethoscope, color: 'purple', to: '/doctors' },
-    { label: t('مواعيدي'), desc: t('مواعيدك المحجوزة وإدارتها'), icon: Clock3, color: 'blue', to: '/appointments' },
-    { label: t('الاستشارات المرئية'), desc: t('استشارة بالفيديو مع طبيبك'), icon: Phone, color: 'indigo', to: '/consultations' },
-    { label: t('الملف الطبي'), desc: t('الأمراض والعمليات والتحاليل والأشعة'), icon: ClipboardList, color: 'blue', to: '/medical-record' },
-    { label: t('التقرير الطبي الشامل'), desc: t('تقرير شامل قابل للطباعة'), icon: FileText, color: 'teal', to: '/clinical-summary' },
-    { label: t('الوصفات الدوائية'), desc: t('وصفاتك وأرسلها للصيدلية'), icon: Pill, color: 'purple', to: '/prescriptions' },
-    { label: t('طلب الأدوية'), desc: t('اطلب أدويتك من أقرب صيدلية'), icon: Plus, color: 'green', to: '/medication-orders' },
-    { label: t('متابعة الأدوية'), desc: t('جرعاتك وتذكيراتك اليومية'), icon: Activity, color: 'teal', to: '/medications' },
-    { label: t('طلبات التحاليل'), desc: t('اطلب تحليلاً وتابع نتيجته'), icon: TestTube2, color: 'cyan', to: '/lab-requests' },
-    { label: t('طلبات الأشعة'), desc: t('اطلب أشعة وتابع تقريرها'), icon: TestTube2, color: 'amber', to: '/radiology' },
-    { label: t('التطعيمات'), desc: t('سجل تطعيماتك والجرعات القادمة'), icon: Syringe, color: 'purple', to: '/vaccinations' },
-    { label: t('صحة الأسرة'), desc: t('ملفات أفراد أسرتك وسجلاتهم'), icon: Users, color: 'amber', to: '/family-health' },
-    { label: t('التمريض المنزلي'), desc: t('اطلب زيارة تمريضية في المنزل وتابع طلباتك'), icon: Heart, color: 'green', to: '/nursing' },
-    { label: t('الدليل الطبي'), desc: t('مستشفيات ومنشآت صحية قريبة منك'), icon: Hospital, color: 'blue', to: '/hospitals' },
-    { label: t('دليل الصيدليات'), desc: t('صيدليات قريبة منك'), icon: MapPin, color: 'teal', to: '/pharmacies' },
-    { label: t('دليل المعامل'), desc: t('معامل تحاليل قريبة منك'), icon: MapPin, color: 'cyan', to: '/labs-directory' },
-    { label: t('دليل مراكز الأشعة'), desc: t('مراكز أشعة قريبة منك'), icon: MapPin, color: 'amber', to: '/radiology-centers' },
+  // جسم الداشبورد: مصفوفة أقسام واحدة — كل وجهة مرة واحدة فقط.
+  // أول 4 بطاقات ظاهرة، والباقي خلف «المزيد» (خطوتان على الأكثر).
+  const sections = [
+    {
+      id: 'medical', title: 'خدماتي الطبية',
+      items: [
+        { label: 'الأطباء', desc: 'ابحث عن طبيب واحجز موعداً', icon: Stethoscope, to: '/doctors' },
+        { label: 'مواعيدي', desc: 'مواعيدك المحجوزة وإدارتها', icon: Clock3, to: '/appointments' },
+        { label: 'الاستشارات المرئية', desc: 'استشارة بالفيديو مع طبيبك', icon: Video, to: '/consultations' },
+        { label: 'الملف الطبي', desc: 'الأمراض والعمليات والتحاليل والأشعة', icon: ClipboardList, to: '/medical-record' },
+        { label: 'التقرير الطبي الشامل', desc: 'تقرير شامل قابل للطباعة', icon: FileText, to: '/clinical-summary' },
+        { label: 'التمريض المنزلي', desc: 'اطلب زيارة تمريضية في المنزل وتابع طلباتك', icon: Heart, to: '/nursing' },
+        { label: 'الدليل الطبي', desc: 'مستشفيات ومنشآت صحية قريبة منك', icon: Hospital, to: '/hospitals' },
+      ],
+    },
+    {
+      id: 'pharmacy', title: 'الصيدلية والوصفات',
+      items: [
+        { label: 'متابعة الأدوية', desc: 'جرعاتك وتذكيراتك اليومية', icon: Pill, to: '/medications' },
+        { label: 'الوصفات الدوائية', desc: 'وصفاتك وأرسلها للصيدلية', icon: ClipboardList, to: '/prescriptions' },
+        { label: 'طلب الأدوية', desc: 'اطلب أدويتك من أقرب صيدلية', icon: Plus, to: '/medication-orders' },
+        { label: 'دليل الصيدليات', desc: 'صيدليات قريبة منك', icon: MapPin, to: '/pharmacies' },
+      ],
+    },
+    {
+      id: 'labs', title: 'التحاليل والأشعة',
+      items: [
+        { label: 'طلبات التحاليل', desc: 'اطلب تحليلاً وتابع نتيجته', icon: TestTube2, to: '/lab-requests' },
+        { label: 'طلبات الأشعة', desc: 'اطلب أشعة وتابع تقريرها', icon: TestTube2, to: '/radiology' },
+        { label: 'دليل مراكز الأشعة', desc: 'مراكز أشعة قريبة منك', icon: MapPin, to: '/radiology-centers' },
+        { label: 'دليل المعامل', desc: 'معامل تحاليل قريبة منك', icon: MapPin, to: '/labs-directory' },
+      ],
+    },
+    {
+      id: 'family', title: 'الأسرة والطوارئ',
+      items: [
+        { label: 'صحة الأسرة', desc: 'ملفات أفراد أسرتك وسجلاتهم', icon: Users, to: '/family-health' },
+        { label: 'التطعيمات', desc: 'سجل تطعيماتك والجرعات القادمة', icon: Syringe, to: '/vaccinations' },
+        { label: 'بنك الدم', desc: 'تبرع بالدم أو اطلب وحدات دم', icon: Heart, to: '/blood-bank' },
+        { label: 'الطوارئ', desc: 'تحتاج مساعدة فورية؟ اطلب سيارة إسعاف أو راجع إرشادات الإسعافات الأولية وأرقام الطوارئ.', icon: AlertTriangle, to: '/emergency', emergency: true },
+      ],
+    },
+    {
+      id: 'tools', title: 'أدوات ومساعدة',
+      items: [
+        { label: 'المساعد الذكي', desc: 'اسأل عن صحتك بالكتابة أو الصوت أو صورة', icon: Brain, to: '/ai-assistant' },
+        { label: 'فاحص الأعراض', desc: 'حلّل أعراضك واحصل على إرشاد أولي', icon: Activity, to: '/symptom-checker' },
+        { label: 'الصحة النفسية', desc: 'احجز طبيباً نفسياً أو تحدث مع المساعد', icon: Heart, to: '/mental-health' },
+        { label: 'الطبيب النفسي الذكي', desc: 'محادثة دعم نفسي مع الذكاء الاصطناعي', icon: Brain, to: '/mental-health/chat' },
+        { label: 'الخدمات', desc: 'كل خدمات المنصة في مكان واحد', icon: ClipboardList, to: '/services' },
+        { label: 'إعدادات الحساب', desc: 'بياناتك الشخصية وكلمة المرور', icon: User, to: '/account-settings' },
+      ],
+    },
   ]
 
-  // (ب) أدوات صحية ذكية
-  const healthTools = [
-    { label: t('المساعد الذكي'), desc: t('اسأل عن صحتك بالكتابة أو الصوت أو صورة'), icon: Brain, color: 'blue', to: '/ai-assistant' },
-    { label: t('فاحص الأعراض'), desc: t('حلّل أعراضك واحصل على إرشاد أولي'), icon: Activity, color: 'purple', to: '/symptom-checker' },
-    { label: t('الصحة النفسية'), desc: t('احجز طبيباً نفسياً أو تحدث مع المساعد'), icon: Heart, color: 'red', to: '/mental-health' },
-    { label: t('الطبيب النفسي الذكي'), desc: t('محادثة دعم نفسي مع الذكاء الاصطناعي'), icon: Brain, color: 'teal', to: '/mental-health/chat' },
-  ]
-
-  // (ج) الدعم — الطوارئ بارزة في الأعلى، ثم بنك الدم والخدمات والإعدادات
-  const supportServices = [
-    { label: t('بنك الدم'), desc: t('تبرع بالدم أو اطلب وحدات دم'), icon: Heart, color: 'red', to: '/blood-bank' },
-    { label: t('الخدمات'), desc: t('كل خدمات المنصة في مكان واحد'), icon: ClipboardList, color: 'teal', to: '/services' },
-    { label: t('إعدادات الحساب'), desc: t('بياناتك الشخصية وكلمة المرور'), icon: User, color: 'purple', to: '/account-settings' },
-  ]
+  const nextAppt = overview?.nextAppointment
 
   return (
-    <div className="space-y-8">
-      {/* نظرة عامة على صحتك */}
+    <div className="space-y-6">
+      {/* أول شاشة: الموعد القادم + كارتان صغيران + إجراءات سريعة */}
       <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">{firstName ? t('نظرة عامة على صحتك، {name}', { name: firstName }) : t('نظرة عامة على صحتك')}</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <OverviewCard
-            label={t('الموعد القادم')} icon={Clock3} tone="blue"
-            main={overview?.nextAppointment ? (overview.nextAppointment.doctor || t('طبيب')) : (overview ? t('لا مواعيد قادمة') : '…')}
-            sub={overview?.nextAppointment
-              ? `${fmtDateTime(overview.nextAppointment.date, lang)}${overview.nextAppointment.forMember ? ` • ${t('لصالح: {name}', { name: overview.nextAppointment.forMember })}` : ''}`
-              : t('احجز موعدك الأول من صفحة الأطباء')}
-            onClick={() => setOpenWindow('upcoming')}
-          />
-          <OverviewCard
-            label={t('جرعات اليوم')} icon={Pill} tone="green"
-            main={overview ? (overview.dosesRemaining > 0 ? t('{v1} جرعة متبقية', {v1: overview.dosesRemaining}) : t('لا جرعات متبقية')) : '…'}
-            sub={overview?.nextMedicationName ? t('التالية: {v1}', {v1: overview.nextMedicationName}) : (overview ? t('كل جرعات اليوم مكتملة') : '')}
-            onClick={() => setOpenWindow('medications')}
-          />
-          <OverviewCard
-            label={t('التطعيمات')} icon={Syringe} tone="purple"
-            main={overview ? (overview.overdueCount > 0 ? t('{v1} تطعيم متأخر', {v1: overview.overdueCount}) : (overview.nextVaccine ? overview.nextVaccine.name : t('لا تطعيمات قادمة'))) : '…'}
-            sub={overview?.nextVaccine ? t('موعدها: {v1}', {v1: fmtDate(overview.nextVaccine.date, lang)}) : (overview ? t('{v1} تطعيماً مسجلاً', {v1: overview.vaccinationsTotal}) : '')}
-            onClick={() => setOpenWindow('vaccinations')}
-          />
-          <OverviewCard
-            label={t('أفراد الأسرة')} icon={Users} tone="amber"
-            main={overview ? (overview.familyMembers > 0 ? t('{v1} فرد مسجل', {v1: overview.familyMembers}) : t('أضف أفراد أسرتك')) : '…'}
-            sub={t('ملفات أفراد أسرتك وجهات اتصال الطوارئ')}
-            to="/family-health"
-          />
-        </div>
-      </section>
+        <h2 className="mb-3 text-lg font-bold text-ink">{firstName ? t('نظرة عامة على صحتك، {name}', { name: firstName }) : t('نظرة عامة على صحتك')}</h2>
 
-      {/* إجراءات سريعة */}
-      <PatientHubSection title={t('إجراءات سريعة')} subtitle={t('أكثر ما تحتاجه في نقرة واحدة')}>
-        {quickActions.map((a) => <PatientHubCard key={a.to} {...a} />)}
-      </PatientHubSection>
-
-      {/* الرعاية الصحية */}
-      <PatientHubSection title={t('الرعاية الصحية')} subtitle={t('الحجز والملف الطبي والأدوية والتحاليل والأشعة')}>
-        {careServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
-      </PatientHubSection>
-
-      {/* أدوات صحية ذكية */}
-      <PatientHubSection title={t('أدوات صحية ذكية')} subtitle={t('ذكاء اصطناعي يساعدك على فهم صحتك')}>
-        {healthTools.map((t) => <PatientHubCard key={t.to} {...t} />)}
-      </PatientHubSection>
-
-      {/* الدعم والخدمات */}
-      <section>
-        <h2 className="mb-3 text-lg font-bold text-gray-900">{t('الدعم والخدمات')}</h2>
-        <div className="rounded-2xl bg-gradient-to-l from-rose-700 to-red-600 p-6 text-white shadow-sm sm:flex sm:items-center sm:justify-between sm:gap-6">
-          <div className="flex items-start gap-4">
-            <div className="shrink-0 rounded-xl bg-white/15 p-3"><AlertTriangle className="h-7 w-7" /></div>
-            <div>
-              <h3 className="text-xl font-bold">{t('الطوارئ')}</h3>
-              <p className="mt-1 text-sm text-red-100">{t('تحتاج مساعدة فورية؟ اطلب سيارة إسعاف أو راجع إرشادات الإسعافات الأولية وأرقام الطوارئ.')}</p>
-              <p className="mt-2 text-sm font-bold">
-                {t('الإسعاف:')} <a href="tel:123" className="underline underline-offset-2">123</a>
-                {' '}•{' '}{t('الشرطة:')} <a href="tel:122" className="underline underline-offset-2">122</a>
-              </p>
+        <div className="rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <div className="shrink-0 rounded-xl bg-info-surface p-3 text-info"><Clock3 className="h-6 w-6" /></div>
+              <div className="min-w-0">
+                <p className="text-sm text-ink-muted">{t('الموعد القادم')}</p>
+                {nextAppt ? (
+                  <>
+                    <p className="mt-1 line-clamp-2 text-lg font-bold text-ink">{nextAppt.doctor || t('طبيب')}</p>
+                    <p className="mt-0.5 line-clamp-2 text-sm text-ink-muted">
+                      {[nextAppt.specialization, fmtDateTime(nextAppt.date, lang),
+                        nextAppt.forMember ? t('لصالح: {name}', { name: nextAppt.forMember }) : null]
+                        .filter(Boolean).join(' • ')}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1 line-clamp-2 text-lg font-bold text-ink">{overview ? t('مفيش موعد قادم') : '…'}</p>
+                )}
+              </div>
             </div>
+            {nextAppt ? (
+              <button type="button" onClick={() => setOpenWindow('upcoming')}
+                className="shrink-0 rounded-xl bg-brand px-5 py-2.5 text-sm font-bold text-brand-contrast">
+                {t('تفاصيل الموعد')}
+              </button>
+            ) : overview ? (
+              <Link to="/doctors" className="shrink-0 rounded-xl bg-brand px-5 py-2.5 text-sm font-bold text-brand-contrast">
+                {t('احجز موعد')}
+              </Link>
+            ) : null}
           </div>
-          <Link to="/emergency" className="mt-4 inline-block shrink-0 rounded-xl bg-white px-5 py-2.5 text-sm font-bold text-red-700 transition-colors hover:bg-red-50 sm:mt-0">{t('فتح صفحة الطوارئ ←')}</Link>
         </div>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {supportServices.map((s) => <PatientHubCard key={s.to} {...s} />)}
+
+        <div className="mt-4 grid grid-cols-2 gap-4">
+          <button type="button" onClick={() => setOpenWindow('medications')}
+            className="rounded-2xl border border-line bg-surface p-4 text-start shadow-sm">
+            <span className="flex items-center gap-2 text-sm text-ink-muted">
+              <span className="rounded-lg bg-success-surface p-1.5 text-success"><Pill className="h-4 w-4" /></span>
+              {t('جرعات اليوم')}
+            </span>
+            <span className="mt-2 block text-3xl font-bold text-ink">{overview ? overview.dosesRemaining : '…'}</span>
+            <span className="mt-1 line-clamp-2 text-xs text-ink-muted">
+              {overview
+                ? (overview.dosesRemaining > 0
+                  ? (overview.nextMedicationName ? t('التالية: {v1}', { v1: overview.nextMedicationName }) : t('{v1} جرعة متبقية', { v1: overview.dosesRemaining }))
+                  : t('كل جرعات اليوم مكتملة'))
+                : ''}
+            </span>
+          </button>
+          <button type="button" onClick={() => setOpenWindow('vaccinations')}
+            className="rounded-2xl border border-line bg-surface p-4 text-start shadow-sm">
+            <span className="flex items-center gap-2 text-sm text-ink-muted">
+              <span className="rounded-lg bg-info-surface p-1.5 text-info"><Syringe className="h-4 w-4" /></span>
+              {t('التطعيمات')}
+            </span>
+            <span className="mt-2 block text-3xl font-bold text-ink">
+              {overview ? (overview.overdueCount > 0 ? overview.overdueCount : overview.vaccinationsTotal) : '…'}
+            </span>
+            <span className="mt-1 line-clamp-2 text-xs text-ink-muted">
+              {overview
+                ? (overview.overdueCount > 0
+                  ? t('{v1} تطعيم متأخر', { v1: overview.overdueCount })
+                  : (overview.nextVaccine
+                    ? `${overview.nextVaccine.name} • ${fmtDate(overview.nextVaccine.date, lang)}`
+                    : t('لا تطعيمات قادمة')))
+                : ''}
+            </span>
+          </button>
         </div>
+
+        <nav aria-label={t('إجراءات سريعة')} className="mt-4 flex gap-3 overflow-x-auto pb-1">
+          {quickChips.map((chip) => (
+            <Link key={chip.to} to={chip.to}
+              className={`flex h-16 shrink-0 items-center gap-2.5 rounded-2xl border px-4 shadow-sm ${
+                chip.danger
+                  ? 'border-line bg-danger-surface text-danger'
+                  : 'border-line bg-surface text-ink'
+              }`}>
+              <chip.icon className={`h-5 w-5 shrink-0 ${chip.danger ? '' : 'text-brand'}`} />
+              <span className="whitespace-nowrap text-sm font-bold">{t(chip.label)}</span>
+            </Link>
+          ))}
+        </nav>
       </section>
+
+      {/* جسم الداشبورد: 4 أقسام + أدوات ومساعدة */}
+      {sections.map((section) => {
+        const expanded = !!expandedSections[section.id]
+        const visible = expanded ? section.items : section.items.slice(0, 4)
+        const hiddenCount = section.items.length - 4
+        return (
+          <section key={section.id}>
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="text-lg font-bold text-ink">{t(section.title)}</h2>
+              {hiddenCount > 0 && (
+                <button type="button"
+                  onClick={() => setExpandedSections((s) => ({ ...s, [section.id]: !expanded }))}
+                  aria-expanded={expanded}
+                  className="shrink-0 text-sm font-bold text-brand">
+                  {expanded ? t('عرض أقل') : t('المزيد ({count})', { count: hiddenCount })}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {visible.map((item) => item.emergency ? (
+                <div key={item.to} className="rounded-2xl border border-line bg-danger-surface p-4 shadow-sm">
+                  <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-danger text-brand-contrast">
+                    <item.icon className="h-5 w-5" />
+                  </div>
+                  <h3 className="line-clamp-2 text-sm font-bold text-ink">{t(item.label)}</h3>
+                  <p className="mt-1 line-clamp-2 text-xs text-ink-muted">{t(item.desc)}</p>
+                  <p className="mt-2 text-xs font-bold text-danger">
+                    {t('الإسعاف:')} <a href="tel:123" className="underline underline-offset-2">123</a>
+                    {' '}•{' '}{t('الشرطة:')} <a href="tel:122" className="underline underline-offset-2">122</a>
+                  </p>
+                  <Link to={item.to} className="mt-2 inline-block text-xs font-bold text-danger underline underline-offset-2">
+                    {t('فتح صفحة الطوارئ ←')}
+                  </Link>
+                </div>
+              ) : (
+                <Link key={item.to} to={item.to}
+                  className="rounded-2xl border border-line bg-surface p-4 shadow-sm transition-shadow hover:shadow-md">
+                  <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-surface-2 text-brand">
+                    <item.icon className="h-5 w-5" />
+                  </div>
+                  <h3 className="line-clamp-2 text-sm font-bold text-ink">{t(item.label)}</h3>
+                  <p className="mt-1 line-clamp-2 text-xs text-ink-muted">{t(item.desc)}</p>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )
+      })}
 
       {/* نوافذ عائمة — من البيانات المحملة بالفعل، بدون جلب جديد */}
       {openWindow === 'upcoming' && (
