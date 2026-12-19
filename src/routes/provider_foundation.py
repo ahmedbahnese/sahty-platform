@@ -67,6 +67,18 @@ SERVICE_CATEGORIES_BY_ROLE = {
     'nurse': NURSING_SERVICE_CATEGORIES,
     'doctor': DOCTOR_SERVICE_CATEGORIES,
 }
+# مرحلة 5 — المعمل: أنواع التحاليل مقسمة حسب فئاتها والمزارع بأنواعها
+LAB_SERVICE_CATEGORIES = (
+    'hematology', 'chemistry', 'hormones', 'immunology',
+    'microbiology_cultures', 'urine_stool', 'pathology', 'other')
+SERVICE_CATEGORIES_BY_ROLE['lab'] = LAB_SERVICE_CATEGORIES
+# مفاتيح تفاصيل الخدمة التخصصية المسموحة (كلها بإدخال المزود)
+SERVICE_DETAIL_KEYS = (
+    'fasting_hours', 'sample_type', 'result_duration', 'restrictions',
+    'home_collection', 'home_fee', 'service_areas', 'culture_type',
+    'preparation', 'contrast', 'delivery_enabled', 'delivery_zones',
+    'delivery_fee', 'delivery_times', 'stock_quantity', 'stock_unit',
+    'requires_prescription', 'blood_type', 'component', 'conditions')
 
 
 @provider_foundation_bp.before_request
@@ -515,6 +527,48 @@ def _service_payload(data, row=None):
         row.delivery_places = places
     if 'category' in data:
         row.category = str(data['category'] or '').strip()[:60]
+    if 'details' in data:
+        details = data['details']
+        if not isinstance(details, dict):
+            return None, 'تفاصيل الخدمة غير صالحة'
+        cleaned = {}
+        for key in SERVICE_DETAIL_KEYS:
+            if key not in details or details[key] in (None, ''):
+                continue
+            value = details[key]
+            if key in ('home_fee', 'delivery_fee'):
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    return None, 'الرسوم يجب أن تكون رقمًا أو فارغة'
+                if value < 0:
+                    return None, 'الرسوم لا يمكن أن تكون سالبة'
+            elif key in ('fasting_hours', 'stock_quantity'):
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    return None, 'قيمة رقمية غير صالحة في تفاصيل الخدمة'
+                if value < 0:
+                    return None, 'قيمة سالبة غير صالحة'
+                if float(value).is_integer():
+                    value = int(value)
+            elif key in ('home_collection', 'contrast',
+                         'delivery_enabled', 'requires_prescription'):
+                value = bool(value)
+            elif key in ('service_areas', 'delivery_zones', 'delivery_times'):
+                if isinstance(value, str):
+                    value = [v.strip() for v in
+                             value.replace('،', ',').split(',') if v.strip()]
+                if not isinstance(value, list):
+                    return None, 'قائمة غير صالحة في تفاصيل الخدمة'
+                value = [str(v).strip()[:100] for v in value][:20]
+            else:
+                value = str(value).strip()[:1000]
+            cleaned[key] = value
+        # رسوم السحب المنزلي منفصلة عن سعر الفحص ولا تُخترع
+        if cleaned.get('home_collection') is False:
+            cleaned.pop('home_fee', None)
+        row.details = cleaned
     if 'is_active' in data:
         row.is_active = bool(data['is_active'])
     return row, None
@@ -1029,8 +1083,13 @@ def _allowed_transitions(entity_type, raw_status, item, current_user, role):
         if mine and raw_status in ('UNDER_REVIEW', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'):
             return ['accepted', 'completed', 'rejected', 'cancelled'] \
                 if raw_status == 'UNDER_REVIEW' else ['completed', 'cancelled']
-    elif entity_type in ('lab_request', 'radiology_request'):
-        if role in ('lab', 'radiology_center') and unified == 'new':
+    elif entity_type == 'lab_request':
+        if role in ('lab', 'hospital') and unified == 'new':
+            return ['accepted', 'rejected']
+        if role in ('lab', 'hospital') and raw_status == 'approved':
+            return ['under_review']  # تم سحب العينة
+    elif entity_type == 'radiology_request':
+        if role in ('radiology_center', 'hospital') and unified == 'new':
             return ['accepted', 'rejected']
     elif entity_type == 'hospital_request':
         if raw_status in ('new', 'escalated'):
@@ -1054,8 +1113,8 @@ def _allowed_transitions(entity_type, raw_status, item, current_user, role):
 
 
 def _inbox_item(entity_type, item, current_user, role, title, subtitle,
-                patient_name, scheduled_at=None):
-    return {
+                patient_name, scheduled_at=None, extra=None):
+    payload = {
         'entity_type': entity_type,
         'entity_label': ENTITY_LABELS[entity_type],
         'entity_id': item.id,
@@ -1070,6 +1129,9 @@ def _inbox_item(entity_type, item, current_user, role, title, subtitle,
         'allowed_transitions': _allowed_transitions(
             entity_type, item.status, item, current_user, role),
     }
+    if extra:
+        payload.update(extra)
+    return payload
 
 
 def _collect_inbox(current_user, role):
@@ -1133,7 +1195,10 @@ def _collect_inbox(current_user, role):
                     items.append(_inbox_item(
                         'lab_request', row, current_user, role,
                         row.test_name, row.lab_center_name or '',
-                        _patient_name(row.patient_id), row.scheduled_datetime))
+                        _patient_name(row.patient_id), row.scheduled_datetime,
+                        extra={'home_collection': bool(row.home_collection),
+                               'collection_address': row.collection_address or ''
+                               if row.home_collection else ''}))
     if role in ('radiology_center', 'hospital'):
         names = _center_names(_owner_id(current_user, role), role)
         if names:
@@ -1213,6 +1278,9 @@ def inbox(current_user):
     status_filter = request.args.get('status')
     if status_filter:
         items = [i for i in items if i['unified_status'] == status_filter]
+    if request.args.get('home') in ('1', 'true'):
+        items = [i for i in items if i.get('home_collection')
+                 or i.get('home_service')]
     return jsonify({'items': items, 'counts': counts, 'role': role})
 
 
@@ -1242,7 +1310,8 @@ TRANSITION_TARGETS = {
     'nursing_request': {'under_review': 'UNDER_REVIEW',
                         'accepted': 'ACCEPTED', 'rejected': 'REJECTED',
                         'completed': 'COMPLETED', 'cancelled': 'CANCELLED'},
-    'lab_request': {'accepted': 'approved', 'rejected': 'rejected'},
+    'lab_request': {'accepted': 'approved', 'rejected': 'rejected',
+                    'under_review': 'sample_collected'},
     'radiology_request': {'accepted': 'approved', 'rejected': 'rejected'},
     'pharmacy_order': {'accepted': 'confirmed', 'rejected': 'cancelled',
                        'completed': 'dispensed', 'cancelled': 'cancelled'},
@@ -1292,6 +1361,8 @@ def inbox_transition(current_user, entity_type, entity_id):
             change_reason=note or 'تغيير من صندوق الطلبات',
             changed_by=current_user.id))
     elif entity_type in ('lab_request', 'radiology_request'):
+        if target == 'rejected' and not note:
+            return jsonify({'message': 'سبب الرفض مطلوب'}), 400
         if target == 'accepted':
             item.approved_by_user_id = current_user.id
             item.approved_at = datetime.utcnow()
@@ -1953,3 +2024,59 @@ def hospital_audit(current_user):
         owner_user_id=owner_id, role='hospital') \
         .order_by(ProviderAuditLog.created_at.desc()).limit(200).all()
     return jsonify({'audit': [r.to_dict() for r in rows]})
+
+
+# ── مرحلة 5: المعمل — تحديد ميعاد السحب ─────────────────────────────
+
+@provider_foundation_bp.route('/lab/requests/<int:request_id>/schedule',
+                              methods=['POST'])
+@token_required
+def schedule_lab_collection(current_user, request_id):
+    """تحديد ميعاد سحب العينة (بالمعمل أو منزلي) لطلب موجّه لمعملي."""
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role not in ('lab', 'hospital'):
+        return jsonify({'message': 'هذه الصفحة للمعامل فقط'}), 403
+    item, _summary = _owned_inbox_item(
+        current_user, role, 'lab_request', request_id)
+    if not item:
+        return jsonify({'message': 'الطلب غير موجود في صندوقك'}), 404
+    if item.status not in ('requested', 'approved'):
+        return jsonify({'message': 'لا يمكن تحديد ميعاد لحالة الطلب الحالية'}), 400
+    data = request.get_json(silent=True) or {}
+    raw_when = str(data.get('scheduled_datetime') or '').strip()
+    try:
+        when = datetime.fromisoformat(raw_when.replace('Z', ''))
+    except ValueError:
+        return jsonify({'message': 'ميعاد السحب غير صالح'}), 400
+    if when < datetime.utcnow():
+        return jsonify({'message': 'ميعاد السحب في الماضي'}), 400
+    from src.models.provider_foundation import booking_block_reason
+    block = booking_block_reason(_owner_id(current_user, role), role, when)
+    if block:
+        return jsonify({'message': block}), 400
+    if 'home_collection' in data:
+        item.home_collection = bool(data['home_collection'])
+    item.scheduled_datetime = when
+    item.collection_date = when.date()
+    item.collection_time = when.strftime('%H:%M')
+    if data.get('collection_staff_name'):
+        item.collection_staff_name = str(
+            data['collection_staff_name']).strip()[:200]
+    record_request_event(
+        'lab_request', item.id, item.status, changed_by=current_user,
+        from_status=item.status, provider_user_id=current_user.id,
+        provider_role=role,
+        note=f"ميعاد السحب: {when.isoformat()}"
+             f"{' (منزلي)' if item.home_collection else ' (بالمعمل)'}")
+    if item.requesting_user_id and item.requesting_user_id != current_user.id:
+        _notify(item.requesting_user_id, 'تم تحديد ميعاد سحب العينة',
+                f"{'سحب منزلي' if item.home_collection else 'سحب بالمعمل'}"
+                f" — {when.strftime('%Y-%m-%d %H:%M')}",
+                'lab_request', item.id)
+    db.session.commit()
+    return jsonify({'message': 'تم تحديد ميعاد السحب',
+                    'request_id': item.id,
+                    'scheduled_datetime': when.isoformat(),
+                    'home_collection': bool(item.home_collection)})

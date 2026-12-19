@@ -48,6 +48,7 @@ STATUS_MAP = {
     },
     'lab_request': {
         'requested': 'new', 'approved': 'accepted',
+        'sample_collected': 'under_review',
         'results_uploaded': 'under_review', 'completed': 'completed',
         'rejected': 'rejected', 'cancelled': 'cancelled',
     },
@@ -155,6 +156,9 @@ class ProviderService(db.Model):
     requirements = db.Column(db.Text, default='')
     duration_minutes = db.Column(db.Integer)
     delivery_places = db.Column(db.JSON, default=list)  # clinic/home/online/...
+    # تفاصيل تخصصية بإدخال المزود (مرحلة 5+): صيام/عينة/مدة نتيجة/
+    # سحب منزلي ورسومه/مناطق/قيود/مخزون... لا قيمة مخترعة أبدًا.
+    details = db.Column(db.JSON, default=dict)
     is_active = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(
@@ -176,6 +180,7 @@ class ProviderService(db.Model):
             'requirements': self.requirements or '',
             'duration_minutes': self.duration_minutes,
             'delivery_places': self.delivery_places or [],
+            'details': self.details or {},
             'is_active': bool(self.is_active),
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
@@ -493,7 +498,8 @@ _EXTRA_COLUMNS = {
         'service_areas': 'JSON', 'contact_methods': 'JSON',
         'professional_details': 'JSON',
     },
-    'provider_services': {'category': "VARCHAR(60) DEFAULT ''"},
+    'provider_services': {'category': "VARCHAR(60) DEFAULT ''",
+                          'details': 'JSON'},
     'nursing_service_requests': {
         'requested_nurse_id': 'INTEGER',
         'provider_service_id': 'INTEGER',

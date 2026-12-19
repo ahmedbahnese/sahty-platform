@@ -104,13 +104,15 @@ const NAVIGATION = {
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
+  // لوحة المعمل (مرحلة 5): بلا ملف طبي/أطباء — تحاليل ومزارع وسحب.
   lab: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
-    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
-    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
+    ['provider', '/provider?tab=profile', 'بروفايل المعمل', Building2],
+    ['provider-services', '/provider?tab=services', 'أنواع التحاليل والمزارع', ClipboardList],
+    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', CalendarDays],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق طلبات التحاليل', Inbox],
+    ['lab-requests', '/lab-requests', 'طلبات التحاليل والنتائج', Beaker],
     ['directory', '/directory', 'الدليل الطبي', Building2],
-    ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
-    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   radiology_center: [

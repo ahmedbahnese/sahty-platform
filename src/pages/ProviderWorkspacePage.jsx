@@ -56,6 +56,18 @@ const NURSING_TEMPLATES = [
   ['إعطاء حقن / محاليل بوصفة طبية', 'care_task'],
   ['رعاية كبار السن', 'home_care_stay'],
 ]
+// مرحلة 5 — المعمل: فئات التحاليل والمزارع بأنواعها
+const LAB_CATEGORIES = [
+  ['hematology', 'أمراض دم'], ['chemistry', 'كيمياء حيوية'],
+  ['hormones', 'هرمونات'], ['immunology', 'مناعة'],
+  ['microbiology_cultures', 'مزارع وميكروبيولوجي'],
+  ['urine_stool', 'بول وبراز'], ['pathology', 'باثولوجي'],
+  ['other', 'تحليل آخر'],
+]
+const LAB_PLACES = [
+  ['facility', 'سحب بالمعمل'], ['home', 'سحب منزلي'],
+  ['other', 'موقع آخر'],
+]
 const STATUS_LABELS = {
   new: 'جديد', under_review: 'قيد المراجعة', accepted: 'مقبول',
   rejected: 'مرفوض', completed: 'مكتمل', cancelled: 'ملغي',
@@ -64,6 +76,7 @@ const TRANSITION_LABELS = {
   under_review: 'بدء المراجعة', accepted: 'قبول', rejected: 'رفض',
   completed: 'إتمام', cancelled: 'إلغاء',
 }
+const LAB_TRANSITION_LABELS = { under_review: 'تم سحب العينة' }
 
 const card = {
   background: 'var(--surface)', border: '1px solid var(--border)',
@@ -120,6 +133,7 @@ export default function ProviderWorkspacePage() {
   const isNurse = user?.user_type === 'nurse'
   const isDoctor = user?.user_type === 'doctor'
   const isHospital = user?.user_type === 'hospital'
+  const isLab = user?.user_type === 'lab'
   const tabs = isDoctor ? [
     ['profile', 'بروفايل الطبيب', Stethoscope],
     ['clinics', 'عياداتي', Building2],
@@ -136,6 +150,11 @@ export default function ProviderWorkspacePage() {
     ['staff', 'المستخدمون والصلاحيات', Users],
     ['hospital-settings', 'إعدادات الإسعاف والطوارئ', ShieldCheck],
     ['inbox', 'صندوق الطلبات', Inbox],
+  ] : isLab ? [
+    ['profile', 'بروفايل المعمل', Building2],
+    ['services', 'أنواع التحاليل والمزارع', ClipboardList],
+    ['hours', 'ساعات العمل', CalendarClock],
+    ['inbox', 'صندوق طلبات التحاليل', Inbox],
   ] : isNurse ? [
     ['profile', 'بروفايل التمريض', Heart],
     ['services', 'خدمات التمريض وأسعارها', ClipboardList],
@@ -154,6 +173,7 @@ export default function ProviderWorkspacePage() {
       <h1 className="text-2xl font-black">
         {isDoctor ? t('لوحة الطبيب')
           : isHospital ? t('لوحة المستشفى')
+            : isLab ? t('لوحة المعمل')
             : isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
       </h1>
       <p className="mt-1 text-sm" style={muted}>
@@ -161,8 +181,10 @@ export default function ProviderWorkspacePage() {
           ? t('بروفايلك وعياداتك وخدماتك وأسعارك وجدولك وطلبات مرضاك ومرضاك المرتبطون بك في مكان واحد.')
           : isHospital
             ? t('بروفايل المستشفى واستقبال طلبات الأقسام ومستخدموها وصلاحياتهم في مكان واحد — بلا ملف طبي عام.')
-            : isNurse
-              ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
+            : isLab
+              ? t('بروفايل معملك وأنواع التحاليل والمزارع بأسعارك ومتطلباتها والسحب المنزلي وطلباتك في مكان واحد — بلا ملف طبي عام.')
+              : isNurse
+                ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
             : t('ملفك المهني وخدماتك وأوقات عملك وطلبات جهتك في مكان واحد.')}
       </p>
 
@@ -204,7 +226,7 @@ export default function ProviderWorkspacePage() {
           <HoursTab api={api} notify={notify} fail={fail} lang={lang} />
         )}
         {tab === 'inbox' && (
-          <InboxTab api={api} notify={notify} fail={fail} lang={lang} />
+          <InboxTab api={api} notify={notify} fail={fail} lang={lang} user={user} />
         )}
         {tab === 'clinics' && isDoctor && (
           <ClinicsTab api={api} notify={notify} fail={fail} />
@@ -515,6 +537,8 @@ function ServicesTab({ api, notify, fail, user }) {
   const [editingId, setEditingId] = useState(null)
   const isNurse = user?.user_type === 'nurse'
   const isDoctor = user?.user_type === 'doctor'
+  const isLab = user?.user_type === 'lab'
+  const [details, setDetails] = useState({})
   const [durationValue, setDurationValue] = useState('')
   const [durationUnit, setDurationUnit] = useState('minutes')
 
@@ -529,6 +553,7 @@ function ServicesTab({ api, notify, fail, user }) {
     const unitMinutes = { minutes: 1, hours: 60, days: 24 * 60 }[durationUnit]
     const payload = {
       ...form,
+      ...(isLab ? { details } : {}),
       price: form.price === '' ? null : Number(form.price),
       duration_minutes: durationValue === ''
         ? null : Number(durationValue) * unitMinutes,
@@ -545,7 +570,7 @@ function ServicesTab({ api, notify, fail, user }) {
         })
         notify('تمت إضافة الخدمة')
       }
-      setForm(EMPTY_SERVICE); setEditingId(null)
+      setForm(EMPTY_SERVICE); setEditingId(null); setDetails({})
       setDurationValue(''); setDurationUnit('minutes'); load()
     } catch (err) { fail(err) }
   }
@@ -569,6 +594,7 @@ function ServicesTab({ api, notify, fail, user }) {
 
   const edit = (service) => {
     setEditingId(service.id)
+    setDetails(service.details || {})
     setForm({
       name: service.name, category: service.category || '',
       description: service.description || '',
@@ -630,13 +656,14 @@ function ServicesTab({ api, notify, fail, user }) {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
           </Field>
-          {(isNurse || isDoctor) && (
-            <Field label={isDoctor ? 'نوع الخدمة' : 'تصنيف الخدمة'}>
+          {(isNurse || isDoctor || isLab) && (
+            <Field label={isDoctor ? 'نوع الخدمة' : isLab ? 'فئة التحليل' : 'تصنيف الخدمة'}>
               <select value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
                 className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
                 <option value="">{t('اختر التصنيف')}</option>
-                {(isDoctor ? DOCTOR_CATEGORIES : NURSING_CATEGORIES)
+                {(isDoctor ? DOCTOR_CATEGORIES
+                  : isLab ? LAB_CATEGORIES : NURSING_CATEGORIES)
                   .map(([key, label]) => (
                     <option key={key} value={key}>{t(label)}</option>
                   ))}
@@ -676,9 +703,64 @@ function ServicesTab({ api, notify, fail, user }) {
             </Field>
           </div>
         </div>
+        {isLab && (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label="نوع العينة">
+              <input value={details.sample_type || ''}
+                onChange={(e) => setDetails({ ...details, sample_type: e.target.value })}
+                placeholder={t('مثال: دم / بول / مسحة')}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            {form.category === 'microbiology_cultures' && (
+              <Field label="نوع المزرعة">
+                <input value={details.culture_type || ''}
+                  onChange={(e) => setDetails({ ...details, culture_type: e.target.value })}
+                  placeholder={t('مثال: مزرعة بول وحساسية')}
+                  className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+              </Field>
+            )}
+            <Field label="ساعات الصيام المطلوبة">
+              <input type="number" min="0" value={details.fasting_hours ?? ''}
+                onChange={(e) => setDetails({ ...details, fasting_hours: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <Field label="مدة ظهور النتيجة">
+              <input value={details.result_duration || ''}
+                onChange={(e) => setDetails({ ...details, result_duration: e.target.value })}
+                placeholder={t('مثال: نفس اليوم / 3 أيام للمزارع')}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <Field label="قيود قبل التحليل">
+              <input value={details.restrictions || ''}
+                onChange={(e) => setDetails({ ...details, restrictions: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={Boolean(details.home_collection)}
+                onChange={(e) => setDetails({ ...details, home_collection: e.target.checked })} />
+              {t('متاح سحب منزلي لهذا التحليل')}
+            </label>
+            {details.home_collection && (
+              <>
+                <Field label="رسوم الزيارة المنزلية (منفصلة عن سعر الفحص)">
+                  <input type="number" min="0" step="any" value={details.home_fee ?? ''}
+                    onChange={(e) => setDetails({ ...details, home_fee: e.target.value })}
+                    className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+                </Field>
+                <Field label="مناطق السحب المنزلي (افصل بفاصلة)">
+                  <input value={Array.isArray(details.service_areas)
+                    ? details.service_areas.join('، ') : (details.service_areas || '')}
+                    onChange={(e) => setDetails({ ...details, service_areas: e.target.value })}
+                    className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+                </Field>
+              </>
+            )}
+          </div>
+        )}
         <p className="mt-4 text-sm font-semibold">{t('أماكن التقديم')}</p>
         <div className="mt-2 flex flex-wrap gap-2">
-          {(isDoctor ? DOCTOR_PLACES : isNurse ? NURSING_PLACES : PLACES).map(([key, label]) => {
+          {(isDoctor ? DOCTOR_PLACES : isNurse ? NURSING_PLACES
+            : isLab ? LAB_PLACES : PLACES).map(([key, label]) => {
             const active = form.delivery_places.includes(key)
             return (
               <button key={key} type="button" aria-pressed={active}
@@ -734,7 +816,7 @@ function ServicesTab({ api, notify, fail, user }) {
                 {service.price != null
                   ? `${service.price} ${t('جنيه')}` : t('السعر يحدد عند الطلب')}
                 {service.category
-                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES].find(
+                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES, ...LAB_CATEGORIES].find(
                     ([k]) => k === service.category)?.[1] || service.category)}`
                   : ''}
                 {service.duration_minutes
@@ -748,6 +830,22 @@ function ServicesTab({ api, notify, fail, user }) {
               {service.requirements && (
                 <p className="mt-1 text-sm" style={muted}>
                   {t('المتطلبات')}: {service.requirements}
+                </p>
+              )}
+              {service.details && Object.keys(service.details).length > 0 && (
+                <p className="mt-1 text-sm" style={muted}>
+                  {[
+                    service.details.culture_type,
+                    service.details.sample_type
+                      ? `${t('العينة')}: ${service.details.sample_type}` : '',
+                    service.details.fasting_hours
+                      ? `${t('صيام')} ${service.details.fasting_hours} ${t('ساعة')}` : '',
+                    service.details.result_duration
+                      ? `${t('النتيجة')}: ${service.details.result_duration}` : '',
+                    service.details.home_collection
+                      ? `${t('سحب منزلي')}${service.details.home_fee != null
+                        ? ` (${t('رسوم زيارة')} ${service.details.home_fee} ${t('جنيه')})` : ''}` : '',
+                  ].filter(Boolean).join(' · ')}
                 </p>
               )}
             </div>
@@ -921,12 +1019,16 @@ function HoursTab({ api, notify, fail, lang }) {
   )
 }
 
-function InboxTab({ api, notify, fail, lang }) {
+function InboxTab({ api, notify, fail, lang, user }) {
   const { t } = useLanguage()
   const [data, setData] = useState(null)
   const [filter, setFilter] = useState('')
+  const [homeOnly, setHomeOnly] = useState(false)
+  const [scheduleAt, setScheduleAt] = useState({})
   const [history, setHistory] = useState({})
   const [note, setNote] = useState('')
+  const isLab = user?.user_type === 'lab'
+  const isRadiology = user?.user_type === 'radiology_center'
 
   const load = useCallback(() => {
     api('/api/provider/inbox').then(setData).catch(fail)
@@ -935,8 +1037,9 @@ function InboxTab({ api, notify, fail, lang }) {
   useEffect(load, [load])
 
   if (!data) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
-  const items = filter
-    ? data.items.filter((i) => i.unified_status === filter) : data.items
+  const items = data.items.filter((i) =>
+    (!filter || i.unified_status === filter)
+    && (!homeOnly || i.home_collection || i.home_service))
 
   const transition = async (item, toStatus) => {
     try {
@@ -982,6 +1085,13 @@ function InboxTab({ api, notify, fail, lang }) {
             </button>
           ))}
         </div>
+        {(isLab || isRadiology) && (
+          <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={homeOnly}
+              onChange={(e) => setHomeOnly(e.target.checked)} />
+            {t(isLab ? 'سحب منزلي فقط' : 'أشعة منزلية فقط')}
+          </label>
+        )}
         <input value={note} onChange={(e) => setNote(e.target.value)}
           placeholder={t('ملاحظة اختيارية تُرفق بتغيير الحالة التالي')}
           className="mt-3 w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
@@ -1014,12 +1124,50 @@ function InboxTab({ api, notify, fail, lang }) {
                 {t(STATUS_LABELS[item.unified_status] || item.unified_status)}
               </span>
             </div>
+            {(item.home_collection || item.home_service) && (
+              <p className="mt-1 text-sm font-semibold" style={{ color: 'var(--brand)' }}>
+                {t(item.home_collection ? 'سحب منزلي' : 'أشعة منزلية')}
+                {item.collection_address ? ` — ${item.collection_address}` : ''}
+              </p>
+            )}
+            {((isLab && item.entity_type === 'lab_request')
+              || (isRadiology && item.entity_type === 'radiology_request'))
+              && ['new', 'accepted'].includes(item.unified_status) && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <input type="datetime-local" value={scheduleAt[key] || ''}
+                  aria-label={t(isLab ? 'ميعاد السحب' : 'ميعاد الأشعة')}
+                  onChange={(e) => setScheduleAt({ ...scheduleAt, [key]: e.target.value })}
+                  className="rounded-xl px-3 py-2 text-sm" style={inputStyle} />
+                <button type="button" style={ghostBtn}
+                  className="rounded-xl px-3.5 py-2 text-sm font-bold"
+                  onClick={async () => {
+                    try {
+                      await api(isLab
+                        ? `/api/provider/lab/requests/${item.entity_id}/schedule`
+                        : `/api/provider/radiology/requests/${item.entity_id}/schedule`, {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          scheduled_datetime: scheduleAt[key],
+                          ...(isLab
+                            ? { home_collection: Boolean(item.home_collection) }
+                            : { home_service: Boolean(item.home_service) }),
+                        }),
+                      })
+                      notify(isLab ? 'تم تحديد ميعاد السحب' : 'تم تحديد ميعاد الأشعة')
+                      load()
+                    } catch (err) { fail(err) }
+                  }}>
+                  {t(isLab ? 'تحديد ميعاد السحب' : 'تحديد ميعاد الأشعة')}
+                </button>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               {item.allowed_transitions.map((target) => (
                 <button key={target} type="button" style={primaryBtn}
                   onClick={() => transition(item, target)}
                   className="rounded-xl px-3.5 py-2 text-sm font-bold">
-                  {t(TRANSITION_LABELS[target] || target)}
+                  {t((isLab && LAB_TRANSITION_LABELS[target])
+                    || TRANSITION_LABELS[target] || target)}
                 </button>
               ))}
               <Link to={item.detail_path} style={ghostBtn}
