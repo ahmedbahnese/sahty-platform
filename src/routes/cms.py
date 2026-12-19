@@ -19,7 +19,7 @@ import copy
 import re
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, make_response, request
 
 from src.models.admin import AuditLog
 from src.models.cms import SiteCmsDocument, SiteCmsVersion
@@ -409,13 +409,38 @@ def _audience_query(audience):
     return query
 
 
-@public_cms_bp.route('/cms', methods=['GET'])
-def get_public_cms():
+def _public_cms_payload():
     row = _get_document()
     doc = sanitize_document(row.published_json)
     doc['announcements'] = _active_announcements(doc)
     doc.pop('templates', None)  # قوالب داخلية لا تخرج للزوار
-    return jsonify({'success': True, 'version': row.version, 'cms': doc}), 200
+    return row, doc
+
+
+def _cache_public(response):
+    # محتوى عام فقط (إعدادات/CMS منشور) — كاش حافة قصير يخفف
+    # ضربات قاعدة البيانات عند كل فتح، والنشر يظهر خلال ثوانٍ.
+    response.headers['Cache-Control'] = (
+        'public, s-maxage=15, stale-while-revalidate=60')
+    return response
+
+
+@public_cms_bp.route('/cms', methods=['GET'])
+def get_public_cms():
+    row, doc = _public_cms_payload()
+    return _cache_public(make_response(
+        jsonify({'success': True, 'version': row.version, 'cms': doc}), 200))
+
+
+@public_cms_bp.route('/bootstrap', methods=['GET'])
+def get_public_bootstrap():
+    """إعدادات + CMS المنشور في طلب واحد بدل طلبين عند بدء الموقع."""
+    row, doc = _public_cms_payload()
+    settings = _serialize_settings(_get_or_create_settings())
+    return _cache_public(make_response(jsonify({
+        'success': True, 'version': row.version,
+        'settings': settings, 'cms': doc,
+    }), 200))
 
 
 @admin_cms_bp.route('/cms', methods=['GET'])

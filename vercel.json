@@ -4,6 +4,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/fitness-nutrition",
+      "destination": "/index.html"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/index.py"
     },
@@ -205,5 +209,19 @@
       "maxDuration": 30,
       "excludeFiles": "{tests/**,ui-tests/**,static/uploads/**,dist/**,**/*.db,**/__pycache__/**}"
     }
-  }
+  },
+  "regions": [
+    "fra1"
+  ],
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
+  ]
 }

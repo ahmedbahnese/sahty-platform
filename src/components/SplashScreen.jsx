@@ -6,8 +6,8 @@ export default function SplashScreen({ onDone }) {
   const [phase, setPhase] = useState('in') // in | hold | out
 
   useEffect(() => {
-    const t1 = setTimeout(() => setPhase('out'), 650)
-    const t2 = setTimeout(() => onDone(), 1050)
+    const t1 = setTimeout(() => setPhase('out'), 220)
+    const t2 = setTimeout(() => onDone(), 420)
     return () => { clearTimeout(t1); clearTimeout(t2) }
   }, [onDone])
 
@@ -17,7 +17,7 @@ export default function SplashScreen({ onDone }) {
       style={{
         background: 'linear-gradient(135deg, #0f2444 0%, #1e40af 100%)',
         opacity: phase === 'out' ? 0 : 1,
-        transition: 'opacity 0.5s ease-in-out'
+        transition: 'opacity 0.2s ease-in-out'
       }}
     >
       {/* Pulse rings */}

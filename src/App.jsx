@@ -18,6 +18,7 @@ const AIAssistantPage = lazy(() => import('./pages/AIAssistantPage'))
 const MedicationTrackingPage = lazy(() => import('./pages/MedicationTrackingPage'))
 const FamilyHealthPage = lazy(() => import('./pages/FamilyHealthPage'))
 const MaternityChildPage = lazy(() => import('./pages/MaternityChildPage'))
+const FitnessNutritionPage = lazy(() => import('./pages/FitnessNutritionPage'))
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
 const LabRequestsPage = lazy(() => import('./pages/LabRequestsPage'))
 const RadiologyRequestsPage = lazy(() => import('./pages/RadiologyRequestsPage'))
@@ -113,7 +114,7 @@ function getDashboardPath(user) {
 
 function AppContent() {
   const { t } = useLanguage()
-  const [splash, setSplash] = useState(true)
+  const [splash, setSplash] = useState(() => { try { return sessionStorage.getItem('sahty-splash-seen') !== '1' } catch { return true } })
   const { isAuthenticated, user, loading: authLoading } = useAuth()
   const { settings, cms, cmsPreview, loading: settingsLoading } = useSettings()
   const location = useLocation()
@@ -146,7 +147,7 @@ function AppContent() {
     } else canonical?.remove()
   }, [cms, location.pathname, t])
 
-  if (splash) return <SplashScreen onDone={() => setSplash(false)} />
+  if (splash) return <SplashScreen onDone={() => { try { sessionStorage.setItem('sahty-splash-seen', '1') } catch { /* ignore */ } setSplash(false) }} />
 
   // بوابة الصيانة (push18): الزوار وغير المديرين يرون صفحة الصيانة فقط.
   // fail-open: لا تُفعَّل أثناء تحميل الإعدادات أو المصادقة أو فشلهما،
@@ -252,6 +253,7 @@ function AppContent() {
           <Route path="/medical-record/report" element={<Navigate to="/medical-record?report=1" replace />} />
           <Route path="/family-health" element={<RoleRoute roles={['patient']}><FamilyHealthPage /></RoleRoute>} />
           <Route path="/maternity-child" element={<MaternityChildPage />} />
+          <Route path="/fitness-nutrition" element={<FitnessNutritionPage />} />
           <Route path="/account-settings" element={<ProtectedRoute><AccountSettingsPage /></ProtectedRoute>} />
           <Route path="/vaccinations" element={<RoleRoute roles={['patient']}><VaccinationPage /></RoleRoute>} />
           <Route path="/symptom-checker" element={<SymptomCheckerPage />} />

@@ -205,8 +205,17 @@ export function SettingsProvider({ children }) {
     if (startedRef.current) return
     startedRef.current = true
     let cancelled = false
-    fetchCms()
-    fetchSettings().then((next) => {
+    const preview = new URLSearchParams(window.location.search).get('cms_preview') === '1'
+    if (preview) fetchCms()
+    const bootstrap = preview ? fetchSettings() : fetch('/api/public/bootstrap')
+      .then(async (response) => {
+        if (!response.ok) return fetchSettings()
+        const data = await response.json()
+        if (data?.cms) { setCms(data.cms); setCmsPreview(false) }
+        return mergeSettings(data?.settings)
+      })
+      .catch(() => fetchSettings())
+    bootstrap.then((next) => {
       if (cancelled) return
       if (next) {
         settingsRef.current = next

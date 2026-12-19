@@ -33,7 +33,8 @@ import {
   Pill,
   FlaskConical,
   ScanLine,
-  LayoutGrid
+  LayoutGrid,
+  House
 } from 'lucide-react'
 
 export default function Navbar() {
@@ -168,13 +169,14 @@ export default function Navbar() {
   const bottomItemActive = (item) => item.account
     ? accountSheetOpen || isActive('/account-settings')
     : item.services
-      ? servicesSheetOpen || ['/prescriptions', '/medication-orders', '/radiology', '/lab-requests', '/services']
+      ? servicesSheetOpen || ['/prescriptions', '/medication-orders', '/lab-requests', '/radiology', '/nursing', '/services']
         .some((path) => location.pathname.startsWith(path))
       : isActive(item.path.split('?')[0]) || (item.path === '/dashboard' && location.pathname === '/')
   const patientServiceLinks = [
     { path: '/medication-orders', label: 'الصيدلية', icon: Pill },
-    { path: '/radiology', label: 'الأشعة', icon: ScanLine },
     { path: '/lab-requests', label: 'المعمل', icon: FlaskConical },
+    { path: '/radiology', label: 'الأشعة', icon: ScanLine },
+    { path: '/nursing', label: 'الزيارات المنزلية', icon: House },
     { path: '/services', label: 'خدمات أخرى', icon: LayoutGrid },
   ]
 

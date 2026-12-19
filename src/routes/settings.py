@@ -26,7 +26,7 @@ on race). Any NULL column serializes as its contract default, so a
 partial/old row still renders correctly.
 """
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, make_response, request
 from sqlalchemy import text
 
 from src.models.admin import Admin, SystemSettings
@@ -197,7 +197,11 @@ def get_public_settings():
     row = _get_or_create_settings()
     if row is None:
         return jsonify({'success': False, 'message': 'تعذر تحميل إعدادات الموقع'}), 500
-    return jsonify({'success': True, 'settings': _serialize_settings(row)}), 200
+    response = make_response(
+        jsonify({'success': True, 'settings': _serialize_settings(row)}), 200)
+    response.headers['Cache-Control'] = (
+        'public, s-maxage=15, stale-while-revalidate=60')
+    return response
 
 
 @admin_settings_bp.route('/settings', methods=['GET'])

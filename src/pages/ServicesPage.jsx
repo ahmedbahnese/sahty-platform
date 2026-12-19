@@ -117,7 +117,7 @@ export default function ServicesPage() {
       id: 8,
       category: 'specialized',
       title: 'برامج اللياقة والتغذية',
-      description: 'إرشادات لياقة وتغذية صحية عبر المساعد الذكي، مع توجيهك لمختص عند الحاجة',
+      description: 'إرشادات لياقة وتغذية صحية ونصائح حسب مشكلتك، مع حجز أطباء التغذية وتوجيهك لمختص عند الحاجة',
       icon: Activity,
       features: ['إرشادات غذائية', 'نصائح لياقة', 'أسئلة وأجوبة فورية', 'توجيه لمختص'],
       price: 'السعر يحدد عند الطلب',
@@ -204,7 +204,7 @@ export default function ServicesPage() {
     5: '/ai-assistant',
     6: '/mental-health',
     7: '/maternity-child',
-    8: '/ai-assistant',
+    8: '/fitness-nutrition',
     9: '/emergency',
     10: '/nursing?type=' + encodeURIComponent('زيارة طبيب منزلية'),
     11: '/nursing?type=' + encodeURIComponent('تمريض منزلي — إقامة'),
@@ -219,32 +219,32 @@ export default function ServicesPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen py-8" style={{ background: 'var(--bg)', color: 'var(--text)' }}>
+      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* الرأس */}
-        <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold text-gray-900 mb-4">
+        <div className="mb-8 text-center sm:mb-10">
+          <h1 className="mb-3 text-3xl font-black sm:text-4xl">
             {t('خدماتنا الطبية')}
           </h1>
-          <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+          <p className="mx-auto max-w-3xl text-base leading-8 sm:text-lg" style={{ color: 'var(--text-muted)' }}>
             {t('نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية')}
           </p>
         </div>
 
         {/* فئات الخدمات */}
         <div className="mb-8">
-          <div className="flex flex-wrap justify-center gap-4">
+          <div className="flex flex-wrap justify-center gap-2 sm:gap-3">
             {serviceCategories.map((category) => {
               const IconComponent = category.icon
               return (
                 <button
                   key={category.id}
                   onClick={() => setSelectedCategory(category.id)}
-                  className={`flex items-center px-6 py-3 rounded-full border transition-colors ${
-                    selectedCategory === category.id
-                      ? 'border-blue-500 bg-blue-50 text-blue-600'
-                      : 'border-gray-200 hover:border-gray-300 text-gray-700'
-                  }`}
+                  aria-pressed={selectedCategory === category.id}
+                  className="flex min-h-11 items-center rounded-full border px-4 py-2.5 transition active:scale-[0.98] sm:px-5"
+                  style={selectedCategory === category.id
+                    ? { background: 'var(--brand)', borderColor: 'var(--brand)', color: 'var(--brand-contrast)' }
+                    : { background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}
                 >
                   <IconComponent className="h-5 w-5 ml-2" />
                   <span className="font-medium">{t(category.name)}</span>
@@ -256,25 +256,25 @@ export default function ServicesPage() {
 
         {/* عدد الخدمات */}
         <div className="mb-6">
-          <p className="text-gray-600 text-center">
+          <p className="text-center text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>
             {t('{count} خدمة متاحة', { count: filteredServices.length })}
           </p>
         </div>
 
         {/* قائمة الخدمات */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredServices.map((service) => {
             const IconComponent = service.icon
             return (
-              <div key={service.id} className="bg-white rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow overflow-hidden">
+              <div key={service.id} className="overflow-hidden rounded-3xl border shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
                 {/* رأس البطاقة */}
                 <div className="p-6">
                   <div className="flex items-start justify-between mb-4">
-                    <div className="bg-blue-100 p-3 rounded-full">
-                      <IconComponent className="h-6 w-6 text-blue-600" />
+                    <div className="rounded-2xl p-3" style={{ background: 'var(--info-surface, var(--surface-2))' }}>
+                      <IconComponent className="h-6 w-6" style={{ color: 'var(--brand)' }} />
                     </div>
                     {service.popular && (
-                      <span className="bg-green-100 text-green-800 text-xs font-medium px-2 py-1 rounded-full">
+                      <span className="rounded-full px-2.5 py-1 text-xs font-bold" style={{ background: 'var(--success-surface, var(--surface-2))', color: 'var(--success, var(--brand))' }}>
                         {t('الأكثر طلباً')}
                       </span>
                     )}
@@ -285,37 +285,37 @@ export default function ServicesPage() {
                     )}
                   </div>
 
-                  <h3 className="text-lg font-semibold text-gray-900 mb-2">
+                  <h3 className="mb-2 text-lg font-black">
                     {t(service.title)}
                   </h3>
-                  <p className="text-gray-600 text-sm leading-relaxed mb-4">
+                  <p className="mb-4 text-sm leading-7" style={{ color: 'var(--text-muted)' }}>
                     {t(service.description)}
                   </p>
 
                   {/* الميزات */}
                   <div className="space-y-2 mb-6">
                     {service.features.map((feature, index) => (
-                      <div key={index} className="flex items-center text-sm text-gray-600">
-                        <CheckCircle className="h-4 w-4 text-green-500 ml-2 flex-shrink-0" />
+                      <div key={index} className="flex items-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                        <CheckCircle className="ml-2 h-4 w-4 shrink-0" style={{ color: 'var(--success, var(--brand))' }} />
                         <span>{t(feature)}</span>
                       </div>
                     ))}
                   </div>
 
                   {/* معلومات السعر والمدة */}
-                  <div className="flex items-center justify-between text-sm text-gray-600 mb-6">
+                  <div className="mb-5 flex items-center justify-between text-sm" style={{ color: 'var(--text-muted)' }}>
                     <div className="flex items-center">
                       <Clock className="h-4 w-4 ml-1" />
                       <span>{t(service.duration)}</span>
                     </div>
-                    <div className="font-semibold text-blue-600">
+                    <div className="font-black" style={{ color: 'var(--brand)' }}>
                       {t(service.price)}
                     </div>
                   </div>
                 </div>
 
                 {/* تذييل البطاقة */}
-                <div className="px-6 py-4 bg-gray-50 border-t border-gray-100">
+                <div className="border-t px-6 py-4" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}>
                   <Button 
                     onClick={() => handleServiceRequest(service.id)}
                     disabled={service.comingSoon}
@@ -335,49 +335,49 @@ export default function ServicesPage() {
         </div>
 
         {/* قسم المزايا */}
-        <div className="mt-16 bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
+        <div className="mt-10 rounded-3xl border p-6 shadow-sm sm:p-8" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
           <div className="text-center mb-8">
-            <h2 className="text-3xl font-bold text-gray-900 mb-4">
+            <h2 className="mb-3 text-2xl font-black sm:text-3xl">
               {t('لماذا تختار خدماتنا؟')}
             </h2>
-            <p className="text-gray-600 max-w-2xl mx-auto">
+            <p className="mx-auto max-w-2xl leading-7" style={{ color: 'var(--text-muted)' }}>
               {t('نحن ملتزمون بتقديم أعلى مستويات الرعاية الصحية باستخدام أحدث التقنيات')}
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             <div className="text-center">
-              <div className="bg-blue-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Shield className="h-8 w-8 text-blue-600" />
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl" style={{ background: 'var(--info-surface, var(--surface-2))' }}>
+                <Shield className="h-7 w-7" style={{ color: 'var(--brand)' }} />
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              <h3 className="mb-2 text-lg font-black">
                 {t('أمان وخصوصية')}
               </h3>
-              <p className="text-gray-600">
+              <p style={{ color: 'var(--text-muted)' }}>
                 {t('بياناتك الطبية محمية بأعلى معايير الأمان والخصوصية')}
               </p>
             </div>
 
             <div className="text-center">
-              <div className="bg-green-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Stethoscope className="h-8 w-8 text-green-600" />
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl" style={{ background: 'var(--info-surface, var(--surface-2))' }}>
+                <Stethoscope className="h-7 w-7" style={{ color: 'var(--brand)' }} />
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              <h3 className="mb-2 text-lg font-black">
                 {t('أطباء معتمدون')}
               </h3>
-              <p className="text-gray-600">
+              <p style={{ color: 'var(--text-muted)' }}>
                 {t('جميع أطبائنا معتمدون ومرخصون من الجهات المختصة')}
               </p>
             </div>
 
             <div className="text-center">
-              <div className="bg-purple-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Clock className="h-8 w-8 text-purple-600" />
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl" style={{ background: 'var(--info-surface, var(--surface-2))' }}>
+                <Clock className="h-7 w-7" style={{ color: 'var(--brand)' }} />
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              <h3 className="mb-2 text-lg font-black">
                 {t('متاح 24/7')}
               </h3>
-              <p className="text-gray-600">
+              <p style={{ color: 'var(--text-muted)' }}>
                 {t('خدماتنا متاحة على مدار الساعة لضمان حصولك على الرعاية عند الحاجة')}
               </p>
             </div>
@@ -385,18 +385,18 @@ export default function ServicesPage() {
         </div>
 
         {/* دعوة للعمل */}
-        <div className="mt-12 bg-gradient-to-r from-blue-600 to-blue-800 text-white p-8 rounded-xl text-center">
-          <h3 className="text-2xl font-bold mb-4">
+        <div className="mt-8 rounded-3xl p-6 text-center shadow-sm sm:p-8" style={{ background: 'linear-gradient(135deg, var(--brand-ink, var(--brand)) 0%, var(--brand) 100%)', color: 'var(--brand-contrast)' }}>
+          <h3 className="mb-3 text-2xl font-black">
             {t('هل تحتاج مساعدة في اختيار الخدمة المناسبة؟')}
           </h3>
-          <p className="text-blue-100 mb-6">
+          <p className="mb-6 leading-7 opacity-90">
             {t('تواصل مع فريق الدعم الطبي للحصول على استشارة مجانية')}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button onClick={() => { window.location.href = 'mailto:saheaty@gmail.com' }} className="bg-white text-blue-600 hover:bg-gray-100">
+            <Button onClick={() => { window.location.href = 'mailto:saheaty@gmail.com' }} style={{ background: 'var(--brand-contrast)', color: 'var(--brand)' }}>
               {t('تواصل معنا')}
             </Button>
-            <Button onClick={() => navigate('/directory')} variant="outline" className="border-white text-white hover:bg-white hover:text-blue-600">
+            <Button onClick={() => navigate('/directory')} variant="outline" style={{ borderColor: 'var(--brand-contrast)', color: 'var(--brand-contrast)' }}>
               {t('دليل الخدمات')}
             </Button>
           </div>
