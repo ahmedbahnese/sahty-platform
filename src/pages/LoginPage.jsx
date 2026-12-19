@@ -59,13 +59,13 @@ export default function LoginPage() {
     else navigate(user?.user_type === 'admin' || user?.user_type === 'super_admin' ? '/admin' : '/dashboard', { replace: true })
   }
   const demoAccounts = [
-    { email: 'doctor@sehaty.com', label: 'الطبيب', icon: Stethoscope, className: 'border-blue-100 text-blue-700' },
-    { email: 'nurse@sehaty.com', label: 'التمريض', icon: HeartPulse, className: 'border-rose-100 text-rose-700' },
-    { email: 'hospital@sehaty.com', label: 'المستشفى', icon: Hospital, className: 'border-indigo-100 text-indigo-700' },
-    { email: 'lab@sehaty.com', label: 'المعمل', icon: FlaskConical, className: 'border-emerald-100 text-emerald-700' },
-    { email: 'pharma@sehaty.com', label: 'الصيدلية', icon: Pill, className: 'border-amber-100 text-amber-700' },
-    { email: 'rad@sehaty.com', label: 'مركز الأشعة', icon: ScanLine, className: 'border-violet-100 text-violet-700' },
-    { email: 'bloodbank@sehaty.com', label: 'بنك الدم', icon: Droplets, className: 'border-red-100 text-red-700' },
+    { email: 'doctor@sehaty.com', label: 'الطبيب', icon: Stethoscope, className: 'border-line text-[var(--tone-blue)]' },
+    { email: 'nurse@sehaty.com', label: 'التمريض', icon: HeartPulse, className: 'border-line text-[var(--tone-rose)]' },
+    { email: 'hospital@sehaty.com', label: 'المستشفى', icon: Hospital, className: 'border-line text-[var(--tone-indigo)]' },
+    { email: 'lab@sehaty.com', label: 'المعمل', icon: FlaskConical, className: 'border-line text-[var(--tone-emerald)]' },
+    { email: 'pharma@sehaty.com', label: 'الصيدلية', icon: Pill, className: 'border-line text-[var(--tone-amber)]' },
+    { email: 'rad@sehaty.com', label: 'مركز الأشعة', icon: ScanLine, className: 'border-line text-[var(--tone-violet)]' },
+    { email: 'bloodbank@sehaty.com', label: 'بنك الدم', icon: Droplets, className: 'border-line text-[var(--tone-red)]' },
   ]
   const showDemoAccounts = import.meta.env.VITE_ENABLE_DEMO_ACCOUNTS === 'true'
   const demoPassword = import.meta.env.VITE_DEMO_PASSWORD || ''
@@ -134,38 +134,38 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-page flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8">
-        <div className="bg-white rounded-2xl shadow-xl p-8">
+        <div className="bg-surface rounded-2xl shadow-xl p-8">
           {/* الرأس */}
           <div className="text-center mb-8">
             <div className="flex justify-center mb-4">
-              <div className="bg-blue-100 p-3 rounded-full">
-                <Heart className="h-8 w-8 text-blue-600" />
+              <div className="bg-info-surface p-3 rounded-full">
+                <Heart className="h-8 w-8 text-brand" />
               </div>
             </div>
-            <h2 className="text-3xl font-bold text-gray-900">
+            <h2 className="text-3xl font-bold text-ink">
               {t('تسجيل الدخول')}
             </h2>
-            <p className="mt-2 text-gray-600">
-              {t('أدخل اسم المستخدم أو رقم الهاتف أو البريد الإلكتروني وكلمة المرور')}
+            <p className="mt-2 text-ink-muted">
+              {t('ادخل بحسابك للمتابعة')}
             </p>
           </div>
 
-          {location.state?.message && <p className="mb-4 rounded-xl bg-blue-50 p-3 text-sm text-blue-800" role="status">{t(location.state.message)}</p>}
-          {error && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">{t(error)}</p>}
-          {notice && <p className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{t(notice)}</p>}
+          {location.state?.message && <p className="mb-4 rounded-xl bg-info-surface p-3 text-sm text-info" role="status">{t(location.state.message)}</p>}
+          {error && <p className="mb-4 rounded-xl bg-danger-surface p-3 text-sm text-danger" role="alert">{t(error)}</p>}
+          {notice && <p className="mb-4 rounded-xl bg-success-surface p-3 text-sm text-success" role="status">{t(notice)}</p>}
 
-          {showDemoAccounts && <section className="mb-6 rounded-2xl border border-cyan-100 bg-cyan-50/70 p-4" aria-label={t('حسابات التجربة')}>
-            <div className="mb-3 flex items-center justify-between"><div><h3 className="font-bold text-cyan-950">{t('تجربة الخدمات حسب الدور')}</h3><p className="mt-1 text-xs text-cyan-700">{t('اختر دورًا لملء بيانات الدخول تلقائيًا')}</p></div><span className="rounded-full bg-white px-2 py-1 text-[10px] font-bold text-cyan-700">{t('بيئة اختبار')}</span></div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{demoAccounts.map(({ email, label, icon: Icon, className }) => <button key={email} type="button" onClick={() => selectDemoAccount(email)} className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border bg-white px-2 py-2 text-xs font-semibold transition hover:-translate-y-0.5 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 ${className}`}><Icon className="h-5 w-5" aria-hidden="true"/><span>{t(label)}</span></button>)}</div>
-            <p className="mt-3 text-center text-[11px] text-cyan-800">{t('كلمة مرور التجربة مضبوطة من Secret في بيئة الاختبار.')}</p>
+          {showDemoAccounts && <section className="mb-6 rounded-2xl border border-line bg-info-surface p-4" aria-label={t('حسابات التجربة')}>
+            <div className="mb-3 flex items-center justify-between"><div><h3 className="font-bold text-ink">{t('تجربة الخدمات حسب الدور')}</h3><p className="mt-1 text-xs text-info">{t('اختر دورًا لملء بيانات الدخول تلقائيًا')}</p></div><span className="rounded-full bg-surface px-2 py-1 text-[10px] font-bold text-info">{t('بيئة اختبار')}</span></div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{demoAccounts.map(({ email, label, icon: Icon, className }) => <button key={email} type="button" onClick={() => selectDemoAccount(email)} className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border bg-surface px-2 py-2 text-xs font-semibold transition hover:-translate-y-0.5 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-brand ${className}`}><Icon className="h-5 w-5" aria-hidden="true"/><span>{t(label)}</span></button>)}</div>
+            <p className="mt-3 text-center text-[11px] text-info">{t('كلمة مرور التجربة مضبوطة من Secret في بيئة الاختبار.')}</p>
           </section>}
 
           {/* النموذج */}
           <form onSubmit={handleSubmit} className="space-y-6">
             <div>
-              <Label htmlFor="identifier" className="text-gray-700">
+              <Label htmlFor="identifier" className="text-ink">
                 {t('اسم المستخدم أو الهاتف أو البريد الإلكتروني')}
               </Label>
               <div className="mt-1 relative">
@@ -179,12 +179,12 @@ export default function LoginPage() {
                   className="pl-10"
                   placeholder={t('أدخل اسم المستخدم أو الهاتف أو البريد')}
                 />
-                <UserRound className="h-5 w-5 text-gray-400 absolute left-3 top-1/2 transform -translate-y-1/2" />
+                <UserRound className="h-5 w-5 text-ink-muted absolute left-3 top-1/2 transform -translate-y-1/2" />
               </div>
             </div>
 
             <div>
-              <Label htmlFor="password" className="text-gray-700">
+              <Label htmlFor="password" className="text-ink">
                 {t('كلمة المرور')}
               </Label>
               <div className="mt-1 relative">
@@ -198,11 +198,11 @@ export default function LoginPage() {
                   className="pl-10 pr-10"
                   placeholder={t('أدخل كلمة المرور')}
                 />
-                <Lock className="h-5 w-5 text-gray-400 absolute left-3 top-1/2 transform -translate-y-1/2" />
+                <Lock className="h-5 w-5 text-ink-muted absolute left-3 top-1/2 transform -translate-y-1/2" />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-ink-muted hover:text-ink-muted"
                 >
                   {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
@@ -215,30 +215,34 @@ export default function LoginPage() {
                   id="remember-me"
                   name="remember-me"
                   type="checkbox"
-                  className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                  className="h-4 w-4 text-brand focus:ring-brand border-line rounded"
                 />
-                <label htmlFor="remember-me" className="mr-2 block text-sm text-gray-700">
+                <label htmlFor="remember-me" className="mr-2 block text-sm text-ink">
                   {t('تذكرني')}
                 </label>
               </div>
 
-              <div className="text-sm flex flex-col items-end gap-1">
-                <Link to="/forgot-password" className="font-medium text-blue-600 hover:text-blue-500">
+              <div className="text-sm">
+                <Link to="/forgot-password" className="font-medium text-brand hover:opacity-80">
                   {t('نسيت كلمة المرور؟')}
                 </Link>
-                <button type="button" onClick={resendConfirmation} className="font-medium text-blue-600 hover:text-blue-500">
-                  {t('إعادة إرسال رسالة تأكيد البريد')}
-                </button>
               </div>
             </div>
 
             <Button
               type="submit"
-              className="w-full"
+              className="w-full bg-brand text-brand-contrast hover:bg-brand hover:opacity-90"
               disabled={loading}
             >
               {loading ? t('جاري تسجيل الدخول...') : t('تسجيل الدخول')}
             </Button>
+
+            {/* إعادة إرسال التأكيد: سطر مستقل تحت زر الدخول (المرحلة 6) */}
+            <p className="text-center text-sm">
+              <button type="button" onClick={resendConfirmation} className="font-medium text-brand hover:opacity-80">
+                {t('إعادة إرسال رسالة تأكيد البريد')}
+              </button>
+            </p>
 
           </form>
 
@@ -248,10 +252,10 @@ export default function LoginPage() {
             <div className="mt-6">
               <div className="relative">
                 <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                  <div className="w-full border-t border-gray-200" />
+                  <div className="w-full border-t border-line" />
                 </div>
                 <div className="relative flex justify-center">
-                  <span className="bg-white px-3 text-sm text-gray-500">{t('أو تابع عبر')}</span>
+                  <span className="bg-surface px-3 text-sm text-ink-muted">{t('أو تابع عبر')}</span>
                 </div>
               </div>
 
@@ -259,7 +263,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => { if (returnTo) sessionStorage.setItem('sahty_return_to', returnTo); startOAuthSignIn('google') }}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 font-semibold text-ink transition hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-brand"
                 >
                   <GoogleIcon />
                   {t('الدخول بجوجل')}
@@ -268,7 +272,7 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={() => { if (returnTo) sessionStorage.setItem('sahty_return_to', returnTo); startOAuthSignIn('azure') }}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 font-semibold text-ink transition hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-brand"
                   >
                     <MicrosoftIcon />
                     {t('الدخول بميكروسوفت')}
@@ -281,9 +285,9 @@ export default function LoginPage() {
 
           {/* رابط التسجيل */}
           <div className="mt-6 text-center">
-            <p className="text-gray-600">
-              {t('ليس لديك حساب؟')}{' '}
-              <Link to="/register" className="font-medium text-blue-600 hover:text-blue-500">
+            <p className="text-ink-muted">
+              {t('حساب جديد؟')}{' '}
+              <Link to="/register" className="font-medium text-brand hover:opacity-80">
                 {t('إنشاء حساب جديد')}
               </Link>
             </p>
@@ -292,7 +296,7 @@ export default function LoginPage() {
 
         {/* روابط إضافية */}
         <div className="text-center">
-          <Link to="/" className="text-blue-600 hover:text-blue-500 text-sm">
+          <Link to="/" className="text-brand hover:opacity-80 text-sm">
             {t('العودة إلى الصفحة الرئيسية')}
           </Link>
         </div>

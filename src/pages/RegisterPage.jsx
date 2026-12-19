@@ -68,22 +68,22 @@ const ROLES = [
 ]
 
 const ICON_COLORS = {
-  blue: 'bg-blue-100 text-blue-600',
-  indigo: 'bg-indigo-100 text-indigo-600',
-  emerald: 'bg-emerald-100 text-emerald-600',
-  amber: 'bg-amber-100 text-amber-600',
-  purple: 'bg-purple-100 text-purple-600',
-  rose: 'bg-rose-100 text-rose-600',
-  teal: 'bg-teal-100 text-teal-600',
+  blue: 'bg-[var(--tone-blue-surface)] text-[var(--tone-blue)]',
+  indigo: 'bg-[var(--tone-indigo-surface)] text-[var(--tone-indigo)]',
+  emerald: 'bg-[var(--tone-emerald-surface)] text-[var(--tone-emerald)]',
+  amber: 'bg-[var(--tone-amber-surface)] text-[var(--tone-amber)]',
+  purple: 'bg-[var(--tone-purple-surface)] text-[var(--tone-purple)]',
+  rose: 'bg-[var(--tone-rose-surface)] text-[var(--tone-rose)]',
+  teal: 'bg-[var(--tone-teal-surface)] text-[var(--tone-teal)]',
 }
 const BORDER_SELECTED = {
-  blue: 'border-blue-500 bg-blue-50',
-  indigo: 'border-indigo-500 bg-indigo-50',
-  emerald: 'border-emerald-500 bg-emerald-50',
-  amber: 'border-amber-500 bg-amber-50',
-  purple: 'border-purple-500 bg-purple-50',
-  rose: 'border-rose-500 bg-rose-50',
-  teal: 'border-teal-500 bg-teal-50',
+  blue: 'border-[var(--tone-blue)] bg-[var(--tone-blue-surface)]',
+  indigo: 'border-[var(--tone-indigo)] bg-[var(--tone-indigo-surface)]',
+  emerald: 'border-[var(--tone-emerald)] bg-[var(--tone-emerald-surface)]',
+  amber: 'border-[var(--tone-amber)] bg-[var(--tone-amber-surface)]',
+  purple: 'border-[var(--tone-purple)] bg-[var(--tone-purple-surface)]',
+  rose: 'border-[var(--tone-rose)] bg-[var(--tone-rose-surface)]',
+  teal: 'border-[var(--tone-teal)] bg-[var(--tone-teal-surface)]',
 }
 
 // ── حقول مشتركة لجميع الأنواع ────────────────────────────────────────────────
@@ -96,7 +96,7 @@ function CommonAuthFields({ data, onChange }) {
         <div className="relative mt-1">
           <Input id="email" name="email" type="email" required
             value={data.email} onChange={onChange} placeholder="name@example.com" />
-          <Mail className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+          <Mail className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
         </div>
       </div>
       <div>
@@ -104,7 +104,7 @@ function CommonAuthFields({ data, onChange }) {
         <div className="relative mt-1">
           <Input id="phone" name="phone" required
             value={data.phone} onChange={onChange} placeholder="01xxxxxxxxx" />
-          <Phone className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+          <Phone className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
         </div>
       </div>
       <div>
@@ -112,7 +112,7 @@ function CommonAuthFields({ data, onChange }) {
         <div className="relative mt-1">
           <Input id="password" name="password" type="password" required
             value={data.password} onChange={onChange} placeholder={t('8 أحرف على الأقل')} />
-          <Lock className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+          <Lock className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
         </div>
       </div>
       <div>
@@ -120,15 +120,16 @@ function CommonAuthFields({ data, onChange }) {
         <div className="relative mt-1">
           <Input id="confirmPassword" name="confirmPassword" type="password" required
             value={data.confirmPassword} onChange={onChange} placeholder={t('أعد كتابة كلمة المرور')} />
-          <Lock className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+          <Lock className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
         </div>
       </div>
     </div>
   )
 }
 
-// ── نموذج المريض ─────────────────────────────────────────────────────────────
-function PatientForm({ data, onChange }) {
+// ── نموذج المريض: خطوتان (المرحلة 6) — نفس الحقول القائمة ──────────────────
+// الخطوة 1: بيانات أساسية. الخطوة 2: الهاتف + كلمة المرور (+ الموافقة في الأب).
+function PatientBasicFields({ data, onChange }) {
   const { t } = useLanguage()
   return (
     <div className="space-y-5">
@@ -144,8 +145,15 @@ function PatientForm({ data, onChange }) {
             value={data.last_name} onChange={onChange} placeholder={t('الاسم الأخير')} />
         </div>
       </div>
-      <CommonAuthFields data={data} onChange={onChange} />
-      <div className="grid gap-4 rounded-xl bg-gray-50 p-4 md:grid-cols-3">
+      <div>
+        <Label htmlFor="email">{t('البريد الإلكتروني *')}</Label>
+        <div className="relative mt-1">
+          <Input id="email" name="email" type="email" required
+            value={data.email} onChange={onChange} placeholder="name@example.com" />
+          <Mail className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
+        </div>
+      </div>
+      <div className="grid gap-4 rounded-xl bg-surface-2 p-4 md:grid-cols-3">
         <div>
           <Label htmlFor="date_of_birth">{t('تاريخ الميلاد')}</Label>
           <Input id="date_of_birth" name="date_of_birth" type="date" className="mt-1"
@@ -154,7 +162,7 @@ function PatientForm({ data, onChange }) {
         <div>
           <Label htmlFor="gender">{t('النوع')}</Label>
           <select id="gender" name="gender" value={data.gender} onChange={onChange}
-            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm">
+            className="mt-1 block w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink">
             <option value="">{t('اختر')}</option>
             <option value="male">{t('ذكر')}</option>
             <option value="female">{t('أنثى')}</option>
@@ -164,6 +172,38 @@ function PatientForm({ data, onChange }) {
           <Label htmlFor="national_id">{t('الرقم القومي')}</Label>
           <Input id="national_id" name="national_id" className="mt-1"
             value={data.national_id} onChange={onChange} placeholder={t('14 رقماً')} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PatientAccountFields({ data, onChange }) {
+  const { t } = useLanguage()
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="md:col-span-2">
+        <Label htmlFor="phone">{t('رقم الهاتف *')}</Label>
+        <div className="relative mt-1">
+          <Input id="phone" name="phone" required
+            value={data.phone} onChange={onChange} placeholder="01xxxxxxxxx" />
+          <Phone className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
+        </div>
+      </div>
+      <div>
+        <Label htmlFor="password">{t('كلمة المرور *')}</Label>
+        <div className="relative mt-1">
+          <Input id="password" name="password" type="password" required
+            value={data.password} onChange={onChange} placeholder={t('8 أحرف على الأقل')} />
+          <Lock className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
+        </div>
+      </div>
+      <div>
+        <Label htmlFor="confirmPassword">{t('تأكيد كلمة المرور *')}</Label>
+        <div className="relative mt-1">
+          <Input id="confirmPassword" name="confirmPassword" type="password" required
+            value={data.confirmPassword} onChange={onChange} placeholder={t('أعد كتابة كلمة المرور')} />
+          <Lock className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
         </div>
       </div>
     </div>
@@ -188,8 +228,8 @@ function DoctorForm({ data, onChange }) {
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
-      <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-5 space-y-4">
-        <h3 className="flex items-center gap-2 font-semibold text-indigo-900">
+      <div className="rounded-xl border border-line bg-surface-2 p-5 space-y-4">
+        <h3 className="flex items-center gap-2 font-semibold text-ink">
           <Stethoscope className="h-4 w-4" /> {t('بيانات الترخيص المهني')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
@@ -247,8 +287,8 @@ function PharmacyForm({ data, onChange }) {
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
-      <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-5 space-y-4">
-        <h3 className="flex items-center gap-2 font-semibold text-emerald-900">
+      <div className="rounded-xl border border-line bg-surface-2 p-5 space-y-4">
+        <h3 className="flex items-center gap-2 font-semibold text-ink">
           <Pill className="h-4 w-4" /> {t('بيانات الصيدلية')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
@@ -296,8 +336,8 @@ function LabForm({ data, onChange }) {
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
-      <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-5 space-y-4">
-        <h3 className="flex items-center gap-2 font-semibold text-amber-900">
+      <div className="rounded-xl border border-line bg-surface-2 p-5 space-y-4">
+        <h3 className="flex items-center gap-2 font-semibold text-ink">
           <FlaskConical className="h-4 w-4" /> {t('بيانات المعمل')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
@@ -345,8 +385,8 @@ function RadiologyForm({ data, onChange }) {
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
-      <div className="rounded-xl border border-purple-100 bg-purple-50/50 p-5 space-y-4">
-        <h3 className="flex items-center gap-2 font-semibold text-purple-900">
+      <div className="rounded-xl border border-line bg-surface-2 p-5 space-y-4">
+        <h3 className="flex items-center gap-2 font-semibold text-ink">
           <Radio className="h-4 w-4" /> {t('بيانات مركز الأشعة')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
@@ -394,8 +434,8 @@ function HospitalForm({ data, onChange }) {
         </div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
-      <div className="rounded-xl border border-rose-100 bg-rose-50/50 p-5 space-y-4">
-        <h3 className="flex items-center gap-2 font-semibold text-rose-900">
+      <div className="rounded-xl border border-line bg-surface-2 p-5 space-y-4">
+        <h3 className="flex items-center gap-2 font-semibold text-ink">
           <Hospital className="h-4 w-4" /> {t('بيانات المستشفى')}
         </h3>
         <div className="grid gap-4 md:grid-cols-2">
@@ -434,8 +474,8 @@ function NurseForm({ data, onChange }) {
         <div><Label htmlFor="last_name">{t('الاسم الأخير *')}</Label><Input id="last_name" name="last_name" required className="mt-1" value={data.last_name} onChange={onChange} /></div>
       </div>
       <CommonAuthFields data={data} onChange={onChange} />
-      <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-5 space-y-4">
-        <h3 className="flex items-center gap-2 font-semibold text-teal-900"><BadgeCheck className="h-4 w-4" /> {t('بيانات اعتماد التمريض')}</h3>
+      <div className="rounded-xl border border-line bg-surface-2 p-5 space-y-4">
+        <h3 className="flex items-center gap-2 font-semibold text-ink"><BadgeCheck className="h-4 w-4" /> {t('بيانات اعتماد التمريض')}</h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div><Label htmlFor="qualification">{t('المؤهل التمريضي *')}</Label><Input id="qualification" name="qualification" required className="mt-1" value={data.qualification} onChange={onChange} placeholder={t('بكالوريوس تمريض / دبلوم')} /></div>
           <div><Label htmlFor="license_number">{t('رقم ترخيص التمريض *')}</Label><Input id="license_number" name="license_number" required className="mt-1" value={data.license_number} onChange={onChange} /></div>
@@ -448,7 +488,6 @@ function NurseForm({ data, onChange }) {
 }
 
 const FORMS = {
-  patient: PatientForm,
   doctor: DoctorForm,
   pharmacy: PharmacyForm,
   lab: LabForm,
@@ -462,6 +501,7 @@ const PROFESSIONAL_TYPES = new Set(['doctor', 'pharmacy', 'lab', 'radiology_cent
 export default function RegisterPage() {
   const { t } = useLanguage()
   const [step, setStep] = useState(1) // 1 = اختر نوع الحساب, 2 = ملء البيانات
+  const [patientStep, setPatientStep] = useState(1) // تسجيل المريض: 1 أساسية، 2 هاتف+كلمة مرور
   const [selectedRole, setSelectedRole] = useState(null)
   const [formData, setFormData] = useState({
     first_name: '', last_name: '', email: '', phone: '',
@@ -491,11 +531,27 @@ export default function RegisterPage() {
 
   const handleRoleSelect = (role) => {
     setSelectedRole(role)
+    setPatientStep(1)
     setStep(2)
+  }
+
+  // تحقق خطوة المريض الأولى قبل الانتقال للثانية (نفس الحقول القائمة)
+  const goPatientStep2 = () => {
+    if (!formData.first_name.trim() || !formData.last_name.trim()) {
+      setError(t('اكتب الاسم الأول والاسم الأخير أولًا'))
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      setError(t('اكتب بريدًا إلكترونيًا صحيحًا أولًا'))
+      return
+    }
+    setError('')
+    setPatientStep(2)
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (selectedRole === 'patient' && patientStep === 1) { goPatientStep2(); return }
     setError('')
     if (formData.password.length < 8) {
       const message = t('كلمة المرور يجب أن تكون 8 أحرف على الأقل')
@@ -597,14 +653,14 @@ export default function RegisterPage() {
   // ── الخطوة 1: اختيار نوع الحساب ─────────────────────────────────────────
   if (step === 1) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-12">
+      <div className="min-h-screen bg-page px-4 py-12">
         <div className="mx-auto max-w-4xl">
           <div className="mb-10 text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-blue-100">
-              <Heart className="h-8 w-8 text-blue-600" />
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-info-surface">
+              <Heart className="h-8 w-8 text-brand" />
             </div>
-            <h1 className="text-3xl font-bold text-gray-900">{t('إنشاء حساب جديد')}</h1>
-            <p className="mt-2 text-gray-600">{t('اختر نوع حسابك للبدء')}</p>
+            <h1 className="text-3xl font-bold text-ink">{t('إنشاء حساب جديد')}</h1>
+            <p className="mt-2 text-ink-muted">{t('اختر نوع حسابك للبدء')}</p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -614,14 +670,14 @@ export default function RegisterPage() {
                 <button
                   key={role.value}
                   onClick={() => handleRoleSelect(role.value)}
-                  className="group rounded-2xl border-2 border-gray-200 bg-white p-6 text-right shadow-sm transition-all hover:border-blue-400 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="group rounded-2xl border-2 border-line bg-surface p-6 text-right shadow-sm transition-all hover:border-brand hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand"
                 >
                   <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl ${ICON_COLORS[role.color]}`}>
                     <Icon className="h-6 w-6" />
                   </div>
-                  <h3 className="font-bold text-gray-900">{t(role.label)}</h3>
-                  <p className="mt-1 text-sm text-gray-500">{t(role.desc)}</p>
-                  <div className="mt-4 flex items-center text-sm font-semibold text-blue-600">
+                  <h3 className="font-bold text-ink">{t(role.label)}</h3>
+                  <p className="mt-1 text-sm text-ink-muted">{t(role.desc)}</p>
+                  <div className="mt-4 flex items-center text-sm font-semibold text-brand">
                     <span>{t('ابدأ التسجيل')}</span>
                     <ChevronLeft className="mr-1 h-4 w-4 transition-transform group-hover:-translate-x-1" />
                   </div>
@@ -630,9 +686,9 @@ export default function RegisterPage() {
             })}
           </div>
 
-          <p className="mt-8 text-center text-gray-600">
+          <p className="mt-8 text-center text-ink-muted">
             {t('لديك حساب بالفعل؟')}{' '}
-            <Link to="/login" className="font-semibold text-blue-600 hover:underline">{t('تسجيل الدخول')}</Link>
+            <Link to="/login" className="font-semibold text-brand hover:underline">{t('تسجيل الدخول')}</Link>
           </p>
         </div>
       </div>
@@ -641,12 +697,12 @@ export default function RegisterPage() {
 
   // ── الخطوة 2: ملء بيانات التسجيل ────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 px-4 py-12">
-      <div className="mx-auto max-w-3xl rounded-2xl bg-white p-8 shadow-xl">
+    <div className="min-h-screen bg-page px-4 py-12">
+      <div className="mx-auto max-w-3xl rounded-2xl bg-surface p-8 shadow-xl">
         {/* رأس الصفحة */}
         <div className="mb-8 flex items-center gap-4">
           <button onClick={() => setStep(1)}
-            className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
+            className="flex items-center gap-1 text-sm text-ink-muted hover:text-ink">
             <ChevronRight className="h-4 w-4" /> {t('تغيير نوع الحساب')}
           </button>
           <div className="flex items-center gap-2">
@@ -655,46 +711,84 @@ export default function RegisterPage() {
                 <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${ICON_COLORS[roleInfo.color]}`}>
                   <roleInfo.icon className="h-4 w-4" />
                 </div>
-                <span className="font-semibold text-gray-900">{t(roleInfo.label)}</span>
+                <span className="font-semibold text-ink">{t(roleInfo.label)}</span>
               </>
             )}
           </div>
         </div>
 
-        <h1 className="mb-2 text-2xl font-bold text-gray-900">
+        <h1 className="mb-2 text-2xl font-bold text-ink">
           {selectedRole === 'patient' ? t('بيانات التسجيل') : t('طلب اعتماد حساب مهني')}
         </h1>
         {PROFESSIONAL_TYPES.has(selectedRole) && (
-          <p className="mb-6 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 border border-amber-200">
+          <p className="mb-6 rounded-lg bg-warning-surface px-4 py-3 text-sm text-warning border border-line">
             {t('⏳ سيتم مراجعة بياناتك من الإدارة الطبية قبل تفعيل الحساب. لا يمكن تسجيل الدخول حتى يتم الاعتماد.')}
           </p>
         )}
 
         <p className="sr-only" aria-live="assertive">{t(error || success)}</p>
 
+        {selectedRole === 'patient' && (
+          <div className="mb-6">
+            <div className="mb-2 flex items-center justify-between text-sm font-semibold">
+              <span className={patientStep === 1 ? 'text-brand' : 'text-ink-muted'}>{t('1) بيانات أساسية')}</span>
+              <span className={patientStep === 2 ? 'text-brand' : 'text-ink-muted'}>{t('2) الهاتف وكلمة المرور')}</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar"
+              aria-valuemin={1} aria-valuemax={2} aria-valuenow={patientStep}
+              aria-label={t('تقدم التسجيل')}>
+              <div className="h-full rounded-full bg-brand transition-all" style={{ width: patientStep === 1 ? '50%' : '100%' }} />
+            </div>
+          </div>
+        )}
+        {error && selectedRole === 'patient' && (
+          <p className="mb-4 rounded-xl bg-danger-surface p-3 text-sm text-danger" role="alert">{t(error)}</p>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-6">
-          {FormComponent && <FormComponent data={formData} onChange={handleChange} />}
+          {selectedRole === 'patient'
+            ? (patientStep === 1
+              ? <PatientBasicFields data={formData} onChange={handleChange} />
+              : <PatientAccountFields data={formData} onChange={handleChange} />)
+            : (FormComponent && <FormComponent data={formData} onChange={handleChange} />)}
 
           {['pharmacy', 'lab', 'radiology_center', 'hospital'].includes(selectedRole) && (
             <FacilityLocationField value={facilityLocation} onChange={setFacilityLocation} />
           )}
 
-          <label className="flex items-center gap-2 text-sm text-gray-700">
-            <input type="checkbox" required className="h-4 w-4 rounded border-gray-300 text-blue-600" />
-            {t('أوافق على شروط الاستخدام وسياسة الخصوصية')}
-          </label>
+          {(selectedRole !== 'patient' || patientStep === 2) && (
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" required className="h-4 w-4 rounded border-line accent-[var(--brand)]" />
+              {t('أوافق على شروط الاستخدام وسياسة الخصوصية')}
+            </label>
+          )}
 
-          <Button type="submit" className="w-full" disabled={loading}>
-            {loading
-              ? t('جاري إرسال الطلب...')
-              : selectedRole === 'patient' ? t('إنشاء الحساب') : t('إرسال طلب الاعتماد')
-            }
-          </Button>
+          {selectedRole === 'patient' && patientStep === 1 ? (
+            <Button type="button" onClick={goPatientStep2}
+              className="w-full bg-brand text-brand-contrast hover:bg-brand hover:opacity-90">
+              {t('التالي')}
+            </Button>
+          ) : (
+            <div className="flex gap-3">
+              {selectedRole === 'patient' && (
+                <Button type="button" variant="outline" onClick={() => setPatientStep(1)}
+                  className="border-line bg-surface text-ink hover:bg-surface-2">
+                  {t('رجوع')}
+                </Button>
+              )}
+              <Button type="submit" className="flex-1 bg-brand text-brand-contrast hover:bg-brand hover:opacity-90" disabled={loading}>
+                {loading
+                  ? t('جاري إرسال الطلب...')
+                  : selectedRole === 'patient' ? t('إنشاء الحساب') : t('إرسال طلب الاعتماد')
+                }
+              </Button>
+            </div>
+          )}
         </form>
 
-        <p className="mt-6 text-center text-gray-600">
+        <p className="mt-6 text-center text-ink-muted">
           {t('لديك حساب بالفعل؟')}{' '}
-          <Link to="/login" className="font-semibold text-blue-600 hover:underline">{t('تسجيل الدخول')}</Link>
+          <Link to="/login" className="font-semibold text-brand hover:underline">{t('تسجيل الدخول')}</Link>
         </p>
       </div>
     </div>
