@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   Stethoscope, Send, Upload, X, AlertTriangle, Clock, CheckCircle,
-  Mic, Plus, Image as ImageIcon, ChevronRight, AlertCircle, RotateCcw
+  Mic, Plus, Image as ImageIcon, ChevronRight, AlertCircle, RotateCcw, Square
 } from 'lucide-react'
 import VoiceRecorder from '../components/VoiceRecorder'
 import { compressImage, formatFileSize } from '../lib/compressImage'
@@ -128,7 +128,7 @@ export default function SymptomCheckerPage() {
   }
 
   // ── صوت: تسجيل فعلي يتبعت للتفريغ، والنص يملأ الخانة للمراجعة قبل الإرسال ──
-  const executeTranscribe = async (blob, mimeType, target) => {
+  const executeTranscribe = async (blob, mimeType, target, signal) => {
     setVoiceError(null)
     try {
       const fd = new FormData()
@@ -136,7 +136,7 @@ export default function SymptomCheckerPage() {
       const res = await fetch('/api/ai/analyze-voice', {
         method: 'POST',
         headers: authHeaders(),
-        body: fd
+        body: fd, signal
       })
       const data = await readJsonSafe(res)
       if (!res.ok || data.success === false) {
@@ -157,13 +157,18 @@ export default function SymptomCheckerPage() {
         setFollowUpInput(prev => (prev.trim() ? `${prev.trim()} ${text}` : text))
       }
     } catch (err) {
-      setFailedVoice({ blob, mimeType, target })
-      setVoiceError(err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.'))
+      if (err?.name === 'AbortError') {
+        setFailedVoice(null)
+        setVoiceError(t('تم إيقاف الرد.'))
+      } else {
+        setFailedVoice({ blob, mimeType, target })
+        setVoiceError(err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.'))
+      }
     }
   }
 
   const transcribeVoice = (blob, mimeType, target) => {
-    queue.enqueue(`voice-${nextId()}`, () => executeTranscribe(blob, mimeType, target))
+    queue.enqueue(`voice-${nextId()}`, signal => executeTranscribe(blob, mimeType, target, signal))
   }
 
   const handleSendVoice = (blob, mimeType) => {
@@ -190,7 +195,7 @@ export default function SymptomCheckerPage() {
     </div>
   )
 
-  const callAPI = async (sympList, historyList, imgFile) => {
+  const callAPI = async (sympList, historyList, imgFile, signal) => {
     const hdr = authHeaders()
     let res
     if (imgFile) {
@@ -199,12 +204,12 @@ export default function SymptomCheckerPage() {
       fd.append('symptoms', JSON.stringify(sympList))
       fd.append('history', JSON.stringify(historyList))
       fd.append('image', imgFile)
-      res = await fetch('/api/ai/symptom-checker-v2', { method: 'POST', headers: hdr, body: fd })
+      res = await fetch('/api/ai/symptom-checker-v2', { method: 'POST', headers: hdr, body: fd, signal })
     } else {
       res = await fetch('/api/ai/symptom-checker-v2', {
         method: 'POST',
         headers: { ...hdr, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symptoms: sympList, history: historyList }),
+        body: JSON.stringify({ symptoms: sympList, history: historyList }), signal,
       })
     }
     const data = await readJsonSafe(res)
@@ -214,10 +219,10 @@ export default function SymptomCheckerPage() {
     return data
   }
 
-  const executeCheck = async (msgId, valid, imgFile, generation) => {
+  const executeCheck = async (msgId, valid, imgFile, generation, signal) => {
     updateMessage(msgId, { queueStatus: 'sending' })
     try {
-      const data = await callAPI(valid, [], imgFile)
+      const data = await callAPI(valid, [], imgFile, signal)
       if (generation !== generationRef.current) return
       const botMsg = {
         id: nextId(), role: 'bot',
@@ -229,10 +234,10 @@ export default function SymptomCheckerPage() {
       }
       updateMessage(msgId, { queueStatus: 'sent' })
       appendMessage(botMsg)
-    } catch {
+    } catch (err) {
       if (generation !== generationRef.current) return
       updateMessage(msgId, { queueStatus: 'sent' })
-      appendMessage({ id: nextId(), role: 'bot', content: t('حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.') })
+      appendMessage({ id: nextId(), role: 'bot', content: err?.name === 'AbortError' ? 'تم إيقاف الرد.' : t('حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.') })
     }
   }
 
@@ -245,14 +250,14 @@ export default function SymptomCheckerPage() {
     replaceMessages([{ id: msgId, role: 'user', content: userContent, contextKind: imgFile ? 'attachment' : 'symptom', contextLabel: imgFile ? 'صورة المنطقة المصابة' : undefined, queueStatus: queue.running ? 'queued' : 'sending' }])
     setPhase('chat')
     const imgFile = image
-    queue.enqueue(msgId, () => executeCheck(msgId, valid, imgFile, generation))
+    queue.enqueue(msgId, signal => executeCheck(msgId, valid, imgFile, generation, signal))
   }
 
-  const executeFollowUp = async (msgId, userText, generation) => {
+  const executeFollowUp = async (msgId, userText, generation, signal) => {
     updateMessage(msgId, { queueStatus: 'sending' })
     const priorHistory = buildConversationHistory(messagesRef.current, { excludeId: msgId })
     try {
-      const data = await callAPI([userText], priorHistory, null)
+      const data = await callAPI([userText], priorHistory, null, signal)
       if (generation !== generationRef.current) return
       const botMsg = {
         id: nextId(), role: 'bot',
@@ -262,10 +267,10 @@ export default function SymptomCheckerPage() {
       }
       updateMessage(msgId, { queueStatus: 'sent' })
       appendMessage(botMsg)
-    } catch {
+    } catch (err) {
       if (generation !== generationRef.current) return
       updateMessage(msgId, { queueStatus: 'sent' })
-      appendMessage({ id: nextId(), role: 'bot', content: t('حدث خطأ في الاتصال.') })
+      appendMessage({ id: nextId(), role: 'bot', content: err?.name === 'AbortError' ? 'تم إيقاف الرد.' : t('حدث خطأ في الاتصال.') })
     }
   }
 
@@ -276,7 +281,7 @@ export default function SymptomCheckerPage() {
     const generation = generationRef.current
     const msgId = nextId()
     appendMessage({ id: msgId, role: 'user', content: userText, contextKind: 'symptom', queueStatus: queue.running ? 'queued' : 'sending' })
-    queue.enqueue(msgId, () => executeFollowUp(msgId, userText, generation))
+    queue.enqueue(msgId, signal => executeFollowUp(msgId, userText, generation, signal))
   }
 
   const reset = () => {
@@ -483,10 +488,16 @@ export default function SymptomCheckerPage() {
                     <Stethoscope className="w-4 h-4 text-blue-700" />
                   </div>
                   <div className="bg-white rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm border border-gray-100">
-                    <div className="flex gap-1">
-                      {[0, 150, 300].map(d => (
-                        <span key={d} className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: `${d}ms` }} />
-                      ))}
+                    <div className="flex gap-2 items-center">
+                      <span className="text-xs text-gray-500">{t('المساعد بيكتب...')}</span>
+                      <div className="flex gap-1" aria-hidden="true">
+                        {[0, 150, 300].map(d => (
+                          <span key={d} className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: `${d}ms` }} />
+                        ))}
+                      </div>
+                      <button type="button" onClick={() => queue.cancelCurrent()} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50">
+                        <Square className="h-3 w-3" /> {t('إيقاف الرد')}
+                      </button>
                     </div>
                   </div>
                 </div>

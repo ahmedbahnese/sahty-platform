@@ -23,8 +23,8 @@ from typing import Any, Dict, Iterable, List, Optional
 
 MAX_HISTORY_ITEMS = 80
 MAX_ITEM_CHARS = 8000
-DEFAULT_CONTEXT_CHARS = 16000
-RECENT_VERBATIM = 18
+DEFAULT_CONTEXT_CHARS = 9000
+RECENT_VERBATIM = 12
 
 _ALLOWED_KINDS = {
     'text', 'voice', 'attachment', 'attachment_analysis',
@@ -221,11 +221,14 @@ def _summarize_older(entries: Iterable[Dict[str, str]], budget: int) -> str:
 
     summary = '\n'.join(lines)
     if len(summary) > budget:
-        # Preserve the header and the end of the older segment (closest to
-        # the verbatim recent turns), marking the elision explicitly.
-        keep_tail = max(0, budget - len(header) - 45)
-        summary = (header + '\n- [اختصر النظام تفاصيل وسيطة أقدم مع '
-                   'الاحتفاظ بالنقاط التالية]\n' + summary[-keep_tail:])
+        # Preserve both ends: the opening facts (diagnosis, medicines,
+        # attachment results) and the end closest to the verbatim turns.
+        body = '\n'.join(lines[1:])
+        marker = '\n- [اختصر النظام تفاصيل وسيطة أقدم]\n'
+        room = max(0, budget - len(header) - len(marker) - 1)
+        head = body[:room // 2].rstrip()
+        tail = body[-(room - len(head)):].lstrip() if room > len(head) else ''
+        summary = header + '\n' + head + marker + tail
     return summary[:budget].rstrip()
 
 
@@ -252,24 +255,29 @@ def compact_history(history: Any,
 
     # Choose the largest recent tail that leaves a useful summary budget.
     recent = entries[-recent_limit:]
-    while len(recent) > 8 and sum(len(e['content']) for e in recent) > max_chars * 0.72:
+    while len(recent) > 4 and sum(len(e['content']) for e in recent) > max_chars * 0.72:
         recent = recent[1:]
     older = entries[:len(entries) - len(recent)]
 
     recent_chars = sum(len(e['content']) for e in recent)
-    summary_budget = max(1200, max_chars - recent_chars)
+    # Reserve room for the older summary even when recent analyses are long;
+    # recent turns are condensed proportionally below instead of pushing
+    # the summary (and the linking facts in it) out entirely.
+    summary_budget = max(1500, max_chars - min(recent_chars, int(max_chars * 0.72)))
     summary = _summarize_older(older, summary_budget)
     if summary:
         messages.append({'role': 'system', 'content': summary})
 
-    # A single very long recent analysis must not blow the whole budget:
-    # condense only oversized recent turns, preserving their salient lines.
-    per_recent_cap = max(1200, int(max_chars * 0.45))
+    recent_budget = max(1200, max_chars - len(summary))
     for entry in recent:
         content = entry['content']
-        if len(content) > per_recent_cap:
+        if recent_chars > recent_budget:
+            cap = max(350, int(len(content) * recent_budget / recent_chars))
+        else:
+            cap = max(1200, int(max_chars * 0.45))
+        if len(content) > cap:
             prefix = f"[{_turn_label(entry)} — نص مختصر مع الحفاظ على النقاط المهمة]\n"
-            content = prefix + _condense_turn(entry, per_recent_cap - len(prefix))
+            content = prefix + _condense_turn(entry, max(120, cap - len(prefix)))
         elif entry.get('kind') in ('attachment', 'attachment_analysis', 'voice', 'record_action'):
             content = f"[{_turn_label(entry)}]\n{content}"
         messages.append({'role': entry['role'], 'content': content})

@@ -27,7 +27,8 @@ import {
   RotateCcw,
   BookOpen,
   Trash2,
-  ExternalLink
+  ExternalLink,
+  Square
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
@@ -173,7 +174,7 @@ export default function AIAssistantPage() {
     setShowRecorder(false)
   }
 
-  const executeText = async (msgId, text) => {
+  const executeText = async (msgId, text, signal) => {
     updateMessage(msgId, { queueStatus: 'sending' })
     try {
       const response = await fetch('/api/ai/voice-assistant', {
@@ -185,7 +186,7 @@ export default function AIAssistantPage() {
           ...(saveEnabled && isLoggedIn
             ? { save_conversation: true, conversation_id: conversationId }
             : {}),
-        })
+        }), signal
       })
       const data = await readJsonSafe(response)
       if (data.conversation_id) setConversationId(data.conversation_id)
@@ -216,7 +217,7 @@ export default function AIAssistantPage() {
       appendMessage({
         id: nextId(),
         type: 'bot',
-        content: t('عذراً، حدث خطأ في النظام. يرجى المحاولة مرة أخرى.'),
+        content: error?.name === 'AbortError' ? t('تم إيقاف الرد.') : t('عذراً، حدث خطأ في النظام. يرجى المحاولة مرة أخرى.'),
         contextExclude: true,
         timestamp: new Date().toISOString()
       })
@@ -235,7 +236,7 @@ export default function AIAssistantPage() {
       timestamp: new Date().toISOString()
     })
     if (typeof preset !== 'string') setInputMessage('')
-    queue.enqueue(msgId, () => executeText(msgId, text))
+    queue.enqueue(msgId, signal => executeText(msgId, text, signal))
   }
 
   const handleKeyPress = (e) => {
@@ -246,7 +247,7 @@ export default function AIAssistantPage() {
   }
 
   // ── رسالة صوتية: تسجيل فعلي يتبعت للخادم (تفريغ + رد + أزرار) ──
-  const executeVoice = async (msgId, blob, mimeType) => {
+  const executeVoice = async (msgId, blob, mimeType, signal) => {
     updateMessage(msgId, { queueStatus: 'sending', voiceStatus: 'sending', voiceError: null })
     try {
       const history = historySnapshot(msgId)
@@ -256,7 +257,7 @@ export default function AIAssistantPage() {
       const res = await fetch('/api/ai/analyze-voice', {
         method: 'POST',
         headers: authHeaders(),
-        body: fd
+        body: fd, signal
       })
       const data = await readJsonSafe(res)
       const reply = data.response || data.analysis || data.message
@@ -279,13 +280,13 @@ export default function AIAssistantPage() {
       })
       if (transcribed) persistTurn(transcribed, reply)
     } catch (err) {
-      updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.') })
+      updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : (err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.')) })
     }
   }
 
   const uploadVoice = (msgId, blob, mimeType) => {
     updateMessage(msgId, { queueStatus: queue.running ? 'queued' : 'sending', voiceStatus: queue.running ? 'queued' : 'sending', voiceError: null })
-    queue.enqueue(msgId, () => executeVoice(msgId, blob, mimeType))
+    queue.enqueue(msgId, signal => executeVoice(msgId, blob, mimeType, signal))
   }
 
   const handleSendVoice = (blob, mimeType, durationSec) => {
@@ -304,7 +305,7 @@ export default function AIAssistantPage() {
       queueStatus: queue.running ? 'queued' : 'sending',
       timestamp: new Date().toISOString()
     })
-    queue.enqueue(msgId, () => executeVoice(msgId, blob, mimeType))
+    queue.enqueue(msgId, signal => executeVoice(msgId, blob, mimeType, signal))
   }
 
   // اختيار ملف: ضغط الصورة في المتصفح أولاً ثم معاينة قبل التحليل
@@ -525,7 +526,7 @@ export default function AIAssistantPage() {
     setNameAck(false)
   }
 
-  const executeImageAnalysis = async (file, isPdf, type) => {
+  const executeImageAnalysis = async (file, isPdf, type, signal) => {
     const selectedImage = file
     const docType = type
     const formData = new FormData()
@@ -543,7 +544,7 @@ export default function AIAssistantPage() {
       const response = await fetch(isPdf ? '/api/ai/analyze-document' : '/api/ai/analyze-image', {
         method: 'POST',
         headers: authHeaders(),
-        body: formData
+        body: formData, signal
       })
 
       const data = await readJsonSafe(response)
@@ -589,7 +590,7 @@ export default function AIAssistantPage() {
       console.error('خطأ في تحليل الصورة:', error)
       setAnalysisResult({
         success: false,
-        error: t('حدث خطأ في الاتصال أثناء التحليل — تأكد من الإنترنت وحاول مرة أخرى.'),
+        error: error?.name === 'AbortError' ? t('تم إيقاف الرد.') : t('حدث خطأ في الاتصال أثناء التحليل — تأكد من الإنترنت وحاول مرة أخرى.'),
       })
     }
   }
@@ -597,7 +598,7 @@ export default function AIAssistantPage() {
   const handleImageAnalysis = () => {
     if (!selectedImage) return
     const jobId = `image-${nextId()}`
-    queue.enqueue(jobId, () => executeImageAnalysis(selectedImage, selectedFileInfo?.isPdf, docType))
+    queue.enqueue(jobId, signal => executeImageAnalysis(selectedImage, selectedFileInfo?.isPdf, docType, signal))
   }
 
   const handleSymptomChange = (index, value) => {
@@ -617,7 +618,7 @@ export default function AIAssistantPage() {
     }
   }
 
-  const executeSymptomCheck = async (validSymptoms) => {
+  const executeSymptomCheck = async (validSymptoms, signal) => {
 
     try {
       const response = await fetch('/api/ai/symptom-checker', {
@@ -628,7 +629,7 @@ export default function AIAssistantPage() {
         },
         body: JSON.stringify({
           symptoms: validSymptoms
-        })
+        }), signal
       })
 
       const data = await readJsonSafe(response)
@@ -660,7 +661,7 @@ export default function AIAssistantPage() {
       console.error('خطأ في فحص الأعراض:', error)
       setAnalysisResult({
         success: false,
-        error: t('حدث خطأ في الاتصال أثناء الفحص — تأكد من الإنترنت وحاول مرة أخرى.'),
+        error: error?.name === 'AbortError' ? t('تم إيقاف الرد.') : t('حدث خطأ في الاتصال أثناء الفحص — تأكد من الإنترنت وحاول مرة أخرى.'),
       })
     }
   }
@@ -668,7 +669,7 @@ export default function AIAssistantPage() {
   const handleSymptomCheck = () => {
     const validSymptoms = symptoms.filter(s => s.trim())
     if (validSymptoms.length === 0) return
-    queue.enqueue(`symptoms-${nextId()}`, () => executeSymptomCheck(validSymptoms))
+    queue.enqueue(`symptoms-${nextId()}`, signal => executeSymptomCheck(validSymptoms, signal))
   }
 
   // ── سجل المحادثات: حفظ اختياري صريح لمسجل فقط ──
@@ -1060,7 +1061,10 @@ export default function AIAssistantPage() {
                         <div className="bg-white text-gray-800 border border-gray-200 px-4 py-2 rounded-lg">
                           <div className="flex items-center space-x-2 rtl:space-x-reverse">
                             <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
-                            <span>{t('جاري الكتابة...')}</span>
+                            <span>{t('المساعد بيكتب...')}</span>
+                            <button type="button" onClick={() => queue.cancelCurrent()} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50">
+                              <Square className="h-3 w-3" /> {t('إيقاف الرد')}
+                            </button>
                           </div>
                         </div>
                       </div>

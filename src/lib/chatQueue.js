@@ -16,6 +16,7 @@ export function useSerialQueue() {
     queuedIds: state.queuedIds,
     enqueue: (id, task) => queueRef.current.enqueue(id, task),
     clearPending: () => queueRef.current.clearPending(),
+    cancelCurrent: () => queueRef.current.cancelCurrent(),
     isQueued: (id) => state.queuedIds.includes(id),
   }
 }

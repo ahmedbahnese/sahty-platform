@@ -36,3 +36,20 @@ test('a failing job does not stop later queued jobs', async () => {
   await tick()
   assert.deepEqual(order, ['bad', 'good'])
 })
+
+
+test('cancelCurrent aborts the running job and the queue moves on', async () => {
+  const queue = createSerialQueue()
+  const order = []
+  queue.enqueue('slow', signal => new Promise((resolve, reject) => {
+    order.push('slow:start')
+    signal.addEventListener('abort', () => { order.push('slow:aborted'); reject(new Error('aborted')) })
+  }))
+  queue.enqueue('next', async () => { order.push('next') })
+  await tick()
+  queue.cancelCurrent()
+  await tick()
+  await tick()
+  assert.deepEqual(order, ['slow:start', 'slow:aborted', 'next'])
+  assert.deepEqual(queue.getState(), { running: false, runningId: null, queuedIds: [] })
+})

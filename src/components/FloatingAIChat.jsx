@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Bot, Send, X, Minus, Maximize2, Mic, Paperclip, FileText, Image as ImageIcon, FlaskConical, Stethoscope, RotateCcw, Trash2 } from 'lucide-react'
+import { Bot, Send, X, Minus, Maximize2, Mic, Paperclip, FileText, Image as ImageIcon, FlaskConical, Stethoscope, RotateCcw, Trash2, Square } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import VoiceRecorder from './VoiceRecorder'
@@ -262,13 +262,13 @@ export default function FloatingAIChat() {
     }
   }, [dragging])
 
-  const executeText = async (msgId, userInput) => {
+  const executeText = async (msgId, userInput, signal) => {
     updateMessage(msgId, { queueStatus: 'sending' })
     try {
       const response = await fetch('/api/ai/voice-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ message: userInput, history: historySnapshot(msgId) })
+        body: JSON.stringify({ message: userInput, history: historySnapshot(msgId) }), signal
       })
       const data = await readJsonSafe(response)
       updateMessage(msgId, { queueStatus: 'sent' })
@@ -282,11 +282,11 @@ export default function FloatingAIChat() {
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
       })
-    } catch {
+    } catch (err) {
       updateMessage(msgId, { queueStatus: 'sent' })
       appendMessage({
         id: nextId(), type: 'bot',
-        content: t('عذراً، حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.'),
+        content: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : t('عذراً، حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.'),
         contextExclude: true,
         time: nowTime()
       })
@@ -304,7 +304,7 @@ export default function FloatingAIChat() {
     })
     setInput('')
     if (inputRef.current) inputRef.current.style.height = 'auto'
-    queue.enqueue(msgId, () => executeText(msgId, userInput))
+    queue.enqueue(msgId, signal => executeText(msgId, userInput, signal))
   }
 
   const handleKeyDown = (e) => {
@@ -312,7 +312,7 @@ export default function FloatingAIChat() {
   }
 
   // ── رسالة صوتية: تسجيل فعلي يتبعت للخادم (تفريغ + رد + أزرار) ──
-  const executeVoice = async (msgId, blob, mimeType) => {
+  const executeVoice = async (msgId, blob, mimeType, signal) => {
     updateMessage(msgId, { queueStatus: 'sending', voiceStatus: 'sending', voiceError: null })
     try {
       const history = historySnapshot(msgId)
@@ -322,7 +322,7 @@ export default function FloatingAIChat() {
       const res = await fetch('/api/ai/analyze-voice', {
         method: 'POST',
         headers: authHeaders(),
-        body: fd
+        body: fd, signal
       })
       const data = await readJsonSafe(res)
       const reply = data.response || data.analysis || data.message
@@ -341,13 +341,13 @@ export default function FloatingAIChat() {
         time: nowTime()
       })
     } catch (err) {
-      updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.') })
+      updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : (err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.')) })
     }
   }
 
   const uploadVoice = (msgId, blob, mimeType) => {
     updateMessage(msgId, { queueStatus: queue.running ? 'queued' : 'sending', voiceStatus: queue.running ? 'queued' : 'sending', voiceError: null })
-    queue.enqueue(msgId, () => executeVoice(msgId, blob, mimeType))
+    queue.enqueue(msgId, signal => executeVoice(msgId, blob, mimeType, signal))
   }
 
   const handleSendVoice = (blob, mimeType, durationSec) => {
@@ -364,7 +364,7 @@ export default function FloatingAIChat() {
       queueStatus: queue.running ? 'queued' : 'sending',
       time: nowTime()
     })
-    queue.enqueue(msgId, () => executeVoice(msgId, blob, mimeType))
+    queue.enqueue(msgId, signal => executeVoice(msgId, blob, mimeType, signal))
   }
 
   // Document upload & analysis — ضغط ثم معاينة ثم إرسال صريح
@@ -396,7 +396,7 @@ export default function FloatingAIChat() {
     setPendingFile(null)
   }
 
-  const executeDocument = async (msgId, file, docType, docTypeLabel) => {
+  const executeDocument = async (msgId, file, docType, docTypeLabel, signal) => {
     updateMessage(msgId, { queueStatus: 'sending', docStatus: 'sending', docError: null })
     try {
       const fd = new FormData()
@@ -406,7 +406,7 @@ export default function FloatingAIChat() {
       const res = await fetch('/api/ai/analyze-document', {
         method: 'POST',
         headers: authHeaders(),
-        body: fd
+        body: fd, signal
       })
       const data = await readJsonSafe(res)
       const analysis = data.analysis || data.response || data.message
@@ -424,13 +424,13 @@ export default function FloatingAIChat() {
         time: nowTime()
       })
     } catch (err) {
-      updateMessage(msgId, { docStatus: 'failed', queueStatus: 'sent', docError: err?.message || t('عذراً، حدث خطأ في الاتصال أثناء رفع الملف.') })
+      updateMessage(msgId, { docStatus: 'failed', queueStatus: 'sent', docError: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : (err?.message || t('عذراً، حدث خطأ في الاتصال أثناء رفع الملف.')) })
     }
   }
 
   const uploadDocument = (msgId, file, docType, docTypeLabel) => {
     updateMessage(msgId, { queueStatus: queue.running ? 'queued' : 'sending', docStatus: queue.running ? 'queued' : 'sending', docError: null })
-    queue.enqueue(msgId, () => executeDocument(msgId, file, docType, docTypeLabel))
+    queue.enqueue(msgId, signal => executeDocument(msgId, file, docType, docTypeLabel, signal))
   }
 
   const sendPendingFile = () => {
@@ -453,7 +453,7 @@ export default function FloatingAIChat() {
       queueStatus: queue.running ? 'queued' : 'sending',
       time: nowTime()
     })
-    queue.enqueue(msgId, () => executeDocument(msgId, file, docType, docTypeLabel))
+    queue.enqueue(msgId, signal => executeDocument(msgId, file, docType, docTypeLabel, signal))
   }
 
   const chatStyle = position.x !== null ? {
@@ -616,10 +616,16 @@ export default function FloatingAIChat() {
                     <Bot className="h-4 w-4 text-blue-700" />
                   </div>
                   <div className="bg-white rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm">
-                    <div className="flex gap-1 items-center">
-                      {[0, 150, 300].map(d => (
-                        <span key={d} className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: `${d}ms` }} />
-                      ))}
+                    <div className="flex gap-2 items-center">
+                      <span className="text-xs text-gray-500">{t('المساعد بيكتب...')}</span>
+                      <div className="flex gap-1 items-center" aria-hidden="true">
+                        {[0, 150, 300].map(d => (
+                          <span key={d} className="w-2 h-2 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: `${d}ms` }} />
+                        ))}
+                      </div>
+                      <button type="button" onClick={() => queue.cancelCurrent()} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50">
+                        <Square className="h-3 w-3" /> {t('إيقاف الرد')}
+                      </button>
                     </div>
                   </div>
                 </div>

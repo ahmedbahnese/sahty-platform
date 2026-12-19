@@ -472,10 +472,16 @@ class AIService:
                     # حد دالة Vercel نحو 30 ثانية: الأساسي 17 والاحتياطي 9
                     # حتى يرجع رد أو خطأ عربي بدل FUNCTION_INVOCATION_TIMEOUT.
                     call_kwargs.setdefault('timeout', 17.0 if index == 0 else 9.0)
-                if kind == 'vision' and name == 'gemini':
+                if kind == 'chat':
+                    # الشات لازم يلحق الاحتياطي بسرعة: الأساسي البطيء
+                    # لا يستهلك مهلة العميل كلها قبل بدء البديل.
+                    call_kwargs.setdefault('timeout', 12.0 if index == 0 else 9.0)
+                if name == 'gemini' and kind in ('chat', 'vision'):
                     # تفكير أقل = رد أسرع قبل مهلة دالة Vercel؛
                     # البرومبت المنظم يحمل جودة التحليل.
                     call_kwargs.setdefault('reasoning_effort', 'minimal')
+                elif name == 'groq' and kind == 'chat':
+                    call_kwargs.setdefault('reasoning_effort', 'low')
                 response = self._get_client(name).chat.completions.create(
                     model=PROVIDERS[name][model_key],
                     messages=messages,
@@ -721,7 +727,7 @@ class AIService:
 
             assistant_response = self._chat_complete(
                 'chat', messages, task=task,
-                max_tokens=900 if is_summary_request(user_input) else 500,
+                max_tokens=700 if is_summary_request(user_input) else 400,
                 temperature=0.7
             )
             analysis = self._analyze_assistant_response(assistant_response)

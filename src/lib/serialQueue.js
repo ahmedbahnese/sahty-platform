@@ -6,6 +6,7 @@
 export function createSerialQueue(onState = () => {}) {
   const pending = []
   let runningId = null
+  let runningController = null
   let generation = 0
 
   const emit = () => onState({
@@ -22,13 +23,15 @@ export function createSerialQueue(onState = () => {}) {
       return
     }
     runningId = job.id
+    runningController = new AbortController()
     emit()
     try {
-      await job.task()
+      await job.task(runningController.signal)
     } catch {
       // كل مهمة بتعرض خطأها بنفسها؛ خطأ واحدة ما يوقفش الطابور.
     } finally {
       runningId = null
+      runningController = null
       emit()
       void pump()
     }
@@ -40,9 +43,13 @@ export function createSerialQueue(onState = () => {}) {
       emit()
       void pump()
     },
+    cancelCurrent() {
+      runningController?.abort()
+    },
     clearPending() {
       pending.length = 0
       generation += 1
+      runningController?.abort()
       emit()
     },
     getState() {

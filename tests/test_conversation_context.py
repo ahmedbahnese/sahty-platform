@@ -71,7 +71,7 @@ def test_long_conversation_is_summarized_not_blindly_cut():
     assert 'عتامات ثنائية' in text and 'TTN' in text
     assert 'الحساسية من البنسلين' in text
     assert 'متابعة رقم 29' in text  # recent turns remain verbatim
-    assert len(text) < 19000
+    assert len(text) < 12000
 
 
 def test_chat_short_followup_receives_linked_context(monkeypatch):
@@ -99,7 +99,7 @@ def test_summary_request_gets_more_room(monkeypatch):
         {'role': 'user', 'content': 'عندي كحة'},
         {'role': 'assistant', 'content': 'منذ متى؟'},
     ])
-    assert captured['kwargs']['max_tokens'] == 900
+    assert captured['kwargs']['max_tokens'] == 700
 
 
 def test_mental_context_is_linked_but_session_only(monkeypatch):
