@@ -8,7 +8,7 @@ import {
   Hospital, Loader2, LogOut, Radio, RefreshCw, Search,
   ShieldCheck, Settings, Stethoscope, Pill, Users, XCircle, Eye, Globe,
   TrendingUp, UserCheck, UserX, AlertTriangle, Filter, UserPlus, Trash2,
-  KeyRound, Copy, X,
+  KeyRound, Copy, X, Star,
 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -41,6 +41,7 @@ const NAV = [
   { id: 'doctors',    label: 'أطباء الدليل',    icon: Stethoscope  },
   { id: 'ai',         label: 'المساعد الذكي',   icon: Bot          },
   { id: 'audit',      label: 'سجل النشاط',      icon: FileText     },
+  { id: 'reviews',    label: 'تقييمات مُبلَّغة', icon: Star         },
   { id: 'cms',        label: 'إدارة محتوى الموقع', icon: Globe     },
   { id: 'settings',   label: 'إعدادات الموقع',  icon: Settings    },
 ]
@@ -1224,6 +1225,84 @@ function Skeleton() {
   )
 }
 
+
+function ReportedReviewsSection({ headers, onMessage }) {
+  const { t, lang } = useLanguage()
+  const [reviews, setReviews] = useState(null)
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch('/api/provider/reviews/reported', { headers })
+      const data = await res.json().catch(() => ({}))
+      setReviews(res.ok ? (data.reviews || []) : [])
+    } catch { setReviews([]) }
+  }, [headers])
+  useEffect(() => { load() }, [load])
+  const moderate = async (id, action) => {
+    const res = await fetch(`/api/provider/reviews/${id}/moderate`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    })
+    if (res.ok) { onMessage(t('تم تحديث حالة التقييم')); load() }
+    else onMessage(t('تعذر تحديث حالة التقييم'), 'error')
+  }
+  const locale = lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn'
+  if (reviews === null) return <Skeleton />
+  return (
+    <section className="min-w-0 rounded-2xl p-5 shadow-sm"
+      style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+      <h2 className="mb-1 text-base font-bold">{t('تقييمات مُبلَّغة بانتظار المراجعة')}</h2>
+      <p className="mb-4 text-sm" style={{ color: 'var(--text-muted)' }}>
+        {t('التقييم المُبلَّغ مخفي عن العامة حتى تقرر إعادته أو إخفاءه نهائيًا.')}
+      </p>
+      {reviews.length === 0 ? (
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+          {t('لا توجد تقييمات مُبلَّغة الآن.')}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {reviews.map((r) => (
+            <div key={r.id} className="min-w-0 rounded-xl p-4" style={{ background: 'var(--surface-2)' }}>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="inline-flex items-center gap-1 font-bold">
+                  <Star className="h-4 w-4" style={{ color: 'var(--warning, #d97706)', fill: 'var(--warning, #d97706)' }} />
+                  {r.rating} / 5
+                </span>
+                <span className="font-bold">{r.provider_name}</span>
+                <span style={{ color: 'var(--text-muted)' }}>{t(r.provider_role)}</span>
+                <span className="ms-auto text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {r.created_at ? new Date(r.created_at).toLocaleDateString(locale) : ''}
+                </span>
+              </div>
+              <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                {r.reviewer_name}{r.service_name ? ` · ${r.service_name}` : ''}
+              </p>
+              {r.comment && <p className="mt-2 text-sm">{r.comment}</p>}
+              {r.report_reason && (
+                <p className="mt-2 text-sm" style={{ color: 'var(--danger)' }}>
+                  {t('سبب الإبلاغ')}: {r.report_reason}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => moderate(r.id, 'restore')}
+                  className="rounded-xl px-4 py-2 text-sm font-bold"
+                  style={{ background: 'var(--brand)', color: 'var(--brand-contrast, #fff)' }}>
+                  {t('إعادة النشر')}
+                </button>
+                <button type="button" onClick={() => moderate(r.id, 'hide')}
+                  className="rounded-xl px-4 py-2 text-sm font-bold"
+                  style={{ background: 'var(--danger-surface)', color: 'var(--danger)', border: '1px solid var(--border)' }}>
+                  {t('إخفاء نهائي')}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function AdminDashboardPage() {
   const { t } = useLanguage()
@@ -1349,6 +1428,7 @@ export default function AdminDashboardPage() {
                 {section === 'doctors'   && t('سعر الكشف وأيام التوفر لأطباء الدليل')}
                 {section === 'ai'        && t('حالة المحركات والتشغيل والسلامة والحصص المجمعة')}
                 {section === 'audit'     && t('سجل الإجراءات الإدارية')}
+                {section === 'reviews'   && t('مراجعة التقييمات المُبلَّغة من مقدّمي الخدمات')}
                 {section === 'cms'       && t('محتوى الموقع العام: مسودة ومعاينة ونشر فوري')}
                 {section === 'settings'  && t('إعدادات الموقع والتحكم في المنصة')}
               </p>
@@ -1372,6 +1452,7 @@ export default function AdminDashboardPage() {
           {section === 'doctors'   && <AdminDoctorsEditor headers={headers} onMessage={showAlert} />}
           {section === 'ai'        && <AISection headers={headers} />}
           {section === 'audit'     && <AuditSection     headers={headers} />}
+          {section === 'reviews'   && <ReportedReviewsSection headers={headers} onMessage={showAlert} />}
           {section === 'cms'       && <AdminCmsPanel />}
           {section === 'settings'  && <AdminSettingsPanel />}
         </div>

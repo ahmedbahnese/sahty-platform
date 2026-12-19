@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
+import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
 import { formatDistance } from '../lib/location'
 import {
   Scan, Plus, Upload, Share2, XCircle, ChevronLeft,
@@ -83,6 +84,7 @@ export default function RadiologyRequestsPage() {
 
   const isAdmin   = ['admin','super_admin','radiology_center'].includes(user?.user_type)
   const isPatient = user?.user_type === 'patient'
+  const reviewed = useReviewedIds('radiology_request')
   const isDoctor = user?.user_type === 'doctor'
   const doctorLabel = [user?.profile?.first_name, user?.profile?.last_name].filter(Boolean).join(' ') || user?.email || ''
   const [doctorPatients, setDoctorPatients] = useState([])
@@ -651,6 +653,15 @@ export default function RadiologyRequestsPage() {
               </a>
             )}
           </div>
+        )}
+
+        {isPatient && selected.status === 'shared' && reviewed && !reviewed.has(selected.id) && (
+          <ReviewForm entityType="radiology_request" entityId={selected.id} title="قيّم مركز الأشعة" />
+        )}
+        {isPatient && selected.status === 'shared' && reviewed?.has(selected.id) && (
+          <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>
+            {t('قيّمت هذه الخدمة — شكرًا لك.')}
+          </p>
         )}
 
         {/* إجراءات */}

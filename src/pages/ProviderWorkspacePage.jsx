@@ -168,6 +168,7 @@ export default function ProviderWorkspacePage() {
     ['schedule', 'جدول المواعيد', CalendarDays],
     ['inbox', 'صندوق الطلبات', Inbox],
     ['patients', 'مرضاي', Users],
+    ['reviews', 'تقييمات الخدمة', Star],
   ] : isHospital ? [
     ['profile', 'بروفايل المستشفى', Building2],
     ['requests', 'استقبال الطلبات', Inbox],
@@ -181,16 +182,19 @@ export default function ProviderWorkspacePage() {
     ['services', 'أنواع التحاليل والمزارع', ClipboardList],
     ['hours', 'ساعات العمل', CalendarClock],
     ['inbox', 'صندوق طلبات التحاليل', Inbox],
+    ['reviews', 'تقييمات الخدمة', Star],
   ] : isPharmacy ? [
     ['profile', 'بروفايل الصيدلية', Building2],
     ['services', 'المخزون والمنتجات', ClipboardList],
     ['hours', 'ساعات العمل', CalendarClock],
     ['inbox', 'صندوق طلبات الأدوية', Inbox],
+    ['reviews', 'تقييمات الخدمة', Star],
   ] : isRadiology ? [
     ['profile', 'بروفايل مركز الأشعة', Building2],
     ['services', 'أنواع الأشعة', ClipboardList],
     ['hours', 'ساعات العمل', CalendarClock],
     ['inbox', 'صندوق طلبات الأشعة', Inbox],
+    ['reviews', 'تقييمات الخدمة', Star],
   ] : isBlood ? [
     ['profile', 'بروفايل المخزون والفصائل', Building2],
     ['blood-inventory', 'المخزون والفصائل', ClipboardList],
@@ -271,7 +275,7 @@ export default function ProviderWorkspacePage() {
         {tab === 'services' && (
           <ServicesTab api={api} notify={notify} fail={fail} user={user} />
         )}
-        {tab === 'reviews' && isNurse && (
+        {tab === 'reviews' && (isNurse || isDoctor || isLab || isPharmacy || isRadiology) && (
           <ReviewsTab api={api} notify={notify} fail={fail} lang={lang} />
         )}
         {tab === 'hours' && (

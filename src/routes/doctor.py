@@ -123,17 +123,24 @@ def get_doctor(doctor_id):
     if not doctor.is_active or _is_demo_doctor(doctor) or (doctor.license_number or '').startswith('ADMIN-ROLE-'):
         return jsonify({'error': 'الطبيب غير متاح'}), 404
 
-    # آخر تقييمات
-    ratings = AppointmentRating.query.join(Appointment)\
-        .filter(Appointment.doctor_id == doctor_id)\
-        .order_by(AppointmentRating.created_at.desc()).limit(5).all()
-
     data = doctor.to_public_dict()
     data['availability']  = _get_availability_days(doctor_id)
     data['appointments_count'] = Appointment.query.filter_by(
         doctor_id=doctor_id, status='completed'
     ).count()
-    data['reviews'] = [_format_rating(r) for r in ratings]
+    # تقييمات موحّدة (برد الطبيب) + قديمة، بخصوصية الاسم الأول وحرف
+    from src.routes.provider_foundation import (
+        _public_reviews, _rating_summary)
+    summary = _rating_summary(doctor.user_id, 'doctor')
+    data['rating'] = summary['average'] or 0.0
+    data['total_reviews'] = summary['count']
+    data['reviews'] = [{
+        'id': r['id'], 'rating': r['rating'], 'review': r['comment'],
+        'comment': r['comment'],
+        'reply': r['reply'], 'service_name': r['service_name'],
+        'patient_name': r['reviewer_name'],
+        'created_at': r['created_at'],
+    } for r in _public_reviews(doctor.user_id, 'doctor')[:10]]
 
     return jsonify({'doctor': data}), 200
 
@@ -574,51 +581,52 @@ def get_my_patient_record(current_user, patient_id):
 @doctor_bp.route('/<int:doctor_id>/rate', methods=['POST'])
 @token_required
 def rate_doctor(current_user, doctor_id):
-    """تقييم الطبيب بعد اكتمال الموعد"""
-    from src.models.patient import Patient
-    from src.models.appointment import AppointmentRating
+    """تقييم الطبيب بعد اكتمال الموعد — بنفس نظام تقييمات التمريض
+    الموحّد: مرة واحدة لكل موعد، ويظهر في صفحة الطبيب ولوحته برد
+    وإبلاغ ومراجعة إدارة."""
+    from src.models.provider_foundation import ProviderReview
+    from src.routes.provider_foundation import (
+        _notify, _review_dict, _sync_doctor_rating)
 
     patient = Patient.query.filter_by(user_id=current_user.id).first()
     if not patient:
         return jsonify({'error': 'ملف المريض غير موجود'}), 404
-
-    data = request.get_json() or {}
-    appointment_id = data.get('appointment_id')
-    rating_val     = data.get('rating')
-
-    if not appointment_id or rating_val is None:
+    data = request.get_json(silent=True) or {}
+    try:
+        appointment_id = int(data.get('appointment_id'))
+        rating_val = int(data.get('rating'))
+    except (TypeError, ValueError):
         return jsonify({'error': 'appointment_id و rating مطلوبان'}), 400
-
-    rating_val = float(rating_val)
     if not (1 <= rating_val <= 5):
         return jsonify({'error': 'التقييم يجب أن يكون بين 1 و 5'}), 400
-
-    appt = Appointment.query.get_or_404(appointment_id)
-    if appt.patient_id != patient.id or appt.doctor_id != doctor_id:
+    appt = db.session.get(Appointment, appointment_id)
+    if not appt or appt.patient_id != patient.id \
+            or appt.doctor_id != doctor_id:
         return jsonify({'error': 'غير مصرح'}), 403
     if appt.status != 'completed':
         return jsonify({'error': 'يمكن التقييم فقط بعد اكتمال الموعد'}), 400
-
-    existing = AppointmentRating.query.filter_by(appointment_id=appointment_id).first()
-    if existing:
-        existing.rating = rating_val
-        existing.review = data.get('review')
-    else:
-        db.session.add(AppointmentRating(
-            appointment_id=appointment_id,
-            user_id=current_user.id,
-            rating=rating_val,
-            review=data.get('review'),
-        ))
-
-    # تحديث متوسط تقييم الطبيب
-    doctor = Doctor.query.get(doctor_id)
-    if doctor:
-        all_ratings = AppointmentRating.query.join(Appointment)\
-            .filter(Appointment.doctor_id == doctor_id).all()
-        all_vals = [r.rating for r in all_ratings]
-        doctor.rating        = round(sum(all_vals) / len(all_vals), 1)
-        doctor.total_reviews = len(all_vals)
-
+    doctor = db.session.get(Doctor, doctor_id)
+    if not doctor:
+        return jsonify({'error': 'الطبيب غير موجود'}), 404
+    if ProviderReview.query.filter_by(
+            entity_type='appointment', entity_id=appt.id).first():
+        return jsonify({'error': 'قيّمت هذا الموعد من قبل'}), 409
+    labels = {'in_person': 'حجز عيادة', 'telemedicine': 'استشارة عن بعد',
+              'home_visit': 'زيارة منزلية'}
+    review = ProviderReview(
+        provider_user_id=doctor.user_id, provider_role='doctor',
+        patient_user_id=current_user.id, entity_type='appointment',
+        entity_id=appt.id,
+        service_name=labels.get(appt.appointment_type, 'موعد طبيب'),
+        rating=rating_val,
+        comment=str(data.get('review') or data.get('comment')
+                    or '').strip()[:2000])
+    db.session.add(review)
+    db.session.flush()
+    _sync_doctor_rating(doctor.user_id)
+    _notify(doctor.user_id, 'تقييم جديد لخدمتك',
+            f'قيّم مريض موعده بـ{rating_val} من 5.',
+            'provider_review', review.id)
     db.session.commit()
-    return jsonify({'success': True, 'message': 'شكراً على تقييمك'}), 200
+    return jsonify({'success': True, 'message': 'شكراً على تقييمك',
+                    'review': _review_dict(review)}), 201

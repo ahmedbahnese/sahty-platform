@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
+import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
 import { formatDistance } from '../lib/location'
 import {
   FlaskConical, Plus, CheckCircle, XCircle, Upload, Bell,
@@ -86,6 +87,7 @@ export default function LabRequestsPage() {
 
   const isAdmin   = ['admin','super_admin','laboratory','lab'].includes(user?.user_type)
   const isPatient = user?.user_type === 'patient'
+  const reviewed = useReviewedIds('lab_request')
   const isDoctor = user?.user_type === 'doctor'
   const doctorLabel = [user?.profile?.first_name, user?.profile?.last_name].filter(Boolean).join(' ') || user?.email || ''
   const [doctorPatients, setDoctorPatients] = useState([])
@@ -661,6 +663,15 @@ export default function LabRequestsPage() {
               </a>
             )}
           </div>
+        )}
+
+        {isPatient && selected.status === 'completed' && reviewed && !reviewed.has(selected.id) && (
+          <ReviewForm entityType="lab_request" entityId={selected.id} title="قيّم المعمل" />
+        )}
+        {isPatient && selected.status === 'completed' && reviewed?.has(selected.id) && (
+          <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>
+            {t('قيّمت هذه الخدمة — شكرًا لك.')}
+          </p>
         )}
 
         {/* إجراءات */}

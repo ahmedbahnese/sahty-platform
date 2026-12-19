@@ -171,8 +171,11 @@ def list_pharmacy_providers(current_user):
     result = []
     for r in rows:
         coords = _registration_coords(r)
+        from src.routes.provider_foundation import _rating_summary
         result.append({
-            'id': r.id, 'name': r.legal_name, 'city': r.city or '',
+            'id': r.id, 'user_id': r.user_id,
+            'rating_summary': _rating_summary(r.user_id, 'pharmacy'),
+            'name': r.legal_name, 'city': r.city or '',
             'address': r.address or '',
             'has_coordinates': coords is not None,
             'has_precise_location': coords is not None,

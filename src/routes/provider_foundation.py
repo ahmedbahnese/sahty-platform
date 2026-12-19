@@ -22,7 +22,7 @@ from flask import Blueprint, g, jsonify, request
 from sqlalchemy import or_
 
 from src.geo import parse_coords
-from src.models.appointment import Appointment, AppointmentHistory
+from src.models.appointment import Appointment, AppointmentHistory, AppointmentRating
 from src.models.blood_bank import BloodRequest
 from src.models.consultation import Consultation
 from src.models.doctor import Doctor, DoctorAvailability
@@ -1567,23 +1567,203 @@ def _review_dict(review, public=True):
     return data
 
 
+def _legacy_doctor_ratings(user_id):
+    """تقييمات الطبيب القديمة (appointment_ratings) التي لم تُنقل بعد
+    لنظام التقييم الموحّد — تُعرض وتُحسب مرة واحدة فقط، ولا تُكرَّر
+    إن وُجد تقييم موحّد لنفس الموعد."""
+    doc = Doctor.query.filter_by(user_id=user_id).first()
+    if not doc:
+        return []
+    reviewed = {r.entity_id for r in ProviderReview.query.filter_by(
+        provider_user_id=user_id, provider_role='doctor',
+        entity_type='appointment').all()}
+    rows = AppointmentRating.query.join(Appointment).filter(
+        Appointment.doctor_id == doc.id).all()
+    return [r for r in rows if r.appointment_id not in reviewed]
+
+
 def _public_reviews(user_id, role):
     rows = ProviderReview.query.filter_by(
         provider_user_id=user_id, provider_role=role, status='visible') \
         .order_by(ProviderReview.created_at.desc()).limit(50).all()
-    return [_review_dict(r) for r in rows]
+    result = [_review_dict(r) for r in rows]
+    if role == 'doctor':
+        for legacy in _legacy_doctor_ratings(user_id):
+            appt = db.session.get(Appointment, legacy.appointment_id)
+            patient = db.session.get(Patient, appt.patient_id) if appt else None
+            name = (f'{patient.first_name} {patient.last_name[0]}.'
+                    if patient and patient.last_name else 'مريض')
+            result.append({
+                'id': f'legacy-{legacy.id}', 'rating': legacy.rating,
+                'comment': legacy.review or '', 'reply': '',
+                'service_name': '', 'reviewer_name': name,
+                'created_at': legacy.created_at.isoformat()
+                if legacy.created_at else None, 'replied_at': None})
+        result.sort(key=lambda r: r['created_at'] or '', reverse=True)
+        result = result[:50]
+    return result
 
 
 def _rating_summary(user_id, role):
     rows = ProviderReview.query.filter_by(
         provider_user_id=user_id, provider_role=role,
         status='visible').all()
-    if not rows:
+    values = [r.rating for r in rows]
+    if role == 'doctor':
+        values += [r.rating for r in _legacy_doctor_ratings(user_id)]
+    if not values:
         return {'average': None, 'count': 0}
     return {
-        'average': round(sum(r.rating for r in rows) / len(rows), 1),
-        'count': len(rows),
+        'average': round(sum(values) / len(values), 1),
+        'count': len(values),
     }
+
+
+def _sync_doctor_rating(user_id):
+    """متوسط الطبيب في الدليل = التقييمات الظاهرة فقط (موحّدة+قديمة)."""
+    doc = Doctor.query.filter_by(user_id=user_id).first()
+    if not doc:
+        return
+    summary = _rating_summary(user_id, 'doctor')
+    doc.rating = summary['average'] or 0.0
+    doc.total_reviews = summary['count']
+
+
+# ── إنشاء تقييم بعد خدمة مكتملة (طبيب/معمل/صيدلية/أشعة) ─────────────
+# نفس نظام التمريض: طلب مكتمل مرتبط بالمريض فعليًا فقط، مرة واحدة
+# لكل خدمة، وخصوصية الاسم الأول وحرف من الأخير في العرض العام.
+
+def _unique_center_user(center_name, provider_type):
+    """مستخدم المنشأة المعتمدة المطابقة لاسم المركز إن كانت واحدة فقط
+    — عند الغموض لا نخمّن صاحب التقييم."""
+    matches = []
+    for reg in ProviderRegistration.query.filter_by(
+            provider_type=provider_type, status='approved').all():
+        if _center_matches(center_name, [reg.legal_name or '']):
+            matches.append(reg)
+    return matches[0].user_id if len(matches) == 1 else None
+
+
+def _review_target(current_user, entity_type, entity_id):
+    """(provider_user_id, provider_role, service_name) أو (None, رسالة, كود)."""
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if entity_type == 'appointment':
+        item = db.session.get(Appointment, entity_id)
+        if not item or not patient or item.patient_id != patient.id:
+            return None, 'الموعد غير موجود', 404
+        if item.status != 'completed':
+            return None, 'التقييم متاح بعد اكتمال الموعد فقط', 400
+        doc = db.session.get(Doctor, item.doctor_id)
+        if not doc:
+            return None, 'الطبيب غير موجود', 404
+        labels = {'in_person': 'حجز عيادة', 'telemedicine': 'استشارة عن بعد',
+                  'home_visit': 'زيارة منزلية'}
+        return (doc.user_id, 'doctor',
+                labels.get(item.appointment_type, 'موعد طبيب')), None, None
+    if entity_type == 'consultation':
+        item = db.session.get(Consultation, entity_id)
+        if not item or item.patient_id != current_user.id:
+            return None, 'الاستشارة غير موجودة', 404
+        if item.status != 'completed':
+            return None, 'التقييم متاح بعد اكتمال الاستشارة فقط', 400
+        return (item.doctor_id, 'doctor', 'استشارة عن بعد'), None, None
+    if entity_type == 'lab_request':
+        item = db.session.get(LabRequest, entity_id)
+        if not item or not (patient and item.patient_id == patient.id) \
+                and item.requesting_user_id != current_user.id:
+            return None, 'طلب التحليل غير موجود', 404
+        if item.status != 'completed':
+            return None, 'التقييم متاح بعد اكتمال التحليل فقط', 400
+        provider_id = item.result_uploaded_by or item.approved_by_user_id \
+            or _unique_center_user(item.lab_center_name, 'lab')
+        if not provider_id:
+            return None, ('لا يمكن تحديد المعمل صاحب هذا الطلب على '
+                          'المنصة، فلا يمكن نشر تقييم له'), 400
+        return (provider_id, 'lab', item.test_name or 'تحليل'), None, None
+    if entity_type == 'radiology_request':
+        item = db.session.get(RadiologyRequest, entity_id)
+        if not item or not (patient and item.patient_id == patient.id) \
+                and item.requesting_user_id != current_user.id:
+            return None, 'طلب الأشعة غير موجود', 404
+        if item.status != 'shared':
+            return None, 'التقييم متاح بعد اكتمال الأشعة واستلام التقرير فقط', 400
+        provider_id = item.report_uploaded_by or item.images_uploaded_by \
+            or item.approved_by_user_id \
+            or _unique_center_user(item.radiology_center_name,
+                                   'radiology_center')
+        if not provider_id:
+            return None, ('لا يمكن تحديد مركز الأشعة صاحب هذا الطلب على '
+                          'المنصة، فلا يمكن نشر تقييم له'), 400
+        service = ' — '.join(x for x in (item.scan_type, item.body_part) if x)
+        return (provider_id, 'radiology_center',
+                service or 'أشعة'), None, None
+    if entity_type == 'pharmacy_order':
+        item = db.session.get(PharmacyOrder, entity_id)
+        if not item or not patient or item.patient_id != patient.id:
+            return None, 'طلب الأدوية غير موجود', 404
+        if item.status not in ('dispensed', 'delivered'):
+            return None, 'التقييم متاح بعد صرف الطلب أو توصيله فقط', 400
+        reg = db.session.get(ProviderRegistration,
+                             item.preferred_pharmacy_id) \
+            if item.preferred_pharmacy_id else None
+        if not reg or reg.provider_type != 'pharmacy' \
+                or reg.status != 'approved':
+            return None, ('لا يمكن تحديد الصيدلية صاحبة هذا الطلب على '
+                          'المنصة، فلا يمكن نشر تقييم لها'), 400
+        return (reg.user_id, 'pharmacy', 'طلب أدوية'), None, None
+    return None, 'نوع خدمة غير صالح للتقييم', 400
+
+
+@provider_foundation_bp.route('/reviews', methods=['POST'])
+@token_required
+def create_review(current_user):
+    data = request.get_json(silent=True) or {}
+    entity_type = str(data.get('entity_type') or '')
+    try:
+        entity_id = int(data.get('entity_id'))
+        rating = int(data.get('rating'))
+    except (TypeError, ValueError):
+        return jsonify({'message': 'اختر تقييمًا من 1 إلى 5'}), 400
+    if rating < 1 or rating > 5:
+        return jsonify({'message': 'اختر تقييمًا من 1 إلى 5'}), 400
+    target, message, code = _review_target(current_user, entity_type,
+                                           entity_id)
+    if not target:
+        return jsonify({'message': message}), code
+    provider_user_id, provider_role, service_name = target
+    if provider_user_id == current_user.id:
+        return jsonify({'message': 'لا يمكنك تقييم خدمتك بنفسك'}), 400
+    existing = ProviderReview.query.filter_by(
+        entity_type=entity_type, entity_id=entity_id).first()
+    if existing:
+        return jsonify({'message': 'قيّمت هذه الخدمة من قبل'}), 409
+    review = ProviderReview(
+        provider_user_id=provider_user_id, provider_role=provider_role,
+        patient_user_id=current_user.id, entity_type=entity_type,
+        entity_id=entity_id, service_name=service_name[:200],
+        rating=rating,
+        comment=str(data.get('comment') or '').strip()[:2000])
+    db.session.add(review)
+    db.session.flush()
+    if provider_role == 'doctor':
+        _sync_doctor_rating(provider_user_id)
+    _notify(provider_user_id, 'تقييم جديد لخدمتك',
+            f'قيّم مريض خدمة {service_name} بـ{rating} من 5.',
+            'provider_review', review.id)
+    db.session.commit()
+    return jsonify({'message': 'شكرًا، تم نشر تقييمك',
+                    'review': _review_dict(review)}), 201
+
+
+@provider_foundation_bp.route('/reviews/reviewed', methods=['GET'])
+@token_required
+def my_reviewed_entities(current_user):
+    """معرفات خدماتي التي قيّمتها — لإخفاء نموذج التقييم عنها."""
+    entity_type = request.args.get('entity_type') or ''
+    rows = ProviderReview.query.filter_by(
+        patient_user_id=current_user.id, entity_type=entity_type).all()
+    return jsonify({'entity_type': entity_type,
+                    'reviewed_ids': [r.entity_id for r in rows]})
 
 
 @provider_foundation_bp.route('/reviews', methods=['GET'])
@@ -1650,6 +1830,9 @@ def report_review(current_user, review_id):
     review.status = 'reported'
     review.report_reason = reason
     review.reported_at = datetime.utcnow()
+    if role == 'doctor':
+        db.session.flush()
+        _sync_doctor_rating(current_user.id)
     db.session.commit()
     return jsonify({
         'message': 'تم الإبلاغ — اختفى التقييم من العرض العام '
@@ -1699,6 +1882,9 @@ def moderate_review(current_user, review_id):
         review.status = 'hidden'
     else:
         return jsonify({'message': 'إجراء غير صالح'}), 400
+    if review.provider_role == 'doctor':
+        db.session.flush()
+        _sync_doctor_rating(review.provider_user_id)
     db.session.commit()
     return jsonify({'message': 'تم تحديث حالة التقييم',
                     'review': _review_dict(review, public=False)})

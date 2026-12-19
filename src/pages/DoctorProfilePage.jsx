@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { ReviewsList } from '../components/ProviderReviews'
 import {
   Star, MapPin, Clock, Calendar, Phone, Award, CheckCircle,
   Video, Stethoscope, ChevronLeft, ChevronRight, User, X, MessageCircle, Navigation,
@@ -517,30 +518,13 @@ export default function DoctorProfilePage() {
               </div>
             )}
 
-            {/* Reviews */}
-            {doctor.reviews?.length > 0 && (
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                <h2 className="text-base font-bold text-gray-900 mb-4">{t('آراء المرضى')}</h2>
-                <div className="space-y-4">
-                  {doctor.reviews.map(r => (
-                    <div key={r.id} className="border-b border-gray-50 pb-4 last:border-0 last:pb-0">
-                      <div className="flex items-center gap-2 mb-1.5">
-                        <div className="flex gap-0.5">
-                          {Array.from({ length: 5 }, (_, i) => (
-                            <Star key={i} className={`h-3.5 w-3.5 ${i < r.rating ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
-                          ))}
-                        </div>
-                        <span className="text-xs font-medium text-gray-700">{r.patient_name}</span>
-                        <span className="text-xs text-gray-400 mr-auto">
-                          {r.created_at ? new Date(r.created_at).toLocaleDateString(locale) : ''}
-                        </span>
-                      </div>
-                      {r.review && <p className="text-sm text-gray-600 leading-relaxed">{r.review}</p>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* Reviews — نظام موحّد برد الطبيب وخصوصية الاسم الأول */}
+            <div className="rounded-2xl p-5 shadow-sm"
+              style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+              <h2 className="mb-4 text-base font-bold">{t('آراء المرضى')}</h2>
+              <ReviewsList reviews={doctor.reviews || []}
+                summary={{ average: doctor.rating, count: doctor.total_reviews || 0 }} />
+            </div>
           </div>
 
           {/* Sidebar */}

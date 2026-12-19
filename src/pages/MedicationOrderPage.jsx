@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import PharmacyPicker from '../components/PharmacyPicker'
 import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
+import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
 import {
   ShoppingBag, Plus, Upload, FileText, Pill, Building2,
   ChevronLeft, CheckCircle, Clock, XCircle, Trash2, Truck,
@@ -103,6 +104,7 @@ export default function MedicationOrderPage() {
   const [returnInputs, setReturnInputs] = useState({})
 
   const isPharmacy = ['pharmacy', 'admin', 'super_admin'].includes(user?.user_type)
+  const reviewed = useReviewedIds('pharmacy_order')
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type })
@@ -354,7 +356,7 @@ export default function MedicationOrderPage() {
                     <option value="">{t('-- اختر وصفة --')}</option>
                     {prescriptions.map(rx => (
                       <option key={rx.id} value={rx.id}>
-                        {t('وصفة #{id} — {count} دواء — {date}', { id: rx.id, count: rx.items?.length || '?', date: rx.created_at ? new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') : '' })}
+                        {t('وصفة #{id} — {count} دواء — {date}', { id: rx.id, count: rx.items?.length || '?', date: rx.created_at ? new Date(rx.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '' })}
                       </option>
                     ))}
                   </select>
@@ -474,7 +476,7 @@ export default function MedicationOrderPage() {
                       <p className="text-xs text-gray-500">
                         {t('{count} دواء', { count: order.medications?.length || 0 })}
                         {order.preferred_pharmacy_name && <> · {order.preferred_pharmacy_name}</>} · <a className="text-brand hover:underline" target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} href={`https://wa.me/?text=${encodeURIComponent(`طلب دواء من صحتي رقم #${order.id}`)}`}>{t('مشاركة واتساب')}</a>
-                        {' · '}{new Date(order.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA')}
+                        {' · '}{new Date(order.created_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}
                       </p>
                     </div>
                   </div>
@@ -542,8 +544,8 @@ export default function MedicationOrderPage() {
               <p className="text-sm text-gray-600 mt-1">{t('المندوب: {name}', { name: selected.courier_name })}{selected.courier_phone && <> — {selected.courier_phone}</>}</p>
             )}
             {selected.courier_notes && <p className="text-sm text-gray-500 mt-1">{t('ملاحظات المندوب: {notes}', { notes: selected.courier_notes })}</p>}
-            {selected.out_for_delivery_at && <p className="text-xs text-gray-400 mt-1">{t('خرج للتوصيل في {date}', { date: new Date(selected.out_for_delivery_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
-            {selected.delivered_at && <p className="text-xs text-gray-400 mt-1">{t('تم التوصيل في {date}', { date: new Date(selected.delivered_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</p>}
+            {selected.out_for_delivery_at && <p className="text-xs text-gray-400 mt-1">{t('خرج للتوصيل في {date}', { date: new Date(selected.out_for_delivery_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>}
+            {selected.delivered_at && <p className="text-xs text-gray-400 mt-1">{t('تم التوصيل في {date}', { date: new Date(selected.delivered_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</p>}
           </div>
         )}
 
@@ -622,6 +624,15 @@ export default function MedicationOrderPage() {
           </div>
         )}
 
+        {!isPharmacy && ['dispensed', 'delivered'].includes(selected.status) && reviewed && !reviewed.has(selected.id) && (
+          <ReviewForm entityType="pharmacy_order" entityId={selected.id} title="قيّم الصيدلية" />
+        )}
+        {!isPharmacy && ['dispensed', 'delivered'].includes(selected.status) && reviewed?.has(selected.id) && (
+          <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>
+            {t('قيّمت هذه الخدمة — شكرًا لك.')}
+          </p>
+        )}
+
         {/* إجراءات الصيدلية */}
         <div className="flex flex-wrap gap-2 mt-2">
           {isPharmacy && selected.status === 'pending' && (
@@ -655,7 +666,7 @@ export default function MedicationOrderPage() {
             </button>
           )}
           {selected.dispensed_at && (
-            <span className="text-xs text-gray-400">{t('صُرف في {date}', { date: new Date(selected.dispensed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA') })}</span>
+            <span className="text-xs text-gray-400">{t('صُرف في {date}', { date: new Date(selected.dispensed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}</span>
           )}
         </div>
           </div>

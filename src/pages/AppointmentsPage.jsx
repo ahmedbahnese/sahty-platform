@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -36,7 +37,7 @@ function StatusBadge({ status }) {
   )
 }
 
-function AppointmentCard({ appt, onAction, userType }) {
+function AppointmentCard({ appt, onAction, userType, reviewed }) {
   const { t, lang } = useLanguage()
   const locale = lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn'
   const [expanded, setExpanded] = useState(false)
@@ -117,6 +118,14 @@ function AppointmentCard({ appt, onAction, userType }) {
               onClick={() => onAction('complete', appt)}>{t('تم الكشف ✓')}</Button>
           )}
         </div>
+        {userType === 'patient' && appt.status === 'completed' && reviewed && !reviewed.has(appt.id) && (
+          <ReviewForm entityType="appointment" entityId={appt.id} title="قيّم الطبيب" />
+        )}
+        {userType === 'patient' && appt.status === 'completed' && reviewed?.has(appt.id) && (
+          <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>
+            {t('قيّمت هذه الخدمة — شكرًا لك.')}
+          </p>
+        )}
       </div>
     </div>
   )
@@ -477,6 +486,7 @@ export default function AppointmentsPage() {
     ? [{ key: 'pending', label: t('طلبات جديدة ({count})', { count: filtered.pending.length }) }, { key: 'upcoming', label: t('القادمة') }, { key: 'past', label: t('السابقة') }]
     : [{ key: 'upcoming', label: t('القادمة') }, { key: 'past', label: t('السابقة') }, { key: 'all', label: t('جميع المواعيد') }]
 
+  const reviewedAppointments = useReviewedIds('appointment')
   const userType = isDoctor ? 'doctor' : 'patient'
 
   return (
@@ -576,7 +586,7 @@ export default function AppointmentsPage() {
         ) : (
           <div className="space-y-4">
             {(filtered[activeTab] || []).map(a => (
-              <AppointmentCard key={a.id} appt={a} onAction={handleAction} userType={userType} />
+              <AppointmentCard key={a.id} appt={a} onAction={handleAction} userType={userType} reviewed={reviewedAppointments} />
             ))}
           </div>
         )}

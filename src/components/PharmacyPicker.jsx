@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
-import { Building2, MapPin, Search } from 'lucide-react'
+import { Building2, MapPin, Search, Star } from 'lucide-react'
 import { accuracyQuality, formatDistance, getAccuratePosition, reverseGeocodePlace } from '../lib/location'
 
 const API = '/api'
@@ -100,6 +100,23 @@ export default function PharmacyPicker({ token, value, onChange }) {
                   className="mt-1 accent-emerald-600" />
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-gray-800 break-words">{p.name}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+                    {p.rating_summary?.count > 0 ? (
+                      <span className="inline-flex items-center gap-1 font-bold" style={{ color: 'var(--text)' }}>
+                        <Star className="h-3.5 w-3.5" style={{ color: 'var(--warning, #d97706)', fill: 'var(--warning, #d97706)' }} />
+                        {p.rating_summary.average} ({p.rating_summary.count})
+                      </span>
+                    ) : (
+                      <span style={{ color: 'var(--text-muted)' }}>{t('لا تقييمات بعد')}</span>
+                    )}
+                    {p.user_id && (
+                      <a href={`/providers/pharmacy/${p.user_id}`} target="_blank" rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-bold hover:underline" style={{ color: 'var(--brand)' }}>
+                        {t('صفحة الصيدلية وتقييماتها')}
+                      </a>
+                    )}
+                  </span>
                   <span className="block text-xs text-gray-500 break-words">
                     {[p.city, p.address].filter(Boolean).join(' — ')}
                     {p.distance_km != null

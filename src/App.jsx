@@ -24,6 +24,7 @@ const RadiologyRequestsPage = lazy(() => import('./pages/RadiologyRequestsPage')
 const MedicationOrderPage = lazy(() => import('./pages/MedicationOrderPage'))
 const HospitalsPage = lazy(() => import('./pages/HospitalsPage'))
 const DoctorProfilePage = lazy(() => import('./pages/DoctorProfilePage'))
+const PublicProviderPage = lazy(() => import('./pages/PublicProviderPage'))
 const PendingApprovalPage = lazy(() => import('./pages/PendingApprovalPage'))
 const VaccinationPage = lazy(() => import('./pages/VaccinationPage'))
 const SymptomCheckerPage = lazy(() => import('./pages/SymptomCheckerPage'))
@@ -187,6 +188,7 @@ function AppContent() {
           <Route path="/" element={<HomePage />} />
           <Route path="/doctors" element={<DoctorsPage />} />
           <Route path="/doctors/:id" element={<DoctorProfilePage />} />
+          <Route path="/providers/:role/:userId" element={<PublicProviderPage />} />
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/blood-bank" element={<BloodBankPage />} />
           <Route path="/emergency" element={<EmergencyPage />} />
