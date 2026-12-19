@@ -117,13 +117,15 @@ const NAVIGATION = {
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
+  // لوحة الأشعة (مرحلة 7): بلا ملف طبي/أطباء — فحوص بفئات ومنزلية.
   radiology_center: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
-    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
-    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
+    ['provider', '/provider?tab=profile', 'بروفايل مركز الأشعة', Building2],
+    ['provider-services', '/provider?tab=services', 'أنواع الأشعة', ClipboardList],
+    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', CalendarDays],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق طلبات الأشعة', Inbox],
+    ['radiology', '/radiology', 'طلبات الأشعة والتقارير', Activity],
     ['directory', '/directory', 'الدليل الطبي', Building2],
-    ['radiology', '/radiology', 'طلبات الأشعة', Activity],
-    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   // لوحة المستشفى (مرحلة 4): بلا ملف طبي/أطباء/بانر طوارئ —

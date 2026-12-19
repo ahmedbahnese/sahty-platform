@@ -77,6 +77,15 @@ const PHARMACY_PLACES = [
   ['pickup', 'استلام من الصيدلية'], ['delivery', 'توصيل'],
   ['other', 'موقع آخر'],
 ]
+// مرحلة 7 — الأشعة: فئات الفحوص والأشعة المنزلية
+const RADIOLOGY_CATEGORIES = [
+  ['xray', 'أشعة سينية'], ['ct', 'مقطعية'], ['mri', 'رنين مغناطيسي'],
+  ['ultrasound', 'موجات فوق صوتية'], ['mammography', 'ماموجرام'],
+  ['pet', 'مسح ذري'], ['dental', 'أشعة أسنان'], ['other', 'فحص آخر'],
+]
+const RADIOLOGY_PLACES = [
+  ['facility', 'بالمركز'], ['home', 'أشعة منزلية'], ['other', 'موقع آخر'],
+]
 const STATUS_LABELS = {
   new: 'جديد', under_review: 'قيد المراجعة', accepted: 'مقبول',
   rejected: 'مرفوض', completed: 'مكتمل', cancelled: 'ملغي',
@@ -144,6 +153,7 @@ export default function ProviderWorkspacePage() {
   const isHospital = user?.user_type === 'hospital'
   const isLab = user?.user_type === 'lab'
   const isPharmacy = user?.user_type === 'pharmacy'
+  const isRadiology = user?.user_type === 'radiology_center'
   const tabs = isDoctor ? [
     ['profile', 'بروفايل الطبيب', Stethoscope],
     ['clinics', 'عياداتي', Building2],
@@ -170,6 +180,11 @@ export default function ProviderWorkspacePage() {
     ['services', 'المخزون والمنتجات', ClipboardList],
     ['hours', 'ساعات العمل', CalendarClock],
     ['inbox', 'صندوق طلبات الأدوية', Inbox],
+  ] : isRadiology ? [
+    ['profile', 'بروفايل مركز الأشعة', Building2],
+    ['services', 'أنواع الأشعة', ClipboardList],
+    ['hours', 'ساعات العمل', CalendarClock],
+    ['inbox', 'صندوق طلبات الأشعة', Inbox],
   ] : isNurse ? [
     ['profile', 'بروفايل التمريض', Heart],
     ['services', 'خدمات التمريض وأسعارها', ClipboardList],
@@ -190,6 +205,7 @@ export default function ProviderWorkspacePage() {
           : isHospital ? t('لوحة المستشفى')
             : isLab ? t('لوحة المعمل')
               : isPharmacy ? t('لوحة الصيدلية')
+                : isRadiology ? t('لوحة مركز الأشعة')
             : isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
       </h1>
       <p className="mt-1 text-sm" style={muted}>
@@ -201,8 +217,10 @@ export default function ProviderWorkspacePage() {
               ? t('بروفايل معملك وأنواع التحاليل والمزارع بأسعارك ومتطلباتها والسحب المنزلي وطلباتك في مكان واحد — بلا ملف طبي عام.')
               : isPharmacy
                 ? t('بروفايل صيدليتك ومخزونك بفئاته وأسعاره وتوصيلك وطلبات الأدوية في مكان واحد — بلا ملف طبي عام ولا صرف آلي.')
-                : isNurse
-                  ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
+                : isRadiology
+                  ? t('بروفايل مركزك وأنواع الأشعة بأسعارك وتحضيرها والأشعة المنزلية وطلباتك في مكان واحد — بلا ملف طبي عام.')
+                  : isNurse
+                    ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
             : t('ملفك المهني وخدماتك وأوقات عملك وطلبات جهتك في مكان واحد.')}
       </p>
 
@@ -557,6 +575,7 @@ function ServicesTab({ api, notify, fail, user }) {
   const isDoctor = user?.user_type === 'doctor'
   const isLab = user?.user_type === 'lab'
   const isPharmacy = user?.user_type === 'pharmacy'
+  const isRadiology = user?.user_type === 'radiology_center'
   const [categoryFilter, setCategoryFilter] = useState('')
   const [details, setDetails] = useState({})
   const [durationValue, setDurationValue] = useState('')
@@ -573,7 +592,7 @@ function ServicesTab({ api, notify, fail, user }) {
     const unitMinutes = { minutes: 1, hours: 60, days: 24 * 60 }[durationUnit]
     const payload = {
       ...form,
-      ...((isLab || isPharmacy) ? { details } : {}),
+      ...((isLab || isPharmacy || isRadiology) ? { details } : {}),
       price: form.price === '' ? null : Number(form.price),
       duration_minutes: durationValue === ''
         ? null : Number(durationValue) * unitMinutes,
@@ -676,16 +695,19 @@ function ServicesTab({ api, notify, fail, user }) {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
           </Field>
-          {(isNurse || isDoctor || isLab || isPharmacy) && (
+          {(isNurse || isDoctor || isLab || isPharmacy || isRadiology) && (
             <Field label={isDoctor ? 'نوع الخدمة' : isLab ? 'فئة التحليل'
-              : isPharmacy ? 'فئة المنتج' : 'تصنيف الخدمة'}>
+              : isPharmacy ? 'فئة المنتج' : isRadiology ? 'فئة الأشعة'
+                : 'تصنيف الخدمة'}>
               <select value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
                 className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
                 <option value="">{t('اختر التصنيف')}</option>
                 {(isDoctor ? DOCTOR_CATEGORIES
                   : isLab ? LAB_CATEGORIES
-                    : isPharmacy ? PHARMACY_CATEGORIES : NURSING_CATEGORIES)
+                    : isPharmacy ? PHARMACY_CATEGORIES
+                      : isRadiology ? RADIOLOGY_CATEGORIES
+                        : NURSING_CATEGORIES)
                   .map(([key, label]) => (
                     <option key={key} value={key}>{t(label)}</option>
                   ))}
@@ -829,11 +851,56 @@ function ServicesTab({ api, notify, fail, user }) {
             </p>
           </div>
         )}
+        {isRadiology && (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label="التحضير المعتمد للفحص">
+              <input value={details.preparation || ''}
+                onChange={(e) => setDetails({ ...details, preparation: e.target.value })}
+                placeholder={t('مثال: صيام 6 ساعات')}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <Field label="مدة ظهور التقرير">
+              <input value={details.result_duration || ''}
+                onChange={(e) => setDetails({ ...details, result_duration: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <Field label="قيود / موانع">
+              <input value={details.restrictions || ''}
+                onChange={(e) => setDetails({ ...details, restrictions: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={Boolean(details.contrast)}
+                onChange={(e) => setDetails({ ...details, contrast: e.target.checked })} />
+              {t('يستخدم صبغة')}
+            </label>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={Boolean(details.home_service)}
+                onChange={(e) => setDetails({ ...details, home_service: e.target.checked })} />
+              {t('متاحة أشعة منزلية لهذا الفحص')}
+            </label>
+            {details.home_service && (
+              <>
+                <Field label="رسوم الزيارة المنزلية (منفصلة عن سعر الفحص)">
+                  <input type="number" min="0" step="any" value={details.home_fee ?? ''}
+                    onChange={(e) => setDetails({ ...details, home_fee: e.target.value })}
+                    className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+                </Field>
+                <Field label="مناطق الأشعة المنزلية (افصل بفاصلة)">
+                  <input value={Array.isArray(details.service_areas)
+                    ? details.service_areas.join('، ') : (details.service_areas || '')}
+                    onChange={(e) => setDetails({ ...details, service_areas: e.target.value })}
+                    className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+                </Field>
+              </>
+            )}
+          </div>
+        )}
         <p className="mt-4 text-sm font-semibold">{t('أماكن التقديم')}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {(isDoctor ? DOCTOR_PLACES : isNurse ? NURSING_PLACES
             : isLab ? LAB_PLACES : isPharmacy ? PHARMACY_PLACES
-              : PLACES).map(([key, label]) => {
+              : isRadiology ? RADIOLOGY_PLACES : PLACES).map(([key, label]) => {
             const active = form.delivery_places.includes(key)
             return (
               <button key={key} type="button" aria-pressed={active}
@@ -904,7 +971,7 @@ function ServicesTab({ api, notify, fail, user }) {
                 {service.price != null
                   ? `${service.price} ${t('جنيه')}` : t('السعر يحدد عند الطلب')}
                 {service.category
-                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES, ...LAB_CATEGORIES, ...PHARMACY_CATEGORIES].find(
+                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES, ...LAB_CATEGORIES, ...PHARMACY_CATEGORIES, ...RADIOLOGY_CATEGORIES].find(
                     ([k]) => k === service.category)?.[1] || service.category)}`
                   : ''}
                 {service.duration_minutes
@@ -932,6 +999,11 @@ function ServicesTab({ api, notify, fail, user }) {
                       ? `${t('النتيجة')}: ${service.details.result_duration}` : '',
                     service.details.home_collection
                       ? `${t('سحب منزلي')}${service.details.home_fee != null
+                        ? ` (${t('رسوم زيارة')} ${service.details.home_fee} ${t('جنيه')})` : ''}` : '',
+                    service.details.preparation
+                      ? `${t('التحضير')}: ${service.details.preparation}` : '',
+                    service.details.home_service
+                      ? `${t('أشعة منزلية')}${service.details.home_fee != null
                         ? ` (${t('رسوم زيارة')} ${service.details.home_fee} ${t('جنيه')})` : ''}` : '',
                     service.details.stock_quantity != null
                       ? `${t('المخزون')}: ${service.details.stock_quantity} ${service.details.stock_unit || ''}` : '',

@@ -76,12 +76,18 @@ SERVICE_CATEGORIES_BY_ROLE['lab'] = LAB_SERVICE_CATEGORIES
 PHARMACY_SERVICE_CATEGORIES = (
     'medicines', 'personal_care', 'baby', 'supplies', 'other')
 SERVICE_CATEGORIES_BY_ROLE['pharmacy'] = PHARMACY_SERVICE_CATEGORIES
+# مرحلة 7 — الأشعة: أنواع مقسمة حسب فئاتها والأشعات بأنواعها
+RADIOLOGY_SERVICE_CATEGORIES = (
+    'xray', 'ct', 'mri', 'ultrasound', 'mammography', 'pet',
+    'dental', 'other')
+SERVICE_CATEGORIES_BY_ROLE['radiology_center'] = RADIOLOGY_SERVICE_CATEGORIES
 # مخزون لم يُحدَّث منذ أكثر من 7 أيام لا يُعرض كمتوفر للمرضى
 STOCK_STALE_DAYS = 7
 # مفاتيح تفاصيل الخدمة التخصصية المسموحة (كلها بإدخال المزود)
 SERVICE_DETAIL_KEYS = (
     'fasting_hours', 'sample_type', 'result_duration', 'restrictions',
-    'home_collection', 'home_fee', 'service_areas', 'culture_type',
+    'home_collection', 'home_service', 'home_fee', 'service_areas',
+    'culture_type',
     'preparation', 'contrast', 'delivery_enabled', 'delivery_zones',
     'delivery_fee', 'delivery_times', 'stock_quantity', 'stock_unit',
     'requires_prescription', 'blood_type', 'component', 'conditions',
@@ -561,7 +567,7 @@ def _service_payload(data, row=None):
                     return None, 'قيمة سالبة غير صالحة'
                 if float(value).is_integer():
                     value = int(value)
-            elif key in ('home_collection', 'contrast',
+            elif key in ('home_collection', 'home_service', 'contrast',
                          'delivery_enabled', 'requires_prescription'):
                 value = bool(value)
             elif key in ('service_areas', 'delivery_zones', 'delivery_times'):
@@ -575,7 +581,8 @@ def _service_payload(data, row=None):
                 value = str(value).strip()[:1000]
             cleaned[key] = value
         # رسوم السحب المنزلي منفصلة عن سعر الفحص ولا تُخترع
-        if cleaned.get('home_collection') is False:
+        if cleaned.get('home_collection') is False and \
+                cleaned.get('home_service') is False:
             cleaned.pop('home_fee', None)
         if 'stock_quantity' in cleaned:
             cleaned['stock_updated_at'] = datetime.utcnow().isoformat()
@@ -1247,7 +1254,13 @@ def _collect_inbox(current_user, role):
                         'radiology_request', row, current_user, role,
                         f'{row.scan_type} — {row.body_part}',
                         row.radiology_center_name or '',
-                        _patient_name(row.patient_id), row.scheduled_datetime))
+                        _patient_name(row.patient_id), row.scheduled_datetime,
+                        extra={'home_service': bool(
+                                   getattr(row, 'home_service', False)),
+                               'collection_address': (
+                                   getattr(row, 'home_address', '') or '')
+                               if getattr(row, 'home_service', False)
+                               else ''}))
     if role == 'hospital':
         owner_id = _owner_id(current_user, role)
         permission = _hospital_permission(current_user, role)
@@ -2118,3 +2131,54 @@ def schedule_lab_collection(current_user, request_id):
                     'request_id': item.id,
                     'scheduled_datetime': when.isoformat(),
                     'home_collection': bool(item.home_collection)})
+
+
+# ── مرحلة 7: الأشعة — تحديد ميعاد الفحص ─────────────────────────────
+
+@provider_foundation_bp.route(
+    '/radiology/requests/<int:request_id>/schedule', methods=['POST'])
+@token_required
+def schedule_radiology_exam(current_user, request_id):
+    """تحديد ميعاد أشعة (بالمركز أو منزلية) لطلب موجّه لمركزي."""
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role not in ('radiology_center', 'hospital'):
+        return jsonify({'message': 'هذه الصفحة لمراكز الأشعة فقط'}), 403
+    item, _summary = _owned_inbox_item(
+        current_user, role, 'radiology_request', request_id)
+    if not item:
+        return jsonify({'message': 'الطلب غير موجود في صندوقك'}), 404
+    if item.status not in ('requested', 'approved'):
+        return jsonify({'message': 'لا يمكن تحديد ميعاد لحالة الطلب الحالية'}), 400
+    data = request.get_json(silent=True) or {}
+    raw_when = str(data.get('scheduled_datetime') or '').strip()
+    try:
+        when = datetime.fromisoformat(raw_when.replace('Z', ''))
+    except ValueError:
+        return jsonify({'message': 'ميعاد الأشعة غير صالح'}), 400
+    if when < datetime.utcnow():
+        return jsonify({'message': 'ميعاد الأشعة في الماضي'}), 400
+    from src.models.provider_foundation import booking_block_reason
+    block = booking_block_reason(_owner_id(current_user, role), role, when)
+    if block:
+        return jsonify({'message': block}), 400
+    if 'home_service' in data:
+        item.home_service = bool(data['home_service'])
+    item.scheduled_datetime = when
+    record_request_event(
+        'radiology_request', item.id, item.status, changed_by=current_user,
+        from_status=item.status, provider_user_id=current_user.id,
+        provider_role=role,
+        note=f"ميعاد الأشعة: {when.isoformat()}"
+             f"{' (منزلية)' if item.home_service else ' (بالمركز)'}")
+    if item.requesting_user_id and item.requesting_user_id != current_user.id:
+        _notify(item.requesting_user_id, 'تم تحديد ميعاد الأشعة',
+                f"{'أشعة منزلية' if item.home_service else 'أشعة بالمركز'}"
+                f" — {when.strftime('%Y-%m-%d %H:%M')}",
+                'radiology_request', item.id)
+    db.session.commit()
+    return jsonify({'message': 'تم تحديد ميعاد الأشعة',
+                    'request_id': item.id,
+                    'scheduled_datetime': when.isoformat(),
+                    'home_service': bool(item.home_service)})

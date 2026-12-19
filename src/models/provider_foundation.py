@@ -514,6 +514,11 @@ _EXTRA_COLUMNS = {
         'duration_minutes': 'INTEGER',
         'provider_service_id': 'INTEGER',
     },
+    # مرحلة 7 (الأشعة): أشعة منزلية
+    'radiology_requests': {
+        'home_service': 'BOOLEAN DEFAULT FALSE',
+        'home_address': 'TEXT',
+    },
 }
 
 
@@ -531,8 +536,9 @@ def _ensure_extra_columns():
         with db.engine.begin() as conn:
             for name, ddl in missing.items():
                 if is_sqlite:
+                    sqlite_ddl = ddl.replace('DEFAULT FALSE', 'DEFAULT 0')
                     conn.execute(text(
-                        f'ALTER TABLE {table} ADD COLUMN {name} {ddl}'))
+                        f'ALTER TABLE {table} ADD COLUMN {name} {sqlite_ddl}'))
                 else:
                     conn.execute(text(
                         f'ALTER TABLE {table} '

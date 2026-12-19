@@ -167,6 +167,9 @@ class RadiologyRequest(db.Model):
 
     # موعد الفحص
     scheduled_datetime  = db.Column(db.DateTime)
+    # مرحلة 7: أشعة منزلية أو بالمركز
+    home_service        = db.Column(db.Boolean, default=False)
+    home_address        = db.Column(db.Text)
 
     # سير العمل: requested → approved → images_uploaded → report_uploaded → shared | rejected
     status              = db.Column(db.String(30), default='requested')
@@ -236,6 +239,8 @@ class RadiologyRequest(db.Model):
             'request_doc_path':       self.request_doc_path,
             'request_doc_name':       self.request_doc_name,
             'scheduled_datetime':     self.scheduled_datetime.isoformat() if self.scheduled_datetime else None,
+            'home_service':           bool(getattr(self, 'home_service', False)),
+            'home_address':           getattr(self, 'home_address', None),
             'status':                 self.status,
             'approved_by_user_id':  self.approved_by_user_id,
             'approved_at':          self.approved_at.isoformat() if self.approved_at else None,
