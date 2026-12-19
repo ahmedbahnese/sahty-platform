@@ -43,6 +43,7 @@ const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
 const TermsPage = lazy(() => import('./pages/TermsPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const DoctorPatientsPage = lazy(() => import('./pages/DoctorPatientsPage'))
+import ScrollToTop from './components/ScrollToTop'
 import InstallPrompt from './components/InstallPrompt'
 import FloatingAIChat from './components/FloatingAIChat'
 import ConnectivityBanner from './components/ConnectivityBanner'
@@ -309,6 +310,7 @@ export default function App() {
 
   return (
     <Router>
+      <ScrollToTop />
       <LanguageProvider>
       <NotificationProvider>
         <AuthProvider>
