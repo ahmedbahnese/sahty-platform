@@ -8,6 +8,8 @@
 // Navbar.jsx يقرأ localStorage.getItem('sahty-theme') === 'dark' عند أول
 // تحميل، ويكتب 'dark' أو 'light' عند كل تبديل. لا يوجد أي استخدام لـ
 // prefers-color-scheme في التطبيق — غياب المفتاح يعني "لا تفضيل محفوظ".
+import { OFFICIAL_FACEBOOK_URL, normalizeFacebookUrl } from '../lib/socialLinks'
+
 export const THEME_STORAGE_KEY = 'sahty-theme'
 
 export const DEFAULT_SETTINGS = {
@@ -32,7 +34,7 @@ export const DEFAULT_SETTINGS = {
   footer_address: 'الإسكندرية، مصر',
   footer_copyright: '© 2026 صحتي. جميع الحقوق محفوظة.',
   footer_developer: 'تم التطوير بواسطة: أحمد حامد أحمد بهنسي | تواصل مع المطور',
-  social_facebook: '',
+  social_facebook: OFFICIAL_FACEBOOK_URL,
   maintenance_mode: false,
   maintenance_message: 'الموقع تحت الصيانة حالياً. نعود إليكم قريباً.',
 }
@@ -46,7 +48,7 @@ export function sanitizeSettings(settings) {
   // محفوظة من الافتراضي القديم تُستبدل بلون البراند؛ تخصيص إداري حقيقي يبقى.
   if (clean.theme_primary_dark === 'oklch(0.922 0 0)') clean.theme_primary_dark = DEFAULT_SETTINGS.theme_primary_dark
   if (!clean.contact_email || /yahoo/i.test(clean.contact_email)) clean.contact_email = 'saheaty@gmail.com'
-  if (clean.social_facebook && clean.social_facebook.includes('/share/')) clean.social_facebook = ''
+  clean.social_facebook = normalizeFacebookUrl(clean.social_facebook)
   return clean
 }
 

@@ -26,7 +26,9 @@ from src.models.cms import SiteCmsDocument, SiteCmsVersion
 from src.models.notification import Notification
 from src.models.user import User, db
 from src.routes.admin import admin_only
-from src.routes.settings import _get_or_create_settings, _serialize_settings
+from src.routes.settings import (
+    _get_or_create_settings, _serialize_settings, normalize_facebook_url,
+)
 
 public_cms_bp = Blueprint('public_cms', __name__)
 admin_cms_bp = Blueprint('admin_cms', __name__)
@@ -139,7 +141,7 @@ def default_document(settings=None):
             'copyright': s.get('footer_copyright') or '', 'developer': s.get('footer_developer') or '',
             'contact_email': s.get('contact_email') or 'saheaty@gmail.com',
             'contact_phone': s.get('contact_phone') or '',
-            'social_facebook': s.get('social_facebook') or '',
+            'social_facebook': normalize_facebook_url(s.get('social_facebook')),
             'social_x': '', 'social_instagram': '', 'social_youtube': '', 'social_whatsapp': '',
             'links': [],
             'legal_links': [
@@ -252,7 +254,10 @@ def sanitize_document(raw, settings=None):
         for key in ('social_facebook', 'social_x', 'social_instagram', 'social_youtube', 'social_whatsapp'):
             if key in footer:
                 url = _url(footer[key])
-                doc['footer'][key] = '' if '/share/' in url else url
+                if key == 'social_facebook':
+                    doc['footer'][key] = normalize_facebook_url(url)
+                else:
+                    doc['footer'][key] = '' if '/share/' in url else url
         if isinstance(footer.get('links'), list):
             doc['footer']['links'] = _clean_links(footer['links'])
         if isinstance(footer.get('legal_links'), list) and _clean_links(footer['legal_links'], 8):

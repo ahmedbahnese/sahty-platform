@@ -3,6 +3,7 @@ import { Phone, Mail, MapPin, Facebook, Siren } from 'lucide-react'
 import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { useAuth } from '../contexts/AuthContext'
+import { normalizeFacebookUrl } from '../lib/socialLinks'
 
 // فوتر سطر واحد (مواصفة الواجهة بند 10): روابط قانونية + رقم الطوارئ +
 // بيانات التواصل مرة واحدة. حُذف تكرار «خدماتنا» والروابط السريعة لأن كل
@@ -17,7 +18,7 @@ export default function Footer() {
   const { t } = useLanguage()
   const { user } = useAuth()
   const siteName = cms?.identity?.site_name || settings.site_name || DEFAULT_SETTINGS.site_name
-  const facebookUrl = cmsFooter?.social_facebook ?? settings.social_facebook
+  const facebookUrl = normalizeFacebookUrl(cmsFooter?.social_facebook ?? settings.social_facebook)
   const contactEmail = cmsFooter?.contact_email || settings.contact_email || DEFAULT_SETTINGS.contact_email
   const contactPhone = cmsFooter?.contact_phone ?? settings.contact_phone
   // سطر المطوّر بصيغة «النص | نص الرابط» — نفصل نص الرابط عن بقية السطر.
@@ -70,11 +71,9 @@ export default function Footer() {
           .filter(([, url]) => url).map(([label, url]) => (
             <a key={label} href={url} target="_blank" rel="noopener noreferrer" className={`${linkClass} font-bold`} aria-label={label}>{label}</a>
           ))}
-        {facebookUrl && (
-          <a href={facebookUrl} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label="Facebook">
-            <Facebook className="h-4 w-4" />
-          </a>
-        )}
+        <a href={facebookUrl} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label={t('صفحة صحتي على فيسبوك')}>
+          <Facebook className="h-4 w-4" />
+        </a>
         <span className="whitespace-nowrap text-xs">
           {t(developerName)} |{' '}
           <a href={`mailto:${contactEmail}`} className="transition-colors hover:opacity-80" style={{ color: 'var(--brand)' }}>

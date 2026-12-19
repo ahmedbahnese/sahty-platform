@@ -2001,6 +2001,8 @@ const EN = {
   'رأيك يهمنا — نتابع جميع الرسائل ونرد عليها في أقرب وقت': 'Your opinion matters to us — we follow up on all messages and reply as soon as possible',
   'رابط الدخول غير صالح أو منتهي الصلاحية، سجّل الدخول مرة أخرى': 'The sign-in link is invalid or expired, please sign in again',
   'رابط فيسبوك': 'Facebook Link',
+  'صفحة صحتي على فيسبوك': 'Sahty on Facebook',
+  'تابعنا على فيسبوك': 'Follow us on Facebook',
   'راجع البيانات المطلوبة وحاول مرة أخرى.': 'Review the required details and try again.',
   'راجع الزيارات المجدولة': 'Review scheduled visits',
   'راجع الطلبات وحدد التجهيز والميعاد والتعليمات ثم اعتمدها أو ارفضها، وارفع الصور والتقارير': 'Review requests, set preparation, appointment time and instructions, then approve or reject them, and upload images and reports',

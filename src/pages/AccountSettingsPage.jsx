@@ -3,7 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
-import { ArrowRight, Check, Globe, LockKeyhole, Moon, Phone, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, LogOut, Stethoscope, Clock3 } from 'lucide-react'
+import { ArrowRight, Check, Facebook, Globe, LockKeyhole, Moon, Phone, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, LogOut, Stethoscope, Clock3 } from 'lucide-react'
+import { OFFICIAL_FACEBOOK_URL } from '../lib/socialLinks'
 
 const authHeaders = () => ({
   'Content-Type': 'application/json',
@@ -389,6 +390,14 @@ export default function AccountSettingsPage() {
                     }} />
                 </span>
               </button>
+            </div>
+            <div className={cardClass}>
+              <a href={OFFICIAL_FACEBOOK_URL} target="_blank" rel="noopener noreferrer"
+                className="flex items-center gap-3 text-sm font-semibold text-ink">
+                <Facebook className="h-5 w-5 shrink-0 text-brand" />
+                <span className="flex-1">{t('صفحة صحتي على فيسبوك')}</span>
+                <span className="text-xs text-ink-muted">{t('تابعنا على فيسبوك')}</span>
+              </a>
             </div>
             {switchableRoles.length > 1 && (
               <div className={cardClass}>

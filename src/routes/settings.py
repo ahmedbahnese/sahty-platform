@@ -41,6 +41,18 @@ admin_settings_bp = Blueprint('admin_settings', __name__)
 # deliberately differs from the model's stale Python-side default
 # ('صحتك في أمان'); fresh rows are always created with the contract value
 # below, and the seed file inserts it explicitly.
+# صفحة صحتي الرسمية على فيسبوك — الرابط الثابت للموقع والتطبيق.
+OFFICIAL_FACEBOOK_URL = 'https://www.facebook.com/61578753684661'
+
+
+def normalize_facebook_url(value):
+    """فارغ أو رابط مشاركة قديم يرجع للصفحة الرسمية، لا إخفاء ولا إيميل."""
+    url = str(value or '').strip()
+    if not url or '/share/' in url:
+        return OFFICIAL_FACEBOOK_URL
+    return url
+
+
 SETTINGS_DEFAULTS = {
     'site_name': 'صحتي',
     'site_description': 'منصة طبية شاملة للرعاية الصحية',
@@ -63,7 +75,7 @@ SETTINGS_DEFAULTS = {
     'footer_address': 'الإسكندرية، مصر',
     'footer_copyright': '© 2026 صحتي. جميع الحقوق محفوظة.',
     'footer_developer': 'تم التطوير بواسطة: أحمد حامد أحمد بهنسي | تواصل مع المطور',
-    'social_facebook': '',
+    'social_facebook': OFFICIAL_FACEBOOK_URL,
     'maintenance_mode': False,
     'maintenance_message': 'الموقع تحت الصيانة حالياً. نعود إليكم قريباً.',
 }
@@ -94,7 +106,7 @@ _NEW_COLUMN_DDL = [
     "footer_address VARCHAR(200) NOT NULL DEFAULT 'الإسكندرية، مصر'",
     "footer_copyright VARCHAR(200) NOT NULL DEFAULT '© 2026 صحتي. جميع الحقوق محفوظة.'",
     "footer_developer VARCHAR(200) NOT NULL DEFAULT 'تم التطوير بواسطة: أحمد حامد أحمد بهنسي | تواصل مع المطور'",
-    "social_facebook VARCHAR(500) NOT NULL DEFAULT ''",
+    "social_facebook VARCHAR(500) NOT NULL DEFAULT 'https://www.facebook.com/61578753684661'",
 ]
 
 
@@ -108,8 +120,7 @@ def _serialize_settings(row):
     # values stored in the DB must never reach the public site.
     if not out.get('contact_email') or 'yahoo' in str(out['contact_email']).lower():
         out['contact_email'] = 'saheaty@gmail.com'
-    if out.get('social_facebook') and '/share/' in str(out['social_facebook']):
-        out['social_facebook'] = ''
+    out['social_facebook'] = normalize_facebook_url(out.get('social_facebook'))
     return out
 
 
