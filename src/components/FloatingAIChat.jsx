@@ -6,6 +6,7 @@ import VoiceRecorder from './VoiceRecorder'
 import VoicePlayer from './VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useSerialQueue } from '../lib/chatQueue'
+import { buildConversationHistory, currentAuthToken, recordExecutionContext } from '../lib/conversationContext'
 
 const DOC_TYPES = [
   { value: 'lab', label: 'تحليل مخبري', icon: FlaskConical },
@@ -59,6 +60,7 @@ export default function FloatingAIChat() {
       id: 1,
       type: 'bot',
       content: t('مرحباً! أنا مساعدك الطبي الذكي 🩺\nكيف يمكنني مساعدتك اليوم؟\n\nيمكنني أيضاً تحليل التقارير الطبية والتحاليل.'),
+      contextExclude: true,
       time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'ar-SA', { hour: '2-digit', minute: '2-digit' })
     }
   ])
@@ -86,20 +88,12 @@ export default function FloatingAIChat() {
   const messagesRef = useRef(messages)
   const messagesBoxRef = useRef(null)
   const nearBottomRef = useRef(true)
+  const authTokenRef = useRef(currentAuthToken())
   const idSeqRef = useRef(0)
   const nextId = () => Date.now() * 1000 + (++idSeqRef.current % 1000)
-  const appendMessage = (msg) => {
-    messagesRef.current = [...messagesRef.current, msg]
-    setMessages(messagesRef.current)
-  }
-  const updateMessage = (id, patch) => {
-    messagesRef.current = messagesRef.current.map(m => m.id === id ? { ...m, ...patch } : m)
-    setMessages(messagesRef.current)
-  }
-  const historySnapshot = (excludeId) => messagesRef.current
-    .filter(m => (m.type === 'user' || m.type === 'bot') && m.content?.trim() && m.id !== excludeId && m.queueStatus !== 'queued')
-    .slice(-8)
-    .map(m => ({ role: m.type === 'user' ? 'user' : 'assistant', content: m.content }))
+  const replaceMessages = (next) => { messagesRef.current = next; setMessages(next) }
+  const appendMessage = (msg) => replaceMessages([...messagesRef.current, msg])
+  const updateMessage = (id, patch) => replaceMessages(messagesRef.current.map(m => m.id === id ? { ...m, ...patch } : m))
 
   useEffect(() => {
     // تمرير داخل صندوق الرسائل فقط، ولو المستخدم قريب من الآخر —
@@ -107,6 +101,41 @@ export default function FloatingAIChat() {
     const box = messagesBoxRef.current
     if (box && nearBottomRef.current) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
   }, [messages, loading])
+
+  const welcomeMessage = () => ({
+    id: Date.now(),
+    type: 'bot',
+    content: t('مرحباً! أنا مساعدك الطبي الذكي 🩺\nكيف يمكنني مساعدتك اليوم؟\n\nيمكنني أيضاً تحليل التقارير الطبية والتحاليل.'),
+    contextExclude: true,
+    time: nowTime(),
+  })
+
+  const startNewConversation = () => {
+    messages.forEach(m => {
+      if (m.audioUrl) URL.revokeObjectURL(m.audioUrl)
+      if (m.imageUrl) URL.revokeObjectURL(m.imageUrl)
+    })
+    if (pendingFile?.previewUrl) URL.revokeObjectURL(pendingFile.previewUrl)
+    setPendingFile(null)
+    replaceMessages([welcomeMessage()])
+    setInput('')
+    setShowRecorder(false)
+    setShowDocMenu(false)
+    setFileError(null)
+  }
+
+  // لا ينتقل سياق جلسة لمستخدم آخر على نفس المتصفح: تبديل/خروج الحساب
+  // يصفّر المحادثة قبل أي إرسال جديد.
+  const historyForRequest = (excludeId = null) => {
+    const token = currentAuthToken()
+    if (token !== authTokenRef.current) {
+      authTokenRef.current = token
+      replaceMessages([welcomeMessage()])
+      return []
+    }
+    return buildConversationHistory(messagesRef.current, { excludeId })
+  }
+  const historySnapshot = historyForRequest
 
   useEffect(() => {
     try {
@@ -246,6 +275,9 @@ export default function FloatingAIChat() {
       appendMessage({
         id: nextId(), type: 'bot',
         content: data.response || data.error || data.message || t('عذراً، لم أتمكن من معالجة طلبك.'),
+        contextContent: recordExecutionContext(data),
+        contextKind: data.record_executed ? 'record_action' : undefined,
+        contextExclude: !data.response,
         urgency: data.urgency_level ?? data.urgency,
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
@@ -255,6 +287,7 @@ export default function FloatingAIChat() {
       appendMessage({
         id: nextId(), type: 'bot',
         content: t('عذراً، حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.'),
+        contextExclude: true,
         time: nowTime()
       })
     }
@@ -297,10 +330,12 @@ export default function FloatingAIChat() {
         throw new Error(serverErrorText(t, res, data, 'عذراً، لم أتمكن من معالجة الرسالة الصوتية. حاول مرة أخرى.'))
       }
       const transcribed = (data.transcribed_text || '').trim()
-      updateMessage(msgId, { content: transcribed, transcribedText: transcribed, voiceStatus: 'sent', voiceError: null, queueStatus: 'sent' })
+      updateMessage(msgId, { content: transcribed, transcribedText: transcribed, contextKind: 'voice', voiceStatus: 'sent', voiceError: null, queueStatus: 'sent' })
       appendMessage({
         id: nextId(), type: 'bot',
         content: reply,
+        contextContent: recordExecutionContext(data),
+        contextKind: data.record_executed ? 'record_action' : undefined,
         urgency: data.urgency ?? data.urgency_level,
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
@@ -367,6 +402,7 @@ export default function FloatingAIChat() {
       const fd = new FormData()
       fd.append('file', file)
       fd.append('doc_type', docType)
+      fd.append('history', JSON.stringify(historyForRequest(msgId)))
       const res = await fetch('/api/ai/analyze-document', {
         method: 'POST',
         headers: authHeaders(),
@@ -381,6 +417,8 @@ export default function FloatingAIChat() {
       appendMessage({
         id: nextId(), type: 'bot',
         content: `${t('📋 **تحليل {label}**', { label: t(docTypeLabel) })}\n\n${analysis}`,
+        contextKind: 'attachment_analysis',
+        contextLabel: docTypeLabel,
         urgency: data.urgency_level ?? data.urgency,
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
@@ -405,6 +443,8 @@ export default function FloatingAIChat() {
     appendMessage({
       id: msgId, type: 'user',
       content: t('📎 رفع {label}: {fileName}', { label: t(docTypeLabel), fileName: name }),
+      contextKind: 'attachment',
+      contextLabel: docTypeLabel,
       imageUrl: isPdf ? null : previewUrl,
       docFile: file,
       docType,
@@ -478,6 +518,11 @@ export default function FloatingAIChat() {
             </div>
           </div>
           <div className="flex items-center gap-1">
+            <button onClick={startNewConversation} disabled={loading}
+              className="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors disabled:opacity-40"
+              title={t('محادثة جديدة')} aria-label={t('محادثة جديدة')}>
+              <RotateCcw className="h-4 w-4" />
+            </button>
             <button onClick={() => setIsMinimized(!isMinimized)}
               className="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors"
               title={isMinimized ? t('تكبير') : t('تصغير')}>
