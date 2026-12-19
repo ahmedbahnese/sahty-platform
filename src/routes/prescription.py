@@ -183,7 +183,7 @@ def get_prescription(current_user, rx_id):
         (patient and rx.patient_id == patient.id) or
         (doctor  and rx.doctor_id  == doctor.id)  or
         (role == 'pharmacy' and rx.pharmacy_user_id == current_user.id) or
-        current_user.user_type in ('admin', 'super_admin')
+        (current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False))
     )
     if not is_owner:
         return jsonify({'message': 'غير مصرح'}), 403
@@ -268,7 +268,8 @@ def dispense_prescription(current_user, rx_id):
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
     is_doctor = doctor and rx.doctor_id == doctor.id
 
-    if not (is_pharmacy or is_doctor or current_user.user_type in ('admin', 'super_admin')):
+    is_admin = current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False)
+    if not (is_pharmacy or is_doctor or is_admin):
         return jsonify({'message': 'غير مصرح'}), 403
 
     if rx.status not in ('sent_to_pharmacy', 'active'):

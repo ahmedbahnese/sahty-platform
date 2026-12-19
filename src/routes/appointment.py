@@ -150,7 +150,7 @@ def get_stats(current_user):
 @appointment_bp.route('', methods=['POST'])
 @token_required
 def book_appointment(current_user):
-    if current_user.user_type != 'patient':
+    if (getattr(g, 'current_role', None) or current_user.user_type) != 'patient':
         return jsonify({'message': 'فقط المرضى يمكنهم حجز المواعيد'}), 403
 
     patient = Patient.query.filter_by(user_id=current_user.id).first()
@@ -300,7 +300,7 @@ def get_appointment(current_user, appt_id):
     is_owner = (
         (patient and appt.patient_id == patient.id) or
         (doctor  and appt.doctor_id  == doctor.id)  or
-        current_user.user_type in ('admin', 'super_admin')
+        (current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False))
     )
     if not is_owner:
         return jsonify({'message': 'غير مصرح'}), 403
@@ -320,7 +320,7 @@ def get_appointment(current_user, appt_id):
 @appointment_bp.route('/<int:appt_id>', methods=['PUT'])
 @token_required
 def reschedule_appointment(current_user, appt_id):
-    if current_user.user_type != 'patient':
+    if (getattr(g, 'current_role', None) or current_user.user_type) != 'patient':
         return jsonify({'message': 'فقط المرضى يمكنهم تعديل مواعيدهم'}), 403
 
     patient = Patient.query.filter_by(user_id=current_user.id).first()
@@ -390,7 +390,8 @@ def cancel_appointment(current_user, appt_id):
     is_patient_owner = patient and appt.patient_id == patient.id
     is_doctor_owner  = doctor  and appt.doctor_id  == doctor.id
 
-    if not (is_patient_owner or is_doctor_owner or current_user.user_type in ('admin', 'super_admin')):
+    is_admin = current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False)
+    if not (is_patient_owner or is_doctor_owner or is_admin):
         return jsonify({'message': 'غير مصرح'}), 403
 
     if appt.status in ('completed', 'cancelled'):

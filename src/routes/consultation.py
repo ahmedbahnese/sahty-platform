@@ -2,7 +2,7 @@ import os
 import uuid
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from werkzeug.utils import secure_filename
 
 from src.models.user import db, User
@@ -21,7 +21,9 @@ CONSULTATION_UPLOAD_DIR = os.path.abspath(
 
 
 def _is_participant(item, user):
-    return user.user_type in ("admin", "super_admin") or user.id in (item.patient_id, item.doctor_id)
+    # أثناء معاينة المدير لدور آخر لا يفتح استشارات غيره بصلاحية الإدارة.
+    is_admin = user.user_type in ("admin", "super_admin") and not getattr(g, "role_preview", False)
+    return is_admin or user.id in (item.patient_id, item.doctor_id)
 
 
 def _meeting_url(room):
@@ -66,7 +68,7 @@ def consultations(current_user):
             (Consultation.patient_id == current_user.id) |
             (Consultation.doctor_id == current_user.id)
         ).order_by(Consultation.created_at.desc()).all()
-        if current_user.user_type in ("admin", "super_admin"):
+        if current_user.user_type in ("admin", "super_admin") and not getattr(g, "role_preview", False):
             rows = Consultation.query.order_by(Consultation.created_at.desc()).limit(100).all()
         return jsonify({"consultations": [row.to_dict() for row in rows]})
 

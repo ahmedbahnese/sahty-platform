@@ -33,6 +33,7 @@ const ROLE_LABELS = {
   lab: 'حساب المعمل',
   radiology_center: 'حساب مركز الأشعة',
   hospital: 'حساب المستشفى',
+  blood_bank: 'حساب بنك الدم',
   admin: 'لوحة الإدارة',
   super_admin: 'لوحة مدير النظام',
 }
@@ -111,6 +112,13 @@ const NAVIGATION = {
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
     ['radiology', '/radiology', 'طلبات الأشعة', Activity],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
+    ['settings', '/account-settings', 'إعدادات الحساب', Settings],
+  ],
+  blood_bank: [
+    ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
+    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
+    ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   admin: [

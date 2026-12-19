@@ -52,6 +52,7 @@ export function AuthProvider({ children }) {
       if (response.ok) {
         const data = await response.json()
         setUser(data.user)
+        _rememberPreview(data.user)
       } else if (response.status === 401) {
         // Token منتهي الصلاحية أو غير صالح — تسجيل خروج صامت
         _clearSession()
@@ -70,6 +71,19 @@ export function AuthProvider({ children }) {
     setToken(null)
     tokenRef.current = null
     localStorage.removeItem('token')
+    // الخروج يصفّر وضع تبديل الدور على الجهاز أيضًا — الدخول التالي يبدأ
+    // دائمًا بالدور الحقيقي.
+    localStorage.removeItem('sahty-role-preview')
+  }
+
+  // حفظ اختيار المعاينة على الجهاز (الجلسة نفسها تحمل الدور من الخادم،
+  // وهذا مرآة محلية فقط تُمسح عند الرجوع لمدير أو الخروج).
+  const _rememberPreview = (nextUser) => {
+    if (nextUser?.is_role_preview && nextUser?.preview_role) {
+      localStorage.setItem('sahty-role-preview', nextUser.preview_role)
+    } else {
+      localStorage.removeItem('sahty-role-preview')
+    }
   }
 
   const login = async (identifier, password) => {
@@ -85,6 +99,7 @@ export function AuthProvider({ children }) {
         tokenRef.current = data.token
         setToken(data.token)
         setUser(data.user)
+        _rememberPreview(data.user)
         localStorage.setItem('token', data.token)
         return { success: true, user: data.user }
       } else {
@@ -115,6 +130,7 @@ export function AuthProvider({ children }) {
         tokenRef.current = data.token
         setToken(data.token)
         setUser(data.user)
+        _rememberPreview(data.user)
         localStorage.setItem('token', data.token)
         return { success: true, user: data.user, isNew: Boolean(data.is_new) }
       }
@@ -138,6 +154,7 @@ export function AuthProvider({ children }) {
           tokenRef.current = data.token
           setToken(data.token)
           setUser(data.user)
+          _rememberPreview(data.user)
           localStorage.setItem('token', data.token)
         }
         return { success: true, message: data.message, needsConfirmation: Boolean(data.needs_confirmation) }
@@ -164,6 +181,7 @@ export function AuthProvider({ children }) {
       tokenRef.current = data.token
       setToken(data.token)
       setUser(data.user)
+      _rememberPreview(data.user)
       localStorage.setItem('token', data.token)
       return { success: true, user: data.user }
     } catch {
@@ -241,6 +259,11 @@ export function AuthProvider({ children }) {
     isAuthenticated: !!user,
     isOwner: user?.is_owner || false,
     isAdmin: user?.user_type === 'admin' || user?.user_type === 'super_admin',
+    // مدير المنصة الحقيقي حتى أثناء معاينة دور آخر (المبدّل والرجوع له فقط)
+    isRealAdmin: ['admin', 'super_admin'].includes(user?.real_role || user?.user_type),
+    isRolePreview: Boolean(user?.is_role_preview),
+    previewRole: user?.preview_role || null,
+    switchableRoles: user?.switchable_roles || user?.active_roles || [],
     isDoctor: user?.user_type === 'doctor',
     isPatient: user?.user_type === 'patient',
     isProvider: ['pharmacy', 'lab', 'radiology_center', 'hospital', 'nurse'].includes(user?.user_type),
@@ -252,6 +275,7 @@ export function AuthProvider({ children }) {
       radiology_center: translateText('مركز أشعة'),
       hospital: translateText('مستشفى'),
       nurse: translateText('ممرض'),
+      blood_bank: translateText('بنك دم'),
       admin: translateText('مدير'),
       super_admin: translateText('مدير النظام'),
     }[user?.user_type] || translateText('حساب')

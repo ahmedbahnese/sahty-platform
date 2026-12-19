@@ -20,7 +20,7 @@ const tabFromHash = (hash) => ({
 export default function AccountSettingsPage() {
   const { lang, setLang, t } = useLanguage()
   const location = useLocation()
-  const { user, logout, switchRole } = useAuth()
+  const { user, logout, switchRole, isRealAdmin, switchableRoles } = useAuth()
   const navigate = useNavigate()
   const [phone, setPhone] = useState(user?.profile?.phone || '')
   const [personal, setPersonal] = useState({ first_name: user?.profile?.first_name || '', last_name: user?.profile?.last_name || '', date_of_birth: user?.profile?.date_of_birth || '', address: user?.profile?.address || '', email: user?.email || user?.profile?.email || '', gender: user?.profile?.gender || '', blood_type: user?.profile?.blood_type || '', height: user?.profile?.height || '', weight: user?.profile?.weight || '', emergency_contact_name: user?.profile?.emergency_contact_name || '', emergency_contact_phone: user?.profile?.emergency_contact_phone || '', insurance_provider: user?.profile?.insurance_provider || '', insurance_number: user?.profile?.insurance_number || '' })
@@ -390,14 +390,15 @@ export default function AccountSettingsPage() {
                 </span>
               </button>
             </div>
-            {user?.active_roles?.length > 1 && (
+            {switchableRoles.length > 1 && (
               <div className={cardClass}>
-                <h2 className="mb-3 font-bold text-ink">{t('التبديل بين الأدوار')}</h2>
-                <div className="flex flex-wrap gap-2">{user.active_roles.map(role => <button key={role} onClick={async () => { const result = await switchRole(role); if (result.success) window.location.reload() }}
+                <h2 className="mb-3 font-bold text-ink">{isRealAdmin ? t('تبديل الدور (معاينة المدير)') : t('التبديل بين الأدوار')}</h2>
+                <div className="flex flex-wrap gap-2">{switchableRoles.map(role => <button key={role} aria-pressed={user.user_type === role} onClick={async () => { const result = await switchRole(role); if (result.success) navigate(['admin', 'super_admin'].includes(role) ? '/admin' : '/dashboard') }}
                   className="rounded-xl px-3 py-2 text-sm font-semibold"
                   style={user.user_type === role
                     ? { background: 'var(--brand)', color: 'var(--brand-contrast)' }
-                    : { background: 'var(--surface-2)', color: 'var(--brand)' }}>{t({ patient: 'مستخدم/مريض', doctor: 'طبيب', nurse: 'تمريض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'مركز أشعة', hospital: 'مستشفى' }[role] || role)}</button>)}</div>
+                    : { background: 'var(--surface-2)', color: 'var(--brand)' }}>{t({ patient: 'مستخدم', doctor: 'طبيب', nurse: 'تمريض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'مركز أشعة', hospital: 'مستشفى', blood_bank: 'بنك دم', admin: 'مدير', super_admin: 'مدير' }[role] || role)}</button>)}</div>
+                {isRealAdmin && <p className="mt-2 text-xs text-ink-muted">{t('المعاينة بحسابك وبياناتك أنت فقط، والإجراءات الحساسة من دور المدير.')}</p>}
               </div>
             )}
             <div className={cardClass}>

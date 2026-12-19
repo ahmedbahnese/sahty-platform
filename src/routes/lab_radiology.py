@@ -96,7 +96,7 @@ def _upload_path_matches(stored_path, subdir, requested_path):
 
 def _can_access_patient_record(current_user, patient_id, requesting_user_id=None, uploader_ids=()):
     """Authorize a medical file through its owning patient or explicit actor."""
-    if current_user.user_type in ('admin', 'super_admin'):
+    if current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False):
         return True
     if current_user.id == requesting_user_id or current_user.id in set(uploader_ids):
         return True

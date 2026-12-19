@@ -21,6 +21,7 @@ const roleDescriptions = {
   radiology_center: 'إدارة الأشعة والتقارير',
   hospital: 'إدارة أقسام المستشفى والخدمات',
   nurse: 'إدارة طلبات الزيارات والرعاية التمريضية',
+  blood_bank: 'إدارة طلبات الدم والمخزون والمتبرعين',
   admin: 'مراجعة المستخدمين والجهات الطبية وإعدادات المنصة',
   super_admin: 'الإدارة العليا والأمان والتدقيق',
 }
@@ -74,6 +75,10 @@ const PROVIDER_QUICK_LINKS = {
     { label: 'المواعيد',          desc: 'إدارة مواعيد المستشفى',            icon: Clock3,       color: 'blue',   to: '/appointments' },
     { label: 'التحاليل',          desc: 'إدارة طلبات التحاليل',             icon: TestTube2,    color: 'green',  to: '/lab-requests' },
     { label: 'الأشعة',            desc: 'إدارة طلبات الأشعة',              icon: Languages,    color: 'amber',  to: '/radiology' },
+  ],
+  blood_bank: [
+    { label: 'بنك الدم', desc: 'طلبات الدم والمخزون والمتبرعون', icon: Heart, color: 'green', to: '/blood-bank' },
+    { label: 'المواعيد', desc: 'جدولة المواعيد', icon: Clock3, color: 'blue', to: '/appointments' },
   ],
   nurse: [
     { label: 'طلبات التمريض', desc: 'راجع واقبل زيارات المرضى', icon: Heart, color: 'green', to: '/nursing' },
@@ -275,7 +280,7 @@ function ProviderDashboard({ user, token }) {
   }, [token])
   const typeLabel = {
     doctor: 'الطبيب', pharmacy: 'الصيدلية',
-    lab: 'المعمل', radiology_center: 'مركز الأشعة', hospital: 'المستشفى', nurse: 'التمريض',
+    lab: 'المعمل', radiology_center: 'مركز الأشعة', hospital: 'المستشفى', nurse: 'التمريض', blood_bank: 'بنك الدم',
   }[user.user_type] || 'مزود الخدمة'
 
   const quickLinks = PROVIDER_QUICK_LINKS[user.user_type] || []

@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 # Add project root to path so 'src.*' imports resolve correctly
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from flask import Flask, send_from_directory, jsonify, request as flask_request
+from flask import Flask, g, send_from_directory, jsonify, request as flask_request
 from flask import current_app
 from flask_cors import CORS
 from flask_migrate import Migrate, upgrade
@@ -139,6 +139,48 @@ app.config['SAHTY_PRODUCTION_LIKE'] = production_like
 app.config['SAHTY_CLINICAL_AI_ENABLED'] = os.environ.get(
     'SAHTY_CLINICAL_AI_ENABLED', 'false'
 ).strip().lower() in ('1', 'true', 'yes')
+
+# ── تدقيق إجراءات وضع تبديل الدور ─────────────────────────────────────────────
+# أي إجراء منفّذ (غير القراءة) أثناء معاينة المدير لدور آخر يُسجَّل تدقيقيًا
+# إنه المدير نفسه في وضع تبديل الدور. تبديل الدور والخروج لهما سجلّهما
+# الخاص في auth.py فلا يُكرَّران هنا.
+@app.after_request
+def audit_role_preview_actions(response):
+    try:
+        if (
+            getattr(g, 'role_preview', False)
+            and flask_request.path.startswith('/api/')
+            and flask_request.method not in ('GET', 'HEAD', 'OPTIONS')
+            and flask_request.path not in ('/api/auth/switch-role', '/api/auth/logout')
+            and response.status_code < 400
+        ):
+            user = db.session.get(User, g.preview_user_id) if getattr(g, 'preview_user_id', None) else None
+            if user is not None:
+                db.session.add(AuditLog(
+                    user_id=user.id,
+                    user_email=user.email,
+                    user_type=user.user_type,
+                    action='admin_role_preview_action',
+                    resource=flask_request.path,
+                    description=(
+                        f'إجراء {flask_request.method} {flask_request.path} '
+                        f'نفّذه مدير المنصة أثناء معاينة دور {g.preview_role}'
+                    ),
+                    new_values={
+                        'real_role': getattr(g, 'real_role', user.user_type),
+                        'preview_role': g.preview_role,
+                        'method': flask_request.method,
+                        'path': flask_request.path,
+                        'status': response.status_code,
+                    },
+                    ip_address=flask_request.remote_addr,
+                    user_agent=flask_request.headers.get('User-Agent'),
+                ))
+                db.session.commit()
+    except Exception:
+        db.session.rollback()
+    return response
+
 
 # ── Security headers ──────────────────────────────────────────────────────────
 @app.after_request

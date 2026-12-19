@@ -150,7 +150,8 @@ function AppContent() {
   // fail-open: لا تُفعَّل أثناء تحميل الإعدادات أو المصادقة أو فشلهما،
   // والمديرون يتجاوزونها. انتظار المصادقة يمنع وميض صفحة الصيانة للمدير
   // أثناء تحميل ملفه الشخصي.
-  const isAdminUser = user && ADMIN_ROLES.includes(user.user_type)
+  // مدير المنصة يتجاوز الصيانة حتى أثناء معاينة دور آخر بحسابه
+  const isAdminUser = user && ADMIN_ROLES.includes(user.real_role || user.user_type)
   if (!settingsLoading && !authLoading && settings.maintenance_mode && !isAdminUser) {
     return <MaintenancePage />
   }

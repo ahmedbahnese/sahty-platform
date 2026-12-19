@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
 import NotificationBell from './NotificationBell'
@@ -34,7 +34,8 @@ export default function Navbar() {
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
   const { installed: pwaInstalled } = usePwaInstall()
-  const { user, applyRole, isAuthenticated } = useAuth()
+  const { user, applyRole, isAuthenticated, isRolePreview, switchRole, roleLabel } = useAuth()
+  const navigate = useNavigate()
   const accountRef = useRef(null)
   const avatarButtonRef = useRef(null)
   const notifications = useNotifications()
@@ -247,6 +248,29 @@ export default function Navbar() {
     </nav>
 
     {isAuthenticated && !isAdminPage && <RoleSidebar />}
+
+    {/* شارة وضع تبديل الدور: تظهر لمدير المنصة فقط أثناء معاينة دور آخر،
+        مع رجوع سريع لدور المدير. ألوان من متغيرات CSS فقط. */}
+    {isRolePreview && !isAdminPage && (
+      <div role="status"
+        style={{ background: 'var(--warning-surface)', color: 'var(--warning)', borderBottom: '1px solid var(--border)' }}>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm font-bold sm:px-6">
+          <span className="inline-flex items-center gap-1.5">
+            <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {t('أنت تعاين دور {role} بحساب المدير', { role: t(roleLabel) })}
+          </span>
+          <button type="button"
+            onClick={async () => {
+              const result = await switchRole(user.real_role)
+              if (result.success) navigate('/admin')
+            }}
+            className="inline-flex min-h-9 items-center rounded-full px-3 py-1 text-sm font-black"
+            style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+            {t('رجوع لدور المدير')}
+          </button>
+        </div>
+      </div>
+    )}
 
     {/* بانر الطوارئ (المرحلة 7): شريط أحمر sticky تحت الهيدر مباشرة —
         في تدفق الصفحة فلا يحجب محتوى، وزر أبيض بنص أحمر مقروء يتصل

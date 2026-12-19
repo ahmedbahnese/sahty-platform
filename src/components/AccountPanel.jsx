@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Bell, Bot, Check, Globe, HelpCircle, KeyRound, LogOut, Moon,
   Settings, Shield, User,
@@ -17,8 +17,9 @@ import { useNotifications } from '../contexts/NotificationContext'
 // يديره Navbar حول هذا المكوّن. الألوان من توكينز المرحلة 1 فقط.
 
 const ROLE_LABELS = {
-  patient: 'مستخدم', doctor: 'طبيب', nurse: 'ممرض', pharmacy: 'صيدلية',
-  lab: 'معمل', radiology_center: 'أشعة', hospital: 'مستشفى',
+  patient: 'مستخدم', doctor: 'طبيب', nurse: 'تمريض', pharmacy: 'صيدلية',
+  lab: 'معمل', radiology_center: 'مركز أشعة', hospital: 'مستشفى',
+  blood_bank: 'بنك دم', admin: 'مدير', super_admin: 'مدير',
 }
 
 const rowClass = 'flex w-full items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-(--surface-2)'
@@ -26,7 +27,8 @@ const rowStyle = { color: 'var(--text)' }
 const iconStyle = { color: 'var(--text-muted)' }
 
 export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyRole, placement = 'header' }) {
-  const { user, logout, switchRole, isAdmin, roleLabel } = useAuth()
+  const { user, logout, switchRole, isAdmin, isRealAdmin, isRolePreview, switchableRoles, roleLabel } = useAuth()
+  const navigate = useNavigate()
   const { lang, setLang, t } = useLanguage()
   const notifications = useNotifications()
 
@@ -40,10 +42,13 @@ export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyR
   }
 
   const handleSwitchRole = async (role) => {
+    if (role === user?.user_type) { onClose(); return }
     const result = await switchRole(role)
     if (result.success) {
       notifications.success(t('تم تبديل الدور وتحديث الصلاحيات.'), t('تم تبديل الدور'))
       onClose()
+      // اللوحة والقائمة تتبعان الدور الجديد فورًا
+      navigate(['admin', 'super_admin'].includes(role) ? '/admin' : '/dashboard')
     } else {
       notifications.error(t(result.message || 'تعذر تبديل الدور.'), t('لم يتم تبديل الدور'))
     }
@@ -90,7 +95,15 @@ export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyR
         <div className="min-w-0">
           <p className="truncate text-sm font-bold" style={{ color: 'var(--text)' }}>{fullName}</p>
           <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>{user?.email}</p>
-          <p className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--brand)' }}>{t(roleLabel)}</p>
+          <p className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--brand)' }}>
+            {t(roleLabel)}
+            {isRolePreview && (
+              <span className="ms-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                style={{ background: 'var(--warning-surface)', color: 'var(--warning)' }}>
+                {t('وضع تبديل الدور')}
+              </span>
+            )}
+          </p>
         </div>
       </div>
 
@@ -102,13 +115,15 @@ export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyR
           </Link>
         ))}
 
-        {/* تبديل الدور: فقط لو أكثر من دور فعلي — النظام حساب واحد بأدوار،
-            لا حسابات متعددة، فلا يظهر زر تبديل حساب ميت. */}
-        {user?.active_roles?.length > 1 && (
+        {/* تبديل الدور: أدوار الحساب الفعلية، ولمدير المنصة كل الأدوار
+            للمعاينة بحسابه هو (الخادم يقرر القائمة switchable_roles). */}
+        {switchableRoles.length > 1 && (
           <div className="px-4 py-2.5" style={{ borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
-            <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>{t('تبديل الدور')}</p>
+            <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+              {isRealAdmin ? t('تبديل الدور (معاينة المدير)') : t('تبديل الدور')}
+            </p>
             <div className="flex flex-wrap gap-1.5">
-              {user.active_roles.map(role => (
+              {switchableRoles.map(role => (
                 <button
                   key={role}
                   type="button"
@@ -123,6 +138,11 @@ export default function AccountPanel({ darkMode, onToggleDark, onClose, onApplyR
                 </button>
               ))}
             </div>
+            {isRealAdmin && (
+              <p className="mt-2 text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                {t('المعاينة بحسابك وبياناتك أنت فقط، والإجراءات الحساسة من دور المدير.')}
+              </p>
+            )}
           </div>
         )}
 

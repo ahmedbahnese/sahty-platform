@@ -482,7 +482,7 @@ def close_request(current_user, request_id):
 
     patient = Patient.query.filter_by(user_id=current_user.id).first()
     is_owner = patient and blood_request.patient_id == patient.id
-    is_admin = current_user.user_type in ('admin', 'super_admin')
+    is_admin = current_user.user_type in ('admin', 'super_admin') and not getattr(g, 'role_preview', False)
 
     if not (is_owner or is_admin):
         return jsonify({'success': False, 'error': 'غير مصرح'}), 403
