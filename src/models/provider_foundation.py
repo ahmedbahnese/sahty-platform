@@ -483,10 +483,159 @@ class HospitalRequest(db.Model):
         }
 
 
+
+# ── مرحلة 8: المخزون والفصائل (بنك الدم) ─────────────────────────────
+BLOOD_TYPES = ('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-')
+BLOOD_COMPONENTS = (
+    'whole_blood', 'red_cells', 'plasma', 'platelets', 'cryoprecipitate')
+BLOOD_UNIT_STATUSES = (
+    'available', 'reserved', 'dispensed', 'rejected', 'expired',
+    'under_testing')
+
+
+class BloodUnit(db.Model):
+    """وحدة دم واحدة برقم كيس فريد لدى صاحب المخزون.
+
+    لا صرف لوحدة منتهية أو محجوزة لطلب آخر، ولا قبول طلب بلا فحص
+    توافق مسجل — تشابه الفصيلة وحده لا يكفي أبدًا.
+    """
+
+    __tablename__ = 'blood_units'
+
+    id = db.Column(db.Integer, primary_key=True)
+    owner_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    bag_number = db.Column(db.String(80), nullable=False)
+    blood_type = db.Column(db.String(5), nullable=False)
+    component = db.Column(db.String(30), nullable=False, default='whole_blood')
+    donation_date = db.Column(db.Date)
+    expiry_date = db.Column(db.Date, nullable=False)
+    storage_location = db.Column(db.String(200), default='')
+    status = db.Column(db.String(20), nullable=False, default='under_testing',
+                       index=True)
+    reserved_request_id = db.Column(db.Integer, index=True)
+    screening_result = db.Column(db.String(30), default='')  # passed/failed
+    screened_at = db.Column(db.DateTime)
+    screened_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint('owner_user_id', 'bag_number',
+                            name='uq_blood_unit_owner_bag'),
+    )
+
+    def is_expired(self, today=None):
+        from datetime import date as _date
+        return bool(self.expiry_date and self.expiry_date < (today or _date.today()))
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'bag_number': self.bag_number,
+            'blood_type': self.blood_type, 'component': self.component,
+            'donation_date': self.donation_date.isoformat()
+            if self.donation_date else None,
+            'expiry_date': self.expiry_date.isoformat()
+            if self.expiry_date else None,
+            'storage_location': self.storage_location or '',
+            'status': 'expired' if self.is_expired()
+            and self.status not in ('dispensed', 'rejected') else self.status,
+            'reserved_request_id': self.reserved_request_id,
+            'screening_result': self.screening_result or '',
+            'screened_at': self.screened_at.isoformat()
+            if self.screened_at else None,
+            'created_at': self.created_at.isoformat()
+            if self.created_at else None,
+        }
+
+
+class BloodCompatibilityCheck(db.Model):
+    """فحص توافق وحدة مع طلب: نتيجة ووقت ومن أجراه وبروتوكول معتمد."""
+
+    __tablename__ = 'blood_compatibility_checks'
+
+    id = db.Column(db.Integer, primary_key=True)
+    owner_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    blood_request_id = db.Column(db.Integer, nullable=False, index=True)
+    blood_unit_id = db.Column(
+        db.Integer, db.ForeignKey('blood_units.id'), nullable=False)
+    result = db.Column(db.String(20), nullable=False)  # compatible/incompatible
+    protocol = db.Column(db.Text, default='')
+    performed_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    performed_by_name = db.Column(db.String(200), default='')
+    performed_at = db.Column(db.DateTime, default=datetime.utcnow,
+                             nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'blood_request_id': self.blood_request_id,
+            'blood_unit_id': self.blood_unit_id, 'result': self.result,
+            'protocol': self.protocol or '',
+            'performed_by_user_id': self.performed_by_user_id,
+            'performed_by_name': self.performed_by_name or '',
+            'performed_at': self.performed_at.isoformat()
+            if self.performed_at else None,
+        }
+
+
+class BloodDonationOffer(db.Model):
+    """طلب/عرض تبرع من متبرع لبنك محدد — صندوق طلبات المتبرعين.
+
+    خصوصية: لا بيانات اتصال للبنك إلا بموافقة المتبرع الصريحة أو
+    بعد ربطه بطلب مقبول؛ قبل ذلك الاسم الأول والفصيلة والمدينة فقط.
+    """
+
+    __tablename__ = 'blood_donation_offers'
+
+    id = db.Column(db.Integer, primary_key=True)
+    blood_bank_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    donor_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    blood_type = db.Column(db.String(5), nullable=False)
+    city = db.Column(db.String(100), default='')
+    latitude = db.Column(db.Float)
+    longitude = db.Column(db.Float)
+    available_date = db.Column(db.Date)
+    contact_phone = db.Column(db.String(30), default='')
+    consent_contact = db.Column(db.Boolean, default=False, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='new')
+    linked_request_id = db.Column(db.Integer)
+    note = db.Column(db.Text, default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False)
+
+    def to_dict(self, donor_name='', include_contact=False, distance_km=None):
+        first = (donor_name or '').split(' ')[0] if donor_name else ''
+        payload = {
+            'id': self.id, 'blood_type': self.blood_type,
+            'city': self.city or '',
+            'available_date': self.available_date.isoformat()
+            if self.available_date else None,
+            'status': self.status,
+            'consent_contact': bool(self.consent_contact),
+            'donor_first_name': first,
+            'distance_km': distance_km,
+            'created_at': self.created_at.isoformat()
+            if self.created_at else None,
+        }
+        if include_contact:
+            payload['donor_name'] = donor_name
+            payload['contact_phone'] = self.contact_phone or ''
+        return payload
+
+
 _MODELS = (
     ProviderProfile, ProviderService, ProviderWorkingHours,
     ProviderClosure, ProviderRequestEvent, ProviderReview,
     ProviderStaffMember, ProviderAuditLog, HospitalSettings, HospitalRequest,
+    BloodUnit, BloodCompatibilityCheck, BloodDonationOffer,
 )
 _ensured_engines = set()
 

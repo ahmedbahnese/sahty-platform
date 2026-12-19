@@ -34,7 +34,7 @@ const ROLE_LABELS = {
   lab: 'حساب المعمل',
   radiology_center: 'حساب مركز الأشعة',
   hospital: 'حساب المستشفى',
-  blood_bank: 'حساب بنك الدم',
+  blood_bank: 'حساب المخزون والفصائل',
   admin: 'لوحة الإدارة',
   super_admin: 'لوحة مدير النظام',
 }
@@ -143,12 +143,15 @@ const NAVIGATION = {
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
+  // المخزون والفصائل (مرحلة 8): لوحة خاصة لا دليل عام.
   blood_bank: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
-    ['provider', '/provider', 'مساحة مقدّم الخدمة', Building2],
-    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
-    ['directory', '/directory', 'الدليل الطبي', Building2],
-    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
+    ['provider', '/provider?tab=profile', 'بروفايل المخزون والفصائل', Building2],
+    ['provider-blood-inventory', '/provider?tab=blood-inventory', 'المخزون والفصائل', ClipboardList],
+    ['provider-blood-requests', '/provider?tab=blood-requests', 'طلبات الدم', Inbox],
+    ['provider-blood-donors', '/provider?tab=blood-donors', 'طلبات المتبرعين', Users],
+    ['provider-services', '/provider?tab=services', 'أنواع الدم وأسعارها', ClipboardList],
+    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', CalendarDays],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   admin: [

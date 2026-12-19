@@ -130,7 +130,7 @@ export default function Navbar() {
     lab: { path: '/lab-requests', label: 'طلبات التحاليل', icon: ClipboardList },
     radiology_center: { path: '/radiology', label: 'طلبات الأشعة', icon: ClipboardList },
     hospital: { path: '/provider?tab=requests', label: 'استقبال الطلبات', icon: ClipboardList },
-    blood_bank: { path: '/blood-bank', label: 'بنك الدم', icon: Heart },
+    blood_bank: { path: '/provider?tab=blood-inventory', label: 'المخزون والفصائل', icon: Heart },
   }
   const providerWork = PROVIDER_WORK_PATH[user?.user_type]
   const bottomNavItems = isAuthenticated && providerWork ? [

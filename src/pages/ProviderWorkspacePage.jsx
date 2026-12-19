@@ -86,6 +86,11 @@ const RADIOLOGY_CATEGORIES = [
 const RADIOLOGY_PLACES = [
   ['facility', 'بالمركز'], ['home', 'أشعة منزلية'], ['other', 'موقع آخر'],
 ]
+const BLOOD_CATEGORIES = [
+  ['whole_blood', 'دم كامل'], ['red_cells', 'كريات دم حمراء'],
+  ['plasma', 'بلازما'], ['platelets', 'صفائح دموية'],
+  ['cryoprecipitate', 'كرايوبريسيبيتيت'], ['other', 'مكون آخر'],
+]
 const STATUS_LABELS = {
   new: 'جديد', under_review: 'قيد المراجعة', accepted: 'مقبول',
   rejected: 'مرفوض', completed: 'مكتمل', cancelled: 'ملغي',
@@ -154,6 +159,7 @@ export default function ProviderWorkspacePage() {
   const isLab = user?.user_type === 'lab'
   const isPharmacy = user?.user_type === 'pharmacy'
   const isRadiology = user?.user_type === 'radiology_center'
+  const isBlood = user?.user_type === 'blood_bank'
   const tabs = isDoctor ? [
     ['profile', 'بروفايل الطبيب', Stethoscope],
     ['clinics', 'عياداتي', Building2],
@@ -185,6 +191,13 @@ export default function ProviderWorkspacePage() {
     ['services', 'أنواع الأشعة', ClipboardList],
     ['hours', 'ساعات العمل', CalendarClock],
     ['inbox', 'صندوق طلبات الأشعة', Inbox],
+  ] : isBlood ? [
+    ['profile', 'بروفايل المخزون والفصائل', Building2],
+    ['blood-inventory', 'المخزون والفصائل', ClipboardList],
+    ['blood-requests', 'طلبات الدم', Inbox],
+    ['blood-donors', 'طلبات المتبرعين', Users],
+    ['services', 'أنواع الدم وأسعارها', ClipboardList],
+    ['hours', 'ساعات العمل', CalendarClock],
   ] : isNurse ? [
     ['profile', 'بروفايل التمريض', Heart],
     ['services', 'خدمات التمريض وأسعارها', ClipboardList],
@@ -206,6 +219,7 @@ export default function ProviderWorkspacePage() {
             : isLab ? t('لوحة المعمل')
               : isPharmacy ? t('لوحة الصيدلية')
                 : isRadiology ? t('لوحة مركز الأشعة')
+                  : isBlood ? t('المخزون والفصائل')
             : isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
       </h1>
       <p className="mt-1 text-sm" style={muted}>
@@ -219,8 +233,10 @@ export default function ProviderWorkspacePage() {
                 ? t('بروفايل صيدليتك ومخزونك بفئاته وأسعاره وتوصيلك وطلبات الأدوية في مكان واحد — بلا ملف طبي عام ولا صرف آلي.')
                 : isRadiology
                   ? t('بروفايل مركزك وأنواع الأشعة بأسعارك وتحضيرها والأشعة المنزلية وطلباتك في مكان واحد — بلا ملف طبي عام.')
-                  : isNurse
-                    ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
+                  : isBlood
+                    ? t('مخزون وحدات الدم بفصائلها وتوافقها وطلبات الدم والمتبرعين في مكان واحد — لوحة خاصة لا دليل عام.')
+                    : isNurse
+                      ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
             : t('ملفك المهني وخدماتك وأوقات عملك وطلبات جهتك في مكان واحد.')}
       </p>
 
@@ -278,6 +294,15 @@ export default function ProviderWorkspacePage() {
         )}
         {tab === 'hospital-settings' && isHospital && (
           <HospitalSettingsTab api={api} notify={notify} fail={fail} />
+        )}
+        {tab === 'blood-inventory' && isBlood && (
+          <BloodInventoryTab api={api} notify={notify} fail={fail} lang={lang} />
+        )}
+        {tab === 'blood-requests' && isBlood && (
+          <BloodRequestsTab api={api} notify={notify} fail={fail} lang={lang} />
+        )}
+        {tab === 'blood-donors' && isBlood && (
+          <BloodDonorsTab api={api} notify={notify} fail={fail} lang={lang} />
         )}
         {tab === 'patients' && isDoctor && (
           <PatientsTab api={api} fail={fail} lang={lang} />
@@ -576,6 +601,7 @@ function ServicesTab({ api, notify, fail, user }) {
   const isLab = user?.user_type === 'lab'
   const isPharmacy = user?.user_type === 'pharmacy'
   const isRadiology = user?.user_type === 'radiology_center'
+  const isBlood = user?.user_type === 'blood_bank'
   const [categoryFilter, setCategoryFilter] = useState('')
   const [details, setDetails] = useState({})
   const [durationValue, setDurationValue] = useState('')
@@ -592,7 +618,7 @@ function ServicesTab({ api, notify, fail, user }) {
     const unitMinutes = { minutes: 1, hours: 60, days: 24 * 60 }[durationUnit]
     const payload = {
       ...form,
-      ...((isLab || isPharmacy || isRadiology) ? { details } : {}),
+      ...((isLab || isPharmacy || isRadiology || isBlood) ? { details } : {}),
       price: form.price === '' ? null : Number(form.price),
       duration_minutes: durationValue === ''
         ? null : Number(durationValue) * unitMinutes,
@@ -695,10 +721,10 @@ function ServicesTab({ api, notify, fail, user }) {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
           </Field>
-          {(isNurse || isDoctor || isLab || isPharmacy || isRadiology) && (
+          {(isNurse || isDoctor || isLab || isPharmacy || isRadiology || isBlood) && (
             <Field label={isDoctor ? 'نوع الخدمة' : isLab ? 'فئة التحليل'
               : isPharmacy ? 'فئة المنتج' : isRadiology ? 'فئة الأشعة'
-                : 'تصنيف الخدمة'}>
+                : isBlood ? 'نوع الدم / المكون' : 'تصنيف الخدمة'}>
               <select value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
                 className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
@@ -707,7 +733,7 @@ function ServicesTab({ api, notify, fail, user }) {
                   : isLab ? LAB_CATEGORIES
                     : isPharmacy ? PHARMACY_CATEGORIES
                       : isRadiology ? RADIOLOGY_CATEGORIES
-                        : NURSING_CATEGORIES)
+                        : isBlood ? BLOOD_CATEGORIES : NURSING_CATEGORIES)
                   .map(([key, label]) => (
                     <option key={key} value={key}>{t(label)}</option>
                   ))}
@@ -896,6 +922,26 @@ function ServicesTab({ api, notify, fail, user }) {
             )}
           </div>
         )}
+        {isBlood && (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label="الفصيلة">
+              <select value={details.blood_type || ''}
+                onChange={(e) => setDetails({ ...details, blood_type: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+                <option value="">{t('اختر الفصيلة')}</option>
+                {BLOOD_TYPES.map((type) => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="اشتراطات الحصول عليها">
+              <input value={details.conditions || ''}
+                onChange={(e) => setDetails({ ...details, conditions: e.target.value })}
+                placeholder={t('مثال: طلب رسمي مختوم من المستشفى')}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+          </div>
+        )}
         <p className="mt-4 text-sm font-semibold">{t('أماكن التقديم')}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {(isDoctor ? DOCTOR_PLACES : isNurse ? NURSING_PLACES
@@ -971,7 +1017,7 @@ function ServicesTab({ api, notify, fail, user }) {
                 {service.price != null
                   ? `${service.price} ${t('جنيه')}` : t('السعر يحدد عند الطلب')}
                 {service.category
-                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES, ...LAB_CATEGORIES, ...PHARMACY_CATEGORIES, ...RADIOLOGY_CATEGORIES].find(
+                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES, ...LAB_CATEGORIES, ...PHARMACY_CATEGORIES, ...RADIOLOGY_CATEGORIES, ...BLOOD_CATEGORIES].find(
                     ([k]) => k === service.category)?.[1] || service.category)}`
                   : ''}
                 {service.duration_minutes
@@ -2251,5 +2297,385 @@ function HospitalSettingsTab({ api, notify, fail }) {
         <Save className="h-4 w-4" /> {t('حفظ الإعدادات')}
       </button>
     </section>
+  )
+}
+
+// ── مرحلة 8: المخزون والفصائل ───────────────────────────────────────
+const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+const BLOOD_COMPONENTS = [
+  ['whole_blood', 'دم كامل'], ['red_cells', 'كريات دم حمراء'],
+  ['plasma', 'بلازما'], ['platelets', 'صفائح دموية'],
+  ['cryoprecipitate', 'كرايوبريسيبيتيت'], ['other', 'مكون آخر'],
+]
+const BLOOD_UNIT_STATUSES = {
+  available: 'متاح', reserved: 'محجوز', dispensed: 'مصروف',
+  rejected: 'مرفوض', expired: 'منتهي', under_testing: 'تحت الفحص',
+}
+
+function BloodInventoryTab({ api, notify, fail, lang }) {
+  const { t } = useLanguage()
+  const [data, setData] = useState(null)
+  const [statusFilter, setStatusFilter] = useState('')
+  const [form, setForm] = useState({
+    bag_number: '', blood_type: 'O+', component: 'whole_blood',
+    donation_date: '', expiry_date: '', storage_location: '',
+    status: 'under_testing',
+  })
+  const load = useCallback(() => {
+    api('/api/provider/blood/units').then(setData).catch(fail)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  useEffect(load, [load])
+  if (!data) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+
+  const add = async () => {
+    try {
+      await api('/api/provider/blood/units', {
+        method: 'POST', body: JSON.stringify(form),
+      })
+      notify('تمت إضافة الوحدة')
+      setForm({ ...form, bag_number: '' }); load()
+    } catch (err) { fail(err) }
+  }
+  const act = async (unit, payload) => {
+    try {
+      await api(`/api/provider/blood/units/${unit.id}`, {
+        method: 'PUT', body: JSON.stringify(payload),
+      })
+      notify('تم تحديث الوحدة'); load()
+    } catch (err) { fail(err) }
+  }
+  const units = data.units.filter(
+    (u) => !statusFilter || u.status === statusFilter)
+  return (
+    <div className="grid min-w-0 gap-4">
+      {(data.alerts.expiring_soon.length > 0
+        || data.alerts.low_stock.length > 0) && (
+        <section className="rounded-2xl p-4 shadow-sm" style={card}>
+          <h3 className="font-black" style={{ color: 'var(--danger)' }}>
+            {t('تنبيهات المخزون')}
+          </h3>
+          {data.alerts.expiring_soon.map((u) => (
+            <p key={u.id} className="mt-1 text-sm">
+              {t('قرب انتهاء')}: {u.bag_number} — {u.blood_type} —{' '}
+              {formatDate(u.expiry_date, lang)}
+            </p>
+          ))}
+          {data.alerts.low_stock.map((row, i) => (
+            <p key={i} className="mt-1 text-sm">
+              {t('انخفاض مخزون')}: {row.blood_type} —{' '}
+              {t(BLOOD_COMPONENTS.find(([k]) => k === row.component)?.[1] || row.component)}
+              {' '}({row.available})
+            </p>
+          ))}
+        </section>
+      )}
+      <section className="rounded-2xl p-4 shadow-sm sm:p-6" style={card}>
+        <h2 className="font-black">{t('إضافة وحدة دم')}</h2>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="رقم الكيس (فريد)">
+            <input value={form.bag_number} dir="ltr"
+              onChange={(e) => setForm({ ...form, bag_number: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+          <Field label="الفصيلة">
+            <select value={form.blood_type}
+              onChange={(e) => setForm({ ...form, blood_type: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+              {BLOOD_TYPES.map((type) => (
+                <option key={type} value={type}>{type}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="المكون">
+            <select value={form.component}
+              onChange={(e) => setForm({ ...form, component: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+              {BLOOD_COMPONENTS.map(([key, label]) => (
+                <option key={key} value={key}>{t(label)}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="مكان التخزين">
+            <input value={form.storage_location}
+              onChange={(e) => setForm({ ...form, storage_location: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+          <Field label="تاريخ التبرع">
+            <input type="date" value={form.donation_date}
+              onChange={(e) => setForm({ ...form, donation_date: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+          <Field label="تاريخ انتهاء الصلاحية">
+            <input type="date" value={form.expiry_date}
+              onChange={(e) => setForm({ ...form, expiry_date: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+          <Field label="الحالة عند الإضافة">
+            <select value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+              <option value="under_testing">{t('تحت الفحص')}</option>
+              <option value="available">{t('متاح')}</option>
+            </select>
+          </Field>
+        </div>
+        <button type="button" onClick={add}
+          className="mt-4 flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold"
+          style={primaryBtn}>
+          <Plus className="h-4 w-4" /> {t('إضافة الوحدة')}
+        </button>
+      </section>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setStatusFilter('')}
+          className="rounded-full px-3 py-1.5 text-sm font-bold"
+          style={!statusFilter ? primaryBtn : ghostBtn}>{t('الكل')}</button>
+        {Object.entries(BLOOD_UNIT_STATUSES).map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setStatusFilter(key)}
+            className="rounded-full px-3 py-1.5 text-sm font-bold"
+            style={statusFilter === key ? primaryBtn : ghostBtn}>
+            {t(label)} ({data.units.filter((u) => u.status === key).length})
+          </button>
+        ))}
+      </div>
+      {units.map((unit) => (
+        <section key={unit.id} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="font-black">
+              <span dir="ltr">{unit.bag_number}</span> — {unit.blood_type} —{' '}
+              {t(BLOOD_COMPONENTS.find(([k]) => k === unit.component)?.[1] || unit.component)}
+            </p>
+            <span className="rounded-full px-3 py-1 text-xs font-bold" style={ghostBtn}>
+              {t(BLOOD_UNIT_STATUSES[unit.status] || unit.status)}
+            </span>
+          </div>
+          <p className="mt-1 text-sm" style={muted}>
+            {t('تبرع')}: {unit.donation_date ? formatDate(unit.donation_date, lang) : '—'}
+            {' · '}{t('انتهاء')}: {formatDate(unit.expiry_date, lang)}
+            {unit.storage_location ? ` · ${unit.storage_location}` : ''}
+            {unit.screening_result
+              ? ` · ${t('الفحص')}: ${unit.screening_result === 'passed' ? t('ناجح') : t('راسب')}` : ''}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {unit.status === 'under_testing' && (
+              <>
+                <button type="button" style={primaryBtn}
+                  onClick={() => act(unit, { action: 'screen', screening_result: 'passed' })}
+                  className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('فحص ناجح — إتاحة')}</button>
+                <button type="button" style={ghostBtn}
+                  onClick={() => act(unit, { action: 'screen', screening_result: 'failed' })}
+                  className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('فحص راسب — رفض')}</button>
+              </>
+            )}
+            {unit.status === 'reserved' && (
+              <button type="button" style={ghostBtn}
+                onClick={() => act(unit, { action: 'release' })}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('فك الحجز')}</button>
+            )}
+            {!['dispensed', 'rejected'].includes(unit.status) && (
+              <button type="button"
+                onClick={() => act(unit, { action: 'reject' })}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold"
+                style={{ background: 'var(--danger-surface)', color: 'var(--danger)' }}>
+                {t('رفض الوحدة')}
+              </button>
+            )}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function BloodRequestsTab({ api, notify, fail, lang }) {
+  const { t } = useLanguage()
+  const [data, setData] = useState(null)
+  const [units, setUnits] = useState([])
+  const [choice, setChoice] = useState({})
+  const load = useCallback(() => {
+    api('/api/provider/blood/requests').then(setData).catch(fail)
+    api('/api/provider/blood/units')
+      .then((d) => setUnits(d.units.filter((u) => u.status === 'available')))
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  useEffect(load, [load])
+  if (!data) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+
+  const compatibility = async (row, result) => {
+    const c = choice[row.id] || {}
+    try {
+      await api(`/api/provider/blood/requests/${row.id}/compatibility`, {
+        method: 'POST',
+        body: JSON.stringify({
+          blood_unit_id: Number(c.unit_id), result, protocol: c.protocol || '',
+        }),
+      })
+      notify('تم تسجيل فحص التوافق'); load()
+    } catch (err) { fail(err) }
+  }
+  const decision = async (row, action) => {
+    const c = choice[row.id] || {}
+    try {
+      await api(`/api/provider/blood/requests/${row.id}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({
+          action, blood_unit_id: Number(c.unit_id), note: c.note || '',
+        }),
+      })
+      notify(action === 'accept' ? 'تم قبول الطلب وحجز الوحدة' : 'تم تسجيل الرفض')
+      load()
+    } catch (err) { fail(err) }
+  }
+  const dispense = async (row) => {
+    const c = choice[row.id] || {}
+    try {
+      await api(`/api/provider/blood/units/${c.unit_id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ action: 'dispense', blood_request_id: row.id }),
+      })
+      notify('تم صرف الوحدة'); load()
+    } catch (err) { fail(err) }
+  }
+  return (
+    <div className="grid min-w-0 gap-4">
+      <section className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+        <h2 className="font-black">{t('طلبات الدم المُرسَلة للمراكز')}</h2>
+        <p className="mt-1 text-sm" style={muted}>
+          {t('تحقق ومراجعة ثم فحص توافق مسجل ببروتوكول معتمد قبل القبول — تشابه الفصيلة وحده لا يكفي، ولا صرف لوحدة منتهية أو محجوزة لطلب آخر.')}
+        </p>
+      </section>
+      {data.requests.length === 0 && (
+        <section className="rounded-2xl p-6 text-center shadow-sm" style={card}>
+          <p className="font-bold">{t('لا طلبات دم مُرسَلة بعد')}</p>
+        </section>
+      )}
+      {data.requests.map((row) => {
+        const c = choice[row.id] || {}
+        const set = (patch) => setChoice({ ...choice, [row.id]: { ...c, ...patch } })
+        return (
+          <section key={row.id} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+            <p className="font-black">
+              #{row.id} — {row.blood_type} — {row.units_needed} {t('وحدة')} — {row.hospital_name}
+            </p>
+            <p className="mt-1 text-sm" style={muted}>
+              {t('الحاجة قبل')}: {row.needed_by_date ? formatDateTime(row.needed_by_date, lang) : '—'}
+              {row.city ? ` · ${row.city}` : ''}
+            </p>
+            {row.compatibility_checks.map((check) => (
+              <p key={check.id} className="mt-1 text-sm">
+                {t('توافق')}: {check.result === 'compatible' ? t('متوافق') : t('غير متوافق')}
+                {' · '}{check.performed_by_name}
+                {' · '}{formatDateTime(check.performed_at, lang)}
+                {' · '}{check.protocol}
+              </p>
+            ))}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label="وحدة من مخزونك">
+                <select value={c.unit_id || ''}
+                  onChange={(e) => set({ unit_id: e.target.value })}
+                  className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+                  <option value="">{t('اختر الوحدة')}</option>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.bag_number} — {u.blood_type} — {u.component}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="بروتوكول فحص التوافق المعتمد">
+                <input value={c.protocol || ''}
+                  onChange={(e) => set({ protocol: e.target.value })}
+                  className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+              </Field>
+              <Field label="سبب الرفض (عند الرفض)">
+                <input value={c.note || ''}
+                  onChange={(e) => set({ note: e.target.value })}
+                  className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+              </Field>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" style={ghostBtn}
+                onClick={() => compatibility(row, 'compatible')}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('تسجيل توافق')}</button>
+              <button type="button" style={ghostBtn}
+                onClick={() => compatibility(row, 'incompatible')}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('تسجيل عدم توافق')}</button>
+              <button type="button" style={primaryBtn}
+                onClick={() => decision(row, 'accept')}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('قبول وحجز الوحدة')}</button>
+              <button type="button" style={ghostBtn}
+                onClick={() => dispense(row)}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('صرف الوحدة')}</button>
+              <button type="button"
+                onClick={() => decision(row, 'reject')}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold"
+                style={{ background: 'var(--danger-surface)', color: 'var(--danger)' }}>
+                {t('رفض بسبب')}
+              </button>
+            </div>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+function BloodDonorsTab({ api, notify, fail, lang }) {
+  const { t } = useLanguage()
+  const [offers, setOffers] = useState(null)
+  const load = useCallback(() => {
+    api('/api/provider/blood/donation-offers')
+      .then((d) => setOffers(d.offers)).catch(fail)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  useEffect(load, [load])
+  if (!offers) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+  const act = async (offer, action) => {
+    try {
+      await api(`/api/provider/blood/donation-offers/${offer.id}/transition`, {
+        method: 'POST', body: JSON.stringify({ action }),
+      })
+      notify('تم تحديث طلب التبرع'); load()
+    } catch (err) { fail(err) }
+  }
+  return (
+    <div className="grid min-w-0 gap-4">
+      <section className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+        <h2 className="font-black">{t('صندوق طلبات المتبرعين')}</h2>
+        <p className="mt-1 text-sm" style={muted}>
+          {t('المتبرعون الأقرب أولًا (مسافة مستقيمة عند توفر الموقع). بيانات الاتصال لا تظهر إلا بموافقة المتبرع أو بعد ربطه بطلب مقبول.')}
+        </p>
+      </section>
+      {offers.length === 0 && (
+        <section className="rounded-2xl p-6 text-center shadow-sm" style={card}>
+          <p className="font-bold">{t('لا طلبات تبرع بعد')}</p>
+        </section>
+      )}
+      {offers.map((offer) => (
+        <section key={offer.id} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+          <p className="font-black">
+            {offer.donor_name || offer.donor_first_name} — {offer.blood_type}
+            {offer.city ? ` — ${offer.city}` : ''}
+            {offer.distance_km != null ? ` — ${offer.distance_km} ${t('كم')}` : ''}
+          </p>
+          <p className="mt-1 text-sm" style={muted}>
+            {offer.available_date
+              ? `${t('متاح من')} ${formatDate(offer.available_date, lang)} · ` : ''}
+            {offer.contact_phone
+              ? <span dir="ltr">{offer.contact_phone}</span>
+              : t('بيانات الاتصال محجوبة بلا موافقة المتبرع')}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {[['contacted', 'تم التواصل'], ['scheduled', 'تحديد موعد تبرع'],
+              ['completed', 'اكتمل التبرع'], ['declined', 'اعتذار']].map(([action, label]) => (
+              <button key={action} type="button" style={ghostBtn}
+                onClick={() => act(offer, action)}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold">{t(label)}</button>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
   )
 }

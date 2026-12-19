@@ -34,6 +34,8 @@ from src.models.professional import (
     NurseProfile, NursingRequestStatusHistory, NursingServiceRequest)
 from src.models.provider import PROVIDER_ROLES, ProviderRegistration
 from src.models.provider_foundation import (
+    BLOOD_COMPONENTS, BLOOD_TYPES, BloodCompatibilityCheck,
+    BloodDonationOffer, BloodUnit,
     HOSPITAL_PERMISSIONS, HOSPITAL_REQUEST_PERMISSION,
     HOSPITAL_REQUEST_TYPES, PROVIDER_FOUNDATION_ROLES, HospitalRequest,
     HospitalSettings, ProviderAuditLog, ProviderClosure, ProviderProfile,
@@ -81,6 +83,10 @@ RADIOLOGY_SERVICE_CATEGORIES = (
     'xray', 'ct', 'mri', 'ultrasound', 'mammography', 'pet',
     'dental', 'other')
 SERVICE_CATEGORIES_BY_ROLE['radiology_center'] = RADIOLOGY_SERVICE_CATEGORIES
+# مرحلة 8 — المخزون والفصائل: الخدمات أنواع دم ومكونات بسعر واشتراطات
+SERVICE_CATEGORIES_BY_ROLE['blood_bank'] = (
+    'whole_blood', 'red_cells', 'plasma', 'platelets',
+    'cryoprecipitate', 'other')
 # مخزون لم يُحدَّث منذ أكثر من 7 أيام لا يُعرض كمتوفر للمرضى
 STOCK_STALE_DAYS = 7
 # مفاتيح تفاصيل الخدمة التخصصية المسموحة (كلها بإدخال المزود)
@@ -2182,3 +2188,394 @@ def schedule_radiology_exam(current_user, request_id):
                     'request_id': item.id,
                     'scheduled_datetime': when.isoformat(),
                     'home_service': bool(item.home_service)})
+
+
+# ── مرحلة 8: المخزون والفصائل ────────────────────────────────────────
+
+def _require_blood_bank(current_user):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return None, denial
+    if role != 'blood_bank':
+        return None, (jsonify({
+            'message': 'هذه الصفحة للمخزون والفصائل فقط'}), 403)
+    return role, None
+
+
+def _blood_alerts(owner_id):
+    from datetime import date as _date, timedelta as _td
+    today = _date.today()
+    units = BloodUnit.query.filter_by(owner_user_id=owner_id).all()
+    expiring = [u.to_dict() for u in units
+                if u.status in ('available', 'reserved', 'under_testing')
+                and u.expiry_date and today <= u.expiry_date
+                <= today + _td(days=7)]
+    counts = {}
+    for unit in units:
+        if unit.status == 'available' and not unit.is_expired(today):
+            key = f'{unit.blood_type}|{unit.component}'
+            counts[key] = counts.get(key, 0) + 1
+    low = [{'blood_type': k.split('|')[0], 'component': k.split('|')[1],
+            'available': v} for k, v in counts.items() if v < 2]
+    return {'expiring_soon': expiring, 'low_stock': low,
+            'available_counts': counts}
+
+
+@provider_foundation_bp.route('/blood/units', methods=['GET', 'POST'])
+@token_required
+def blood_units(current_user):
+    role, denial = _require_blood_bank(current_user)
+    if denial:
+        return denial
+    if request.method == 'GET':
+        rows = BloodUnit.query.filter_by(owner_user_id=current_user.id) \
+            .order_by(BloodUnit.expiry_date).limit(500).all()
+        status_filter = request.args.get('status')
+        payload = [r.to_dict() for r in rows]
+        if status_filter:
+            payload = [u for u in payload if u['status'] == status_filter]
+        return jsonify({'units': payload,
+                        'alerts': _blood_alerts(current_user.id)})
+    from src.models.provider_foundation import BLOOD_COMPONENTS, BLOOD_TYPES
+    data = request.get_json(silent=True) or {}
+    bag = str(data.get('bag_number') or '').strip()[:80]
+    blood_type = str(data.get('blood_type') or '').strip()
+    component = str(data.get('component') or 'whole_blood').strip()
+    if not bag:
+        return jsonify({'message': 'رقم الكيس مطلوب'}), 400
+    if blood_type not in BLOOD_TYPES:
+        return jsonify({'message': 'فصيلة دم غير صالحة'}), 400
+    if component not in BLOOD_COMPONENTS:
+        return jsonify({'message': 'مكون دم غير صالح'}), 400
+    try:
+        expiry = date.fromisoformat(str(data.get('expiry_date') or ''))
+    except ValueError:
+        return jsonify({'message': 'تاريخ انتهاء الصلاحية مطلوب وصالح'}), 400
+    donation = None
+    if data.get('donation_date'):
+        try:
+            donation = date.fromisoformat(str(data['donation_date']))
+        except ValueError:
+            return jsonify({'message': 'تاريخ التبرع غير صالح'}), 400
+        if donation > expiry:
+            return jsonify({'message': 'تاريخ التبرع بعد تاريخ الانتهاء'}), 400
+    if BloodUnit.query.filter_by(owner_user_id=current_user.id,
+                                 bag_number=bag).first():
+        return jsonify({'message': 'رقم الكيس مسجل بالفعل في مخزونك'}), 409
+    status = str(data.get('status') or 'under_testing').strip()
+    if status not in ('available', 'under_testing', 'rejected'):
+        return jsonify({'message': 'حالة وحدة غير صالحة عند الإضافة'}), 400
+    if status == 'available' and expiry < date.today():
+        return jsonify({'message': 'لا يمكن إتاحة وحدة منتهية الصلاحية'}), 400
+    unit = BloodUnit(
+        owner_user_id=current_user.id, bag_number=bag,
+        blood_type=blood_type, component=component,
+        donation_date=donation, expiry_date=expiry,
+        storage_location=str(data.get('storage_location') or '').strip()[:200],
+        status=status)
+    db.session.add(unit)
+    db.session.flush()
+    _audit(current_user.id, 'blood_bank', current_user, 'blood_unit_created',
+           'blood_unit', unit.id, f'bag={bag} {blood_type} {component}')
+    db.session.commit()
+    return jsonify({'message': 'تمت إضافة الوحدة', 'unit': unit.to_dict()}), 201
+
+
+@provider_foundation_bp.route('/blood/units/<int:unit_id>', methods=['PUT'])
+@token_required
+def blood_unit_update(current_user, unit_id):
+    role, denial = _require_blood_bank(current_user)
+    if denial:
+        return denial
+    unit = BloodUnit.query.filter_by(
+        id=unit_id, owner_user_id=current_user.id).first()
+    if not unit:
+        return jsonify({'message': 'الوحدة غير موجودة في مخزونك'}), 404
+    data = request.get_json(silent=True) or {}
+    action = str(data.get('action') or '').strip()
+    if action == 'screen':
+        result = str(data.get('screening_result') or '').strip()
+        if result not in ('passed', 'failed'):
+            return jsonify({'message': 'نتيجة فحص غير صالحة'}), 400
+        unit.screening_result = result
+        unit.screened_at = datetime.utcnow()
+        unit.screened_by_user_id = current_user.id
+        if result == 'failed':
+            unit.status = 'rejected'
+            unit.reserved_request_id = None
+        elif unit.status == 'under_testing':
+            unit.status = 'available' if not unit.is_expired() else 'expired'
+    elif action == 'reject':
+        if unit.status == 'dispensed':
+            return jsonify({'message': 'وحدة مصروفة لا يمكن رفضها'}), 400
+        unit.status = 'rejected'
+        unit.reserved_request_id = None
+    elif action == 'release':
+        if unit.status != 'reserved':
+            return jsonify({'message': 'الوحدة ليست محجوزة'}), 400
+        unit.status = 'available' if not unit.is_expired() else 'expired'
+        unit.reserved_request_id = None
+    elif action == 'dispense':
+        # منع صرف منتهية أو محجوزة لطلب آخر أو بلا توافق مسجل
+        request_id = data.get('blood_request_id')
+        if unit.is_expired():
+            unit.status = 'expired'
+            db.session.commit()
+            return jsonify({'message': 'لا يمكن صرف وحدة منتهية الصلاحية'}), 400
+        if unit.status == 'reserved' and \
+                unit.reserved_request_id != request_id:
+            return jsonify({'message': 'الوحدة محجوزة لطلب آخر'}), 409
+        if unit.status not in ('available', 'reserved'):
+            return jsonify({'message': 'حالة الوحدة لا تسمح بالصرف'}), 400
+        if not request_id:
+            return jsonify({'message': 'الصرف مرتبط بطلب دم محدد'}), 400
+        check = BloodCompatibilityCheck.query.filter_by(
+            owner_user_id=current_user.id, blood_request_id=request_id,
+            blood_unit_id=unit.id, result='compatible').first()
+        if not check:
+            return jsonify({'message': (
+                'لا صرف بلا فحص توافق متوافق مسجل لهذا الطلب — '
+                'تشابه الفصيلة وحده لا يكفي')}), 400
+        unit.status = 'dispensed'
+        unit.reserved_request_id = request_id
+    else:
+        return jsonify({'message': 'إجراء غير صالح'}), 400
+    _audit(current_user.id, 'blood_bank', current_user,
+           f'blood_unit_{action}', 'blood_unit', unit.id,
+           f'bag={unit.bag_number} status={unit.status}')
+    db.session.commit()
+    return jsonify({'message': 'تم تحديث الوحدة', 'unit': unit.to_dict()})
+
+
+@provider_foundation_bp.route('/blood/requests', methods=['GET'])
+@token_required
+def blood_bank_requests(current_user):
+    role, denial = _require_blood_bank(current_user)
+    if denial:
+        return denial
+    rows = BloodRequest.query.filter_by(document_status='forwarded') \
+        .order_by(BloodRequest.created_at.desc()).limit(200).all()
+    payload = []
+    for row in rows:
+        checks = BloodCompatibilityCheck.query.filter_by(
+            owner_user_id=current_user.id, blood_request_id=row.id) \
+            .order_by(BloodCompatibilityCheck.performed_at.desc()).all()
+        payload.append({
+            'id': row.id, 'blood_type': row.blood_type,
+            'component_type': row.component_type,
+            'units_needed': row.units_needed,
+            'urgency_level': row.urgency_level,
+            'hospital_name': row.hospital_name,
+            'city': row.city, 'status': row.status,
+            'needed_by_date': row.needed_by_date.isoformat()
+            if row.needed_by_date else None,
+            'document_status': row.document_status,
+            'compatibility_checks': [c.to_dict() for c in checks],
+            'created_at': row.created_at.isoformat()
+            if row.created_at else None,
+        })
+    return jsonify({'requests': payload,
+                    'alerts': _blood_alerts(current_user.id)})
+
+
+@provider_foundation_bp.route(
+    '/blood/requests/<int:request_id>/compatibility', methods=['POST'])
+@token_required
+def blood_compatibility(current_user, request_id):
+    role, denial = _require_blood_bank(current_user)
+    if denial:
+        return denial
+    blood_request = BloodRequest.query.filter_by(
+        id=request_id, document_status='forwarded').first()
+    if not blood_request:
+        return jsonify({'message': 'طلب الدم غير موجود أو غير مُرسَل للمراكز'}), 404
+    data = request.get_json(silent=True) or {}
+    unit = BloodUnit.query.filter_by(
+        id=data.get('blood_unit_id'), owner_user_id=current_user.id).first()
+    if not unit:
+        return jsonify({'message': 'الوحدة غير موجودة في مخزونك'}), 404
+    result = str(data.get('result') or '').strip()
+    if result not in ('compatible', 'incompatible'):
+        return jsonify({'message': 'نتيجة توافق غير صالحة'}), 400
+    protocol = str(data.get('protocol') or '').strip()[:1000]
+    if not protocol:
+        return jsonify({'message': (
+            'اذكر بروتوكول الفحص المعتمد — لا يُقبل تشابه الفصيلة فقط')}), 400
+    if unit.is_expired():
+        return jsonify({'message': 'لا فحص توافق لوحدة منتهية الصلاحية'}), 400
+    check = BloodCompatibilityCheck(
+        owner_user_id=current_user.id, blood_request_id=request_id,
+        blood_unit_id=unit.id, result=result, protocol=protocol,
+        performed_by_user_id=current_user.id,
+        performed_by_name=current_user.username or current_user.email)
+    db.session.add(check)
+    db.session.flush()
+    _audit(current_user.id, 'blood_bank', current_user,
+           'blood_compatibility_check', 'blood_request', request_id,
+           f'unit={unit.bag_number} result={result}')
+    db.session.commit()
+    return jsonify({'message': 'تم تسجيل فحص التوافق',
+                    'check': check.to_dict()}), 201
+
+
+@provider_foundation_bp.route(
+    '/blood/requests/<int:request_id>/decision', methods=['POST'])
+@token_required
+def blood_request_decision(current_user, request_id):
+    """قبول (بحجز وحدة متوافقة) أو رفض بسبب — بعد تحقق ومراجعة وتوافق."""
+    role, denial = _require_blood_bank(current_user)
+    if denial:
+        return denial
+    blood_request = BloodRequest.query.filter_by(
+        id=request_id, document_status='forwarded').first()
+    if not blood_request:
+        return jsonify({'message': 'طلب الدم غير موجود أو غير مُرسَل للمراكز'}), 404
+    data = request.get_json(silent=True) or {}
+    action = str(data.get('action') or '').strip()
+    note = str(data.get('note') or '').strip()[:1000]
+    if action == 'reject':
+        if not note:
+            return jsonify({'message': 'سبب الرفض مطلوب'}), 400
+        _audit(current_user.id, 'blood_bank', current_user,
+               'blood_request_rejected', 'blood_request', request_id, note)
+        record_request_event('blood_request', request_id, 'cancelled',
+                             changed_by=current_user,
+                             provider_user_id=current_user.id,
+                             provider_role='blood_bank', note=note)
+        db.session.commit()
+        return jsonify({'message': 'تم تسجيل رفض الطلب من مركزك'})
+    if action != 'accept':
+        return jsonify({'message': 'إجراء غير صالح'}), 400
+    unit = BloodUnit.query.filter_by(
+        id=data.get('blood_unit_id'), owner_user_id=current_user.id).first()
+    if not unit:
+        return jsonify({'message': 'اختر وحدة من مخزونك للقبول'}), 400
+    if unit.is_expired():
+        return jsonify({'message': 'لا قبول بوحدة منتهية الصلاحية'}), 400
+    if unit.status != 'available':
+        return jsonify({'message': 'الوحدة غير متاحة (محجوزة/تحت الفحص/مصروفة)'}), 409
+    check = BloodCompatibilityCheck.query.filter_by(
+        owner_user_id=current_user.id, blood_request_id=request_id,
+        blood_unit_id=unit.id, result='compatible').first()
+    if not check:
+        return jsonify({'message': (
+            'لا قبول بلا فحص توافق متوافق مسجل لهذه الوحدة والطلب')}), 400
+    unit.status = 'reserved'
+    unit.reserved_request_id = request_id
+    _audit(current_user.id, 'blood_bank', current_user,
+           'blood_request_accepted', 'blood_request', request_id,
+           f'unit={unit.bag_number}')
+    record_request_event('blood_request', request_id, 'active',
+                         changed_by=current_user,
+                         provider_user_id=current_user.id,
+                         provider_role='blood_bank',
+                         note=f'قبول وحجز وحدة {unit.bag_number}')
+    db.session.commit()
+    return jsonify({'message': 'تم قبول الطلب وحجز الوحدة',
+                    'unit': unit.to_dict()})
+
+
+@provider_foundation_bp.route('/blood/donation-offers', methods=['POST'])
+@token_required
+def create_donation_offer(current_user):
+    """متبرع يسجل طلب تبرعه لبنك محدد، بموافقة اتصال اختيارية."""
+    from src.models.provider_foundation import BLOOD_TYPES
+    data = request.get_json(silent=True) or {}
+    blood_type = str(data.get('blood_type') or '').strip()
+    if blood_type not in BLOOD_TYPES:
+        return jsonify({'message': 'فصيلة دم غير صالحة'}), 400
+    try:
+        bank_user_id = int(data.get('blood_bank_user_id'))
+    except (TypeError, ValueError):
+        return jsonify({'message': 'اختر بنك الدم أولًا'}), 400
+    reg = ProviderRegistration.query.filter_by(
+        user_id=bank_user_id, provider_type='blood_bank',
+        status='approved').first()
+    if not reg:
+        return jsonify({'message': 'بنك الدم غير معتمد على المنصة'}), 404
+    available = None
+    if data.get('available_date'):
+        try:
+            available = date.fromisoformat(str(data['available_date']))
+        except ValueError:
+            return jsonify({'message': 'تاريخ إتاحة غير صالح'}), 400
+    coords = parse_coords(data.get('latitude'), data.get('longitude'))
+    offer = BloodDonationOffer(
+        blood_bank_user_id=bank_user_id, donor_user_id=current_user.id,
+        blood_type=blood_type,
+        city=str(data.get('city') or '').strip()[:100],
+        latitude=coords[0] if coords else None,
+        longitude=coords[1] if coords else None,
+        available_date=available,
+        contact_phone=str(data.get('contact_phone') or '').strip()[:30],
+        consent_contact=bool(data.get('consent_contact')),
+        note=str(data.get('note') or '').strip()[:500], status='new')
+    db.session.add(offer)
+    db.session.flush()
+    _notify(bank_user_id, 'طلب تبرع جديد',
+            f'متبرع فصيلة {blood_type} سجّل طلب تبرعه',
+            'blood_donation_offer', offer.id)
+    db.session.commit()
+    return jsonify({'message': 'تم تسجيل طلب تبرعك',
+                    'offer': offer.to_dict()}), 201
+
+
+@provider_foundation_bp.route('/blood/donation-offers', methods=['GET'])
+@token_required
+def list_donation_offers(current_user):
+    """صندوق طلبات المتبرعين — الأقرب أولًا، واتصال بموافقة فقط."""
+    role, denial = _require_blood_bank(current_user)
+    if denial:
+        return denial
+    import math
+    profile = _merged_profile(current_user.id, 'blood_bank')
+    bank_lat, bank_lng = profile.get('latitude'), profile.get('longitude')
+    rows = BloodDonationOffer.query.filter_by(
+        blood_bank_user_id=current_user.id) \
+        .order_by(BloodDonationOffer.created_at.desc()).limit(300).all()
+    payload = []
+    for row in rows:
+        distance = None
+        if bank_lat is not None and row.latitude is not None:
+            lat1, lng1, lat2, lng2 = map(math.radians, (
+                bank_lat, bank_lng, row.latitude, row.longitude))
+            hav = (math.sin((lat2 - lat1) / 2) ** 2
+                   + math.cos(lat1) * math.cos(lat2)
+                   * math.sin((lng2 - lng1) / 2) ** 2)
+            distance = round(6371 * 2 * math.asin(math.sqrt(hav)), 1)
+        include_contact = bool(row.consent_contact or row.linked_request_id)
+        payload.append(row.to_dict(
+            donor_name=_user_display(row.donor_user_id),
+            include_contact=include_contact, distance_km=distance))
+    payload.sort(key=lambda o: (
+        o['distance_km'] is None, o['distance_km'] or 0))
+    return jsonify({'offers': payload})
+
+
+@provider_foundation_bp.route(
+    '/blood/donation-offers/<int:offer_id>/transition', methods=['POST'])
+@token_required
+def donation_offer_transition(current_user, offer_id):
+    role, denial = _require_blood_bank(current_user)
+    if denial:
+        return denial
+    offer = BloodDonationOffer.query.filter_by(
+        id=offer_id, blood_bank_user_id=current_user.id).first()
+    if not offer:
+        return jsonify({'message': 'طلب التبرع غير موجود'}), 404
+    data = request.get_json(silent=True) or {}
+    action = str(data.get('action') or '').strip()
+    if action not in ('contacted', 'scheduled', 'completed', 'declined'):
+        return jsonify({'message': 'إجراء غير صالح'}), 400
+    if data.get('linked_request_id'):
+        offer.linked_request_id = data['linked_request_id']
+    offer.status = action
+    _audit(current_user.id, 'blood_bank', current_user,
+           f'donation_offer_{action}', 'blood_donation_offer', offer.id)
+    db.session.commit()
+    return jsonify({'message': 'تم تحديث طلب التبرع',
+                    'offer': offer.to_dict(
+                        donor_name=_user_display(offer.donor_user_id),
+                        include_contact=bool(
+                            offer.consent_contact
+                            or offer.linked_request_id))})
