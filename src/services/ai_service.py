@@ -332,7 +332,10 @@ class AIService:
                     f"{cfg['key_env']} غير محدد. "
                     'يرجى إضافة مفتاح المزوّد في الإعدادات لاستخدام ميزات الذكاء الاصطناعي.'
                 )
-            kwargs = {'api_key': api_key}
+            # مهلة قصيرة ومنع إعادة المحاولة الداخلية: محاولة الأساسي +
+            # الاحتياطي لازم يخلصوا قبل حد دالة Vercel، وإلا الطلب كله
+            # بيقع FUNCTION_INVOCATION_TIMEOUT من غير رسالة للمستخدم.
+            kwargs = {'api_key': api_key, 'timeout': 25.0, 'max_retries': 0}
             base_url = cfg['base_url'] or os.getenv('OPENAI_API_BASE')
             if base_url:
                 kwargs['base_url'] = base_url
