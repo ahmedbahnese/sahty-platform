@@ -74,6 +74,8 @@ class FamilyContact(db.Model):
     phone        = db.Column(db.String(30),  nullable=False)
     relationship = db.Column(db.String(50))   # أب / أم / زوج / ابن ...
     is_primary   = db.Column(db.Boolean, default=False)
+    # ربط اختياري بفرد صحة الأسرة: تعديل الفرد ينعكس على جهة الطوارئ
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id'))
 
     created_at   = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -85,5 +87,6 @@ class FamilyContact(db.Model):
             'phone':        self.phone,
             'relationship': self.relationship,
             'is_primary':   self.is_primary,
+            'family_member_id': self.family_member_id,
             'created_at':   self.created_at.isoformat() if self.created_at else None,
         }

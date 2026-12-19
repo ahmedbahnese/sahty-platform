@@ -58,6 +58,7 @@ export default function EmergencyCard() {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({ blood_type: '', emergency_contact_name: '', emergency_contact_phone: '' })
   const [message, setMessage] = useState('')
+  const [alarmMessage, setAlarmMessage] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState(null)
@@ -112,6 +113,7 @@ export default function EmergencyCard() {
   const summaryText = (loc) => {
     const lines = [
       t('🆘 أحتاج مساعدة طارئة الآن.'),
+      ...(alarmMessage.trim() ? [t('رسالتي: {message}', { message: alarmMessage.trim() })] : []),
       loc
         ? t('موقعي: https://www.google.com/maps?q={lat},{lng} (دقة ±{accuracy} متر{approx}، {at})', { lat: loc.lat, lng: loc.lng, accuracy: Math.round(loc.accuracy), approx: loc.accuracy > 100 ? t(' — موقع تقريبي') : '', at: loc.at })
         : t('موقعي غير متاح حاليًا.'),
@@ -137,10 +139,12 @@ export default function EmergencyCard() {
           longitude: loc?.lng,
           accuracy_m: loc?.accuracy,
           located_at: loc?.at,
+          location_quality: !loc ? 'unavailable' : loc.accuracy > 100 ? 'approx' : 'fresh',
           location_text: loc ? `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}` : '',
           emergency_type: 'SOS',
           severity: 'critical',
           description: 'إنذار طوارئ من بطاقة الطوارئ',
+          message: alarmMessage.trim(),
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -235,6 +239,13 @@ export default function EmergencyCard() {
             <p className="text-sm font-bold leading-relaxed text-red-900">
               {t('سيُرسل إنذار طوارئ الآن إلى {name}، ومعه موقعك الحالي الدقيق لحظة الإرسال وملخص بطاقة الطوارئ. إن كانت مشتركة في صحتي سيصلها إشعار فوري وتنبيه داخل حسابها تلقائيًا.', { name: card.emergency_contact_name || t('جهة اتصالك') })}
             </p>
+            <label className="mt-3 block text-sm font-semibold text-red-900">
+              {t('رسالة مع الإنذار (اختياري)')}
+              <textarea rows={2} maxLength={500} value={alarmMessage}
+                onChange={e => setAlarmMessage(e.target.value)}
+                placeholder={t('مثال: أنا في البيت ومحتاج مساعدة بسرعة')}
+                className="mt-1 w-full rounded-xl border border-red-200 bg-white px-3 py-2.5 text-sm font-normal text-gray-800" />
+            </label>
             <div className="mt-3 flex gap-2">
               <button type="button" onClick={launchAlarm} disabled={sending}
                 className="flex-1 rounded-xl bg-red-600 px-4 py-3 text-sm font-black text-white hover:bg-red-700 disabled:opacity-60">
@@ -246,6 +257,13 @@ export default function EmergencyCard() {
           </div>
         ) : (
           <>
+            <label className="mt-3 block text-sm font-semibold text-gray-800">
+              {t('رسالة مع الإنذار (اختياري)')}
+              <textarea rows={2} maxLength={500} value={alarmMessage}
+                onChange={e => setAlarmMessage(e.target.value)}
+                placeholder={t('مثال: أنا في البيت ومحتاج مساعدة بسرعة')}
+                className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm font-normal" />
+            </label>
             <button type="button" onClick={() => setConfirming(true)}
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-red-600 px-4 py-4 text-lg font-black text-white shadow-lg hover:bg-red-700 active:scale-[0.99]">
               <Bell className="h-6 w-6" /> {t('أرسل إنذار طوارئ')} </button>

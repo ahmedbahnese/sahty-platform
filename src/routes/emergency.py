@@ -25,9 +25,33 @@ from src.models.notification import Notification
 from src.models.medical_record import Disease
 from src.models.push_subscription import PushSubscription
 from src.models.emergency  import EmergencyAlert, FamilyContact
+from src.models.family_health import FamilyGroup, FamilyMember
 from src.routes.auth       import token_required
+from src.routes.family_health import _find_duplicate_member
 
 emergency_bp = Blueprint('emergency', __name__)
+
+_family_member_column_ready = False
+
+
+@emergency_bp.before_request
+def _ensure_family_member_column():
+    """إصلاح ذاتي: عمود ربط جهة الطوارئ بفرد الأسرة قد لا يكون في
+    قاعدة الإنتاج بعد (التطبيق لا يشغّل migrations عند الإقلاع)."""
+    global _family_member_column_ready
+    if _family_member_column_ready:
+        return None
+    try:
+        from sqlalchemy import inspect, text
+        existing = {c['name'] for c in inspect(db.engine).get_columns('family_contacts')}
+        if 'family_member_id' not in existing:
+            db.session.execute(text(
+                'ALTER TABLE family_contacts ADD COLUMN family_member_id INTEGER'))
+            db.session.commit()
+        _family_member_column_ready = True
+    except Exception:
+        db.session.rollback()
+    return None
 
 
 # ─────────────────────────────────────────────────────────
@@ -86,6 +110,34 @@ def _normalize_phone(phone):
     if digits and not digits.startswith('0'):
         digits = '0' + digits
     return digits
+
+
+def _owned_member(current_user, member_id):
+    """فرد صحة أسرة يملكه المستخدم (عبر مجموعة أسرته) أو None."""
+    if not member_id:
+        return None
+    member = FamilyMember.query.filter_by(id=member_id, is_active=True).first()
+    if not member:
+        return None
+    group = FamilyGroup.query.filter_by(
+        id=member.group_id, owner_user_id=current_user.id).first()
+    return member if group else None
+
+
+def _contact_view(contact):
+    """جهة الطوارئ ببيانات فرد الأسرة الحالية لو مربوطة به،
+    فينعكس تعديل الفرد (الاسم/الهاتف/الصلة) عليها مباشرة."""
+    view = contact.to_dict()
+    if contact.family_member_id:
+        member = FamilyMember.query.filter_by(
+            id=contact.family_member_id, is_active=True).first()
+        if member:
+            view['name'] = f'{member.first_name} {member.last_name}'.strip()
+            if member.phone:
+                view['phone'] = member.phone
+            if member.relationship:
+                view['relationship'] = member.relationship
+    return view
 
 
 def _find_user_by_phone(phone):
@@ -219,26 +271,33 @@ def trigger_sos(current_user):
         db.session.rollback()
         return jsonify({'message': 'وصلت للحد الأقصى للإنذارات في الساعة (3). للطوارئ الحقيقية اتصل بالإسعاف 123'}), 429
 
-    # جهات الاتصال: جهة طوارئ الملف الطبي + جهات العائلة، بدون تكرار
+    # جهات الاتصال: جهة طوارئ الملف الطبي + جهات العائلة، بدون تكرار.
+    # الجهة المربوطة بفرد أسرة تستخدم هاتف الفرد الحالي.
     contacts = FamilyContact.query.filter_by(user_id=current_user.id).all()
     phones = []
     if patient and patient.emergency_contact_phone:
         phones.append(patient.emergency_contact_phone)
     for fc in contacts:
-        if _normalize_phone(fc.phone) not in [_normalize_phone(p) for p in phones]:
-            phones.append(fc.phone)
+        phone = _contact_view(fc)['phone']
+        if phone and _normalize_phone(phone) not in [_normalize_phone(p) for p in phones]:
+            phones.append(phone)
 
-    # الموقع: رابط خرائط + دقة القراءة ووقتها كما أرسلها الجهاز، بلا ادعاء دقة
+    # الموقع: رابط خرائط + دقة القراءة ووقتها كما أرسلها الجهاز، بلا ادعاء دقة.
+    # location_quality: fresh قراءة لحظية، stale آخر قراءة متاحة،
+    # approx دقة ضعيفة، unavailable لا موقع — وتُصرَّح كما هي.
     accuracy = data.get('accuracy_m')
     located_at = data.get('located_at') or ''
+    quality = data.get('location_quality') or ''
     if alert.latitude and alert.longitude:
         maps_url = f'https://www.google.com/maps?q={alert.latitude},{alert.longitude}'
         if accuracy:
             loc_label = f'{maps_url}\nدقة الموقع: ±{round(float(accuracy))} متر'
-            if float(accuracy) > 100:
+            if float(accuracy) > 100 or quality == 'approx':
                 loc_label += ' (موقع تقريبي)'
         else:
             loc_label = f'{maps_url}\nدقة الموقع: غير معروفة'
+        if quality == 'stale':
+            loc_label += '\nتنبيه: هذا آخر موقع متاح وقد لا يكون الموقع الحالي'
         if located_at:
             loc_label += f'\nوقت قراءة الموقع: {located_at}'
     else:
@@ -246,9 +305,14 @@ def trigger_sos(current_user):
 
     patient_name = f"{patient.first_name} {patient.last_name}" if patient else current_user.email
     summary, _chronic = _card_summary(patient)
+    # رسالة حرة اختيارية من المرسل تصل مع الإنذار كما كتبها
+    user_message = str(data.get('message') or '').strip()[:500]
+    if user_message:
+        alert.description = user_message
     message = (
         f'{patient_name} يحتاج مساعدة طارئة الآن.\n'
-        f'الموقع: {loc_label}\n'
+        + (f'رسالته: {user_message}\n' if user_message else '')
+        + f'الموقع: {loc_label}\n'
         f'بطاقة الطوارئ:\n{summary}'
     )
 
@@ -293,6 +357,9 @@ def trigger_sos(current_user):
         'push_sent':    push_sent,
         'contacts_count': len(phones),
         'recipient_in_app': notified > 0,
+        # لزرّي واتساب/SMS الجاهزين عند المرسل بنفس نص الإنذار
+        'share_text': message,
+        'contact_phones': phones,
     }), 201
 
 
@@ -400,7 +467,38 @@ def update_alert(current_user, alert_id):
 @token_required
 def list_family_contacts(current_user):
     contacts = FamilyContact.query.filter_by(user_id=current_user.id).all()
-    return jsonify([c.to_dict() for c in contacts]), 200
+    return jsonify([_contact_view(c) for c in contacts]), 200
+
+
+@emergency_bp.route('/emergency/family-members', methods=['GET'])
+@token_required
+def list_family_members_for_emergency(current_user):
+    """أفراد صحة الأسرة من كل عائلات المستخدم، لاختيارهم لجهات
+    الطوارئ من غير إعادة إدخال بياناتهم."""
+    groups = FamilyGroup.query.filter_by(owner_user_id=current_user.id).all()
+    group_names = {g.id: g.name for g in groups}
+    contacts = FamilyContact.query.filter_by(user_id=current_user.id).all()
+    linked_ids = {c.family_member_id for c in contacts if c.family_member_id}
+    contact_phones = {_normalize_phone(_contact_view(c)['phone']) for c in contacts}
+    members = []
+    if groups:
+        rows = FamilyMember.query.filter(
+            FamilyMember.group_id.in_(list(group_names)),
+            FamilyMember.is_active.is_(True),
+        ).all()
+        for member in rows:
+            view = member.to_dict()
+            view['group_name'] = group_names.get(member.group_id, '')
+            view['already_contact'] = (
+                member.id in linked_ids
+                or bool(member.phone)
+                and _normalize_phone(member.phone) in contact_phones
+            )
+            members.append(view)
+    return jsonify({
+        'members': members,
+        'groups': [{'id': g.id, 'name': g.name} for g in groups],
+    }), 200
 
 
 @emergency_bp.route('/emergency/family-contacts', methods=['POST'])
@@ -409,11 +507,79 @@ def add_family_contact(current_user):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({'message': 'بيانات جهة الاتصال يجب أن تكون JSON صحيحة'}), 400
-    if not isinstance(data.get('name'), str) or not isinstance(data.get('phone'), str) or not data.get('name').strip() or not data.get('phone').strip():
-        return jsonify({'message': 'الاسم والهاتف مطلوبان'}), 400
+
+    member = None
+    if data.get('family_member_id'):
+        # إضافة من أفراد صحة الأسرة: البيانات من الفرد نفسه
+        member = _owned_member(current_user, data['family_member_id'])
+        if not member:
+            return jsonify({'message': 'الفرد غير موجود في أسرك'}), 404
+        if not (member.phone or '').strip():
+            return jsonify({'message': 'أضف رقم هاتف للفرد في صحة الأسرة أولًا حتى يمكن إشعاره'}), 400
+        name = f'{member.first_name} {member.last_name}'.strip()
+        phone = member.phone
+        relationship = member.relationship or ''
+    else:
+        if not isinstance(data.get('name'), str) or not isinstance(data.get('phone'), str) or not data.get('name').strip() or not data.get('phone').strip():
+            return jsonify({'message': 'الاسم والهاتف مطلوبان'}), 400
+        name = data['name'].strip()
+        phone = data['phone'].strip()
+        relationship = data.get('relationship', '')
+
+        # خيار: تسجيله فردًا في أسرة قائمة أو إنشاء أسرة جديدة
+        if data.get('save_as_family_member'):
+            group = None
+            if data.get('group_id'):
+                group = FamilyGroup.query.filter_by(
+                    id=data['group_id'], owner_user_id=current_user.id).first()
+                if not group:
+                    return jsonify({'message': 'المجموعة غير موجودة'}), 404
+            elif str(data.get('new_group_name') or '').strip():
+                group = FamilyGroup(
+                    name=str(data['new_group_name']).strip(),
+                    owner_user_id=current_user.id, description='')
+                db.session.add(group)
+                db.session.flush()
+            if group:
+                parts = name.split()
+                first_name = parts[0]
+                last_name = ' '.join(parts[1:]) or parts[0]
+                member = _find_duplicate_member(
+                    group.id, first_name, last_name, phone, None)
+                if not member:
+                    member = FamilyMember(
+                        group_id=group.id, first_name=first_name,
+                        last_name=last_name,
+                        relationship=relationship or 'آخر', phone=phone,
+                        chronic_diseases='[]', allergies='[]',
+                        current_medications='[]', notes='')
+                    db.session.add(member)
+                    db.session.flush()
+
+    # منع تكرار جهة الطوارئ لنفس الفرد أو نفس الهاتف
+    existing_contacts = FamilyContact.query.filter_by(user_id=current_user.id).all()
+    for contact in existing_contacts:
+        if member and contact.family_member_id == member.id:
+            db.session.rollback()
+            view = _contact_view(contact)
+            view['duplicate'] = True
+            view['message'] = 'الفرد مضاف بالفعل في جهات الطوارئ'
+            return jsonify(view), 200
+        if _normalize_phone(_contact_view(contact)['phone']) == _normalize_phone(phone):
+            # اربط الجهة القائمة بالفرد إن لم تكن مربوطة
+            if member and not contact.family_member_id:
+                contact.family_member_id = member.id
+                db.session.commit()
+            else:
+                db.session.rollback()
+            view = _contact_view(contact)
+            view['duplicate'] = True
+            view['message'] = 'رقم الهاتف مضاف بالفعل في جهات الطوارئ'
+            return jsonify(view), 200
 
     # حد أقصى 5 جهات
-    if FamilyContact.query.filter_by(user_id=current_user.id).count() >= 5:
+    if len(existing_contacts) >= 5:
+        db.session.rollback()
         return jsonify({'message': 'الحد الأقصى 5 جهات أسرية'}), 400
 
     # إذا طلب الجعلها أساسية، احذف التأشير من الأخريات
@@ -423,14 +589,18 @@ def add_family_contact(current_user):
 
     contact = FamilyContact(
         user_id      = current_user.id,
-        name         = data['name'],
-        phone        = data['phone'],
-        relationship = data.get('relationship', ''),
+        name         = name,
+        phone        = phone,
+        relationship = relationship,
         is_primary   = bool(data.get('is_primary', False)),
+        family_member_id = member.id if member else None,
     )
     db.session.add(contact)
     db.session.commit()
-    return jsonify(contact.to_dict()), 201
+    view = _contact_view(contact)
+    if member:
+        view['family_member'] = member.to_dict()
+    return jsonify(view), 201
 
 
 @emergency_bp.route('/emergency/family-contacts/<int:contact_id>', methods=['DELETE'])

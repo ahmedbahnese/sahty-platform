@@ -106,6 +106,41 @@ def get_members(current_user, group_id):
     return jsonify({'success': True, 'members': [m.to_dict() for m in members]})
 
 
+def _norm_name(value):
+    return ' '.join(str(value or '').split()).lower()
+
+
+def _norm_phone(value):
+    digits = ''.join(ch for ch in str(value or '') if ch.isdigit())
+    if digits.startswith('0020'):
+        digits = digits[4:]
+    elif digits.startswith('20') and len(digits) > 10:
+        digits = digits[2:]
+    if digits and not digits.startswith('0'):
+        digits = '0' + digits
+    return digits
+
+
+def _find_duplicate_member(group_id, first_name, last_name, phone, dob):
+    """نفس الاسم في نفس الأسرة، ولا يتعارض الهاتف أو تاريخ الميلاد.
+
+    يمنع دخول الفرد مرتين عند ضغطة مزدوجة أو إعادة محاولة، ويسمح
+    بفردين بنفس الاسم لو اختلف الهاتف أو تاريخ الميلاد فعليًا.
+    """
+    target_name = (_norm_name(first_name), _norm_name(last_name))
+    target_phone = _norm_phone(phone)
+    for member in FamilyMember.query.filter_by(group_id=group_id, is_active=True).all():
+        if (_norm_name(member.first_name), _norm_name(member.last_name)) != target_name:
+            continue
+        member_phone = _norm_phone(member.phone)
+        if target_phone and member_phone and target_phone != member_phone:
+            continue
+        if dob and member.date_of_birth and dob != member.date_of_birth:
+            continue
+        return member
+    return None
+
+
 @family_bp.route('/groups/<int:group_id>/members', methods=['POST'])
 @token_required
 def add_member(current_user, group_id):
@@ -127,6 +162,16 @@ def add_member(current_user, group_id):
             dob = date.fromisoformat(data['date_of_birth'])
         except (TypeError, ValueError):
             return jsonify({'success': False, 'error': 'تاريخ الميلاد غير صالح'}), 400
+
+    existing = _find_duplicate_member(
+        group_id, data['first_name'], data['last_name'], data.get('phone'), dob)
+    if existing:
+        return jsonify({
+            'success': True,
+            'duplicate': True,
+            'member': existing.to_dict(),
+            'message': 'الفرد موجود بالفعل في هذه الأسرة، فلم تتم إضافته مرة ثانية',
+        }), 200
 
     member = FamilyMember(
         group_id=group_id,
@@ -165,7 +210,14 @@ def update_member(current_user, member_id):
     if isinstance(member, tuple):
         return member
 
-    data = request.get_json()
+    data = request.get_json() or {}
+    # نقل الفرد لأسرة أخرى يملكها المستخدم نفسه
+    if data.get('group_id') and int(data['group_id']) != member.group_id:
+        target = FamilyGroup.query.filter_by(
+            id=int(data['group_id']), owner_user_id=current_user.id).first()
+        if not target:
+            return jsonify({'success': False, 'error': 'المجموعة غير موجودة'}), 404
+        member.group_id = target.id
     for field in ['first_name', 'last_name', 'relationship', 'gender', 'blood_type', 'phone', 'notes']:
         if field in data:
             setattr(member, field, data[field])

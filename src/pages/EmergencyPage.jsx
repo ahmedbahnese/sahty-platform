@@ -82,6 +82,8 @@ export default function EmergencyPage() {
   const [sosActive, setSosActive]     = useState(false)
   const [notifState, setNotifState]   = useState('')
   const [sosResult, setSosResult]     = useState(null)
+  const [sosMessage, setSosMessage]   = useState('')
+  const [sosLocInfo, setSosLocInfo]   = useState(null)
   const [sosCountdown, setSosCountdown] = useState(0)
   const sosTimer = useRef(null)
 
@@ -102,7 +104,9 @@ export default function EmergencyPage() {
 
   /* family */
   const [contacts, setContacts]     = useState([])
-  const [contactForm, setContactForm] = useState({ name:'', phone:'', relationship:'أب', is_primary:false })
+  const [familyMembers, setFamilyMembers] = useState([])
+  const [familyGroups, setFamilyGroups]   = useState([])
+  const [contactForm, setContactForm] = useState({ name:'', phone:'', relationship:'أب', is_primary:false, save_as_family_member:false, group_id:'', new_group_name:'' })
   const [showContactForm, setShowContactForm] = useState(false)
 
   /* alerts history */
@@ -169,13 +173,33 @@ export default function EmergencyPage() {
   const sendSos = async () => {
     setBusy(true)
     try {
+      // قراءة GPS لحظية عالية الدقة لحظة الإرسال، لا موقع قديم محفوظ.
+      // لو تعذرت، نرسل بآخر قراءة متاحة مع تصريح إنها قديمة، أو بلا موقع.
+      let loc = null
+      let quality = 'unavailable'
+      try {
+        const best = await getAccuratePosition({ maxWaitMs: 8000, targetAccuracy: 30 })
+        loc = { lat: best.lat, lng: best.lng, accuracy: best.accuracy, at: best.at }
+        quality = best.accuracy > 100 ? 'approx' : 'fresh'
+        setCoords({ lat: best.lat, lng: best.lng, accuracy: best.accuracy })
+      } catch {
+        if (coords) {
+          loc = { lat: coords.lat, lng: coords.lng, accuracy: coords.accuracy, at: null }
+          quality = 'stale'
+        }
+      }
+      setSosLocInfo(loc ? { ...loc, quality } : { quality })
       const body = {
-        latitude:      coords?.lat,
-        longitude:     coords?.lng,
-        location_text: coords ? `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : '',
+        latitude:      loc?.lat,
+        longitude:     loc?.lng,
+        accuracy_m:    loc?.accuracy,
+        located_at:    loc?.at ? new Date(loc.at).toLocaleString(lang === 'en' ? 'en-GB' : 'ar-EG') : '',
+        location_quality: quality,
+        location_text: loc ? `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}` : '',
         emergency_type:'SOS',
         severity:      'critical',
         description:   'طلب استغاثة طارئة',
+        message:       sosMessage.trim(),
       }
       const res  = await fetch(`${API}/emergency/sos`, { method:'POST', headers: hdr, body: JSON.stringify(body) })
       const data = await res.json()
@@ -212,13 +236,33 @@ export default function EmergencyPage() {
     const res = await fetch(`${API}/emergency/family-contacts`, { headers: hdr })
     if (res.ok) setContacts(await res.json())
     }, [isAuthenticated, hdr])
+  const loadFamilyMembers = useCallback(async () => {
+    if (!isAuthenticated) return
+    const res = await fetch(`${API}/emergency/family-members`, { headers: hdr })
+    if (res.ok) {
+      const data = await res.json()
+      setFamilyMembers(data.members || [])
+      setFamilyGroups(data.groups || [])
+    }
+    }, [isAuthenticated, hdr])
+
+  const addMemberContact = async member => {
+    setBusy(true)
+    try {
+      const res  = await fetch(`${API}/emergency/family-contacts`, { method:'POST', headers: hdr, body: JSON.stringify({ family_member_id: member.id }) })
+      const data = await res.json()
+      if (res.ok) { showToast(data.duplicate ? t('الفرد مضاف بالفعل في جهات الطوارئ') : t('تمت إضافته لجهات الطوارئ')); loadContacts(); loadFamilyMembers() }
+      else showToast(data.message || t('حدث خطأ'), 'error')
+    } finally { setBusy(false) }
+  }
+
   const addContact = async e => {
     e.preventDefault()
     setBusy(true)
     try {
       const res  = await fetch(`${API}/emergency/family-contacts`, { method:'POST', headers: hdr, body: JSON.stringify(contactForm) })
       const data = await res.json()
-      if (res.ok) { showToast(t('تم الإضافة')); setShowContactForm(false); setContactForm({ name:'', phone:'', relationship:'أب', is_primary:false }); loadContacts() }
+      if (res.ok) { showToast(data.duplicate ? t('رقم الهاتف مضاف بالفعل في جهات الطوارئ') : t('تم الإضافة')); setShowContactForm(false); setContactForm({ name:'', phone:'', relationship:'أب', is_primary:false, save_as_family_member:false, group_id:'', new_group_name:'' }); loadContacts(); loadFamilyMembers() }
       else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
@@ -299,7 +343,7 @@ export default function EmergencyPage() {
     if (res.ok) { showToast(t('تم إغلاق التنبيه')); loadAlerts() }
   }
 
-  useEffect(() => { loadContacts(); loadAlerts() }, [loadContacts, loadAlerts])
+  useEffect(() => { loadContacts(); loadAlerts(); loadFamilyMembers() }, [loadContacts, loadAlerts, loadFamilyMembers])
 
   // While on the Emergency page, offer the standalone emergency app manifest,
   // so installing from here adds "طوارئ صحتي" as its own home-screen app.
@@ -432,7 +476,14 @@ export default function EmergencyPage() {
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 text-center">
               {!sosActive ? (
                 <>
-                  <p className="text-gray-500 text-sm mb-5">{t('اضغط مطوّلاً لتفعيل نداء الاستغاثة')}</p>
+                  <p className="text-gray-500 text-sm mb-3">{t('اضغط مطوّلاً لتفعيل نداء الاستغاثة')}</p>
+                  <div className="mb-5 text-right">
+                    <label className="block text-xs font-medium text-gray-600 mb-1">{t('رسالة مع الإنذار (اختياري)')}</label>
+                    <textarea rows={2} maxLength={500} value={sosMessage} onChange={e => setSosMessage(e.target.value)}
+                      placeholder={t('مثال: أنا في البيت ومحتاج مساعدة بسرعة')}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400" />
+                    <p className="text-[11px] text-gray-400 mt-1">{t('عند الإرسال يُجلب موقعك الحالي بدقة عالية لحظة الإرسال ويصل مع رسالتك لجهات الطوارئ.')}</p>
+                  </div>
                   <button
                     onClick={startSosCountdown}
                     disabled={busy || !isAuthenticated}
@@ -469,6 +520,26 @@ export default function EmergencyPage() {
                     <div className="bg-gray-50 rounded-xl p-3 text-sm text-right space-y-1">
                       <p className="text-gray-600">{t('رقم التنبيه:')} <span className="font-bold">#{sosResult.alert?.id}</span></p>
                       <p className="text-gray-600">{t('جهات أسرية مُشعَرة:')} <span className="font-bold">{sosResult.notified} / {sosResult.contacts_count}</span></p>
+                      {sosLocInfo?.lat ? (
+                        <p className="text-gray-600">{t('الموقع المرسل بدقة ±{accuracy} متر', { accuracy: Math.round(sosLocInfo.accuracy || 0) })}
+                          {sosLocInfo.quality === 'approx' && t(' — موقع تقريبي')}
+                          {sosLocInfo.quality === 'stale' && t(' — آخر موقع متاح، قد لا يكون الحالي')}</p>
+                      ) : (
+                        <p className="text-amber-700">{t('الموقع لم يكن متاحًا، فأُرسل الإنذار بدون موقع. فعّل GPS وإذن الموقع.')}</p>
+                      )}
+                      {sosResult.contact_phones?.length > 0 && sosResult.share_text && (
+                        <div className="flex flex-wrap gap-2 pt-2">
+                          {sosResult.contact_phones.map(phone => (
+                            <span key={phone} className="flex gap-1">
+                              <a href={`https://wa.me/${String(phone).replace(/\D/g, '').replace(/^0/, '20')}?text=${encodeURIComponent(sosResult.share_text)}`}
+                                target="_blank" rel="noopener noreferrer"
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700">{t('واتساب')} {phone}</a>
+                              <a href={`sms:${phone}?&body=${encodeURIComponent(sosResult.share_text)}`}
+                                className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-gray-50">{t('رسالة SMS')}</a>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                   <button onClick={() => { setSosActive(false); setSosResult(null) }}
@@ -794,6 +865,35 @@ export default function EmergencyPage() {
         {/* ════════════ العائلة ════════════ */}
         {tab === 'family' && (
           <div className="pb-10 space-y-4">
+            {/* أفراد صحة الأسرة: إضافة لجهات الطوارئ بضغطة من غير إعادة إدخال */}
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+              <h2 className="font-bold text-gray-800 mb-1 flex items-center gap-2"><Users size={18} className="text-green-600"/> {t('أفراد صحة الأسرة')}</h2>
+              <p className="text-xs text-gray-500 mb-3">{t('اختر من أفراد أسرك المسجلين لإضافتهم لجهات الطوارئ ببياناتهم كما هي.')}</p>
+              {familyMembers.length === 0 ? (
+                <p className="text-sm text-gray-400 text-center py-4">{t('لا يوجد أفراد مسجلون في صحة الأسرة بعد — أضف فردًا يدويًا بالأسفل أو من صفحة صحة الأسرة.')}</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {familyMembers.map(m => (
+                    <div key={m.id} className="flex items-center justify-between bg-gray-50 rounded-xl px-3 py-2.5">
+                      <div>
+                        <p className="text-sm font-semibold text-gray-800">{m.full_name}</p>
+                        <p className="text-xs text-gray-500">{m.group_name} · {t(m.relationship)}{m.phone ? ` · ${m.phone}` : ` · ${t('بدون هاتف')}`}</p>
+                      </div>
+                      {m.already_contact ? (
+                        <span className="text-xs font-bold text-green-700 bg-green-100 px-2.5 py-1.5 rounded-lg">{t('مضاف للطوارئ ✓')}</span>
+                      ) : (
+                        <button onClick={() => addMemberContact(m)} disabled={busy || !m.phone}
+                          title={!m.phone ? t('أضف رقم هاتف للفرد في صحة الأسرة أولًا') : ''}
+                          className="text-xs font-bold bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg disabled:opacity-50">
+                          {t('إضافة للطوارئ')}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-bold text-gray-800 flex items-center gap-2"><Users size={18} className="text-red-500"/> {t('جهات الاتصال الأسرية')}</h2>
@@ -833,6 +933,29 @@ export default function EmergencyPage() {
                           onChange={e => setContactForm(f=>({...f,is_primary:e.target.checked}))} />{t('جهة أساسية')} </label>
                     </div>
                   </div>
+                  <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                    <input type="checkbox" className="accent-green-600" checked={contactForm.save_as_family_member}
+                      onChange={e => setContactForm(f=>({...f,save_as_family_member:e.target.checked}))} />
+                    {t('إضافته أيضًا كفرد من الأسرة في صحة الأسرة')}
+                  </label>
+                  {contactForm.save_as_family_member && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">{t('اختر أسرة')}</label>
+                        <select className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
+                          value={contactForm.group_id} onChange={e => setContactForm(f=>({...f,group_id:e.target.value,new_group_name:''}))}>
+                          <option value="">{t('اختر الأسرة')}</option>
+                          {familyGroups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">{t('أو إنشاء أسرة جديدة')}</label>
+                        <input className="w-full border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
+                          value={contactForm.new_group_name} onChange={e => setContactForm(f=>({...f,new_group_name:e.target.value,group_id:''}))}
+                          placeholder={t('اسم الأسرة الجديدة')} />
+                      </div>
+                    </div>
+                  )}
                   <div className="flex gap-2 justify-end">
                     <button type="button" onClick={() => setShowContactForm(false)} className="text-sm text-gray-500 px-3 py-1.5">{t('إلغاء')}</button>
                     <button type="submit" disabled={busy} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded-lg text-sm disabled:opacity-60">

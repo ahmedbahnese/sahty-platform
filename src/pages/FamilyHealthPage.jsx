@@ -37,8 +37,9 @@ export default function FamilyHealthPage() {
   const [memberReport, setMemberReport] = useState(null)
 
   const [groupForm, setGroupForm] = useState({ name: '', description: '' })
+  const [saving, setSaving] = useState(false)
   const [memberForm, setMemberForm] = useState({
-    first_name: '', last_name: '', relationship: '', date_of_birth: '',
+    group_id: '', first_name: '', last_name: '', relationship: '', date_of_birth: '',
     gender: '', blood_type: '', phone: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
   })
   const [recordForm, setRecordForm] = useState({
@@ -117,40 +118,60 @@ export default function FamilyHealthPage() {
     } catch { setMsg({ type: 'error', text: t('تعذر حذف المجموعة') }) }
   }
 
+  const openMemberForm = (group) => {
+    setEditingMemberId(null)
+    setMemberForm({
+      group_id: group?.id || activeGroup?.id || groups[0]?.id || '',
+      first_name: '', last_name: '', relationship: '', date_of_birth: '',
+      gender: '', blood_type: '', phone: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
+    })
+    setShowMemberForm(true)
+  }
+
   const addMember = async (e) => {
     e.preventDefault()
+    if (saving) return
+    const targetGroupId = memberForm.group_id || activeGroup?.id
+    if (!editingMemberId && !targetGroupId) {
+      setMsg({ type: 'error', text: t('أنشئ أسرة أولًا ثم أضف الفرد إليها') })
+      return
+    }
+    setSaving(true)
     try {
-      const res = await fetch(API(editingMemberId ? `/members/${editingMemberId}` : `/groups/${activeGroup.id}/members`), {
+      const res = await fetch(API(editingMemberId ? `/members/${editingMemberId}` : `/groups/${targetGroupId}/members`), {
         method: editingMemberId ? 'PUT' : 'POST', headers: authHeader(), body: JSON.stringify(memberForm)
       })
       const data = await res.json()
       if (data.success) {
-        setMsg({ type: 'success', text: editingMemberId ? t('تم تعديل بيانات الفرد') : t('تم إضافة الفرد') })
+        setMsg(data.duplicate
+          ? { type: 'error', text: t('الفرد موجود بالفعل في هذه الأسرة، فلم تتم إضافته مرة ثانية') }
+          : { type: 'success', text: editingMemberId ? t('تم تعديل بيانات الفرد') : t('تم إضافة الفرد') })
         setShowMemberForm(false)
         setEditingMemberId(null)
-        loadGroup(activeGroup)
-        // Auto-add to emergency contacts if they have a phone number
-        if (memberForm.phone) {
+        const targetGroup = groups.find(g => g.id === Number(targetGroupId)) || activeGroup
+        if (targetGroup) loadGroup(targetGroup)
+        fetchGroups()
+        // إضافة تلقائية لجهات الطوارئ مربوطة بالفرد نفسه، بلا تكرار
+        if (!editingMemberId && data.member?.id && memberForm.phone) {
           try {
             await fetch('/api/emergency/family-contacts', {
               method: 'POST',
               headers: authHeader(),
-              body: JSON.stringify({
-                name: `${memberForm.first_name} ${memberForm.last_name}`.trim(),
-                phone: memberForm.phone,
-                relationship: memberForm.relationship || 'آخر',
-                is_primary: false,
-              }),
+              body: JSON.stringify({ family_member_id: data.member.id, is_primary: false }),
             })
           } catch { /* ignore — emergency contact is bonus, not critical */ }
         }
+      } else {
+        setMsg({ type: 'error', text: data.error || t('خطأ في الإضافة') })
       }
     } catch { setMsg({ type: 'error', text: t('خطأ في الإضافة') }) }
+    setSaving(false)
   }
 
   const editMember = (member) => {
     setEditingMemberId(member.id)
     setMemberForm({
+      group_id: member.group_id || activeGroup?.id || '',
       first_name: member.first_name || '', last_name: member.last_name || '',
       relationship: member.relationship || '', date_of_birth: member.date_of_birth || '',
       gender: member.gender || '', blood_type: member.blood_type || '', phone: member.phone || '',
@@ -257,6 +278,77 @@ export default function FamilyHealthPage() {
     { value: 'note', label: 'ملاحظة' },
   ]
 
+  const memberFormBlock = showMemberForm ? (
+            <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
+              <h3 className="font-bold text-gray-800 mb-4">{editingMemberId ? t('تعديل بيانات الفرد') : t('إضافة فرد جديد')}</h3>
+              <form onSubmit={addMember} className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <Label>{t('الأسرة *')}</Label>
+                      <select value={memberForm.group_id} onChange={e => setMemberForm(p => ({ ...p, group_id: e.target.value }))}
+                        className="w-full border rounded-md px-3 py-2 text-sm" required>
+                        <option value="">{t('اختر الأسرة')}</option>
+                        {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                      </select>
+                    </div>
+
+                  <div>
+                    <Label>{t('الاسم الأول *')}</Label>
+                    <Input value={memberForm.first_name} onChange={e => setMemberForm(p => ({ ...p, first_name: e.target.value }))} required />
+                  </div>
+                  <div>
+                    <Label>{t('الاسم الأخير *')}</Label>
+                    <Input value={memberForm.last_name} onChange={e => setMemberForm(p => ({ ...p, last_name: e.target.value }))} required />
+                  </div>
+                  <div>
+                    <Label>{t('صلة القرابة *')}</Label>
+                    <select value={memberForm.relationship} onChange={e => setMemberForm(p => ({ ...p, relationship: e.target.value }))}
+                      className="w-full border rounded-md px-3 py-2 text-sm" required>
+                      <option value="">{t('اختر الصلة')}</option>
+                      {relationships.map(r => <option key={r} value={r}>{t(r)}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <Label>{t('تاريخ الميلاد')}</Label>
+                    <Input type="date" value={memberForm.date_of_birth}
+                      onChange={e => setMemberForm(p => ({ ...p, date_of_birth: e.target.value }))} />
+                  </div>
+                  <div>
+                    <Label>{t('الجنس')}</Label>
+                    <select value={memberForm.gender} onChange={e => setMemberForm(p => ({ ...p, gender: e.target.value }))}
+                      className="w-full border rounded-md px-3 py-2 text-sm">
+                      <option value="">{t('اختر')}</option>
+                      <option value="male">{t('ذكر')}</option>
+                      <option value="female">{t('أنثى')}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <Label>{t('فصيلة الدم')}</Label>
+                    <select value={memberForm.blood_type} onChange={e => setMemberForm(p => ({ ...p, blood_type: e.target.value }))}
+                      className="w-full border rounded-md px-3 py-2 text-sm">
+                      <option value="">{t('غير محدد')}</option>
+                      {['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(bt => <option key={bt} value={bt}>{bt}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <Label>{t('رقم الهاتف')}</Label>
+                    <Input value={memberForm.phone} onChange={e => setMemberForm(p => ({ ...p, phone: e.target.value }))} />
+                  </div>
+                </div>
+                <div>
+                  <Label>{t('ملاحظات صحية')}</Label>
+                  <Input value={memberForm.notes} onChange={e => setMemberForm(p => ({ ...p, notes: e.target.value }))}
+                    placeholder={t('أمراض مزمنة، حساسية، ملاحظات...')} />
+                </div>
+                <div className="flex gap-2">
+                  <Button type="submit" disabled={saving} className="bg-green-600 hover:bg-green-700">{saving ? t('جارٍ الحفظ…') : editingMemberId ? t('حفظ التعديل') : t('إضافة')}</Button>
+                  <Button type="button" variant="outline" onClick={() => { setShowMemberForm(false); setEditingMemberId(null) }}>{t('إلغاء')}</Button>
+                </div>
+              </form>
+            </div>
+          
+  ) : null
+
   if (loading) return (
     <div className="min-h-screen flex items-center justify-center">
       <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600" />
@@ -288,9 +380,16 @@ export default function FamilyHealthPage() {
             </div>
           </div>
           {view === 'groups' && (
-            <Button onClick={() => { setEditingGroupId(null); setGroupForm({ name: '', description: '' }); setShowGroupForm(!showGroupForm) }} className="bg-green-600 hover:bg-green-700">
-              <Plus size={18} className="ml-1" /> {t('أسرة جديدة')}
-            </Button>
+            <div className="flex gap-2">
+              {groups.length > 0 && (
+                <Button onClick={() => openMemberForm()} variant="outline" className="text-green-700 border-green-300">
+                  <Plus size={18} className="ml-1" /> {t('إضافة فرد')}
+                </Button>
+              )}
+              <Button onClick={() => { setEditingGroupId(null); setGroupForm({ name: '', description: '' }); setShowGroupForm(!showGroupForm) }} className="bg-green-600 hover:bg-green-700">
+                <Plus size={18} className="ml-1" /> {t('أسرة جديدة')}
+              </Button>
+            </div>
           )}
           {view === 'members' && (
             <div className="flex gap-2">
@@ -300,7 +399,7 @@ export default function FamilyHealthPage() {
               <Button onClick={runAIAnalysis} disabled={aiLoading} variant="outline" className="text-blue-600 border-blue-300">
                 {aiLoading ? '⏳' : '🤖'} {t('تحليل ذكي')}
               </Button>
-              <Button onClick={() => { setEditingMemberId(null); setShowMemberForm(!showMemberForm) }} className="bg-green-600 hover:bg-green-700">
+              <Button onClick={() => openMemberForm(activeGroup)} className="bg-green-600 hover:bg-green-700">
                 <Plus size={18} className="ml-1" /> {t('إضافة فرد')}
               </Button>
             </div>
@@ -344,6 +443,7 @@ export default function FamilyHealthPage() {
         {/* ── Groups View ── */}
         {view === 'groups' && (
           <>
+            {memberFormBlock}
             {showGroupForm && (
               <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
                 <h3 className="font-bold text-gray-800 mb-4">{editingGroupId ? t('تعديل بيانات الأسرة') : t('إنشاء مجموعة أسرة جديدة')}</h3>
@@ -388,6 +488,11 @@ export default function FamilyHealthPage() {
                         {g.description && <p className="text-sm text-gray-500">{g.description}</p>}
                       </div>
                       <div className="flex gap-1 shrink-0">
+                        <button onClick={(e) => { e.stopPropagation(); openMemberForm(g) }}
+                          title={t('إضافة فرد لهذه الأسرة')}
+                          className="p-2 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors">
+                          <Plus size={16} />
+                        </button>
                         <button onClick={(e) => { e.stopPropagation(); editGroup(g) }}
                           title={t('تعديل الاسم والبيانات')}
                           className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
@@ -414,71 +519,28 @@ export default function FamilyHealthPage() {
         {/* ── Members View ── */}
         {view === 'members' && (
           <>
-            {showMemberForm && (
-              <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
-                <h3 className="font-bold text-gray-800 mb-4">{editingMemberId ? t('تعديل بيانات الفرد') : t('إضافة فرد جديد')}</h3>
-                <form onSubmit={addMember} className="space-y-3">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div>
-                      <Label>{t('الاسم الأول *')}</Label>
-                      <Input value={memberForm.first_name} onChange={e => setMemberForm(p => ({ ...p, first_name: e.target.value }))} required />
-                    </div>
-                    <div>
-                      <Label>{t('الاسم الأخير *')}</Label>
-                      <Input value={memberForm.last_name} onChange={e => setMemberForm(p => ({ ...p, last_name: e.target.value }))} required />
-                    </div>
-                    <div>
-                      <Label>{t('صلة القرابة *')}</Label>
-                      <select value={memberForm.relationship} onChange={e => setMemberForm(p => ({ ...p, relationship: e.target.value }))}
-                        className="w-full border rounded-md px-3 py-2 text-sm" required>
-                        <option value="">{t('اختر الصلة')}</option>
-                        {relationships.map(r => <option key={r} value={r}>{t(r)}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <Label>{t('تاريخ الميلاد')}</Label>
-                      <Input type="date" value={memberForm.date_of_birth}
-                        onChange={e => setMemberForm(p => ({ ...p, date_of_birth: e.target.value }))} />
-                    </div>
-                    <div>
-                      <Label>{t('الجنس')}</Label>
-                      <select value={memberForm.gender} onChange={e => setMemberForm(p => ({ ...p, gender: e.target.value }))}
-                        className="w-full border rounded-md px-3 py-2 text-sm">
-                        <option value="">{t('اختر')}</option>
-                        <option value="male">{t('ذكر')}</option>
-                        <option value="female">{t('أنثى')}</option>
-                      </select>
-                    </div>
-                    <div>
-                      <Label>{t('فصيلة الدم')}</Label>
-                      <select value={memberForm.blood_type} onChange={e => setMemberForm(p => ({ ...p, blood_type: e.target.value }))}
-                        className="w-full border rounded-md px-3 py-2 text-sm">
-                        <option value="">{t('غير محدد')}</option>
-                        {['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(bt => <option key={bt} value={bt}>{bt}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <Label>{t('رقم الهاتف')}</Label>
-                      <Input value={memberForm.phone} onChange={e => setMemberForm(p => ({ ...p, phone: e.target.value }))} />
-                    </div>
-                  </div>
-                  <div>
-                    <Label>{t('ملاحظات صحية')}</Label>
-                    <Input value={memberForm.notes} onChange={e => setMemberForm(p => ({ ...p, notes: e.target.value }))}
-                      placeholder={t('أمراض مزمنة، حساسية، ملاحظات...')} />
-                  </div>
-                  <div className="flex gap-2">
-                    <Button type="submit" className="bg-green-600 hover:bg-green-700">{editingMemberId ? t('حفظ التعديل') : t('إضافة')}</Button>
-                    <Button type="button" variant="outline" onClick={() => { setShowMemberForm(false); setEditingMemberId(null) }}>{t('إلغاء')}</Button>
-                  </div>
-                </form>
-              </div>
-            )}
+            {(() => {
+              const seen = {}
+              members.forEach(m => {
+                const key = `${(m.full_name || '').trim().toLowerCase()}|${(m.phone || '').replace(/\D/g, '')}`
+                seen[key] = (seen[key] || 0) + 1
+              })
+              const dupes = members.filter(m => seen[`${(m.full_name || '').trim().toLowerCase()}|${(m.phone || '').replace(/\D/g, '')}`] > 1)
+              const names = [...new Set(dupes.map(m => m.full_name))]
+              return names.length > 0 ? (
+                <Alert className="mb-4 border-amber-500 bg-amber-50">
+                  <AlertDescription>
+                    {t('يبدو أن هؤلاء الأفراد مكررون في هذه الأسرة: {names}. راجعهم واحذف النسخة الزائدة يدويًا من زر الحذف — لن نحذف شيئًا تلقائيًا.', { names: names.join(t('، ')) })}
+                  </AlertDescription>
+                </Alert>
+              ) : null
+            })()}
+            {memberFormBlock}
             {members.length === 0 ? (
               <div className="bg-white rounded-xl p-10 text-center text-gray-400">
                 <User size={48} className="mx-auto mb-3 opacity-25" />
                 <p>{t('لا يوجد أفراد في هذه المجموعة')}</p>
-                <Button onClick={() => setShowMemberForm(true)} className="mt-3 bg-green-600 hover:bg-green-700">
+                <Button onClick={() => openMemberForm(activeGroup)} className="mt-3 bg-green-600 hover:bg-green-700">
                   {t('إضافة أول فرد')}
                 </Button>
               </div>
