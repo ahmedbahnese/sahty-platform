@@ -10,6 +10,7 @@ from src.routes.auth import token_required
 from src.models.user import db
 from src.models.family_health import FamilyGroup, FamilyMember, FamilyMemberHealthRecord, FamilyHealthGoal
 from src.services.ai_service import AIService
+from src.routes.ai import _require_quota, _consume_quota
 
 family_bp = Blueprint('family', __name__, url_prefix='/api/family')
 
@@ -392,8 +393,17 @@ def family_ai_analysis(current_user, group_id):
     if not members:
         return jsonify({'success': False, 'error': 'لا يوجد أفراد في المجموعة'}), 400
 
+    # نفس حصة chat اليومية كباقي الشات — كانت تُتجاوز هنا بالكامل:
+    # فحص قبل النموذج، واستهلاك عند النجاح فقط.
+    quota_error = _require_quota(current_user, 'chat')
+    if quota_error:
+        return quota_error
     family_data = [m.to_dict() for m in members]
     result = get_ai_service().analyze_family_health(family_data)
+    if result.get('success'):
+        _consume_quota(current_user, 'chat')
+    if result.get('code') == 'ai_provider_limit':
+        return jsonify(result), 429
     return jsonify(result)
 
 

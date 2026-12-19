@@ -40,3 +40,6 @@ playwright-performance-report/
 test-results/
 
 .env.local
+
+# Local SQLite database — never tracked
+src/database/app.db

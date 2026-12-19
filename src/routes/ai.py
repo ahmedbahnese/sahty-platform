@@ -21,6 +21,7 @@ from src.models.appointment import Appointment
 from src.models.doctor import Doctor
 from src.models.notification import Notification
 from src.services.ai_service import AIService, failure_dict
+from src.services.ai_orchestrator import record_safety_event
 from src.services.storage_service import StorageError, get_storage_service
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
@@ -1328,6 +1329,10 @@ def _chat_message_response(current_user, message, history):
     """
     safety = _safety_precheck(message)
     if safety:
+        if safety.get('emergency_detected'):
+            record_safety_event('emergency')
+        elif safety.get('dosage_refused'):
+            record_safety_event('dosage_refusal')
         return safety
     pending = _resolve_pending_clarification(message, history)
     if pending:
@@ -1453,6 +1458,7 @@ def mental_health_chat(current_user):
         history = []
 
     if _contains_crisis(message):
+        record_safety_event('crisis')
         return jsonify({
             'success': True,
             'response': _CRISIS_RESPONSE,
@@ -1672,18 +1678,48 @@ def medication_adherence(current_user):
 @ai_bp.route('/drug-interaction', methods=['POST'])
 @optional_token
 def drug_interaction(current_user):
-    """فحص تفاعلات الأدوية — متاح للضيوف أيضاً"""
-    data = request.get_json()
-    if not data or 'medications' not in data:
+    """مراجعة أولية لتفاعلات الأدوية — متاحة للضيوف أيضاً.
+
+    ليست قاعدة بيانات تفاعلات موثقة (التحذير يرجع مع كل نتيجة).
+    للمريض المسجل تُربط المراجعة بحساسيته وأدويته الحالية من ملفه.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or 'medications' not in data:
         return jsonify({'success': False, 'error': 'قائمة الأدوية مطلوبة'}), 400
+    medications = data['medications']
+    if not isinstance(medications, list) or not medications:
+        return jsonify({'success': False,
+                        'error': 'قائمة الأدوية يجب أن تكون قائمة بأسماء الأدوية'}), 400
+    if len(medications) > 30 or any(
+            not isinstance(m, str) or not m.strip() or len(m.strip()) > 200
+            for m in medications):
+        return jsonify({'success': False,
+                        'error': 'كل دواء يجب أن يكون اسماً نصياً غير فارغ (30 دواءً كحد أقصى)'}), 400
+    medications = [m.strip() for m in medications]
+
+    allergies = []
+    current_medications = []
+    if current_user is not None:
+        patient = Patient.query.filter_by(user_id=current_user.id).first()
+        if patient:
+            allergies = [a.allergen for a in
+                         Allergy.query.filter_by(patient_id=patient.id).all()
+                         if a.allergen][:20]
+            current_medications = [
+                m.name for m in Medication.query.filter_by(
+                    patient_id=patient.id, is_active=True).all()
+                if m.name and m.name.strip() not in medications][:20]
 
     quota_error = _require_quota(current_user, 'symptom')
     if quota_error:
         return quota_error
-    result = get_ai_service().check_drug_interactions(data['medications'])
+    result = get_ai_service().check_drug_interactions(
+        medications, allergies=allergies,
+        current_medications=current_medications)
     if result.get('success'):
         _consume_quota(current_user, 'symptom')
-    return jsonify(result)
+    return jsonify(_ensure_error(
+        result, 'تعذر فحص تفاعلات الأدوية حالياً. حاول مرة أخرى بعد قليل.'))
 
 
 # ────────────────────────────────────────────────────
@@ -1896,12 +1932,24 @@ def symptom_checker_v2(current_user):
     """
     # يمكن إرسال بيانات كـ multipart (مع صورة) أو JSON (بدون صورة)
     image_data = None
+    image_mime = 'image/jpeg'
     if 'image' in request.files:
         img_file = request.files['image']
-        if img_file and _allowed(img_file.filename or '', ALLOWED_IMAGE_EXTENSIONS):
+        if img_file and img_file.filename:
+            if _is_heic(img_file.filename):
+                return jsonify({'success': False, 'error': _HEIC_ERROR}), 400
+            if not _allowed(img_file.filename, ALLOWED_IMAGE_EXTENSIONS):
+                return jsonify({'success': False, 'error': 'نوع الصورة غير مدعوم. ارفع صورة بصيغة JPG أو PNG أو WEBP.'}), 400
             image_data = img_file.read()
+            if not image_data:
+                return jsonify({'success': False, 'error': 'الصورة المرفوعة فارغة. اختر صورة أخرى وحاول مرة أخرى.'}), 400
             if len(image_data) > MAX_FILE_SIZE:
-                image_data = None
+                return jsonify({'success': False, 'error': 'حجم الصورة كبير جداً (الحد 20 MB). صغّر الصورة ثم حاول مرة أخرى.'}), 400
+            from src.services.image_compress import compress_image_bytes
+            image_data, _ext, _info = compress_image_bytes(
+                image_data, kind='medical')
+            image_mime = _IMAGE_MIME_BY_EXT.get(
+                _ext or _file_extension(img_file.filename), 'image/jpeg')
 
     if request.content_type and 'multipart' in request.content_type:
         symptoms_raw = request.form.get('symptoms', '[]')
@@ -1945,6 +1993,7 @@ def symptom_checker_v2(current_user):
         patient_info=patient_info,
         conversation_history=history,
         image_data=image_data,
+        image_mime=image_mime,
     )
     if result.get('success'):
         _consume_quota(current_user, 'symptom')
@@ -1977,9 +2026,11 @@ def health_tips(current_user):
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
-    result = get_ai_service().voice_assistant(prompt, context)
-    if result.get('response'):
-        _consume_quota(current_user, 'chat')
+    result = get_ai_service().voice_assistant(prompt, context, task='health_tips')
+    if not result.get('success'):
+        return jsonify(_ensure_error(
+            result, 'تعذر جلب النصائح الصحية حالياً. حاول مرة أخرى بعد قليل.'))
+    _consume_quota(current_user, 'chat')
     return jsonify({
         'success': True,
         'tips': result.get('response', ''),

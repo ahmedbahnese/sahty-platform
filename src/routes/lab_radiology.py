@@ -36,6 +36,8 @@ from src.models.lab_radiology import LabRequest, RadiologyRequest
 from src.models.medical_record import LabTest, Radiology
 from src.models.medication import PharmacyOrder
 from src.models.provider import ProviderRegistration
+from src.models.doctor import Doctor
+from src.models.appointment import Appointment
 from src.models.egypt_healthcare import HealthcareDirectoryRecord
 from src.routes.auth import token_required
 
@@ -205,20 +207,54 @@ def _can_access_request(current_user, item):
     return False
 
 
-def _authorize_request_file_access(current_user, item, uploader_ids=(), allowed_roles=()):
-    # دور المركز المختص (معمل/أشعة) مسموح له بالرفع لأي طلب معتمد،
-    # حتى لو لم يكن هو من أنشأ الطلب — هذا هو إصلاح قيد الصلاحيات.
-    role = getattr(g, 'current_role', None) or current_user.user_type
-    if allowed_roles and role in allowed_roles:
+ADMIN_ROLES = ('admin', 'super_admin')
+LAB_CENTER_ROLES = ('lab', 'laboratory')
+RADIOLOGY_CENTER_ROLES = ('radiology_center', 'radiology')
+
+
+def _current_role(current_user):
+    return getattr(g, 'current_role', None) or current_user.user_type
+
+
+def _authorize_center_action(current_user, item, center_attr, allowed_roles):
+    """اعتماد/رفض/رفع نتائج/إشعار: الأدمن، أو المركز المختار في الطلب
+    نفسه مطابقاً لحساب المزوّد المعتمد — بنفس منطق مطابقة القوائم
+    (_provider_center_names + _center_matches). الدور وحده لا يكفي:
+    معمل آخر لا يمس طلباً موجّهاً لغيره. يرجع None عند السماح أو
+    (response, 403) عند الرفض."""
+    role = _current_role(current_user)
+    if role in ADMIN_ROLES:
         return None
-    if _can_access_patient_record(
-        current_user,
-        item.patient_id,
-        getattr(item, 'requesting_user_id', None),
-        uploader_ids,
-    ):
-        return None
-    return jsonify({'message': 'غير مصرح'}), 403
+    if role not in allowed_roles:
+        return jsonify({'message': 'غير مصرح'}), 403
+    center = getattr(item, center_attr, None)
+    if not _center_matches(center, _provider_center_names(current_user)):
+        return jsonify({'message': 'غير مصرح — هذا الطلب موجّه لمركز آخر'}), 403
+    return None
+
+
+def _has_documented_patient_relation(current_user, patient):
+    """علاقة موثقة تسمح بإنشاء طلب تحليل/أشعة لمريض آخر.
+
+    الأدمن، أو صاحب الملف نفسه، أو طبيب له موعد فعلي (غير ملغي) مع
+    هذا المريض — نفس علاقة _doctor_patient_access في مسارات الطبيب.
+    أي دور آخر بلا علاقة موثقة يُرفض بدل إنشاء طلب باسم مريض غريب.
+    """
+    role = _current_role(current_user)
+    if role in ADMIN_ROLES:
+        return True
+    if patient.user_id == current_user.id:
+        return True
+    if role == 'doctor':
+        doctor = Doctor.query.filter_by(user_id=current_user.id).first()
+        if not doctor:
+            return False
+        return Appointment.query.filter(
+            Appointment.doctor_id == doctor.id,
+            Appointment.patient_id == patient.id,
+            Appointment.status.notin_(('cancelled', 'no_show')),
+        ).first() is not None
+    return False
 
 
 def _notify(user_id, title, message, ref_type, ref_id):
@@ -365,6 +401,8 @@ def create_lab_request(current_user):
         patient = Patient.query.get(patient_id)
         if not patient:
             return jsonify({'message': 'المريض غير موجود'}), 404
+        if not _has_documented_patient_relation(current_user, patient):
+            return jsonify({'message': 'غير مصرح — لا توجد علاقة موثقة بينك وبين هذا المريض'}), 403
 
     # التحاليل — قائمة JSON أو اسم واحد
     tests_raw = data.get('tests_json') or data.get('tests', '[]')
@@ -457,13 +495,21 @@ def create_lab_request(current_user):
 
 
 def _owned_request(current_user, model, req_id):
+    """طلب قابل للتعديل/الحذف من هذا الحساب فقط: الأدمن، أو المريض
+    صاحب الطلب، أو من أنشأ الطلب نفسه. كل الأدوار الأخرى (طبيب آخر،
+    مركز، ممرض...) مقيدة بكونها صاحبة الطلب — لا وصول بالدور وحده."""
     item = model.query.get_or_404(req_id)
-    role = getattr(g, 'current_role', None) or current_user.user_type
+    role = _current_role(current_user)
+    if role in ADMIN_ROLES:
+        return item
     if role == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
-        if not patient or item.patient_id != patient.id:
-            return None
-    return item
+        if patient and item.patient_id == patient.id:
+            return item
+        return None
+    if item.requesting_user_id == current_user.id:
+        return item
+    return None
 
 
 @lab_radiology_bp.route('/lab-requests/<int:req_id>', methods=['PUT'])
@@ -562,10 +608,11 @@ def get_lab_request(current_user, req_id):
 @token_required
 def approve_lab_request(current_user, req_id):
     """اعتماد طلب التحليل — للمختبر أو المسؤول."""
-    role = getattr(g, 'current_role', None) or current_user.user_type
-    if role not in ('admin', 'super_admin', 'laboratory', 'lab'):
-        return jsonify({'message': 'غير مصرح لك بالاعتماد'}), 403
     lab_req = LabRequest.query.get_or_404(req_id)
+    denial = _authorize_center_action(
+        current_user, lab_req, 'lab_center_name', LAB_CENTER_ROLES)
+    if denial:
+        return denial
     if lab_req.status != 'requested':
         return jsonify({'message': f'الطلب بحالة "{lab_req.status}" ولا يمكن اعتماده'}), 400
     data = request.get_json(silent=True) or {}
@@ -612,10 +659,11 @@ def approve_lab_request(current_user, req_id):
 @token_required
 def reject_lab_request(current_user, req_id):
     """رفض طلب التحليل."""
-    role = getattr(g, 'current_role', None) or current_user.user_type
-    if role not in ('admin', 'super_admin', 'laboratory', 'lab'):
-        return jsonify({'message': 'غير مصرح لك بالرفض'}), 403
     lab_req = LabRequest.query.get_or_404(req_id)
+    denial = _authorize_center_action(
+        current_user, lab_req, 'lab_center_name', LAB_CENTER_ROLES)
+    if denial:
+        return denial
     if lab_req.status not in ('requested',):
         return jsonify({'message': 'الطلب لا يمكن رفضه في حالته الحالية'}), 400
     data = request.get_json(silent=True) or {}
@@ -638,12 +686,8 @@ def reject_lab_request(current_user, req_id):
 def upload_lab_results(current_user, req_id):
     """رفع نتائج التحليل — نص + ملف اختياري."""
     lab_req = LabRequest.query.get_or_404(req_id)
-    denial = _authorize_request_file_access(
-        current_user,
-        lab_req,
-        (lab_req.result_uploaded_by,),
-        allowed_roles=('admin', 'super_admin', 'laboratory', 'lab'),
-    )
+    denial = _authorize_center_action(
+        current_user, lab_req, 'lab_center_name', LAB_CENTER_ROLES)
     if denial:
         return denial
     if lab_req.status == 'rejected':
@@ -679,6 +723,10 @@ def upload_lab_results(current_user, req_id):
 def notify_lab_results(current_user, req_id):
     """إرسال إشعار بنتائج التحليل للطبيب والمريض + حفظ في السجل الطبي."""
     lab_req = LabRequest.query.get_or_404(req_id)
+    denial = _authorize_center_action(
+        current_user, lab_req, 'lab_center_name', LAB_CENTER_ROLES)
+    if denial:
+        return denial
     if lab_req.status != 'results_uploaded':
         return jsonify({'message': 'لا توجد نتائج لإرسال إشعار عنها'}), 400
 
@@ -756,6 +804,8 @@ def create_radiology_request(current_user):
         patient = Patient.query.get(patient_id)
         if not patient:
             return jsonify({'message': 'المريض غير موجود'}), 404
+        if not _has_documented_patient_relation(current_user, patient):
+            return jsonify({'message': 'غير مصرح — لا توجد علاقة موثقة بينك وبين هذا المريض'}), 403
 
     if not data.get('scan_type') or not data.get('body_part'):
         return jsonify({'message': 'نوع الأشعة والجزء المصوَّر مطلوبان'}), 400
@@ -914,10 +964,12 @@ def get_radiology_request(current_user, req_id):
 @token_required
 def approve_radiology_request(current_user, req_id):
     """اعتماد طلب الأشعة — لمركز الأشعة أو المسؤول؛ المركز يحدد عند الاعتماد التجهيز والميعاد والتعليمات."""
-    role = getattr(g, 'current_role', None) or current_user.user_type
-    if role not in ('admin', 'super_admin', 'radiology_center'):
-        return jsonify({'message': 'غير مصرح لك بالاعتماد'}), 403
     rad_req = RadiologyRequest.query.get_or_404(req_id)
+    denial = _authorize_center_action(
+        current_user, rad_req, 'radiology_center_name',
+        ('radiology_center',))
+    if denial:
+        return denial
     if rad_req.status != 'requested':
         return jsonify({'message': f'الطلب بحالة "{rad_req.status}" ولا يمكن اعتماده'}), 400
     data = request.get_json(silent=True) or {}
@@ -962,10 +1014,12 @@ def approve_radiology_request(current_user, req_id):
 @lab_radiology_bp.route('/radiology-requests/<int:req_id>/reject', methods=['PUT'])
 @token_required
 def reject_radiology_request(current_user, req_id):
-    role = getattr(g, 'current_role', None) or current_user.user_type
-    if role not in ('admin', 'super_admin', 'radiology_center'):
-        return jsonify({'message': 'غير مصرح لك بالرفض'}), 403
     rad_req = RadiologyRequest.query.get_or_404(req_id)
+    denial = _authorize_center_action(
+        current_user, rad_req, 'radiology_center_name',
+        ('radiology_center',))
+    if denial:
+        return denial
     if rad_req.status != 'requested':
         return jsonify({'message': 'الطلب لا يمكن رفضه في حالته الحالية'}), 400
     data = request.get_json(silent=True) or {}
@@ -988,12 +1042,9 @@ def reject_radiology_request(current_user, req_id):
 def upload_radiology_images(current_user, req_id):
     """رفع صور الأشعة — يقبل ملفاً واحداً أو أكثر."""
     rad_req = RadiologyRequest.query.get_or_404(req_id)
-    denial = _authorize_request_file_access(
-        current_user,
-        rad_req,
-        (rad_req.images_uploaded_by, rad_req.report_uploaded_by),
-        allowed_roles=('admin', 'super_admin', 'radiology_center'),
-    )
+    denial = _authorize_center_action(
+        current_user, rad_req, 'radiology_center_name',
+        ('radiology_center',))
     if denial:
         return denial
     if rad_req.status == 'rejected':
@@ -1026,12 +1077,9 @@ def upload_radiology_images(current_user, req_id):
 def upload_radiology_report(current_user, req_id):
     """رفع تقرير الأشعة (نص + ملف اختياري)."""
     rad_req = RadiologyRequest.query.get_or_404(req_id)
-    denial = _authorize_request_file_access(
-        current_user,
-        rad_req,
-        (rad_req.images_uploaded_by, rad_req.report_uploaded_by),
-        allowed_roles=('admin', 'super_admin', 'radiology_center'),
-    )
+    denial = _authorize_center_action(
+        current_user, rad_req, 'radiology_center_name',
+        ('radiology_center',))
     if denial:
         return denial
     if rad_req.status == 'rejected':
@@ -1066,12 +1114,9 @@ def upload_radiology_report(current_user, req_id):
 def share_radiology_results(current_user, req_id):
     """مشاركة نتائج الأشعة مع الطبيب والمريض + حفظ في السجل الطبي."""
     rad_req = RadiologyRequest.query.get_or_404(req_id)
-    denial = _authorize_request_file_access(
-        current_user,
-        rad_req,
-        (rad_req.images_uploaded_by, rad_req.report_uploaded_by),
-        allowed_roles=('admin', 'super_admin', 'radiology_center'),
-    )
+    denial = _authorize_center_action(
+        current_user, rad_req, 'radiology_center_name',
+        ('radiology_center',))
     if denial:
         return denial
     if rad_req.status != 'report_uploaded':

@@ -88,6 +88,11 @@ export default function AIAssistantPage() {
   const [isExtracting, setIsExtracting] = useState(false)
   const [isSavingRecord, setIsSavingRecord] = useState(false)
   const [saveResult, setSaveResult] = useState(null)
+  const [drugInputs, setDrugInputs] = useState(['', ''])
+  const [drugResult, setDrugResult] = useState(null)
+  const [isCheckingDrugs, setIsCheckingDrugs] = useState(false)
+  const [reportResult, setReportResult] = useState(null)
+  const [isLoadingReport, setIsLoadingReport] = useState(false)
   const messagesEndRef = useRef(null)
   const fileInputRef = useRef(null)
 
@@ -584,6 +589,52 @@ export default function AIAssistantPage() {
     }
   }
 
+  // ── فحص تفاعلات الأدوية: يستدعي endpoint المراجعة الأولية فعلياً ──
+  const handleDrugCheck = async () => {
+    const medications = drugInputs.map(d => d.trim()).filter(Boolean)
+    if (medications.length === 0) return
+    setIsCheckingDrugs(true)
+    setDrugResult(null)
+    try {
+      const response = await fetch('/api/ai/drug-interaction', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ medications })
+      })
+      const data = await readJsonSafe(response)
+      if (response.ok && data.success && data.analysis) {
+        setDrugResult({ success: true, analysis: data.analysis, disclaimer: data.disclaimer })
+      } else {
+        setDrugResult({ success: false, error: serverErrorText(t, response, data, 'تعذر فحص تفاعلات الأدوية حالياً. حاول مرة أخرى.') })
+      }
+    } catch {
+      setDrugResult({ success: false, error: t('حدث خطأ في الاتصال أثناء الفحص — تأكد من الإنترنت وحاول مرة أخرى.') })
+    } finally {
+      setIsCheckingDrugs(false)
+    }
+  }
+
+  // ── التقرير الصحي الشامل من endpoint health-report ──
+  const handleHealthReport = async () => {
+    setIsLoadingReport(true)
+    setReportResult(null)
+    try {
+      const response = await fetch('/api/ai/health-report', { headers: authHeaders() })
+      const data = await readJsonSafe(response)
+      if (response.ok && data.success && data.report) {
+        setReportResult({ success: true, report: data.report })
+      } else if (response.status === 401) {
+        setReportResult({ success: false, error: t('سجّل دخولك أولاً لإنشاء تقريرك الصحي من ملفك الطبي.') })
+      } else {
+        setReportResult({ success: false, error: serverErrorText(t, response, data, 'تعذر إنشاء التقرير حالياً. حاول مرة أخرى.') })
+      }
+    } catch {
+      setReportResult({ success: false, error: t('حدث خطأ في الاتصال أثناء إنشاء التقرير — تأكد من الإنترنت وحاول مرة أخرى.') })
+    } finally {
+      setIsLoadingReport(false)
+    }
+  }
+
   const getUrgencyColor = (urgency) => {
     switch (urgency) {
       case 'عاجل': return 'text-red-600 bg-red-100'
@@ -648,6 +699,17 @@ export default function AIAssistantPage() {
               >
                 <Stethoscope className="h-4 w-4 inline ml-2" />
                 {t('فحص الأعراض')}
+              </button>
+              <button
+                onClick={() => setActiveTab('drugs')}
+                className={`py-4 px-2 border-b-2 font-medium text-sm ${
+                  activeTab === 'drugs'
+                    ? 'border-blue-500 text-blue-600'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <Pill className="h-4 w-4 inline ml-2" />
+                {t('فحص الأدوية')}
               </button>
             </nav>
           </div>
@@ -1177,6 +1239,80 @@ export default function AIAssistantPage() {
                 </Alert>
               </div>
             )}
+
+            {/* تبويب فحص تفاعلات الأدوية */}
+            {activeTab === 'drugs' && (
+              <div className="space-y-6">
+                <div className="text-center">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                    {t('فحص تفاعلات الأدوية')}
+                  </h3>
+                  <p className="text-gray-600 mb-6">
+                    {t('اكتب أسماء الأدوية لمراجعة أولية لتفاعلاتها المحتملة — ولو مسجل دخولك، تُراجع أيضاً ضد حساسيتك وأدويتك الحالية في ملفك.')}
+                  </p>
+                </div>
+                <div className="space-y-4">
+                  <Label>{t('الأدوية:')}</Label>
+                  {drugInputs.map((drug, index) => (
+                    <div key={index} className="flex space-x-2 rtl:space-x-reverse">
+                      <Input
+                        value={drug}
+                        onChange={(e) => setDrugInputs(prev => prev.map((d, i) => i === index ? e.target.value : d))}
+                        placeholder={t('اسم الدواء {n}', { n: index + 1 })}
+                        className="flex-1"
+                      />
+                      {drugInputs.length > 1 && (
+                        <Button
+                          onClick={() => setDrugInputs(prev => prev.filter((_, i) => i !== index))}
+                          variant="outline"
+                          size="sm"
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                  <div className="flex space-x-2 rtl:space-x-reverse">
+                    <Button onClick={() => setDrugInputs(prev => [...prev, ''])} variant="outline">
+                      {t('إضافة دواء')}
+                    </Button>
+                    <Button
+                      onClick={handleDrugCheck}
+                      disabled={isCheckingDrugs || drugInputs.every(d => !d.trim())}
+                      className="bg-blue-600 hover:bg-blue-700"
+                    >
+                      {isCheckingDrugs ? t('جاري الفحص...') : t('فحص الأدوية')}
+                    </Button>
+                  </div>
+                </div>
+                {drugResult && (
+                  <div className="bg-purple-50 border border-purple-200 rounded-lg p-6">
+                    <h4 className="font-semibold text-purple-800 mb-4 flex items-center">
+                      <Pill className="h-5 w-5 ml-2" />
+                      {t('نتيجة المراجعة الأولية')}
+                    </h4>
+                    {drugResult.success ? (
+                      <>
+                        <div className="bg-white p-4 rounded-lg">
+                          <p className="text-gray-700 whitespace-pre-wrap">{drugResult.analysis}</p>
+                        </div>
+                        {drugResult.disclaimer && (
+                          <p className="mt-3 text-sm font-medium text-amber-700">{t(drugResult.disclaimer)}</p>
+                        )}
+                      </>
+                    ) : (
+                      <div className="text-red-600">{t(drugResult.error)}</div>
+                    )}
+                  </div>
+                )}
+                <Alert className="border-yellow-200 bg-yellow-50">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription className="text-yellow-700">
+                    {t('مراجعة أولية بالذكاء الاصطناعي وليست قاعدة بيانات تفاعلات موثقة — لا توقف أو تغيّر أي دواء بناءً عليها، وراجع الصيدلي أو الطبيب المعالج.')}
+                  </AlertDescription>
+                </Alert>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1190,7 +1326,11 @@ export default function AIAssistantPage() {
             <p className="text-gray-600 mb-4">
               {t('احصل على نصائح صحية مخصصة بناءً على حالتك الصحية')}
             </p>
-            <Button variant="outline" className="w-full">
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={() => { setActiveTab('chat'); handleSendMessage(t('اديني نصائح صحية مخصصة لحالتي')) }}
+            >
               {t('احصل على نصائح')}
             </Button>
           </div>
@@ -1203,7 +1343,11 @@ export default function AIAssistantPage() {
             <p className="text-gray-600 mb-4">
               {t('تحقق من التفاعلات بين الأدوية والآثار الجانبية')}
             </p>
-            <Button variant="outline" className="w-full">
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={() => setActiveTab('drugs')}
+            >
               {t('فحص الأدوية')}
             </Button>
           </div>
@@ -1216,11 +1360,32 @@ export default function AIAssistantPage() {
             <p className="text-gray-600 mb-4">
               {t('إنتاج تقارير طبية شاملة بناءً على الفحوصات')}
             </p>
-            <Button variant="outline" className="w-full">
-              {t('إنشاء تقرير')}
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={handleHealthReport}
+              disabled={isLoadingReport}
+            >
+              {isLoadingReport ? t('جاري إنشاء التقرير...') : t('إنشاء تقرير')}
             </Button>
           </div>
         </div>
+
+        {reportResult && (
+          <div className="bg-green-50 border border-green-200 rounded-lg p-6 mt-6">
+            <h4 className="font-semibold text-green-800 mb-4 flex items-center">
+              <FileText className="h-5 w-5 ml-2" />
+              {t('تقريرك الصحي')}
+            </h4>
+            {reportResult.success ? (
+              <div className="bg-white p-4 rounded-lg">
+                <p className="text-gray-700 whitespace-pre-wrap">{reportResult.report}</p>
+              </div>
+            ) : (
+              <div className="text-red-600">{t(reportResult.error)}</div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -6,6 +6,7 @@ import os
 import base64
 import json
 import re
+import time
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 import openai
@@ -14,50 +15,13 @@ import io
 from flask import current_app
 
 
-# ──────────────────────────────────────────────
-# مزوّدو الذكاء الاصطناعي (مجانيون، متوافقون مع OpenAI)
-# ──────────────────────────────────────────────
-# Gemini أساسي (شات + صور + أعراض) وGroq احتياطي + صوت (Whisper).
-# OpenAI يبقى خياراً للتوافق مع الإعداد القديم.
-# اختيار المزوّد من متغيرات البيئة:
-#   AI_PRIMARY_PROVIDER  (الافتراضي: gemini)
-#   AI_FALLBACK_PROVIDER (الافتراضي: groq)
-# المفاتيح: GEMINI_API_KEY / GROQ_API_KEY / OPENAI_API_KEY.
-# المزوّد الذي ليس له مفتاح يُتخطَّى بصمت.
-PROVIDERS = {
-    'gemini': {
-        'base_url': 'https://generativelanguage.googleapis.com/v1beta/openai/',
-        'key_env': 'GEMINI_API_KEY',
-        # gemini-2.0-flash shut down 2026-06-01; Google's named replacement on
-        # the Gemini Developer API is gemini-3.6-flash (free tier available).
-        'chat_model': 'gemini-3.6-flash',
-        'vision_model': 'gemini-3.6-flash',
-        'voice_model': None,  # واجهة OpenAI المتوافقة من Gemini لا تدعم تحويل الصوت إلى نص
-    },
-    'groq': {
-        'base_url': 'https://api.groq.com/openai/v1',
-        'key_env': 'GROQ_API_KEY',
-        # Groq shut down llama-3.3-70b-versatile on 2026-08-16 (every call 404s).
-        # Replacement is Groq's own recommendation: openai/gpt-oss-120b (production,
-        # free tier 30 RPM / 1,000 RPD). The old vision model llama-4-scout was
-        # shut down 2026-07-17 too. qwen/qwen3.6-27b was shut down for the
-        # free/developer tiers on 2026-09-14; qwen/qwen3.8-27b is Groq's
-        # current (preview) vision model on the free plan — Gemini stays the
-        # primary vision model, Groq vision is fallback only.
-        'chat_model': 'openai/gpt-oss-120b',
-        'vision_model': 'qwen/qwen3.8-27b',
-        # whisper-large-v3 is more accurate than -turbo for Arabic dialect
-        # at the same free-plan audio limits.
-        'voice_model': 'whisper-large-v3',
-    },
-    'openai': {
-        'base_url': None,  # يُؤخذ من OPENAI_API_BASE أو الافتراضي لدى OpenAI
-        'key_env': 'OPENAI_API_KEY',
-        'chat_model': 'gpt-4o',
-        'vision_model': 'gpt-4o',
-        'voice_model': 'whisper-1',
-    },
-}
+# تعريف المزوّدين والموديلات انتقل إلى ai_orchestrator (المصدر الوحيد)
+# ويُعاد تصديره هنا للتوافق مع الاستيرادات القائمة.
+from src.services.ai_orchestrator import (  # noqa: E402
+    PROVIDERS,
+    record_model_run,
+    usage_tokens,
+)
 
 _MODEL_KEY = {'chat': 'chat_model', 'vision': 'vision_model', 'voice': 'voice_model'}
 _FREE_LIMIT_MESSAGE = (
@@ -393,6 +357,16 @@ def _document_analysis_prompt(doc_type: str) -> str:
     )
 
 
+def _run_error_code(exc) -> str:
+    """رمز خطأ مصنّف لسجل التشغيل — أبداً نص الاستثناء (قد يحمل PHI)."""
+    if _is_rate_limit_error(exc):
+        return 'rate_limit'
+    status = getattr(exc, 'status_code', None)
+    if status:
+        return f'provider_http_{status}'
+    return 'provider_error'
+
+
 class AIService:
     def __init__(self):
         """تهيئة خدمة الذكاء الاصطناعي (lazy — client created on first use)"""
@@ -457,12 +431,16 @@ class AIService:
         return self._get_client(chain[0])
 
     def _chat_complete(self, kind: str, messages: List[Dict],
-                       providers: List[str] = None, **kwargs) -> str:
+                       providers: List[str] = None, task: str = None,
+                       **kwargs) -> str:
         """Chat/vision completion: primary once, then fallback once. Returns the response text.
 
         providers: قائمة مزوّدين محددة عند الحاجة (PDF يدعمه Gemini فقط
         عبر inline application/pdf، فلا يُرسل أبداً لمزوّد لا يفهمه).
+        كل محاولة تُسجَّل في ai_model_runs (مهمة/مزوّد/موديل/نجاح/زمن/
+        توكنز) بلا أي نص — التسجيل best-effort ولا يُسقط الطلب.
         """
+        task = task or kind
         if providers is not None:
             model_key = _MODEL_KEY[kind]
             chain = [name for name in providers
@@ -472,6 +450,8 @@ class AIService:
         else:
             chain = self._provider_chain(kind)
         if not chain:
+            record_model_run(task, None, None, False,
+                             error_code='no_provider_configured')
             raise ValueError(
                 'لم يتم إعداد أي مزوّد ذكاء اصطناعي. '
                 'أضف GEMINI_API_KEY أو GROQ_API_KEY في الإعدادات.'
@@ -480,6 +460,7 @@ class AIService:
         last_error = None
         saw_rate_limit = False
         for index, name in enumerate(chain):
+            started = time.monotonic()
             try:
                 call_kwargs = dict(kwargs)
                 if kind == 'vision':
@@ -495,8 +476,21 @@ class AIService:
                     messages=messages,
                     **call_kwargs,
                 )
+                prompt_tokens, completion_tokens, total_tokens = usage_tokens(response)
+                record_model_run(
+                    task, name, PROVIDERS[name][model_key], True,
+                    latency_ms=(time.monotonic() - started) * 1000,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    total_tokens=total_tokens,
+                )
                 return response.choices[0].message.content
             except Exception as exc:  # noqa: BLE001 — any provider failure triggers one fallback attempt
+                record_model_run(
+                    task, name, PROVIDERS[name][model_key], False,
+                    latency_ms=(time.monotonic() - started) * 1000,
+                    error_code=_run_error_code(exc),
+                )
                 last_error = exc
                 if _is_rate_limit_error(exc):
                     saw_rate_limit = True
@@ -513,6 +507,8 @@ class AIService:
         """
         chain = self._voice_chain()
         if not chain:
+            record_model_run('transcription', None, None, False,
+                             error_code='no_provider_configured')
             raise ValueError(
                 'لا يوجد مزوّد صوت مُهيَّأ. أضف GROQ_API_KEY أو OPENAI_API_KEY لاستخدام المساعد الصوتي.'
             )
@@ -529,6 +525,7 @@ class AIService:
         last_error = None
         saw_rate_limit = False
         for name in chain:
+            started = time.monotonic()
             try:
                 response = self._get_client(name).audio.transcriptions.create(
                     model=PROVIDERS[name]['voice_model'],
@@ -541,8 +538,17 @@ class AIService:
                         'تخصصات طبية وأرقام وجرعات كما نطقها المريض.'
                     ),
                 )
+                record_model_run(
+                    'transcription', name, PROVIDERS[name]['voice_model'], True,
+                    latency_ms=(time.monotonic() - started) * 1000,
+                )
                 return response.text
             except Exception as exc:  # noqa: BLE001 — any provider failure triggers one fallback attempt
+                record_model_run(
+                    'transcription', name, PROVIDERS[name]['voice_model'], False,
+                    latency_ms=(time.monotonic() - started) * 1000,
+                    error_code=_run_error_code(exc),
+                )
                 last_error = exc
                 if _is_rate_limit_error(exc):
                     saw_rate_limit = True
@@ -583,7 +589,8 @@ class AIService:
                 messages[1]["content"][0]["text"] += patient_context
 
             analysis_result = self._chat_complete(
-                'vision', messages, max_tokens=1000, temperature=0.2
+                'vision', messages, task='image_analysis',
+                max_tokens=1000, temperature=0.2
             )
             image_analysis = self._analyze_image_properties(image_data)
 
@@ -640,7 +647,8 @@ class AIService:
     # ──────────────────────────────────────────────
     def voice_assistant(self, user_input: str, context: Dict = None,
                         history: List[Dict] = None,
-                        record_context: str = None) -> Dict:
+                        record_context: str = None,
+                        task: str = 'chat') -> Dict:
         """
         المساعد الذكي للاستشارات الطبية مع دعم سياق المحادثة متعددة الأدوار.
         history: قائمة رسائل سابقة بصيغة [{'role': 'user'|'assistant', 'content': '...'}]
@@ -705,7 +713,7 @@ class AIService:
             messages.append({"role": "user", "content": user_input})
 
             assistant_response = self._chat_complete(
-                'chat', messages, max_tokens=500, temperature=0.7
+                'chat', messages, task=task, max_tokens=500, temperature=0.7
             )
             analysis = self._analyze_assistant_response(assistant_response)
 
@@ -769,7 +777,7 @@ class AIService:
             messages.append({"role": "user", "content": user_input})
 
             assistant_response = self._chat_complete(
-                'chat', messages, max_tokens=1000, temperature=0.7
+                'chat', messages, task='mental_chat', max_tokens=1000, temperature=0.7
             )
             analysis = self._analyze_assistant_response(assistant_response)
             referral_suggested = _mental_referral_suggested(user_input, assistant_response)
@@ -820,14 +828,25 @@ class AIService:
             symptoms_text = "، ".join(symptoms)
 
             prompt = (
-                f"قم بتحليل الأعراض التالية وقدم تقييماً أولياً:\n"
+                f"قم بتحليل الأعراض التالية وقدم تقييماً أولياً منظماً:\n"
                 f"الأعراض: {symptoms_text}\n\n"
+                "ممنوع منعاً باتاً ذكر أي نسبة مئوية أو رقم احتمالية — "
+                "لا توجد بيانات تسمح بحسابها، وأي رقم سيكون مخترعاً. "
+                "رتّب الاحتمالات نوعياً فقط (الأقرب للصورة أولاً) مع "
+                "توضيح أن الترتيب تقديري ويتغير بالفحص السريري.\n\n"
                 "يرجى تقديم:\n"
-                "1. الحالات المحتملة مرتبة حسب الاحتمالية مع نسبة مئوية\n"
-                "2. مستوى الإلحاح (عاجل/متوسط/عادي)\n"
-                "3. التخصص الطبي المناسب\n"
-                "4. نصائح أولية يمكن اتباعها الآن\n"
-                "5. علامات الخطر التي تستدعي التدخل الفوري"
+                "1. الاحتمالات التفريقية مرتبة نوعياً، ولكل احتمال: "
+                "ما يؤيده من الأعراض المذكورة، وما يعارضه أو لا يفسّره\n"
+                "2. المعلومات الناقصة الحاسمة للتفريق بين الاحتمالات "
+                "(أسئلة محددة للمريض)\n"
+                "3. علامات الخطورة التي تستدعي الطوارئ فوراً (123) "
+                "إن ظهرت\n"
+                "4. الفحوصات التي قد يطلبها الطبيب للتفريق (للعلم فقط، "
+                "لا طلب مباشر للمريض)\n"
+                "5. مستوى الإلحاح (عاجل/متوسط/عادي) والتخصص الطبي المناسب\n"
+                "6. نصائح أولية آمنة يمكن اتباعها الآن، من غير أي دواء "
+                "أو جرعة\n"
+                "واختم بأن هذا تقييم أولي لا يغني عن فحص طبيب مختص."
             )
 
             if patient_info:
@@ -841,9 +860,10 @@ class AIService:
             analysis = self._chat_complete(
                 'chat',
                 messages=[
-                    {"role": "system", "content": "أنت طبيب متخصص في التشخيص الأولي. قدم تحليلاً دقيقاً ومفيداً باللغة العربية."},
+                    {"role": "system", "content": "أنت طبيب متخصص في التشخيص التفريقي الأولي. قدم تحليلاً منظماً باللغة العربية، من غير أي نسب مئوية أو أرقام احتمالية مخترعة، ومن غير تشخيص قاطع أو جرعات."},
                     {"role": "user", "content": prompt}
                 ],
+                task='symptom_check',
                 max_tokens=1200,
                 temperature=0.5
             )
@@ -931,6 +951,7 @@ class AIService:
                     {"role": "system", "content": "أنت صيدلاني ومتخصص في إدارة الأدوية. قدم تقييماً دقيقاً باللغة العربية."},
                     {"role": "user", "content": prompt}
                 ],
+                task='medication_adherence',
                 max_tokens=1000,
                 temperature=0.4
             )
@@ -944,21 +965,60 @@ class AIService:
         except Exception as e:
             return _failure_dict(e)
 
-    def check_drug_interactions(self, medications: List[str]) -> Dict:
-        """فحص تفاعلات الأدوية"""
+    # تحذير صريح يرافق كل نتيجة فحص أدوية — مراجعة أولية بالبرومبت،
+    # ليست قاعدة بيانات تفاعلات موثقة ولا بديلاً عن الصيدلي/الطبيب.
+    DRUG_INTERACTION_DISCLAIMER = (
+        'تنبيه: هذه مراجعة أولية بالذكاء الاصطناعي وليست قاعدة بيانات '
+        'تفاعلات أدوية موثقة، وقد تفوتها تفاعلات أو تخطئ في أخرى. '
+        'لا توقف أو تغيّر أي دواء بناءً عليها — راجع الصيدلي أو الطبيب '
+        'المعالج قبل أي قرار.'
+    )
+
+    def check_drug_interactions(self, medications: List[str],
+                                allergies: List[str] = None,
+                                current_medications: List[str] = None) -> Dict:
+        """مراجعة أولية لتفاعلات الأدوية بالبرومبت — ليست قاعدة تفاعلات.
+
+        allergies/current_medications: من ملف المريض المسجل نفسه (إن
+        وُجد) حتى تُراجع الأدوية المطلوبة ضد حساسيته وأدويته الحالية،
+        لا بمعزل عنها.
+        """
         try:
             meds_text = "، ".join(medications)
-
+            context_lines = []
+            if allergies:
+                context_lines.append(
+                    "حساسية مسجلة في ملف المريض: " + "، ".join(allergies))
+            if current_medications:
+                context_lines.append(
+                    "أدوية حالية مسجلة في ملف المريض: "
+                    + "، ".join(current_medications))
+            context_text = (
+                "\n\nمن ملف المريض نفسه — راجع الأدوية المطلوبة ضدها أيضاً "
+                "ونبّه صراحة لأي تعارض مع حساسية مسجلة:\n"
+                + "\n".join(context_lines)
+            ) if context_lines else ""
             analysis = self._chat_complete(
                 'chat',
                 messages=[
-                    {"role": "system", "content": "أنت صيدلاني متخصص في فحص تفاعلات الأدوية. قدم تحليلاً دقيقاً باللغة العربية."},
+                    {"role": "system", "content": (
+                        "أنت صيدلاني يقدم مراجعة أولية لتفاعلات الأدوية "
+                        "باللغة العربية. أنت لست قاعدة بيانات تفاعلات "
+                        "موثقة: لا تدّعِ اكتمال المراجعة، وقل صراحة إن "
+                        "غياب تفاعل مذكور لا يعني عدم وجوده. ممنوع "
+                        "اقتراح إيقاف دواء أو تغيير جرعته أو بديل محدد "
+                        "بجرعة — التوجيه دائماً للصيدلي/الطبيب المعالج.")},
                     {"role": "user", "content": (
-                        f"قم بفحص التفاعلات بين الأدوية التالية: {meds_text}\n\n"
-                        "قدم:\n1. التفاعلات الخطيرة إن وجدت\n"
-                        "2. التفاعلات المتوسطة\n3. توصيات التعامل\n4. بدائل مقترحة إذا لزم"
+                        f"راجع التفاعلات المحتملة بين الأدوية التالية: {meds_text}"
+                        f"{context_text}\n\n"
+                        "قدم:\n1. تفاعلات خطيرة محتملة إن وجدت، مع سببها باختصار\n"
+                        "2. تفاعلات متوسطة محتملة\n"
+                        "3. تعارض مع حساسية أو دواء حالي مسجل إن وُجد\n"
+                        "4. ما يجب سؤال الصيدلي/الطبيب عنه قبل الجمع بينها\n"
+                        "ولا تذكر أي نسبة أو رقم احتمالية."
                     )}
                 ],
+                task='drug_interaction',
                 max_tokens=800,
                 temperature=0.3
             )
@@ -967,6 +1027,9 @@ class AIService:
                 'success': True,
                 'analysis': analysis,
                 'medications': medications,
+                'allergies_considered': list(allergies or []),
+                'current_medications_considered': list(current_medications or []),
+                'disclaimer': self.DRUG_INTERACTION_DISCLAIMER,
                 'timestamp': datetime.now().isoformat()
             }
 
@@ -995,6 +1058,7 @@ class AIService:
                         "5. نمط الحياة الصحي المناسب للأسرة"
                     )}
                 ],
+                task='family_health',
                 max_tokens=1500,
                 temperature=0.5
             )
@@ -1027,6 +1091,7 @@ class AIService:
                         "التقرير يشمل: ملخص الحالة، التوصيات، الفحوصات المطلوبة، نمط الحياة المقترح."
                     )}
                 ],
+                task='health_report',
                 max_tokens=1200,
                 temperature=0.3
             )
@@ -1082,6 +1147,7 @@ class AIService:
             result_text = self._chat_complete(
                 'vision', messages,
                 providers=['gemini'] if is_pdf else None,
+                task='document_analysis',
                 max_tokens=1000, temperature=0.2,
             )
             return {
@@ -1160,7 +1226,8 @@ class AIService:
                 ]}
             ]
             raw_text = self._chat_complete(
-                'vision', messages, max_tokens=2000, temperature=0.2,
+                'vision', messages, task='record_extraction',
+                max_tokens=2000, temperature=0.2,
             )
             parsed = _parse_strict_json(raw_text)
             if parsed is None:
@@ -1271,7 +1338,8 @@ class AIService:
 
     def symptom_checker_with_followup(self, symptoms: list, patient_info: dict = None,
                                        conversation_history: list = None,
-                                       image_data: bytes = None) -> dict:
+                                       image_data: bytes = None,
+                                       image_mime: str = 'image/jpeg') -> dict:
         """فحص الأعراض مع أسئلة متابعة ودعم الصور"""
         try:
             system_prompt = (
@@ -1282,7 +1350,7 @@ class AIService:
                 "4. اقتراح التخصص الطبي المناسب\n"
                 "5. اقتراح الخطوات التالية الواضحة\n\n"
                 "قواعد:\n"
-                "- لا تقدم تشخيصاً نهائياً قاطعاً\n"
+                "- لا تقدم تشخيصاً نهائياً قاطعاً، وممنوع أي نسبة مئوية أو رقم احتمالية مخترع — الاحتمالات نوعية مع ما يؤيدها وما يعارضها والمعلومات الناقصة\n"
                 "- اعرض دائماً: 'هذا تقييم أولي — يجب مراجعة طبيب مختص'\n"
                 "- في حالات الطوارئ: وجّه فوراً لاستدعاء الإسعاف (123)\n"
                 "- اطرح سؤالاً أو سؤالين في نهاية كل رد لتوضيح الصورة"
@@ -1306,12 +1374,13 @@ class AIService:
                 image_base64 = base64.b64encode(image_data).decode('utf-8')
                 messages.append({"role": "user", "content": [
                     {"type": "text", "text": symptom_text + "\n\nأرفقت صورة للمنطقة المصابة."},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+                    {"type": "image_url", "image_url": {"url": f"data:{image_mime};base64,{image_base64}"}}
                 ]})
             else:
                 messages.append({"role": "user", "content": symptom_text})
             result_text = self._chat_complete(
                 'vision' if image_data else 'chat', messages,
+                task='symptom_check_image' if image_data else 'symptom_check',
                 max_tokens=1000, temperature=0.5,
             )
             analysis = self._analyze_assistant_response(result_text)
