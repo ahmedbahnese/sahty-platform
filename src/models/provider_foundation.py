@@ -317,6 +317,15 @@ _EXTRA_COLUMNS = {
         'provider_service_id': 'INTEGER',
         'price_snapshot': 'FLOAT',
     },
+    # مرحلة 3 (الطبيب): عيادة وخدمة الحجز، ومدة/خدمة الاستشارة.
+    'appointments': {
+        'clinic_id': 'VARCHAR(60)',
+        'provider_service_id': 'INTEGER',
+    },
+    'consultations': {
+        'duration_minutes': 'INTEGER',
+        'provider_service_id': 'INTEGER',
+    },
 }
 
 

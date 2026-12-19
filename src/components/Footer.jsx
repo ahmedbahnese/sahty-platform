@@ -41,7 +41,9 @@ export default function Footer() {
         ))}
         {(cmsFooter?.links || []).filter((l) => l.visible
           && !(user?.user_type === 'nurse'
-            && ['/doctors', '/medical-record', '/directory', '/hospitals'].includes(l.link)))
+            && ['/doctors', '/medical-record', '/directory', '/hospitals'].includes(l.link))
+          && !(user?.user_type === 'doctor'
+            && ['/doctors', '/medical-record'].includes(l.link)))
           .map((l) => (
           <Link key={l.link + l.label} to={l.link} className={linkClass}>{t(l.label)}</Link>
         ))}

@@ -53,6 +53,18 @@ DELIVERY_PLACES = ('clinic', 'facility', 'home', 'online', 'delivery',
 # كتصنيف، والاسم/السعر/المدة/المتطلبات بإدخال المزود نفسه.
 NURSING_SERVICE_CATEGORIES = (
     'home_care_stay', 'home_visit', 'care_task', 'other')
+# مرحلة 3 — الطبيب: أنواع الخدمة الثلاثة (سعرها من الطبيب نفسه،
+# والمفعّلة فقط تظهر للمرضى ويُحجز بها).
+DOCTOR_SERVICE_CATEGORIES = (
+    'clinic_visit', 'video_consultation', 'home_visit', 'other')
+DOCTOR_CATEGORY_PLACES = {
+    'clinic_visit': 'clinic', 'video_consultation': 'online',
+    'home_visit': 'home',
+}
+SERVICE_CATEGORIES_BY_ROLE = {
+    'nurse': NURSING_SERVICE_CATEGORIES,
+    'doctor': DOCTOR_SERVICE_CATEGORIES,
+}
 
 
 @provider_foundation_bp.before_request
@@ -91,6 +103,7 @@ def _underlying_defaults(user_id, role):
         'service_areas': [], 'contact_methods': {},
         'professional_details': {}, 'license_number': '',
         'approved': False, 'published': False,
+        'verification': None, 'clinics': [],
     }
     if role == 'doctor':
         doc = Doctor.query.filter_by(user_id=user_id).first()
@@ -101,6 +114,31 @@ def _underlying_defaults(user_id, role):
                 image_url=doc.profile_image_url,
                 address=doc.clinic_address or '',
                 phones=[doc.phone] if doc.phone else [],
+                license_number=doc.license_number or '',
+                # حالة تحقق بيانات الطبيب كما هي في سجله — للعرض
+                # في لوحته فقط، ولا يظهر رقم الترخيص للعامة أبدًا.
+                verification={
+                    'is_verified': bool(doc.is_verified),
+                    'is_active': bool(doc.is_active),
+                    'license_present': bool(
+                        doc.license_number
+                        and not doc.license_number.startswith('ADMIN-ROLE-')),
+                    'sub_specialization': doc.sub_specialization or '',
+                    'years_of_experience': doc.years_of_experience,
+                    'hospital_affiliation': doc.hospital_affiliation or '',
+                    'available_for_telemedicine':
+                        bool(doc.available_for_telemedicine),
+                    'consultation_duration': doc.consultation_duration,
+                    'rating': doc.rating or 0,
+                    'total_reviews': doc.total_reviews or 0,
+                },
+                clinics=normalize_clinics(doc.clinic_locations),
+                professional_details={
+                    **({'experience_years': doc.years_of_experience}
+                       if doc.years_of_experience else {}),
+                    **({'sub_specializations': doc.sub_specialization}
+                       if doc.sub_specialization else {}),
+                },
                 approved=bool(doc.is_verified and doc.is_active),
                 published=bool(
                     doc.is_active
@@ -164,6 +202,14 @@ def _merged_profile(user_id, role):
                 merged[key] = value
         merged['id'] = row.id
         merged['updated_at'] = saved['updated_at']
+    merged['verification'] = defaults.get('verification')
+    merged['clinics'] = defaults.get('clinics') or []
+    merged['license_number'] = defaults.get('license_number') or ''
+    # بيانات مهنية افتراضية من سجل الطبيب لا تضيع إن لم تُحفظ بعد
+    if defaults.get('professional_details'):
+        merged['professional_details'] = {
+            **defaults['professional_details'],
+            **(merged.get('professional_details') or {})}
     merged.update(user_id=user_id, role=role,
                   role_label=ROLE_LABELS.get(role, role),
                   has_precise_location=bool(
@@ -190,6 +236,13 @@ def _sync_underlying(user_id, role, profile):
                 doc.phone = str(profile.phones[0])
             if profile.image_url:
                 doc.profile_image_url = profile.image_url
+            details = profile.professional_details \
+                if isinstance(profile.professional_details, dict) else {}
+            if details.get('experience_years') is not None:
+                doc.years_of_experience = details['experience_years']
+            if details.get('sub_specializations'):
+                doc.sub_specialization = str(
+                    details['sub_specializations'])[:100]
     elif role == 'nurse':
         nurse = NurseProfile.query.filter_by(user_id=user_id).first()
         if nurse:
@@ -308,7 +361,9 @@ def update_profile(current_user):
             if years < 0 or years > 70:
                 return jsonify({'message': 'سنوات خبرة غير معقولة'}), 400
             cleaned['experience_years'] = years
-        for key in ('languages', 'certificates', 'gender'):
+        for key in ('languages', 'certificates', 'gender',
+                    'qualifications', 'sub_specializations',
+                    'memberships'):
             value = str(details.get(key) or '').strip()[:500]
             if value:
                 cleaned[key] = value
@@ -414,6 +469,18 @@ def _service_payload(data, row=None):
     return row, None
 
 
+def _category_error(role, data):
+    allowed = SERVICE_CATEGORIES_BY_ROLE.get(role)
+    if allowed and data.get('category') not in (None, '', *allowed):
+        return 'تصنيف الخدمة غير صالح لهذا الدور'
+    # نوع خدمة الطبيب يحدد مكان تقديمها إن لم يُرسل صراحة
+    if role == 'doctor' and not data.get('delivery_places'):
+        place = DOCTOR_CATEGORY_PLACES.get(data.get('category'))
+        if place:
+            data['delivery_places'] = [place]
+    return None
+
+
 @provider_foundation_bp.route('/services', methods=['GET'])
 @token_required
 def list_my_services(current_user):
@@ -433,9 +500,9 @@ def create_service(current_user):
     if denial:
         return denial
     data = request.get_json(silent=True) or {}
-    if role == 'nurse' and data.get('category') not in (
-            None, '', *NURSING_SERVICE_CATEGORIES):
-        return jsonify({'message': 'تصنيف خدمة تمريض غير صالح'}), 400
+    error = _category_error(role, data)
+    if error:
+        return jsonify({'message': error}), 400
     row, error = _service_payload(data)
     if error:
         return jsonify({'message': error}), 400
@@ -461,9 +528,9 @@ def update_service(current_user, service_id):
         db.session.commit()
         return jsonify({'message': 'تم حذف الخدمة'})
     data = request.get_json(silent=True) or {}
-    if role == 'nurse' and data.get('category') not in (
-            None, '', *NURSING_SERVICE_CATEGORIES):
-        return jsonify({'message': 'تصنيف خدمة تمريض غير صالح'}), 400
+    error = _category_error(role, data)
+    if error:
+        return jsonify({'message': error}), 400
     row, error = _service_payload(data, row)
     if error:
         return jsonify({'message': error}), 400
@@ -596,6 +663,202 @@ def delete_closure(current_user, closure_id):
     return jsonify({'message': 'تم حذف فترة الإغلاق'})
 
 
+
+# ── عيادات الطبيب المتعددة (مرحلة 3) ─────────────────────────────────
+# تُحفظ في Doctor.clinic_locations القائم (لا جدول جديد ولا حذف):
+# كل عيادة بموقعها وتواصلها وأيامها وساعاتها وخدماتها المتاحة فيها.
+# أول عيادة مفعّلة تنعكس على clinic_name/clinic_address حتى تبقى
+# صفحات الدليل والحجز القائمة محدّثة.
+
+def normalize_clinics(raw):
+    clinics = []
+    if not isinstance(raw, list):
+        return clinics
+    for index, item in enumerate(raw[:10]):
+        if not isinstance(item, dict):
+            continue
+        hours = []
+        for row in (item.get('working_hours') or [])[:7]:
+            if not isinstance(row, dict):
+                continue
+            try:
+                day = int(row['day_of_week'])
+                start = time.fromisoformat(str(row['start_time'])[:5])
+                end = time.fromisoformat(str(row['end_time'])[:5])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if 0 <= day <= 6:
+                hours.append({
+                    'day_of_week': day,
+                    'start_time': start.strftime('%H:%M'),
+                    'end_time': end.strftime('%H:%M'),
+                    'is_open': bool(row.get('is_open', True)),
+                })
+        phones = item.get('phones') or []
+        if isinstance(phones, str):
+            phones = [p.strip() for p in phones.replace('،', ',').split(',')]
+        clinics.append({
+            'id': str(item.get('id') or f'clinic-{index + 1}')[:60],
+            'name': str(item.get('name') or '').strip()[:200],
+            'address': str(item.get('address') or '').strip()[:1000],
+            'city': str(item.get('city') or '').strip()[:100],
+            'phones': [str(p).strip()[:30] for p in phones
+                       if str(p).strip()][:5],
+            'latitude': item.get('latitude'),
+            'longitude': item.get('longitude'),
+            'working_hours': hours,
+            'service_ids': [int(v) for v in (item.get('service_ids') or [])
+                            if str(v).isdigit()][:50],
+            'is_active': bool(item.get('is_active', True)),
+        })
+    return clinics
+
+
+def _doctor_record(current_user, role):
+    if role != 'doctor':
+        return None, (jsonify(
+            {'message': 'إدارة العيادات للطبيب فقط'}), 403)
+    doc = Doctor.query.filter_by(user_id=current_user.id).first()
+    if not doc:
+        return None, (jsonify(
+            {'message': 'لم يتم العثور على ملف الطبيب'}), 404)
+    return doc, None
+
+
+def _save_clinics(doc, clinics):
+    doc.clinic_locations = clinics
+    first = next((c for c in clinics if c['is_active']), None)
+    if first:
+        if first['name']:
+            doc.clinic_name = first['name']
+        if first['address']:
+            doc.clinic_address = first['address']
+    db.session.commit()
+    return jsonify({'message': 'تم حفظ العيادات', 'clinics': clinics})
+
+
+def _clinic_payload(current_user, data, existing=None):
+    clinic = dict(existing or {})
+    name = str(data.get('name', clinic.get('name') or '')).strip()
+    if not name:
+        return None, 'اسم العيادة مطلوب'
+    clinic['name'] = name[:200]
+    for field, limit in (('address', 1000), ('city', 100)):
+        if field in data:
+            clinic[field] = str(data[field] or '').strip()[:limit]
+    if 'phones' in data:
+        clinic['phones'] = data['phones']
+    if 'latitude' in data or 'longitude' in data:
+        if data.get('latitude') in (None, '') and \
+                data.get('longitude') in (None, ''):
+            clinic['latitude'] = clinic['longitude'] = None
+        else:
+            coords = parse_coords(data.get('latitude'),
+                                  data.get('longitude'))
+            if not coords:
+                return None, 'إحداثيات موقع العيادة غير صالحة أو خارج مصر'
+            clinic['latitude'], clinic['longitude'] = coords
+    if 'working_hours' in data:
+        if not isinstance(data['working_hours'], list):
+            return None, 'أيام وساعات العيادة يجب أن تكون قائمة'
+        clinic['working_hours'] = data['working_hours']
+    if 'service_ids' in data:
+        ids = data['service_ids']
+        if not isinstance(ids, list):
+            return None, 'خدمات العيادة يجب أن تكون قائمة'
+        owned = {row.id for row in ProviderService.query.filter_by(
+            user_id=current_user.id, role='doctor').all()}
+        clinic['service_ids'] = [
+            int(v) for v in ids if str(v).isdigit() and int(v) in owned]
+    if 'is_active' in data:
+        clinic['is_active'] = bool(data['is_active'])
+    normalized = normalize_clinics([clinic])
+    if not normalized:
+        return None, 'بيانات العيادة غير صالحة'
+    result = normalized[0]
+    for row in result['working_hours']:
+        if row['is_open'] and row['end_time'] <= row['start_time']:
+            return None, 'وقت إغلاق العيادة يجب أن يكون بعد وقت الفتح'
+    return result, None
+
+
+@provider_foundation_bp.route('/clinics', methods=['GET', 'POST'])
+@token_required
+def clinics(current_user):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    doc, denial = _doctor_record(current_user, role)
+    if denial:
+        return denial
+    current = normalize_clinics(doc.clinic_locations)
+    if request.method == 'GET':
+        services = ProviderService.query.filter_by(
+            user_id=current_user.id, role='doctor') \
+            .order_by(ProviderService.name).all()
+        return jsonify({'clinics': current,
+                        'services': [s.to_dict() for s in services]})
+    if len(current) >= 10:
+        return jsonify({'message': 'الحد الأقصى 10 عيادات'}), 400
+    data = request.get_json(silent=True) or {}
+    clinic, error = _clinic_payload(current_user, data)
+    if error:
+        return jsonify({'message': error}), 400
+    import uuid
+    clinic['id'] = f"clinic-{uuid.uuid4().hex[:12]}"
+    return _save_clinics(doc, current + [clinic])
+
+
+@provider_foundation_bp.route('/clinics/<clinic_id>',
+                              methods=['PUT', 'DELETE'])
+@token_required
+def update_clinic(current_user, clinic_id):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    doc, denial = _doctor_record(current_user, role)
+    if denial:
+        return denial
+    current = normalize_clinics(doc.clinic_locations)
+    index = next((i for i, c in enumerate(current)
+                  if c['id'] == clinic_id), None)
+    if index is None:
+        return jsonify({'message': 'العيادة غير موجودة'}), 404
+    if request.method == 'DELETE':
+        return _save_clinics(
+            doc, [c for c in current if c['id'] != clinic_id])
+    data = request.get_json(silent=True) or {}
+    clinic, error = _clinic_payload(current_user, data, current[index])
+    if error:
+        return jsonify({'message': error}), 400
+    clinic['id'] = clinic_id
+    current[index] = clinic
+    return _save_clinics(doc, current)
+
+
+def clinic_block_reason(doctor, clinic_id, when, duration_minutes=None):
+    """منع حجز خارج أيام/ساعات العيادة المختارة (إن حدّدها الطبيب)."""
+    if not clinic_id or when is None:
+        return None
+    clinic = next((c for c in normalize_clinics(doctor.clinic_locations)
+                   if c['id'] == clinic_id), None)
+    if clinic is None or not clinic['is_active']:
+        return 'العيادة المختارة غير متاحة للحجز حاليًا.'
+    if not clinic['working_hours']:
+        return None
+    end_minutes = when.hour * 60 + when.minute + int(duration_minutes or 0)
+    for row in clinic['working_hours']:
+        if not row['is_open'] or row['day_of_week'] != when.weekday():
+            continue
+        start = time.fromisoformat(row['start_time'])
+        end = time.fromisoformat(row['end_time'])
+        if start <= when.time() and \
+                end_minutes <= end.hour * 60 + end.minute:
+            return None
+    return (f"الموعد خارج أيام/ساعات عمل {clinic['name']}. "
+            'اختر وقتًا من الأوقات المتاحة في هذه العيادة.')
+
+
 # ── العرض العام للمرضى ───────────────────────────────────────────────
 
 @provider_foundation_bp.route('/public/<role>/<int:user_id>', methods=['GET'])
@@ -621,6 +884,11 @@ def public_profile(role, user_id):
         'specialty', 'image_url', 'address', 'city', 'latitude',
         'longitude', 'has_precise_location', 'phones', 'service_areas',
         'contact_methods', 'professional_details')}
+    if role == 'doctor':
+        verification = profile.get('verification') or {}
+        public['is_verified'] = bool(verification.get('is_verified'))
+        public['clinics'] = [
+            c for c in (profile.get('clinics') or []) if c.get('is_active')]
     return jsonify({
         'profile': public,
         'services': [s.to_dict() for s in services],
@@ -744,9 +1012,14 @@ def _collect_inbox(current_user, role):
         if doc:
             for appt in Appointment.query.filter_by(doctor_id=doc.id) \
                     .order_by(Appointment.created_at.desc()).limit(200).all():
+                type_labels = {
+                    'in_person': 'كشف عيادة',
+                    'telemedicine': 'استشارة فيديو',
+                    'home_visit': 'زيارة منزلية',
+                }
                 items.append(_inbox_item(
                     'appointment', appt, current_user, role,
-                    f'موعد {appt.appointment_type or ""}'.strip(),
+                    type_labels.get(appt.appointment_type, 'موعد'),
                     appt.reason or '', _patient_name(appt.patient_id),
                     appt.appointment_date))
         for row in Consultation.query.filter_by(doctor_id=current_user.id) \

@@ -51,9 +51,46 @@ def _record_history(appointment, new_status, reason, changed_by_id):
         provider_role='doctor', note=reason)
 
 
+APPOINTMENT_TYPES = ('in_person', 'telemedicine', 'home_visit')
+# نوع الموعد ← تصنيف خدمة الطبيب المقابل (مرحلة 3)
+TYPE_SERVICE_CATEGORY = {
+    'in_person': 'clinic_visit', 'telemedicine': 'video_consultation',
+    'home_visit': 'home_visit',
+}
+
+
+def _video_join_state(appt):
+    """قواعد جلسة فيديو الموعد: مؤكد وفي وقته فقط (15 د قبل ←
+    نهاية المدة +30 د سماح لإعادة الدخول بعد انقطاع الاتصال)."""
+    if appt.appointment_type != 'telemedicine':
+        return False, None, None, None
+    start = appt.appointment_date
+    opens = start - timedelta(minutes=15) if start else None
+    closes = (start + timedelta(minutes=(appt.duration or 30) + 30)
+              if start else None)
+    if appt.status != 'confirmed':
+        return False, 'not_confirmed', opens, closes
+    now = datetime.utcnow()
+    if opens and now < opens:
+        return False, 'too_early', opens, closes
+    if closes and now > closes:
+        return False, 'ended', opens, closes
+    return bool(appt.meeting_link), None, opens, closes
+
+
 def _enrich(appt, include_doctor=True, include_patient=True):
     """أضف بيانات الطبيب/المريض إلى قاموس الموعد."""
     d = appt.to_dict()
+    join_available, join_reason, opens, closes = _video_join_state(appt)
+    if appt.appointment_type == 'telemedicine':
+        # الرابط الآمن لا يظهر إلا في وقت جلسة مؤكدة
+        if not join_available:
+            d['meeting_link'] = None
+            d['meeting_id'] = None
+        d['video_join_available'] = join_available
+        d['video_join_reason'] = join_reason
+        d['video_join_opens_at'] = opens.isoformat() if opens else None
+        d['video_join_closes_at'] = closes.isoformat() if closes else None
     if include_doctor:
         doc = Doctor.query.get(appt.doctor_id)
         d['doctor'] = {
@@ -179,7 +216,7 @@ def book_appointment(current_user):
         doctor_id = int(data['doctor_id'])
     except (TypeError, ValueError):
         return jsonify({'message': 'معرف الطبيب غير صالح'}), 400
-    if data['appointment_type'] not in ('in_person', 'telemedicine'):
+    if data['appointment_type'] not in APPOINTMENT_TYPES:
         return jsonify({'message': 'نوع الموعد غير مدعوم'}), 400
     doctor = Doctor.query.get(doctor_id)
     if not doctor or not doctor.is_active or (doctor.phone or '') == '01012345678' \
@@ -211,6 +248,39 @@ def book_appointment(current_user):
         duration = int(duration)
     except (TypeError, ValueError):
         duration = doctor.consultation_duration or 30
+    # خدمة الطبيب المفعّلة فقط (مرحلة 3): سعرها ومدتها كما أدخلهما
+    # الطبيب؛ السعر الفارغ = «السعر يحدد عند الطلب» بلا اختراع.
+    service = None
+    if data.get('provider_service_id'):
+        from src.models.provider_foundation import (
+            ProviderService, ensure_provider_foundation_tables)
+        ensure_provider_foundation_tables()
+        try:
+            service_id = int(data['provider_service_id'])
+        except (TypeError, ValueError):
+            return jsonify({'message': 'معرف الخدمة غير صالح'}), 400
+        service = ProviderService.query.filter_by(
+            id=service_id, user_id=doctor.user_id, role='doctor',
+            is_active=True).first()
+        if not service:
+            return jsonify({
+                'message': 'الخدمة المختارة غير مفعّلة أو غير متاحة'}), 400
+        expected = TYPE_SERVICE_CATEGORY.get(data['appointment_type'])
+        if service.category and expected and \
+                service.category not in (expected, 'other'):
+            return jsonify({
+                'message': 'الخدمة المختارة لا تناسب نوع الموعد'}), 400
+        if service.duration_minutes:
+            duration = service.duration_minutes
+    clinic_id = str(data.get('clinic_id') or '').strip() or None
+    if clinic_id and data['appointment_type'] == 'in_person':
+        from src.routes.provider_foundation import clinic_block_reason
+        clinic_block = clinic_block_reason(
+            doctor, clinic_id, appt_date, duration)
+        if clinic_block:
+            return jsonify({'message': clinic_block}), 400
+    elif clinic_id:
+        clinic_id = None  # العيادة لكشف العيادة فقط
     block = booking_block_reason(doctor.user_id, 'doctor', appt_date, duration)
     if block:
         return jsonify({'message': block}), 400
@@ -255,10 +325,13 @@ def book_appointment(current_user):
         doctor_id=doctor.id,
         appointment_date=appt_date,
         appointment_type=data['appointment_type'],
-        duration=data.get('duration', doctor.consultation_duration or 30),
+        duration=duration,
         reason=data.get('reason'),
         symptoms=data.get('symptoms'),
-        fee=doctor.consultation_fee,
+        # بلا خدمة مختارة يبقى أجر الطبيب المعلن كما هو (قد يكون فارغًا)
+        fee=service.price if service else doctor.consultation_fee,
+        clinic_id=clinic_id,
+        provider_service_id=service.id if service else None,
         status='scheduled',
         for_family_member_id=for_member_id,
         for_member_name=for_member_name,
@@ -382,6 +455,8 @@ def reschedule_appointment(current_user, appt_id):
         appt.appointment_date = new_date
 
     if 'appointment_type' in data:
+        if data['appointment_type'] not in APPOINTMENT_TYPES:
+            return jsonify({'message': 'نوع الموعد غير مدعوم'}), 400
         appt.appointment_type = data['appointment_type']
     if 'reason' in data:
         appt.reason = data['reason']
@@ -469,6 +544,14 @@ def confirm_appointment(current_user, appt_id):
         return jsonify({'message': 'يمكن تأكيد المواعيد المجدولة فقط'}), 400
 
     data = request.get_json() or {}
+    if appt.appointment_type == 'telemedicine' and not appt.meeting_link:
+        import os
+        import uuid
+        room = f'sehaty-appointment-{uuid.uuid4().hex}'
+        base = os.environ.get(
+            'VIDEO_MEETING_BASE_URL', 'https://meet.jit.si').rstrip('/')
+        appt.meeting_id = room
+        appt.meeting_link = f'{base}/{room}'
     _record_history(appt, 'confirmed', data.get('notes', 'تأكيد من الطبيب'), current_user.id)
 
     patient = Patient.query.get(appt.patient_id)
@@ -523,6 +606,52 @@ def complete_appointment(current_user, appt_id):
 
     db.session.commit()
     return jsonify({'message': 'تم إتمام الموعد', 'appointment': _enrich(appt)}), 200
+
+
+# ──────────────────────────────────────────────
+# دخول جلسة فيديو الموعد (مرحلة 3)
+# ──────────────────────────────────────────────
+
+@appointment_bp.route('/<int:appt_id>/video-join', methods=['POST'])
+@token_required
+def join_appointment_video(current_user, appt_id):
+    """لا جلسة إلا مصادق عليها وبموعد مؤكد وفي وقته؛ إعادة الدخول
+    بنفس الرابط مسموحة داخل النافذة عند انقطاع الاتصال، وتُسجَّل."""
+    appt = Appointment.query.get_or_404(appt_id)
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    doctor = Doctor.query.filter_by(user_id=current_user.id).first()
+    is_owner = ((patient and appt.patient_id == patient.id)
+                or (doctor and appt.doctor_id == doctor.id))
+    if not is_owner:
+        return jsonify({'message': 'غير مصرح'}), 403
+    if appt.appointment_type != 'telemedicine':
+        return jsonify({'message': 'هذا الموعد ليس استشارة فيديو'}), 400
+    available, reason, opens, closes = _video_join_state(appt)
+    if not available:
+        messages = {
+            'not_confirmed': 'الجلسة غير مؤكدة بعد — بانتظار تأكيد الطبيب.',
+            'too_early': 'لم يحن وقت الجلسة بعد — يفتح الرابط قبل الموعد بـ15 دقيقة.',
+            'ended': 'انتهى وقت الجلسة.',
+        }
+        return jsonify({
+            'message': messages.get(reason, 'الجلسة غير متاحة الآن.'),
+            'join_reason': reason,
+            'join_opens_at': opens.isoformat() if opens else None,
+            'join_closes_at': closes.isoformat() if closes else None,
+        }), 403
+    from src.models.provider_foundation import record_request_event
+    record_request_event(
+        'appointment', appt.id, appt.status, changed_by=current_user,
+        from_status=appt.status,
+        provider_user_id=doctor.user_id if doctor else None,
+        provider_role='doctor', note='دخول جلسة الفيديو')
+    db.session.commit()
+    return jsonify({
+        'meeting_url': appt.meeting_link,
+        'join_closes_at': closes.isoformat() if closes else None,
+        'message': 'إن انقطع الاتصال، ارجع لنفس الرابط من هذه الصفحة '
+                   'طالما أنت داخل وقت الجلسة.',
+    }), 200
 
 
 # ──────────────────────────────────────────────

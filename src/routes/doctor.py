@@ -385,27 +385,92 @@ def set_availability(current_user):
 # إدارة مرضى الطبيب والملف الطبي
 # ────────────────────────────────────────────
 
+# مرضى الطبيب (مرحلة 3): المرتبطون به عبر موعد غير ملغي أو
+# علاقة علاجية مصرحة (استشارة فيديو مقبولة/مكتملة) فقط — لا بحث
+# ولا تصفح لكل مرضى المنصة، وخصوصية صارمة في الحقول المعروضة.
+_LINKED_APPT_STATUSES = ('scheduled', 'confirmed', 'completed')
+_LINKED_CONSULT_STATUSES = ('accepted', 'completed')
+
+
+def _linked_patient_ids(doctor):
+    from src.models.consultation import Consultation
+    appt_ids = {row[0] for row in db.session.query(Appointment.patient_id)
+                .filter(Appointment.doctor_id == doctor.id,
+                        Appointment.status.in_(_LINKED_APPT_STATUSES))
+                .distinct().all()}
+    consult_user_ids = {
+        row[0] for row in db.session.query(Consultation.patient_id)
+        .filter(Consultation.doctor_id == doctor.user_id,
+                Consultation.status.in_(_LINKED_CONSULT_STATUSES))
+        .distinct().all()}
+    if consult_user_ids:
+        appt_ids |= {row[0] for row in db.session.query(Patient.id)
+                     .filter(Patient.user_id.in_(consult_user_ids)).all()}
+    return appt_ids
+
+
 def _doctor_patient_access(doctor, patient_id):
-    return Patient.query.join(Appointment, Appointment.patient_id == Patient.id).filter(
-        Patient.id == patient_id,
-        Appointment.doctor_id == doctor.id,
-    ).first()
+    if patient_id not in _linked_patient_ids(doctor):
+        return None
+    return Patient.query.get(patient_id)
 
 
-def _patient_summary(patient):
-    data = patient.to_dict()
-    data['medical_number'] = f'SEhaty-P-{patient.id:06d}'
-    data['full_name'] = f'{patient.first_name} {patient.last_name}'.strip()
-    data['last_exam_date'] = None
-    last_appointment = Appointment.query.filter_by(patient_id=patient.id).order_by(Appointment.appointment_date.desc()).first()
-    if last_appointment and last_appointment.appointment_date:
-        data['last_exam_date'] = last_appointment.appointment_date.isoformat()
+def _patient_summary(patient, doctor=None):
+    """حقول لازمة لعمل الطبيب فقط — لا رقم قومي ولا عنوان ولا
+    تأمين ولا بريد ولا جهة طوارئ."""
+    today = date.today()
+    age = None
+    if patient.date_of_birth:
+        age = today.year - patient.date_of_birth.year - (
+            (today.month, today.day)
+            < (patient.date_of_birth.month, patient.date_of_birth.day))
+    data = {
+        'id': patient.id,
+        'user_id': patient.user_id,
+        'first_name': patient.first_name,
+        'last_name': patient.last_name,
+        'full_name': f'{patient.first_name} {patient.last_name}'.strip(),
+        'medical_number': f'SEhaty-P-{patient.id:06d}',
+        'phone': patient.phone,
+        'gender': patient.gender,
+        'age_years': age,
+        'blood_type': patient.blood_type,
+        'last_exam_date': None,
+        'next_appointment_date': None,
+        'appointments_with_doctor': 0,
+        'relation': [],
+    }
+    if doctor:
+        mine = Appointment.query.filter_by(
+            patient_id=patient.id, doctor_id=doctor.id)
+        data['appointments_with_doctor'] = mine.filter(
+            Appointment.status.in_(_LINKED_APPT_STATUSES)).count()
+        last = mine.filter(
+            Appointment.status.in_(_LINKED_APPT_STATUSES)).order_by(
+            Appointment.appointment_date.desc()).first()
+        if last and last.appointment_date:
+            data['last_exam_date'] = last.appointment_date.isoformat()
+        upcoming = mine.filter(
+            Appointment.appointment_date >= datetime.utcnow(),
+            Appointment.status.in_(('scheduled', 'confirmed')),
+        ).order_by(Appointment.appointment_date).first()
+        if upcoming:
+            data['next_appointment_date'] = \
+                upcoming.appointment_date.isoformat()
+        if data['appointments_with_doctor']:
+            data['relation'].append('appointment')
+        from src.models.consultation import Consultation
+        if Consultation.query.filter_by(
+                doctor_id=doctor.user_id, patient_id=patient.user_id).filter(
+                Consultation.status.in_(_LINKED_CONSULT_STATUSES)).first():
+            data['relation'].append('consultation')
     return data
 
 
 @doctor_bp.route('/me/patients', methods=['GET'])
 @token_required
 def list_my_patients(current_user):
+    """مرضاي المرتبطون بي فقط؛ البحث داخلهم هم لا في كل المرضى."""
     role = getattr(g, 'current_role', None) or current_user.user_type
     if role != 'doctor':
         return jsonify({'error': 'غير مصرح — فقط الأطباء'}), 403
@@ -413,18 +478,18 @@ def list_my_patients(current_user):
     if not doctor:
         return jsonify({'error': 'لم يتم العثور على ملف الطبيب'}), 404
 
+    linked_ids = _linked_patient_ids(doctor)
+    if not linked_ids:
+        return jsonify({'patients': [], 'total': 0}), 200
     search = request.args.get('search', '').strip()
     exam_date = request.args.get('exam_date', '').strip()
-    query = Patient.query.join(Appointment, Appointment.patient_id == Patient.id).filter(
-        Appointment.doctor_id == doctor.id
-    )
+    query = Patient.query.filter(Patient.id.in_(linked_ids))
     if search:
         medical_number = search.removeprefix('SEhaty-P-').lstrip('0') or '0'
         filters = [
-            (Patient.first_name.ilike(f'%{search}%')),
-            (Patient.last_name.ilike(f'%{search}%')),
-            (Patient.phone.ilike(f'%{search}%')),
-            (Patient.national_id.ilike(f'%{search}%')),
+            Patient.first_name.ilike(f'%{search}%'),
+            Patient.last_name.ilike(f'%{search}%'),
+            Patient.phone.ilike(f'%{search}%'),
         ]
         if medical_number.isdigit():
             filters.append(Patient.id == int(medical_number))
@@ -432,12 +497,19 @@ def list_my_patients(current_user):
     if exam_date:
         try:
             parsed_date = date.fromisoformat(exam_date)
-            query = query.filter(cast(Appointment.appointment_date, Date) == parsed_date)
         except ValueError:
             return jsonify({'error': 'صيغة تاريخ الفحص يجب أن تكون YYYY-MM-DD'}), 400
+        query = query.join(
+            Appointment, Appointment.patient_id == Patient.id).filter(
+            Appointment.doctor_id == doctor.id,
+            cast(Appointment.appointment_date, Date) == parsed_date)
 
-    patients = query.distinct().order_by(Patient.first_name, Patient.last_name).limit(100).all()
-    return jsonify({'patients': [_patient_summary(patient) for patient in patients]}), 200
+    patients = query.distinct().order_by(
+        Patient.first_name, Patient.last_name).limit(100).all()
+    return jsonify({
+        'patients': [_patient_summary(p, doctor) for p in patients],
+        'total': len(patients),
+    }), 200
 
 
 @doctor_bp.route('/me/patients/<int:patient_id>/medical-records', methods=['POST'])
@@ -481,7 +553,7 @@ def get_my_patient_record(current_user, patient_id):
         return jsonify({'error': 'لا يملك الطبيب صلاحية هذا الملف'}), 403
 
     return jsonify({
-        'patient': _patient_summary(patient),
+        'patient': _patient_summary(patient, doctor),
         'medical_records': [r.to_dict() for r in MedicalRecord.query.filter_by(patient_id=patient.id).order_by(MedicalRecord.visit_date.desc()).limit(50).all()],
         'allergies': [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()],
         'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).order_by(Medication.start_date.desc()).limit(50).all()],

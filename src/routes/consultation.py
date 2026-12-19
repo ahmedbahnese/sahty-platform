@@ -1,6 +1,6 @@
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request
 from werkzeug.utils import secure_filename
@@ -89,11 +89,35 @@ def consultations(current_user):
     except ValueError:
         return jsonify({"message": "موعد الاستشارة غير صالح"}), 400
 
+    scheduled_naive = (scheduled_at.replace(tzinfo=None)
+                       if scheduled_at.tzinfo else scheduled_at)
+    if scheduled_naive < datetime.utcnow() - timedelta(minutes=15):
+        return jsonify({"message": "لا يمكن طلب استشارة في الماضي"}), 400
+    # خدمة فيديو مفعّلة من الطبيب (مرحلة 3): مدتها كما أدخلها.
+    service = None
+    duration_minutes = (doctor_profile.consultation_duration
+                        if doctor_profile else None) or 60
+    if data.get("provider_service_id"):
+        from src.models.provider_foundation import (
+            ProviderService, ensure_provider_foundation_tables)
+        ensure_provider_foundation_tables()
+        try:
+            service_id = int(data["provider_service_id"])
+        except (TypeError, ValueError):
+            return jsonify({"message": "معرف الخدمة غير صالح"}), 400
+        service = ProviderService.query.filter_by(
+            id=service_id, user_id=doctor.id, role="doctor",
+            is_active=True).first()
+        if not service or service.category not in (
+                "video_consultation", "other", "", None):
+            return jsonify({
+                "message": "خدمة الفيديو المختارة غير مفعّلة أو غير متاحة"}), 400
+        if service.duration_minutes:
+            duration_minutes = service.duration_minutes
     # ساعات عمل الطبيب وإغلاقاته تُفحص خادميًا (الأساس المشترك).
     from src.models.provider_foundation import booking_block_reason
     block = booking_block_reason(
-        doctor.id, 'doctor',
-        scheduled_at.replace(tzinfo=None) if scheduled_at.tzinfo else scheduled_at)
+        doctor.id, 'doctor', scheduled_naive, duration_minutes)
     if block:
         return jsonify({"message": block}), 400
 
@@ -106,6 +130,8 @@ def consultations(current_user):
         meeting_provider=os.environ.get("VIDEO_MEETING_PROVIDER", "jitsi"),
         meeting_room=room,
         meeting_url=_meeting_url(room),
+        duration_minutes=duration_minutes,
+        provider_service_id=service.id if service else None,
     )
     db.session.add(row)
     db.session.flush()
@@ -131,6 +157,8 @@ def send_message(current_user, consultation_id):
     row = db.session.get(Consultation, consultation_id)
     if not row or not _is_participant(row, current_user):
         return jsonify({"message": "غير مصرح"}), 403
+    if row.status in ("cancelled", "declined"):
+        return jsonify({"message": "هذه الاستشارة ملغاة/معتذر عنها"}), 400
     body = (request.get_json(silent=True) or {}).get("body", "").strip()
     if not body or len(body) > 5000:
         return jsonify({"message": "نص الرسالة مطلوب وبحد أقصى 5000 حرف"}), 400
@@ -148,6 +176,8 @@ def upload_attachment(current_user, consultation_id):
     row = db.session.get(Consultation, consultation_id)
     if not row or not _is_participant(row, current_user):
         return jsonify({"message": "غير مصرح"}), 403
+    if row.status in ("cancelled", "declined"):
+        return jsonify({"message": "هذه الاستشارة ملغاة/معتذر عنها"}), 400
     file_storage = request.files.get("file")
     if not file_storage:
         return jsonify({"message": "الملف الطبي مطلوب"}), 400
@@ -210,6 +240,9 @@ def complete_consultation(current_user, consultation_id):
     row = db.session.get(Consultation, consultation_id)
     if not row or row.doctor_id != current_user.id:
         return jsonify({"message": "الاستشارة غير موجودة أو غير مسندة إليك"}), 404
+    if row.status != "accepted":
+        return jsonify({
+            "message": "لا تُوثَّق إلا استشارة مقبولة — اقبل الطلب أولًا"}), 400
     data = request.get_json(silent=True) or {}
     _previous = row.status
     row.status = "completed"
@@ -224,3 +257,72 @@ def complete_consultation(current_user, consultation_id):
     _notify(row.patient_id, "اكتملت الاستشارة الطبية", "تمت إضافة التشخيص وخطة العلاج إلى الاستشارة.", row.id)
     db.session.commit()
     return jsonify({"consultation": row.to_dict()}), 200
+
+
+# ── قواعد جلسة الفيديو (مرحلة 3) ─────────────────────────────────────
+# لا جلسة إلا مصادق عليها (طرفا الاستشارة فقط) وبموعد مقبول وفي
+# وقته: يفتح الرابط قبل الموعد بـ15 دقيقة ويغلق بعد المدة +30 دقيقة
+# سماح. انقطاع الاتصال: إعادة الدخول بنفس الرابط داخل النافذة،
+# وكل دخول يُسجَّل في سجل الطلب الموحّد.
+
+@consultation_bp.route("/<int:consultation_id>/join", methods=["POST"])
+@token_required
+def join_consultation(current_user, consultation_id):
+    row = db.session.get(Consultation, consultation_id)
+    if not row or current_user.id not in (row.patient_id, row.doctor_id):
+        return jsonify({"message": "الاستشارة غير موجودة أو غير مصرح بها"}), 404
+    available, reason = row.join_state()
+    opens, closes = row.session_window()
+    if not available:
+        messages = {
+            "not_accepted": "الجلسة غير مقبولة بعد — بانتظار تأكيد الطبيب.",
+            "too_early": "لم يحن وقت الجلسة بعد — يفتح الرابط قبل الموعد بـ15 دقيقة.",
+            "ended": "انتهى وقت الجلسة.",
+            "no_schedule": "لا موعد محدد لهذه الجلسة.",
+        }
+        return jsonify({
+            "message": messages.get(reason, "الجلسة غير متاحة الآن."),
+            "join_reason": reason,
+            "join_opens_at": opens.isoformat() if opens else None,
+            "join_closes_at": closes.isoformat() if closes else None,
+        }), 403
+    from src.models.provider_foundation import record_request_event
+    record_request_event(
+        "consultation", row.id, row.status, changed_by=current_user,
+        from_status=row.status, provider_user_id=row.doctor_id,
+        provider_role="doctor", note="دخول جلسة الفيديو")
+    db.session.commit()
+    return jsonify({
+        "meeting_url": row.meeting_url,
+        "join_closes_at": closes.isoformat() if closes else None,
+        "message": "إن انقطع الاتصال، ارجع لنفس الرابط من هذه الصفحة "
+                   "طالما أنت داخل وقت الجلسة.",
+    }), 200
+
+
+@consultation_bp.route("/<int:consultation_id>/cancel", methods=["POST"])
+@token_required
+def cancel_consultation(current_user, consultation_id):
+    """إلغاء من المريض أو الطبيب قبل اكتمال الجلسة، بإشعار الطرف الآخر."""
+    row = db.session.get(Consultation, consultation_id)
+    if not row or current_user.id not in (row.patient_id, row.doctor_id):
+        return jsonify({"message": "الاستشارة غير موجودة أو غير مصرح بها"}), 404
+    if row.status not in ("requested", "accepted"):
+        return jsonify({
+            "message": "لا يمكن إلغاء استشارة بحالتها الحالية"}), 400
+    reason = str((request.get_json(silent=True) or {}).get("reason")
+                 or "").strip()[:500]
+    previous = row.status
+    row.status = "cancelled"
+    from src.models.provider_foundation import record_request_event
+    record_request_event(
+        "consultation", row.id, "cancelled", changed_by=current_user,
+        from_status=previous, provider_user_id=row.doctor_id,
+        provider_role="doctor", note=reason or "إلغاء الاستشارة")
+    other_id = row.doctor_id if current_user.id == row.patient_id \
+        else row.patient_id
+    _notify(other_id, "تم إلغاء الاستشارة",
+            reason or "أُلغيت الاستشارة المرئية قبل موعدها.", row.id)
+    db.session.commit()
+    return jsonify({"message": "تم إلغاء الاستشارة",
+                    "consultation": row.to_dict()}), 200

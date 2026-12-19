@@ -12,7 +12,7 @@ class Appointment(db.Model):
     # تفاصيل الموعد
     appointment_date = db.Column(db.DateTime, nullable=False)
     duration = db.Column(db.Integer, default=30)  # in minutes
-    appointment_type = db.Column(db.String(20), nullable=False)  # in_person, telemedicine
+    appointment_type = db.Column(db.String(20), nullable=False)  # in_person, telemedicine, home_visit
     
     # حالة الموعد
     status = db.Column(db.String(20), default='scheduled')  # scheduled, confirmed, completed, cancelled, no_show
@@ -30,6 +30,10 @@ class Appointment(db.Model):
     # معلومات الاستشارة عن بُعد
     meeting_link = db.Column(db.String(500))
     meeting_id = db.Column(db.String(100))
+
+    # مرحلة 3 (الطبيب): العيادة والخدمة المختارة عند الحجز
+    clinic_id = db.Column(db.String(60))
+    provider_service_id = db.Column(db.Integer)
     
     # تذكيرات
     reminder_sent = db.Column(db.Boolean, default=False)
@@ -60,6 +64,8 @@ class Appointment(db.Model):
             'payment_method': self.payment_method,
             'meeting_link': self.meeting_link,
             'meeting_id': self.meeting_id,
+            'clinic_id': self.clinic_id,
+            'provider_service_id': self.provider_service_id,
             'reminder_sent': self.reminder_sent,
             'reminder_sent_at': self.reminder_sent_at.isoformat() if self.reminder_sent_at else None,
             'for_family_member_id': self.for_family_member_id,

@@ -19,6 +19,7 @@ export default function DoctorProfilePage() {
   const [doctor, setDoctor] = useState(null)
   const [slots, setSlots] = useState([])
   const [services, setServices] = useState([])
+  const [clinics, setClinics] = useState([])
   const [loading, setLoading] = useState(true)
   const [slotsLoading, setSlotsLoading] = useState(false)
   const [selectedSlot, setSelectedSlot] = useState(null)
@@ -89,7 +90,7 @@ export default function DoctorProfilePage() {
       if (data.doctor?.user_id) {
         fetch(`/api/provider/public/doctor/${data.doctor.user_id}`)
           .then((r) => (r.ok ? r.json() : null))
-          .then((pub) => setServices(pub?.services || []))
+          .then((pub) => { setServices(pub?.services || []); setClinics(pub?.profile?.clinics || []) })
           .catch(() => {})
       }
     } catch (e) {
@@ -475,6 +476,40 @@ export default function DoctorProfilePage() {
                           {service.duration_minutes
                             ? ` · ${service.duration_minutes} ${t('دقيقة')}` : ''}
                         </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* عيادات الطبيب المفعّلة (مرحلة 3) */}
+            {clinics.length > 0 && (
+              <div className="rounded-2xl p-5 shadow-sm"
+                style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+                <h2 className="mb-4 text-base font-bold">{t('عيادات الطبيب')}</h2>
+                <div className="grid gap-3">
+                  {clinics.map((clinic) => (
+                    <div key={clinic.id} className="rounded-xl px-4 py-3"
+                      style={{ background: 'var(--surface-2)' }}>
+                      <p className="font-bold">{clinic.name}</p>
+                      <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                        {[clinic.address, clinic.city].filter(Boolean).join(' — ')}
+                        {clinic.phones?.length ? ` · ${clinic.phones.join('، ')}` : ''}
+                      </p>
+                      {(clinic.working_hours || []).some((r) => r.is_open) && (
+                        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                          {(clinic.working_hours || []).filter((r) => r.is_open)
+                            .map((r) => `${t(['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'][r.day_of_week])} ${r.start_time}–${r.end_time}`)
+                            .join(' · ')}
+                        </p>
+                      )}
+                      {clinic.latitude != null && clinic.longitude != null && (
+                        <a className="mt-1 inline-block text-sm font-bold" style={{ color: 'var(--brand)' }}
+                          href={`https://www.google.com/maps?q=${clinic.latitude},${clinic.longitude}`}
+                          target="_blank" rel="noreferrer">
+                          {t('موقع العيادة على الخريطة')}
+                        </a>
                       )}
                     </div>
                   ))}

@@ -876,7 +876,9 @@ function DoctorHub({ user, token }) {
     : t('إدارة المرضى والمواعيد والاستشارات')
 
   const quickActions = [
-    { label: t('إدارة المرضى'), desc: t('ابحث وافتح الملفات الطبية المصرح بها'), icon: Users, color: 'blue', to: '/doctor/patients' },
+    { label: t('لوحة الطبيب'), desc: t('بروفايلك وعياداتك وخدماتك وأسعارك وجدولك'), icon: Stethoscope, color: 'blue', to: '/provider' },
+    { label: t('صندوق الطلبات'), desc: t('مواعيد واستشارات وزيارات مرضاك بحالات موحدة'), icon: ClipboardList, color: 'indigo', to: '/provider?tab=inbox' },
+    { label: t('إدارة المرضى'), desc: t('مرضاك المرتبطون بك وملفاتهم المصرح بها فقط'), icon: Users, color: 'blue', to: '/doctor/patients' },
     { label: t('المواعيد'), desc: t('استعرض وأكّد مواعيد مرضاك'), icon: Clock3, color: 'blue', to: '/appointments' },
     { label: t('الاستشارات المرئية'), desc: t('استشارات الفيديو — قبول أو اعتذار أو توثيق'), icon: Video, color: 'indigo', to: '/consultations' },
     { label: t('الوصفات الطبية'), desc: t('اكتب الوصفات وأرسلها للصيدلية'), icon: ClipboardList, color: 'purple', to: '/prescriptions' },

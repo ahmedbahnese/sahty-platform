@@ -181,9 +181,11 @@ export default function Navbar() {
           {/* روابط القائمة العلوية من CMS — ديسكتوب فقط، الموبايل بوتوم ناف */}
           <nav aria-label={t('القائمة العلوية')} className="hidden min-w-0 items-center gap-1 lg:flex">
             {(cms?.nav?.links || []).filter((l) => l.visible
-              // لوحة التمريض بلا روابط دليل الأطباء/الملف الطبي (مرحلة 2)
+              // لوحتا التمريض والطبيب بلا روابط قائمة الأطباء/الملف الطبي
               && !(user?.user_type === 'nurse'
-                && ['/doctors', '/medical-record', '/directory', '/hospitals'].includes(l.link)))
+                && ['/doctors', '/medical-record', '/directory', '/hospitals'].includes(l.link))
+              && !(user?.user_type === 'doctor'
+                && ['/doctors', '/medical-record'].includes(l.link)))
               .slice(0, 6).map((l) => (
               <Link key={l.link + l.label} to={l.link}
                 className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)"

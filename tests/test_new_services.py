@@ -37,7 +37,12 @@ def test_video_consultation_chat_and_doctor_result(app, client):
     })
     assert created.status_code == 201
     consultation_id = created.get_json()['consultation']['id']
-    assert created.get_json()['consultation']['meeting_url']
+    # مرحلة 3: لا رابط جلسة إلا لاستشارة مقبولة وفي وقتها
+    assert created.get_json()['consultation']['meeting_url'] is None
+    accepted = client.patch(
+        f'/api/consultations/{consultation_id}/accept',
+        headers={'Authorization': f'Bearer {doctor_token}'})
+    assert accepted.status_code == 200
 
     sent = client.post(f'/api/consultations/{consultation_id}/messages', headers={'Authorization': f'Bearer {doctor_token}'}, json={'body': 'تمت مراجعة التقارير.'})
     assert sent.status_code == 201

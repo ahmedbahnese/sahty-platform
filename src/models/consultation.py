@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.models.user import db
 
@@ -20,13 +20,50 @@ class Consultation(db.Model):
     referral_type = db.Column(db.String(40))
     referral_note = db.Column(db.Text)
     emergency_requested = db.Column(db.Boolean, nullable=False, default=False)
+    # مرحلة 3 (الطبيب): مدة الجلسة والخدمة المختارة (سعر/مدة من الطبيب)
+    duration_minutes = db.Column(db.Integer)
+    provider_service_id = db.Column(db.Integer)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     messages = db.relationship("ConsultationMessage", backref="consultation", lazy=True, cascade="all, delete-orphan")
     attachments = db.relationship("ConsultationAttachment", backref="consultation", lazy=True, cascade="all, delete-orphan")
 
+    # قواعد جلسة الفيديو (مرحلة 3): لا رابط إلا لاستشارة مقبولة
+    # وفي وقتها — يفتح قبل الموعد بـ15 دقيقة ويغلق بعد المدة
+    # +30 دقيقة سماح لانقطاع الاتصال وإعادة الدخول بنفس الرابط.
+    JOIN_EARLY_MINUTES = 15
+    JOIN_GRACE_MINUTES = 30
+
+    def session_window(self):
+        if not self.scheduled_at:
+            return None, None
+        start = self.scheduled_at
+        if start.tzinfo is not None:
+            start = start.replace(tzinfo=None)
+        duration = self.duration_minutes or 60
+        opens = start - timedelta(minutes=self.JOIN_EARLY_MINUTES)
+        closes = start + timedelta(
+            minutes=duration + self.JOIN_GRACE_MINUTES)
+        return opens, closes
+
+    def join_state(self, now=None):
+        """(متاح الآن؟، سبب المنع) — المصادقة والملكية في المسار."""
+        if self.status != "accepted":
+            return False, "not_accepted"
+        opens, closes = self.session_window()
+        if opens is None:
+            return False, "no_schedule"
+        now = now or datetime.utcnow()
+        if now < opens:
+            return False, "too_early"
+        if now > closes:
+            return False, "ended"
+        return True, None
+
     def to_dict(self, include_private=True):
+        join_available, join_reason = self.join_state()
+        opens, closes = self.session_window()
         data = {
             "id": self.id,
             "patient_id": self.patient_id,
@@ -34,8 +71,16 @@ class Consultation(db.Model):
             "status": self.status,
             "scheduled_at": self.scheduled_at.isoformat() if self.scheduled_at else None,
             "meeting_provider": self.meeting_provider,
-            "meeting_room": self.meeting_room,
-            "meeting_url": self.meeting_url,
+            # الرابط الآمن لا يظهر إلا في وقت جلسة مقبولة؛
+            # الدخول الفعلي عبر POST /join الذي يعيد التحقق خادميًا.
+            "meeting_room": self.meeting_room if join_available else None,
+            "meeting_url": self.meeting_url if join_available else None,
+            "join_available": join_available,
+            "join_reason": join_reason,
+            "join_opens_at": opens.isoformat() if opens else None,
+            "join_closes_at": closes.isoformat() if closes else None,
+            "duration_minutes": self.duration_minutes,
+            "provider_service_id": self.provider_service_id,
             "diagnosis": self.diagnosis,
             "treatment_plan": self.treatment_plan,
             "referral_type": self.referral_type,

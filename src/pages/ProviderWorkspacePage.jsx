@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  Building2, CalendarClock, ClipboardList, Flag, Heart, History,
-  Inbox, Plus, Save, Star, Trash2,
+  Building2, CalendarClock, CalendarDays, ClipboardList, Flag, Heart,
+  History, Inbox, Plus, Save, ShieldCheck, Star, Stethoscope, Trash2,
+  Users, Video,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -30,6 +31,22 @@ const NURSING_CATEGORIES = [
 const NURSING_PLACES = [
   ['home', 'منزلية (في منزل المريض)'], ['other', 'موقع آخر'],
   ['online', 'عن بُعد'],
+]
+// مرحلة 3 — الطبيب: أنواع الخدمة الثلاثة وأماكنها
+const DOCTOR_CATEGORIES = [
+  ['clinic_visit', 'كشف عيادة'],
+  ['video_consultation', 'استشارة فيديو'],
+  ['home_visit', 'زيارة منزلية'],
+  ['other', 'خدمة أخرى'],
+]
+const DOCTOR_PLACES = [
+  ['clinic', 'في العيادة'], ['online', 'عن بُعد (فيديو)'],
+  ['home', 'في منزل المريض'], ['other', 'موقع آخر'],
+]
+const DOCTOR_TEMPLATES = [
+  ['كشف عيادة', 'clinic_visit', 'clinic'],
+  ['استشارة فيديو', 'video_consultation', 'online'],
+  ['زيارة منزلية', 'home_visit', 'home'],
 ]
 const NURSING_TEMPLATES = [
   ['رعاية منزلية — إقامة', 'home_care_stay'],
@@ -101,7 +118,16 @@ export default function ProviderWorkspacePage() {
   const fail = (err) => { setError(err.message); setMessage('') }
 
   const isNurse = user?.user_type === 'nurse'
-  const tabs = isNurse ? [
+  const isDoctor = user?.user_type === 'doctor'
+  const tabs = isDoctor ? [
+    ['profile', 'بروفايل الطبيب', Stethoscope],
+    ['clinics', 'عياداتي', Building2],
+    ['services', 'خدماتي وأسعارها', ClipboardList],
+    ['hours', 'أيام وساعات العمل', CalendarClock],
+    ['schedule', 'جدول المواعيد', CalendarDays],
+    ['inbox', 'صندوق الطلبات', Inbox],
+    ['patients', 'مرضاي', Users],
+  ] : isNurse ? [
     ['profile', 'بروفايل التمريض', Heart],
     ['services', 'خدمات التمريض وأسعارها', ClipboardList],
     ['hours', 'أيام وساعات العمل', CalendarClock],
@@ -117,12 +143,15 @@ export default function ProviderWorkspacePage() {
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 px-3 py-5 sm:px-6" style={{ color: 'var(--text)' }}>
       <h1 className="text-2xl font-black">
-        {isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
+        {isDoctor ? t('لوحة الطبيب')
+          : isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
       </h1>
       <p className="mt-1 text-sm" style={muted}>
-        {isNurse
-          ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
-          : t('ملفك المهني وخدماتك وأوقات عملك وطلبات جهتك في مكان واحد.')}
+        {isDoctor
+          ? t('بروفايلك وعياداتك وخدماتك وأسعارك وجدولك وطلبات مرضاك ومرضاك المرتبطون بك في مكان واحد.')
+          : isNurse
+            ? t('بروفايلك وخدماتك وأسعارك وأوقات عملك وطلبات المرضى وتقييماتهم في مكان واحد.')
+            : t('ملفك المهني وخدماتك وأوقات عملك وطلبات جهتك في مكان واحد.')}
       </p>
 
       <div className="mt-4 flex gap-2 overflow-x-auto pb-1" role="tablist">
@@ -165,6 +194,15 @@ export default function ProviderWorkspacePage() {
         {tab === 'inbox' && (
           <InboxTab api={api} notify={notify} fail={fail} lang={lang} />
         )}
+        {tab === 'clinics' && isDoctor && (
+          <ClinicsTab api={api} notify={notify} fail={fail} />
+        )}
+        {tab === 'schedule' && isDoctor && (
+          <ScheduleTab api={api} fail={fail} lang={lang} />
+        )}
+        {tab === 'patients' && isDoctor && (
+          <PatientsTab api={api} fail={fail} lang={lang} />
+        )}
       </div>
     </div>
   )
@@ -177,10 +215,13 @@ function ProfileTab({ api, token, notify, fail, user }) {
   const [location, setLocation] = useState({ latitude: null, longitude: null, accuracy_m: null })
   const [saving, setSaving] = useState(false)
   const isNurse = user?.user_type === 'nurse'
+  const isDoctor = user?.user_type === 'doctor'
   const [areas, setAreas] = useState('')
   const [contact, setContact] = useState({ whatsapp: '', email: '' })
-  const [details, setDetails] = useState(
-    { experience_years: '', languages: '', gender: '' })
+  const [details, setDetails] = useState({
+    experience_years: '', languages: '', gender: '',
+    qualifications: '', sub_specializations: '', memberships: '',
+  })
 
   useEffect(() => {
     api('/api/provider/profile').then((data) => {
@@ -200,6 +241,11 @@ function ProfileTab({ api, token, notify, fail, user }) {
           data.profile.professional_details?.experience_years ?? '',
         languages: data.profile.professional_details?.languages || '',
         gender: data.profile.professional_details?.gender || '',
+        qualifications:
+          data.profile.professional_details?.qualifications || '',
+        sub_specializations:
+          data.profile.professional_details?.sub_specializations || '',
+        memberships: data.profile.professional_details?.memberships || '',
       })
     }).catch(fail)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,6 +309,22 @@ function ProfileTab({ api, token, notify, fail, user }) {
             {form.approved ? t('حساب معتمد') : t('بانتظار الاعتماد')}
             {form.approved && !form.published ? ` · ${t('غير منشور للعامة بعد')}` : ''}
           </p>
+          {isDoctor && form.verification && (
+            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+              <ShieldCheck className="h-4 w-4"
+                style={{ color: form.verification.is_verified
+                  ? 'var(--success)' : 'var(--text-muted)' }} />
+              {form.verification.is_verified
+                ? t('بياناتك موثقة من إدارة المنصة')
+                : t('بياناتك بانتظار التوثيق من إدارة المنصة')}
+              {form.verification.license_present
+                ? ` · ${t('رقم الترخيص مسجل (لا يظهر للمرضى)')}`
+                : ` · ${t('لا رقم ترخيص مسجل بعد')}`}
+              {form.verification.total_reviews > 0
+                ? ` · ${t('تقييمك')} ${form.verification.rating} ${t('من 5')} (${form.verification.total_reviews})`
+                : ` · ${t('لا تقييمات بعد')}`}
+            </p>
+          )}
           <label className="mt-2 inline-block cursor-pointer rounded-xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
             {t('رفع صورة/شعار')}
             <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
@@ -351,6 +413,53 @@ function ProfileTab({ api, token, notify, fail, user }) {
             )}
           </>
         )}
+        {isDoctor && (
+          <>
+            <Field label="تخصصات فرعية">
+              <input value={details.sub_specializations}
+                onChange={(e) => setDetails(
+                  { ...details, sub_specializations: e.target.value })}
+                placeholder={t('مثال: جهاز هضمي وكبد')}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <Field label="سنوات الخبرة">
+              <input value={details.experience_years} type="number" min="0" max="70"
+                onChange={(e) => setDetails(
+                  { ...details, experience_years: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="المؤهلات العلمية">
+                <textarea rows={2} value={details.qualifications}
+                  onChange={(e) => setDetails(
+                    { ...details, qualifications: e.target.value })}
+                  placeholder={t('مثال: ماجستير باطنة — جامعة القاهرة')}
+                  className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+              </Field>
+            </div>
+            <Field label="عضويات مهنية">
+              <input value={details.memberships}
+                onChange={(e) => setDetails(
+                  { ...details, memberships: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            <Field label="اللغات">
+              <input value={details.languages}
+                onChange={(e) => setDetails({ ...details, languages: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+            {form.license_number && (
+              <Field label="رقم ترخيص مزاولة المهنة">
+                <input value={form.license_number} readOnly dir="ltr"
+                  className="w-full rounded-xl px-3 py-2.5 text-sm opacity-70"
+                  style={inputStyle} />
+                <span className="mt-1 block text-xs" style={muted}>
+                  {t('رقم الترخيص لا يظهر للمرضى، وتعديله من إدارة المنصة.')}
+                </span>
+              </Field>
+            )}
+          </>
+        )}
       </div>
 
       <div className="mt-4">
@@ -384,6 +493,7 @@ function ServicesTab({ api, notify, fail, user }) {
   const [form, setForm] = useState(EMPTY_SERVICE)
   const [editingId, setEditingId] = useState(null)
   const isNurse = user?.user_type === 'nurse'
+  const isDoctor = user?.user_type === 'doctor'
   const [durationValue, setDurationValue] = useState('')
   const [durationUnit, setDurationUnit] = useState('minutes')
 
@@ -465,6 +575,20 @@ function ServicesTab({ api, notify, fail, user }) {
         <p className="mt-1 text-sm" style={muted}>
           {t('لا تظهر الخدمة للمرضى إلا بعد تفعيلك لها. اترك السعر فارغًا ليظهر «السعر يحدد عند الطلب».')}
         </p>
+        {isDoctor && !editingId && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {DOCTOR_TEMPLATES.map(([name, category, place]) => (
+              <button key={name} type="button" style={ghostBtn}
+                onClick={() => setForm({
+                  ...EMPTY_SERVICE, name, category,
+                  delivery_places: [place],
+                })}
+                className="rounded-full px-3 py-1.5 text-sm font-semibold">
+                {t(name)}
+              </button>
+            ))}
+          </div>
+        )}
         {isNurse && !editingId && (
           <div className="mt-3 flex flex-wrap gap-2">
             {NURSING_TEMPLATES.map(([name, category]) => (
@@ -485,15 +609,16 @@ function ServicesTab({ api, notify, fail, user }) {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
           </Field>
-          {isNurse && (
-            <Field label="تصنيف الخدمة">
+          {(isNurse || isDoctor) && (
+            <Field label={isDoctor ? 'نوع الخدمة' : 'تصنيف الخدمة'}>
               <select value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
                 className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
                 <option value="">{t('اختر التصنيف')}</option>
-                {NURSING_CATEGORIES.map(([key, label]) => (
-                  <option key={key} value={key}>{t(label)}</option>
-                ))}
+                {(isDoctor ? DOCTOR_CATEGORIES : NURSING_CATEGORIES)
+                  .map(([key, label]) => (
+                    <option key={key} value={key}>{t(label)}</option>
+                  ))}
               </select>
             </Field>
           )}
@@ -532,7 +657,7 @@ function ServicesTab({ api, notify, fail, user }) {
         </div>
         <p className="mt-4 text-sm font-semibold">{t('أماكن التقديم')}</p>
         <div className="mt-2 flex flex-wrap gap-2">
-          {(isNurse ? NURSING_PLACES : PLACES).map(([key, label]) => {
+          {(isDoctor ? DOCTOR_PLACES : isNurse ? NURSING_PLACES : PLACES).map(([key, label]) => {
             const active = form.delivery_places.includes(key)
             return (
               <button key={key} type="button" aria-pressed={active}
@@ -588,7 +713,7 @@ function ServicesTab({ api, notify, fail, user }) {
                 {service.price != null
                   ? `${service.price} ${t('جنيه')}` : t('السعر يحدد عند الطلب')}
                 {service.category
-                  ? ` · ${t(NURSING_CATEGORIES.find(
+                  ? ` · ${t([...DOCTOR_CATEGORIES, ...NURSING_CATEGORIES].find(
                     ([k]) => k === service.category)?.[1] || service.category)}`
                   : ''}
                 {service.duration_minutes
@@ -1049,6 +1174,390 @@ function ReviewsTab({ api, notify, fail, lang }) {
               </button>
             )
           )}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+// ── عيادات الطبيب المتعددة (مرحلة 3) ─────────────────────────────────
+// كل عيادة: موقع وتواصل وأيام وساعات وخدمات متاحة فيها. الحجز في
+// عيادة خارج أيامها/ساعاتها يُرفض من الخادم.
+const EMPTY_CLINIC = {
+  name: '', address: '', city: '', phones: '', latitude: null,
+  longitude: null, service_ids: [], is_active: true,
+  working_hours: DAYS.map((_, day) => ({
+    day_of_week: day, start_time: '09:00', end_time: '17:00',
+    is_open: false,
+  })),
+}
+
+function ClinicsTab({ api, notify, fail }) {
+  const { t } = useLanguage()
+  const [data, setData] = useState(null)
+  const [form, setForm] = useState(EMPTY_CLINIC)
+  const [editingId, setEditingId] = useState(null)
+  const [location, setLocation] = useState(
+    { latitude: null, longitude: null, accuracy_m: null })
+
+  const load = useCallback(() => {
+    api('/api/provider/clinics').then(setData).catch(fail)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  useEffect(load, [load])
+
+  if (!data) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+
+  const reset = () => {
+    setForm(EMPTY_CLINIC); setEditingId(null)
+    setLocation({ latitude: null, longitude: null, accuracy_m: null })
+  }
+  const edit = (clinic) => {
+    const byDay = {}
+    ;(clinic.working_hours || []).forEach((r) => { byDay[r.day_of_week] = r })
+    setEditingId(clinic.id)
+    setForm({
+      name: clinic.name, address: clinic.address, city: clinic.city,
+      phones: (clinic.phones || []).join('، '),
+      service_ids: clinic.service_ids || [],
+      is_active: clinic.is_active,
+      working_hours: DAYS.map((_, day) => ({
+        day_of_week: day,
+        start_time: byDay[day]?.start_time || '09:00',
+        end_time: byDay[day]?.end_time || '17:00',
+        is_open: byDay[day] ? !!byDay[day].is_open : false,
+      })),
+    })
+    setLocation({
+      latitude: clinic.latitude, longitude: clinic.longitude,
+      accuracy_m: null,
+    })
+  }
+  const save = async () => {
+    const payload = {
+      ...form,
+      phones: form.phones.split(/[،,]/).map((p) => p.trim()).filter(Boolean),
+      latitude: location.latitude, longitude: location.longitude,
+    }
+    try {
+      if (editingId) {
+        await api(`/api/provider/clinics/${editingId}`, {
+          method: 'PUT', body: JSON.stringify(payload),
+        })
+        notify('تم حفظ العيادة')
+      } else {
+        await api('/api/provider/clinics', {
+          method: 'POST', body: JSON.stringify(payload),
+        })
+        notify('تمت إضافة العيادة')
+      }
+      reset(); load()
+    } catch (err) { fail(err) }
+  }
+  const remove = async (clinic) => {
+    try {
+      await api(`/api/provider/clinics/${clinic.id}`, { method: 'DELETE' })
+      notify('تم حذف العيادة'); reset(); load()
+    } catch (err) { fail(err) }
+  }
+  const setHour = (index, patch) => setForm({
+    ...form,
+    working_hours: form.working_hours.map(
+      (row, i) => (i === index ? { ...row, ...patch } : row)),
+  })
+
+  return (
+    <div className="grid min-w-0 gap-4">
+      <section className="rounded-2xl p-4 shadow-sm sm:p-6" style={card}>
+        <h2 className="font-black">
+          {editingId ? t('تعديل عيادة') : t('إضافة عيادة')}
+        </h2>
+        <p className="mt-1 text-sm" style={muted}>
+          {t('عياداتك بموقع كل عيادة وتواصلها وأيامها وساعاتها وخدماتها. الحجز خارج أيام/ساعات العيادة يُرفض من الخادم، والعيادة غير المفعّلة لا تظهر للمرضى.')}
+        </p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="اسم العيادة">
+            <input value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+          <Field label="المدينة">
+            <input value={form.city}
+              onChange={(e) => setForm({ ...form, city: e.target.value })}
+              className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="عنوان العيادة">
+              <input value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+          </div>
+          <div className="sm:col-span-2">
+            <Field label="أرقام تواصل العيادة (افصل بينها بفاصلة)">
+              <input value={form.phones} dir="ltr"
+                onChange={(e) => setForm({ ...form, phones: e.target.value })}
+                className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+            </Field>
+          </div>
+        </div>
+        <div className="mt-4">
+          <FacilityLocationField value={location} onChange={setLocation} />
+        </div>
+        <p className="mt-4 text-sm font-semibold">{t('أيام وساعات هذه العيادة')}</p>
+        <div className="mt-2 grid gap-2">
+          {form.working_hours.map((row, i) => (
+            <div key={row.day_of_week}
+              className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5"
+              style={{ background: 'var(--surface-2)' }}>
+              <label className="flex w-28 items-center gap-2 text-sm font-bold">
+                <input type="checkbox" checked={row.is_open}
+                  onChange={(e) => setHour(i, { is_open: e.target.checked })} />
+                {t(DAYS[row.day_of_week])}
+              </label>
+              <input type="time" value={row.start_time} disabled={!row.is_open}
+                aria-label={t('وقت الفتح')}
+                onChange={(e) => setHour(i, { start_time: e.target.value })}
+                className="rounded-lg px-2 py-1.5 text-sm disabled:opacity-40"
+                style={inputStyle} />
+              <span className="text-sm" style={muted}>{t('إلى')}</span>
+              <input type="time" value={row.end_time} disabled={!row.is_open}
+                aria-label={t('وقت الإغلاق')}
+                onChange={(e) => setHour(i, { end_time: e.target.value })}
+                className="rounded-lg px-2 py-1.5 text-sm disabled:opacity-40"
+                style={inputStyle} />
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 text-sm font-semibold">
+          {t('الخدمات المتاحة في هذه العيادة')}
+        </p>
+        {data.services.length === 0 ? (
+          <p className="mt-1 text-sm" style={muted}>
+            {t('لا خدمات بعد — أضف خدماتك من تبويب «خدماتي وأسعارها» أولًا.')}
+          </p>
+        ) : (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {data.services.map((service) => {
+              const active = form.service_ids.includes(service.id)
+              return (
+                <button key={service.id} type="button" aria-pressed={active}
+                  onClick={() => setForm({
+                    ...form,
+                    service_ids: active
+                      ? form.service_ids.filter((id) => id !== service.id)
+                      : [...form.service_ids, service.id],
+                  })}
+                  className="rounded-full px-3 py-1.5 text-sm font-semibold"
+                  style={active ? primaryBtn : ghostBtn}>
+                  {service.name}
+                  {service.is_active ? '' : ` (${t('غير مفعّلة')})`}
+                </button>
+              )
+            })}
+          </div>
+        )}
+        <label className="mt-4 flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={form.is_active}
+            onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
+          {t('عيادة مفعّلة وتظهر للمرضى')}
+        </label>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" onClick={save} style={primaryBtn}
+            className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold">
+            {editingId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {editingId ? t('حفظ العيادة') : t('إضافة العيادة')}
+          </button>
+          {editingId && (
+            <button type="button" onClick={reset} style={ghostBtn}
+              className="rounded-xl px-4 py-2.5 text-sm font-bold">
+              {t('إلغاء التعديل')}
+            </button>
+          )}
+        </div>
+      </section>
+
+      {data.clinics.length === 0 && (
+        <section className="rounded-2xl p-6 text-center shadow-sm" style={card}>
+          <p className="font-bold">{t('لا عيادات بعد')}</p>
+          <p className="mt-1 text-sm" style={muted}>
+            {t('أضف أول عيادة من النموذج بالأعلى بموقعها وساعاتها.')}
+          </p>
+        </section>
+      )}
+      {data.clinics.map((clinic) => (
+        <section key={clinic.id} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-black">{clinic.name}</p>
+              <p className="mt-1 text-sm" style={muted}>
+                {[clinic.address, clinic.city].filter(Boolean).join(' — ')}
+                {clinic.phones?.length
+                  ? ` · ${clinic.phones.join('، ')}` : ''}
+              </p>
+              <p className="mt-1 text-sm" style={muted}>
+                {(clinic.working_hours || []).filter((r) => r.is_open)
+                  .map((r) => `${t(DAYS[r.day_of_week])} ${r.start_time}–${r.end_time}`)
+                  .join(' · ') || t('لا أيام عمل محددة لهذه العيادة بعد')}
+              </p>
+              {clinic.service_ids?.length > 0 && (
+                <p className="mt-1 text-sm" style={muted}>
+                  {t('خدماتها')}: {data.services
+                    .filter((s) => clinic.service_ids.includes(s.id))
+                    .map((s) => s.name).join('، ')}
+                </p>
+              )}
+            </div>
+            <span className="rounded-full px-3 py-1 text-xs font-bold"
+              style={clinic.is_active
+                ? { background: 'var(--success-surface)', color: 'var(--success)' }
+                : { background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+              {clinic.is_active ? t('مفعّلة للمرضى') : t('غير مفعّلة')}
+            </span>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => edit(clinic)} style={ghostBtn}
+              className="rounded-xl px-3.5 py-2 text-sm font-bold">{t('تعديل')}</button>
+            <button type="button" onClick={() => remove(clinic)}
+              className="flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold"
+              style={{ background: 'var(--danger-surface)', color: 'var(--danger)' }}>
+              <Trash2 className="h-4 w-4" /> {t('حذف')}
+            </button>
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+// ── جدول مواعيد الطبيب (مرحلة 3) ─────────────────────────────────────
+// القادمة من صندوق الطلبات الموحّد مجمعة بالتاريخ الميلادي.
+function ScheduleTab({ api, fail, lang }) {
+  const { t } = useLanguage()
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    api('/api/provider/inbox').then(setData).catch(fail)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  if (!data) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+
+  const now = new Date()
+  const upcoming = data.items
+    .filter((item) => item.scheduled_at
+      && ['new', 'under_review', 'accepted'].includes(item.unified_status)
+      && new Date(item.scheduled_at) >= new Date(now.toDateString()))
+    .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))
+  const byDate = {}
+  upcoming.forEach((item) => {
+    const key = item.scheduled_at.slice(0, 10)
+    byDate[key] = [...(byDate[key] || []), item]
+  })
+
+  return (
+    <div className="grid min-w-0 gap-4">
+      <section className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+        <h2 className="font-black">{t('جدول مواعيدك القادمة')}</h2>
+        <p className="mt-1 text-sm" style={muted}>
+          {t('كشوفات العيادة واستشارات الفيديو والزيارات المنزلية القادمة. القبول والرفض والإتمام من صندوق الطلبات، وجلسة الفيديو تفتح قبل موعدها بـ15 دقيقة من صفحة الاستشارة.')}
+        </p>
+      </section>
+      {upcoming.length === 0 && (
+        <section className="rounded-2xl p-6 text-center shadow-sm" style={card}>
+          <p className="font-bold">{t('لا مواعيد قادمة')}</p>
+        </section>
+      )}
+      {Object.entries(byDate).map(([dateKey, items]) => (
+        <section key={dateKey} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+          <h3 className="font-black">{formatDate(dateKey, lang)}</h3>
+          <ul className="mt-3 grid gap-2">
+            {items.map((item) => (
+              <li key={`${item.entity_type}-${item.entity_id}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm"
+                style={{ background: 'var(--surface-2)' }}>
+                <span className="min-w-0">
+                  <span className="font-bold">{item.title}</span>
+                  {item.patient_name ? ` · ${item.patient_name}` : ''}
+                  {' · '}{formatDateTime(item.scheduled_at, lang)}
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="rounded-full px-2.5 py-1 text-xs font-bold"
+                    style={{ background: 'var(--info-surface)', color: 'var(--info)' }}>
+                    {t(STATUS_LABELS[item.unified_status] || item.unified_status)}
+                  </span>
+                  <Link to={item.detail_path} style={ghostBtn}
+                    className="rounded-lg px-2.5 py-1.5 text-xs font-bold">
+                    {t('فتح')}
+                  </Link>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+// ── مرضى الطبيب المرتبطون به (مرحلة 3) ───────────────────────────────
+// عبر موعد أو علاقة علاجية مصرحة فقط — لا تصفح لكل المرضى.
+function PatientsTab({ api, fail, lang }) {
+  const { t } = useLanguage()
+  const [patients, setPatients] = useState(null)
+  useEffect(() => {
+    api('/api/doctors/me/patients')
+      .then((data) => setPatients(data.patients || [])).catch(fail)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  if (!patients) return <p className="text-sm" style={muted}>{t('جارٍ التحميل…')}</p>
+
+  return (
+    <div className="grid min-w-0 gap-4">
+      <section className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+        <h2 className="font-black">{t('مرضاي المرتبطون بي')}</h2>
+        <p className="mt-1 text-sm" style={muted}>
+          {t('يظهر هنا فقط من لديهم موعد معك أو استشارة مقبولة/مكتملة معك — لا بحث ولا تصفح لكل مرضى المنصة، ولا بيانات حساسة كالرقم القومي أو العنوان.')}
+        </p>
+        <Link to="/doctor/patients" style={primaryBtn}
+          className="mt-3 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold">
+          <Users className="h-4 w-4" /> {t('فتح إدارة المرضى والملفات المصرح بها')}
+        </Link>
+      </section>
+      {patients.length === 0 && (
+        <section className="rounded-2xl p-6 text-center shadow-sm" style={card}>
+          <p className="font-bold">{t('لا مرضى مرتبطون بك بعد')}</p>
+          <p className="mt-1 text-sm" style={muted}>
+            {t('سيظهر المريض هنا بعد أول موعد أو استشارة مقبولة معك.')}
+          </p>
+        </section>
+      )}
+      {patients.map((patient) => (
+        <section key={patient.id} className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-black">{patient.full_name}</p>
+              <p className="mt-1 text-sm" style={muted}>
+                {patient.medical_number}
+                {patient.age_years != null
+                  ? ` · ${patient.age_years} ${t('سنة')}` : ''}
+                {patient.phone ? ` · ${patient.phone}` : ''}
+                {patient.relation?.includes('consultation')
+                  ? ` · ${t('استشارة فيديو')}` : ''}
+                {patient.relation?.includes('appointment')
+                  ? ` · ${t('موعد عيادة/زيارة')}` : ''}
+              </p>
+              <p className="mt-1 text-sm" style={muted}>
+                {patient.next_appointment_date
+                  ? `${t('الموعد القادم')}: ${formatDateTime(patient.next_appointment_date, lang)}`
+                  : patient.last_exam_date
+                    ? `${t('آخر موعد معك')}: ${formatDate(patient.last_exam_date, lang)}`
+                    : ''}
+              </p>
+            </div>
+            <Link to="/doctor/patients" style={ghostBtn}
+              className="rounded-xl px-3.5 py-2 text-sm font-bold">
+              {t('الملف المصرح به')}
+            </Link>
+          </div>
         </section>
       ))}
     </div>
