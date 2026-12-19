@@ -6,7 +6,7 @@ import {
   Activity, AlertCircle, BarChart3, Bot, Building2, CheckCircle2,
   ChevronRight, Clock3, FileText, FlaskConical, Heart,
   Hospital, Loader2, LogOut, Radio, RefreshCw, Search,
-  ShieldCheck, Settings, Stethoscope, Pill, Users, XCircle, Eye,
+  ShieldCheck, Settings, Stethoscope, Pill, Users, XCircle, Eye, Globe,
   TrendingUp, UserCheck, UserX, AlertTriangle, Filter, UserPlus, Trash2,
   KeyRound, Copy, X,
 } from 'lucide-react'
@@ -16,6 +16,7 @@ import {
 } from 'recharts'
 import FloatingWindow from '../components/FloatingWindow'
 import AdminSettingsPanel from '../components/AdminSettingsPanel'
+import AdminCmsPanel from '../components/AdminCmsPanel'
 import AdminDoctorsEditor from '../components/AdminDoctorsEditor'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
 
@@ -40,6 +41,7 @@ const NAV = [
   { id: 'doctors',    label: 'أطباء الدليل',    icon: Stethoscope  },
   { id: 'ai',         label: 'المساعد الذكي',   icon: Bot          },
   { id: 'audit',      label: 'سجل النشاط',      icon: FileText     },
+  { id: 'cms',        label: 'إدارة محتوى الموقع', icon: Globe     },
   { id: 'settings',   label: 'إعدادات الموقع',  icon: Settings    },
 ]
 
@@ -1318,11 +1320,12 @@ export default function AdminDashboardPage() {
       </aside>
 
       {/* ── Mobile nav bar ── */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-50 border-t border-gray-200 bg-white flex justify-around px-2 py-2">
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-50 flex gap-1 overflow-x-auto border-t px-2 py-2"
+        style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
         {NAV.map(item => (
           <button key={item.id} onClick={() => setSection(item.id)}
-            className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors
-              ${section === item.id ? 'text-blue-600' : 'text-gray-500'}`}
+            className="flex shrink-0 flex-col items-center gap-1 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-medium transition-colors"
+            style={{ color: section === item.id ? 'var(--brand)' : 'var(--text-muted)' }}
           >
             <item.icon className="h-5 w-5" />
             {t(item.label)}
@@ -1346,6 +1349,7 @@ export default function AdminDashboardPage() {
                 {section === 'doctors'   && t('سعر الكشف وأيام التوفر لأطباء الدليل')}
                 {section === 'ai'        && t('حالة المحركات والتشغيل والسلامة والحصص المجمعة')}
                 {section === 'audit'     && t('سجل الإجراءات الإدارية')}
+                {section === 'cms'       && t('محتوى الموقع العام: مسودة ومعاينة ونشر فوري')}
                 {section === 'settings'  && t('إعدادات الموقع والتحكم في المنصة')}
               </p>
             </div>
@@ -1368,6 +1372,7 @@ export default function AdminDashboardPage() {
           {section === 'doctors'   && <AdminDoctorsEditor headers={headers} onMessage={showAlert} />}
           {section === 'ai'        && <AISection headers={headers} />}
           {section === 'audit'     && <AuditSection     headers={headers} />}
+          {section === 'cms'       && <AdminCmsPanel />}
           {section === 'settings'  && <AdminSettingsPanel />}
         </div>
       </main>

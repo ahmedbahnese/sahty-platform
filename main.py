@@ -54,6 +54,7 @@ from src.models.user import ensure_user_security_columns
 from src.models.medical_record import Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory
 from src.routes.admin import admin_bp
 from src.routes.settings import admin_settings_bp, public_settings_bp
+from src.routes.cms import admin_cms_bp, public_cms_bp
 from src.routes.medical_record import medical_record_bp
 from src.routes.appointment import appointment_bp
 from src.routes.prescription import prescription_bp
@@ -367,6 +368,8 @@ app.register_blueprint(auth_bp, url_prefix='/api/auth')
 app.register_blueprint(admin_bp, url_prefix='/api/admin')
 app.register_blueprint(public_settings_bp, url_prefix='/api/public')
 app.register_blueprint(admin_settings_bp, url_prefix='/api/admin')
+app.register_blueprint(public_cms_bp, url_prefix='/api/public')
+app.register_blueprint(admin_cms_bp, url_prefix='/api/admin')
 app.register_blueprint(medical_record_bp, url_prefix='/api/medical-record')
 app.register_blueprint(appointment_bp, url_prefix='/api/appointments')
 app.register_blueprint(prescription_bp, url_prefix='/api/prescriptions')
