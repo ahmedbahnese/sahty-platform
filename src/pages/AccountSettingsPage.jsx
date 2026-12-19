@@ -131,7 +131,13 @@ export default function AccountSettingsPage() {
       })
       const data = await response.json()
       setMessage({ ok: response.ok, text: data.message || 'تعذر تغيير كلمة المرور' })
-      if (response.ok) setPasswords({ current_password: '', new_password: '', confirmation: '' })
+      if (response.ok) {
+        setPasswords({ current_password: '', new_password: '', confirmation: '' })
+        if (user?.must_change_password) {
+          await logout()
+          navigate('/login', { replace: true })
+        }
+      }
     } catch {
       setMessage({ ok: false, text: 'تعذر الاتصال بالخادم' })
     } finally { setBusy(false) }
@@ -242,6 +248,11 @@ export default function AccountSettingsPage() {
           ))}
         </div>
 
+        {user?.must_change_password && (
+          <div className="mb-5 rounded-xl border p-4 text-sm font-medium" style={{ borderColor: 'var(--danger)', background: 'var(--danger-surface)', color: 'var(--danger)' }}>
+            {t('غيّر كلمة السر المؤقتة أولًا قبل استخدام الحساب، ثم سجّل الدخول بكلمة السر الجديدة.')}
+          </div>
+        )}
         {message && <div className="mb-5 rounded-xl border p-3 text-sm"
           style={message.ok
             ? { borderColor: 'var(--success)', background: 'var(--success-surface)', color: 'var(--success)' }

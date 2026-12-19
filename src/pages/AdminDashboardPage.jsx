@@ -6,8 +6,9 @@ import {
   Activity, AlertCircle, BarChart3, Bot, Building2, CheckCircle2,
   ChevronRight, Clock3, FileText, FlaskConical, Heart,
   Hospital, Loader2, LogOut, Radio, RefreshCw, Search,
-  ShieldCheck, Settings, Stethoscope, Pill, Users, XCircle, Eye, Globe,
-  TrendingUp, UserCheck, UserX, AlertTriangle, Filter,
+  ShieldCheck, Settings, Stethoscope, Pill, Users, XCircle, Eye,
+  TrendingUp, UserCheck, UserX, AlertTriangle, Filter, UserPlus, Trash2,
+  KeyRound, Copy, X,
 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -15,7 +16,6 @@ import {
 } from 'recharts'
 import FloatingWindow from '../components/FloatingWindow'
 import AdminSettingsPanel from '../components/AdminSettingsPanel'
-import AdminCmsPanel from '../components/AdminCmsPanel'
 import AdminDoctorsEditor from '../components/AdminDoctorsEditor'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
 
@@ -40,7 +40,6 @@ const NAV = [
   { id: 'doctors',    label: 'أطباء الدليل',    icon: Stethoscope  },
   { id: 'ai',         label: 'المساعد الذكي',   icon: Bot          },
   { id: 'audit',      label: 'سجل النشاط',      icon: FileText     },
-  { id: 'cms',        label: 'إدارة محتوى الموقع', icon: Globe     },
   { id: 'settings',   label: 'إعدادات الموقع',  icon: Settings    },
 ]
 
@@ -604,12 +603,34 @@ function ApprovalsSection({ headers, onMessage }) {
 // ─── Users Section ────────────────────────────────────────────────────────────
 function UsersSection({ headers, onMessage }) {
   const { t } = useLanguage()
-  const [users, setUsers]     = useState([])
+  const { user: currentUser } = useAuth()
+  const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
-  const [search, setSearch]   = useState('')
+  const [search, setSearch] = useState('')
   const [roleFilter, setRole] = useState('all')
-
   const [loadError, setLoadError] = useState(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [temporaryPassword, setTemporaryPassword] = useState('')
+  const [createForm, setCreateForm] = useState({ name: '', email: '', phone: '', role: 'patient', password: '' })
+  const [passwordTarget, setPasswordTarget] = useState(null)
+  const [passwordForm, setPasswordForm] = useState({ new_password: '', confirm_password: '' })
+  const [savingPassword, setSavingPassword] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleteImpact, setDeleteImpact] = useState(null)
+  const [deleteStep, setDeleteStep] = useState(1)
+  const [deleteAck, setDeleteAck] = useState(false)
+  const [deleteConfirmation, setDeleteConfirmation] = useState('')
+  const [deleting, setDeleting] = useState(false)
+
+  const ROLE_LABELS_MAP = {
+    patient: 'مريض', doctor: 'طبيب', pharmacy: 'صيدلية', lab: 'معمل',
+    radiology_center: 'مركز أشعة', hospital: 'مستشفى', blood_bank: 'بنك دم',
+    nurse: 'ممرض', admin: 'مدير', super_admin: 'مدير عام',
+  }
+  const panelStyle = { background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--border)' }
+  const inputStyle = { background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--border)' }
+  const mutedStyle = { color: 'var(--text-muted)' }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -623,11 +644,9 @@ function UsersSection({ headers, onMessage }) {
       const message = loadErrorMessage('تعذر تحميل المستخدمين', res, err)
       setLoadError(message)
       onMessage(message, 'error')
-    }
-    finally { setLoading(false) }
+    } finally { setLoading(false) }
   }, [headers, onMessage])
   useEffect(() => { load() }, [load])
-
 
   const toggle = async (user) => {
     const res = await fetch(`/api/admin/users/${user.id}/status`, {
@@ -639,104 +658,233 @@ function UsersSection({ headers, onMessage }) {
       onMessage(user.is_active ? t('تم تعطيل الحساب') : t('تم تفعيل الحساب'), 'success')
       load()
     } else {
-      const d = await res.json()
+      const d = await res.json().catch(() => ({}))
       onMessage(d.message || 'تعذر تحديث الحساب', 'error')
     }
   }
 
-  const ROLE_LABELS_MAP = {
-    patient:'مريض', doctor:'طبيب', pharmacy:'صيدلية', lab:'معمل',
-    radiology_center:'مركز أشعة', hospital:'مستشفى', admin:'مدير', super_admin:'مدير عام',
+  const createUser = async (event) => {
+    event.preventDefault()
+    setCreating(true)
+    setTemporaryPassword('')
+    try {
+      const payload = { ...createForm }
+      if (!payload.password) delete payload.password
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.message || 'تعذر إنشاء المستخدم')
+      onMessage(data.message || 'تم إنشاء المستخدم', 'success')
+      setCreateForm({ name: '', email: '', phone: '', role: 'patient', password: '' })
+      if (data.temporary_password) setTemporaryPassword(data.temporary_password)
+      else setShowCreate(false)
+      load()
+    } catch (err) {
+      onMessage(err.message, 'error')
+    } finally { setCreating(false) }
+  }
+
+  const passwordScore = (value) => [
+    value.length >= 10,
+    /[A-Za-z]/.test(value),
+    /\d/.test(value),
+    /[^A-Za-z0-9]/.test(value),
+    value.length >= 14,
+  ].filter(Boolean).length
+
+  const savePassword = async (event) => {
+    event.preventDefault()
+    if (!passwordTarget) return
+    setSavingPassword(true)
+    try {
+      const res = await fetch(`/api/admin/users/${passwordTarget.id}/password`, {
+        method: 'PATCH',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(passwordForm),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.message || 'تعذر تغيير كلمة المرور')
+      onMessage(data.message, 'success')
+      setPasswordTarget(null)
+      setPasswordForm({ new_password: '', confirm_password: '' })
+    } catch (err) {
+      onMessage(err.message, 'error')
+    } finally { setSavingPassword(false) }
+  }
+
+  const openDelete = async (user) => {
+    setDeleteTarget(user)
+    setDeleteImpact(null)
+    setDeleteStep(1)
+    setDeleteAck(false)
+    setDeleteConfirmation('')
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}/deletion-impact`, { headers })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.message || 'تعذر حساب أثر الحذف')
+      setDeleteImpact(data)
+    } catch (err) {
+      onMessage(err.message, 'error')
+      setDeleteTarget(null)
+    }
+  }
+
+  const deleteUser = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      const res = await fetch(`/api/admin/users/${deleteTarget.id}`, {
+        method: 'DELETE',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          confirmation: deleteConfirmation,
+          acknowledge_linked_data: deleteAck,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.message || 'تعذر حذف الحساب')
+      onMessage(data.message, 'success')
+      setDeleteTarget(null)
+      load()
+    } catch (err) {
+      onMessage(err.message, 'error')
+    } finally { setDeleting(false) }
   }
 
   const filtered = users.filter(u => {
     const matchRole = roleFilter === 'all' || u.user_type === roleFilter
-    const matchSearch = !search || u.email?.includes(search) || u.username?.includes(search)
-    return matchRole && matchSearch
+    const haystack = `${u.email || ''} ${u.username || ''} ${u.provider?.legal_name || ''}`.toLowerCase()
+    return matchRole && (!search || haystack.includes(search.toLowerCase()))
   })
+
+  const modalShell = (title, onClose, children) => (
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={t(title)}>
+      <button type="button" aria-label={t('إغلاق')} className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border p-5 shadow-2xl sm:rounded-3xl" style={panelStyle}>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h3 className="text-lg font-bold">{t(title)}</h3>
+          <button type="button" onClick={onClose} aria-label={t('إغلاق')} className="rounded-full border p-2" style={inputStyle}><X className="h-4 w-4" /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+
+  const field = (label, control, hint) => (
+    <label className="block space-y-1.5 text-sm font-medium">
+      <span>{t(label)}</span>
+      {control}
+      {hint && <span className="block text-xs font-normal" style={mutedStyle}>{t(hint)}</span>}
+    </label>
+  )
+  const inputClass = 'w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:ring-2'
 
   return (
     <div className="space-y-4">
-      {/* Filters */}
-      <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold">{t('المستخدمون')}</h3>
+          <p className="text-sm" style={mutedStyle}>{t('إضافة مستخدم وتعيين دوره مباشرة، أو تغيير كلمة سره، أو حذف حسابه.')}</p>
+        </div>
+        <Button onClick={() => { setTemporaryPassword(''); setShowCreate(true) }} className="gap-2">
+          <UserPlus className="h-4 w-4" /> {t('إضافة مستخدم')}
+        </Button>
+      </div>
+
+      <div className="rounded-2xl border p-4 shadow-sm" style={panelStyle}>
         <div className="flex flex-wrap gap-3">
           <div className="flex flex-wrap gap-1">
-            {['all','patient','doctor','pharmacy','lab','radiology_center','hospital','admin','super_admin'].map(r => (
-              <button key={r}
-                onClick={() => setRole(r)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${roleFilter===r ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
-              >{t(r === 'all' ? 'الكل' : ROLE_LABELS_MAP[r])}</button>
+            {['all', ...Object.keys(ROLE_LABELS_MAP)].map(r => (
+              <button key={r} type="button" onClick={() => setRole(r)}
+                className="rounded-lg px-3 py-1.5 text-xs font-medium"
+                style={roleFilter === r
+                  ? { background: 'var(--brand)', color: 'var(--brand-contrast)' }
+                  : { color: 'var(--text-muted)' }}>
+                {t(r === 'all' ? 'الكل' : ROLE_LABELS_MAP[r])}
+              </button>
             ))}
           </div>
           <div className="flex-1" />
-          <div className="relative">
-            <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2" style={mutedStyle} />
             <input value={search} onChange={e => setSearch(e.target.value)}
               placeholder={t('بحث بالبريد أو الاسم...')}
-              className="rounded-lg border border-gray-200 py-1.5 pr-9 pl-3 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 w-52"
-            />
+              className="w-full rounded-lg border py-2 pr-9 pl-3 text-sm outline-none" style={inputStyle} />
           </div>
         </div>
       </div>
 
-      {/* Load error + retry */}
       {!loading && loadError && (
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
-          <p className="text-sm font-medium text-red-700">{t(loadError)}</p>
+        <div className="rounded-2xl border p-6 text-center" style={{ background: 'var(--danger-surface)', borderColor: 'var(--danger)', color: 'var(--danger)' }}>
+          <p className="text-sm font-medium">{t(loadError)}</p>
           <Button size="sm" variant="outline" onClick={load} className="mt-3 gap-2">
             <RefreshCw className="h-4 w-4" /> {t('إعادة المحاولة')}
           </Button>
         </div>
       )}
 
-      {/* Table */}
-      <div className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
+      <div className="overflow-hidden rounded-2xl border shadow-sm" style={panelStyle}>
         {loading ? (
-          <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-blue-600" /></div>
+          <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin" style={{ color: 'var(--brand)' }} /></div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-right">
-              <thead className="border-b border-gray-100 bg-gray-50">
+            <table className="w-full min-w-[720px] text-right text-sm">
+              <thead className="border-b" style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}>
                 <tr>
-                  <th className="px-5 py-3 font-semibold text-gray-600">{t('المستخدم')}</th>
-                  <th className="px-5 py-3 font-semibold text-gray-600">{t('الدور')}</th>
-                  <th className="px-5 py-3 font-semibold text-gray-600">{t('الحالة')}</th>
-                  <th className="px-5 py-3 font-semibold text-gray-600">{t('آخر دخول')}</th>
-                  <th className="px-5 py-3 font-semibold text-gray-600">{t('إجراء')}</th>
+                  <th className="px-5 py-3 font-semibold">{t('المستخدم')}</th>
+                  <th className="px-5 py-3 font-semibold">{t('الدور')}</th>
+                  <th className="px-5 py-3 font-semibold">{t('الحالة')}</th>
+                  <th className="px-5 py-3 font-semibold">{t('آخر دخول')}</th>
+                  <th className="px-5 py-3 font-semibold">{t('إجراء')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody>
                 {filtered.length === 0 && (
-                  <tr><td colSpan={5} className="py-12 text-center text-gray-400">{t('لا توجد نتائج')}</td></tr>
+                  <tr><td colSpan={5} className="py-12 text-center" style={mutedStyle}>{t('لا توجد نتائج')}</td></tr>
                 )}
                 {filtered.map(u => (
-                  <tr key={u.id} className="hover:bg-gray-50/50 transition-colors">
+                  <tr key={u.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
                     <td className="px-5 py-3">
-                      <div className="font-semibold text-gray-900">{u.username || '—'}</div>
-                      <div className="text-xs text-gray-500">{u.email}</div>
+                      <div className="font-semibold">{u.provider?.legal_name || u.username || '—'}</div>
+                      <div className="text-xs" style={mutedStyle}>{u.email}</div>
+                      {u.must_change_password && <div className="mt-1 text-xs font-medium" style={{ color: 'var(--danger)' }}>{t('بانتظار تغيير كلمة السر المؤقتة')}</div>}
                     </td>
                     <td className="px-5 py-3">
-                      <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700">
+                      <span className="rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>
                         {t(ROLE_LABELS_MAP[u.user_type] || u.user_type)}
                       </span>
                     </td>
                     <td className="px-5 py-3">
-                      <span className={`inline-flex items-center gap-1 text-xs font-semibold ${u.is_active ? 'text-emerald-600' : 'text-red-500'}`}>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: u.is_active ? 'var(--success)' : 'var(--danger)' }}>
                         {u.is_active ? <><UserCheck className="h-3.5 w-3.5" />{t('نشط')}</> : <><UserX className="h-3.5 w-3.5" />{t('معطل')}</>}
                       </span>
                     </td>
-                    <td className="px-5 py-3 text-xs text-gray-500">
+                    <td className="px-5 py-3 text-xs" style={mutedStyle}>
                       {u.last_login ? new Date(u.last_login).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') : '—'}
                     </td>
                     <td className="px-5 py-3">
-                      <Button
-                        size="sm" variant="outline"
-                        disabled={u.user_type === 'super_admin'}
-                        onClick={() => toggle(u)}
-                        className={u.is_active ? 'text-red-600 hover:bg-red-50 border-red-200' : 'text-emerald-600 hover:bg-emerald-50 border-emerald-200'}
-                      >
-                        {t(u.is_active ? 'تعطيل' : 'تفعيل')}
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="outline" disabled={u.id === currentUser?.id}
+                          onClick={() => toggle(u)}
+                          style={{ color: u.is_active ? 'var(--danger)' : 'var(--success)', borderColor: 'var(--border)', background: 'var(--surface)' }}>
+                          {t(u.is_active ? 'تعطيل' : 'تفعيل')}
+                        </Button>
+                        <button type="button" title={t('تغيير كلمة المرور')} aria-label={t('تغيير كلمة المرور')}
+                          onClick={() => { setPasswordTarget(u); setPasswordForm({ new_password: '', confirm_password: '' }) }}
+                          className="rounded-lg border p-2" style={inputStyle}>
+                          <KeyRound className="h-4 w-4" />
+                        </button>
+                        <button type="button" title={t('حذف الحساب')} aria-label={t('حذف الحساب')}
+                          disabled={u.id === currentUser?.id}
+                          onClick={() => openDelete(u)}
+                          className="rounded-lg border p-2 disabled:opacity-40"
+                          style={{ color: 'var(--danger)', borderColor: 'var(--danger)', background: 'var(--danger-surface)' }}>
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -744,10 +892,108 @@ function UsersSection({ headers, onMessage }) {
             </table>
           </div>
         )}
-        <div className="border-t border-gray-100 px-5 py-3 text-xs text-gray-400">
+        <div className="border-t px-5 py-3 text-xs" style={{ borderColor: 'var(--border)', ...mutedStyle }}>
           {t('{shown} مستخدم من أصل {total}', { shown: filtered.length, total: users.length })}
         </div>
       </div>
+
+      {showCreate && modalShell('إضافة مستخدم', () => setShowCreate(false), temporaryPassword ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border p-4" style={{ background: 'var(--success-surface)', borderColor: 'var(--success)', color: 'var(--text)' }}>
+            <p className="font-bold">{t('تم إنشاء المستخدم')}</p>
+            <p className="mt-1 text-sm">{t('كلمة السر المؤقتة تظهر مرة واحدة فقط. انسخها وسلّمها للمستخدم بأمان، وسيُطلب منه تغييرها عند أول دخول.')}</p>
+            <div className="mt-3 flex items-center gap-2">
+              <code className="min-w-0 flex-1 break-all rounded-xl border px-3 py-2 text-center font-bold" style={inputStyle} dir="ltr">{temporaryPassword}</code>
+              <button type="button" className="rounded-xl border p-2.5" style={inputStyle} aria-label={t('نسخ كلمة السر المؤقتة')}
+                onClick={async () => { await navigator.clipboard?.writeText(temporaryPassword); onMessage(t('تم نسخ كلمة السر المؤقتة'), 'success') }}>
+                <Copy className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <Button className="w-full" onClick={() => { setTemporaryPassword(''); setShowCreate(false) }}>{t('تم')}</Button>
+        </div>
+      ) : (
+        <form onSubmit={createUser} className="space-y-4">
+          {field('الاسم', <input required value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} className={inputClass} style={inputStyle} />)}
+          {field('البريد الإلكتروني', <input required type="email" dir="ltr" value={createForm.email} onChange={e => setCreateForm({ ...createForm, email: e.target.value })} className={inputClass} style={inputStyle} />)}
+          {field('رقم الهاتف', <input type="tel" dir="ltr" value={createForm.phone} onChange={e => setCreateForm({ ...createForm, phone: e.target.value })} className={inputClass} style={inputStyle} />)}
+          {field('الدور', (
+            <select value={createForm.role} onChange={e => setCreateForm({ ...createForm, role: e.target.value })} className={inputClass} style={inputStyle}>
+              {Object.entries(ROLE_LABELS_MAP).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+            </select>
+          ), 'يُعيّن الدور مباشرة ومعتمدًا من المدير العام.')}
+          {field('كلمة سر مؤقتة (اختياري)', <input type="password" autoComplete="new-password" value={createForm.password} onChange={e => setCreateForm({ ...createForm, password: e.target.value })} className={inputClass} style={inputStyle} />,
+            'اتركها فارغة لتوليد كلمة سر آمنة تظهر مرة واحدة. 10 أحرف على الأقل مع حرف ورقم.')}
+          <Button type="submit" disabled={creating} className="w-full gap-2">
+            {creating && <Loader2 className="h-4 w-4 animate-spin" />} {t('إنشاء المستخدم')}
+          </Button>
+        </form>
+      ))}
+
+      {passwordTarget && modalShell('تغيير كلمة المرور', () => setPasswordTarget(null), (
+        <form onSubmit={savePassword} className="space-y-4">
+          <p className="text-sm" style={mutedStyle}>{passwordTarget.email}</p>
+          {field('كلمة المرور الجديدة', <input required type="password" autoComplete="new-password" value={passwordForm.new_password} onChange={e => setPasswordForm({ ...passwordForm, new_password: e.target.value })} className={inputClass} style={inputStyle} />)}
+          <div aria-label={t('قوة كلمة المرور')}>
+            <div className="flex gap-1">
+              {[1, 2, 3, 4, 5].map(step => (
+                <span key={step} className="h-2 flex-1 rounded-full" style={{ background: step <= passwordScore(passwordForm.new_password) ? 'var(--success)' : 'var(--border)' }} />
+              ))}
+            </div>
+            <p className="mt-1 text-xs" style={mutedStyle}>{t('10 أحرف على الأقل مع حرف ورقم، والأقوى بإضافة رمز وطول أكبر.')}</p>
+          </div>
+          {field('تأكيد كلمة المرور', <input required type="password" autoComplete="new-password" value={passwordForm.confirm_password} onChange={e => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })} className={inputClass} style={inputStyle} />)}
+          <p className="rounded-xl border p-3 text-sm" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}>
+            {t('ستُبطل جلسات المستخدم القديمة، وسيُطلب منه تغيير كلمة السر عند أول دخول.')}
+          </p>
+          <Button type="submit" disabled={savingPassword} className="w-full gap-2">
+            {savingPassword && <Loader2 className="h-4 w-4 animate-spin" />} {t('حفظ كلمة المرور الجديدة')}
+          </Button>
+        </form>
+      ))}
+
+      {deleteTarget && modalShell('حذف الحساب', () => setDeleteTarget(null), !deleteImpact ? (
+        <div className="flex justify-center py-10"><Loader2 className="h-8 w-8 animate-spin" style={{ color: 'var(--brand)' }} /></div>
+      ) : deleteStep === 1 ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border p-4" style={{ background: 'var(--danger-surface)', borderColor: 'var(--danger)' }}>
+            <p className="font-bold" style={{ color: 'var(--danger)' }}>{deleteTarget.email}</p>
+            <p className="mt-2 text-sm leading-7">{t(deleteImpact.warning)}</p>
+          </div>
+          <ul className="space-y-2 text-sm">
+            {[
+              ['المواعيد', deleteImpact.impact.appointments],
+              ['الاستشارات', deleteImpact.impact.consultations],
+              ['طلبات التحاليل والأشعة', (deleteImpact.impact.lab_requests || 0) + (deleteImpact.impact.radiology_requests || 0)],
+              ['طلبات الأدوية والوصفات', (deleteImpact.impact.pharmacy_orders || 0) + (deleteImpact.impact.prescriptions || 0)],
+              ['الجلسات التي ستُلغى', deleteImpact.impact.sessions],
+            ].map(([label, value]) => (
+              <li key={label} className="flex justify-between rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+                <span>{t(label)}</span><strong>{value || 0}</strong>
+              </li>
+            ))}
+          </ul>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={deleteAck} onChange={e => setDeleteAck(e.target.checked)} className="mt-1" />
+            <span>{t('راجعت أثر الحذف وأفهم أن السجلات المرتبطة ستبقى من دون بيانات تعريفية.')}</span>
+          </label>
+          <Button disabled={!deleteAck} className="w-full" onClick={() => setDeleteStep(2)}>{t('متابعة الحذف')}</Button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <p className="text-sm leading-7">{t('للتأكيد النهائي اكتب «حذف» أو بريد المستخدم. لا يمكن التراجع بعد التنفيذ.')}</p>
+          {field('تأكيد الحذف', <input value={deleteConfirmation} onChange={e => setDeleteConfirmation(e.target.value)} className={inputClass} style={inputStyle} />)}
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setDeleteStep(1)}>{t('رجوع')}</Button>
+            <button type="button" disabled={deleting || !['حذف', deleteTarget.email].includes(deleteConfirmation.trim())}
+              onClick={deleteUser}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-40"
+              style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}>
+              {deleting && <Loader2 className="h-4 w-4 animate-spin" />} <Trash2 className="h-4 w-4" /> {t('حذف الحساب نهائيًا')}
+            </button>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -1072,12 +1318,11 @@ export default function AdminDashboardPage() {
       </aside>
 
       {/* ── Mobile nav bar ── */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-50 flex gap-1 overflow-x-auto border-t px-2 py-2"
-        style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-50 border-t border-gray-200 bg-white flex justify-around px-2 py-2">
         {NAV.map(item => (
           <button key={item.id} onClick={() => setSection(item.id)}
-            className="flex shrink-0 flex-col items-center gap-1 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-medium transition-colors"
-            style={{ color: section === item.id ? 'var(--brand)' : 'var(--text-muted)' }}
+            className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors
+              ${section === item.id ? 'text-blue-600' : 'text-gray-500'}`}
           >
             <item.icon className="h-5 w-5" />
             {t(item.label)}
@@ -1101,7 +1346,6 @@ export default function AdminDashboardPage() {
                 {section === 'doctors'   && t('سعر الكشف وأيام التوفر لأطباء الدليل')}
                 {section === 'ai'        && t('حالة المحركات والتشغيل والسلامة والحصص المجمعة')}
                 {section === 'audit'     && t('سجل الإجراءات الإدارية')}
-                {section === 'cms'       && t('محتوى الموقع العام: مسودة ومعاينة ونشر فوري')}
                 {section === 'settings'  && t('إعدادات الموقع والتحكم في المنصة')}
               </p>
             </div>
@@ -1124,7 +1368,6 @@ export default function AdminDashboardPage() {
           {section === 'doctors'   && <AdminDoctorsEditor headers={headers} onMessage={showAlert} />}
           {section === 'ai'        && <AISection headers={headers} />}
           {section === 'audit'     && <AuditSection     headers={headers} />}
-          {section === 'cms'       && <AdminCmsPanel />}
           {section === 'settings'  && <AdminSettingsPanel />}
         </div>
       </main>

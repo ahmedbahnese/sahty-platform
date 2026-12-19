@@ -1,15 +1,20 @@
 import json
 import os
+import re
+import secrets
+import string
 from datetime import datetime, time as dt_time
 from functools import wraps
 
 from flask import Blueprint, jsonify, request
+from sqlalchemy import func, or_
+from werkzeug.security import generate_password_hash
 
-from src.models.admin import AuditLog
+from src.models.admin import Admin, AuditLog
 from src.models.doctor import Doctor, DoctorAvailability
 from src.models.patient import Patient
 from src.models.provider import PROVIDER_ROLES, ProviderRegistration
-from src.models.user import User, db
+from src.models.user import User, UserSession, db
 from src.models.professional import (
     Role, UserRole, ProfessionalRoleRequest, NurseProfile,
 )
@@ -30,22 +35,24 @@ def admin_only(f):
     return decorated
 
 
-def _write_audit(admin, action, description, resource_id=None):
+def _write_audit(admin, action, description, resource_id=None, resource='provider_registrations', commit=True):
     try:
         db.session.add(AuditLog(
             user_id=admin.id,
             user_email=admin.email,
             user_type=admin.user_type,
             action=action,
-            resource='provider_registrations',
+            resource=resource,
             resource_id=resource_id,
             description=description,
             ip_address=request.remote_addr,
             user_agent=request.headers.get('User-Agent'),
         ))
-        db.session.commit()
+        if commit:
+            db.session.commit()
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
 
 
 @admin_bp.route('/providers', methods=['GET'])
@@ -245,6 +252,420 @@ def update_user_status(current_user, user_id):
     db.session.commit()
     _write_audit(current_user, 'user_status_changed', f'تغيير حالة {user.email}', user.id)
     return jsonify(user.to_dict())
+
+
+# ─── إدارة مستخدمي المدير العام ─────────────────────────────────────────────
+# إنشاء/حذف/تغيير كلمة سر أي مستخدم: مدير عام فقط في الخادم. حساب
+# admin@sahty.app نوعه admin وسجل admins عنده super_admin، لذا الاعتراف
+# بالمدير العام يكون من النوع أو سجل الإدارة معًا.
+ADMIN_CREATABLE_ROLES = {
+    'patient': 'مريض',
+    'doctor': 'طبيب',
+    **PROVIDER_ROLES,
+    'admin': 'مدير',
+    'super_admin': 'مدير عام',
+}
+
+
+def _is_super_admin(user):
+    if user.user_type == 'super_admin':
+        return True
+    admin = Admin.query.filter_by(user_id=user.id).first()
+    return bool(admin and admin.is_active and (
+        admin.is_super_admin or admin.admin_type == 'super_admin'))
+
+
+def super_admin_only(f):
+    @wraps(f)
+    @token_required
+    def decorated(current_user, *args, **kwargs):
+        if not _is_super_admin(current_user):
+            return jsonify({'message': 'هذه العملية متاحة للمدير العام فقط'}), 403
+        return f(current_user, *args, **kwargs)
+    return decorated
+
+
+def _password_strength_error(password):
+    if not isinstance(password, str) or len(password) < 10:
+        return 'كلمة المرور يجب أن تكون 10 أحرف على الأقل'
+    if not re.search(r'[A-Za-z]', password) or not re.search(r'\d', password):
+        return 'كلمة المرور يجب أن تحتوي على حرف ورقم على الأقل'
+    return None
+
+
+def _generate_temporary_password():
+    alphabet = string.ascii_letters + string.digits
+    while True:
+        value = ''.join(secrets.choice(alphabet) for _ in range(16))
+        if re.search(r'[A-Za-z]', value) and re.search(r'\d', value):
+            return value
+
+
+def _normalize_phone(phone):
+    digits = re.sub(r'\D', '', phone or '')
+    if digits.startswith('20') and len(digits) == 12:
+        digits = '0' + digits[2:]
+    return digits
+
+
+def _phone_in_use(phone):
+    normalized = _normalize_phone(phone)
+    if not normalized:
+        return False
+    candidates = []
+    candidates += [row.phone for row in Patient.query.with_entities(Patient.phone).all()]
+    candidates += [row.phone for row in Doctor.query.with_entities(Doctor.phone).all()]
+    candidates += [row.phone for row in ProviderRegistration.query.with_entities(ProviderRegistration.phone).all()]
+    candidates += [row.phone for row in Admin.query.with_entities(Admin.phone).all()]
+    return any(_normalize_phone(value) == normalized for value in candidates)
+
+
+def _split_name(name):
+    parts = (name or '').strip().split()
+    if not parts:
+        return '', ''
+    return parts[0], ' '.join(parts[1:]) or parts[0]
+
+
+def _ensure_active_role(user_id, role_name):
+    role = Role.query.filter_by(name=role_name).first()
+    if not role:
+        role = Role(name=role_name, label_ar=ADMIN_CREATABLE_ROLES.get(role_name, role_name))
+        db.session.add(role)
+        db.session.flush()
+    user_role = UserRole.query.filter_by(user_id=user_id, role_id=role.id).first()
+    if not user_role:
+        user_role = UserRole(user_id=user_id, role_id=role.id)
+        db.session.add(user_role)
+    user_role.status = 'ACTIVE'
+    user_role.activated_at = datetime.utcnow()
+
+
+@admin_bp.route('/users', methods=['POST'])
+@super_admin_only
+def create_user_by_super_admin(current_user):
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('name') or '').strip()
+    email = str(data.get('email') or '').strip().lower()
+    phone = str(data.get('phone') or '').strip()
+    role_name = str(data.get('role') or data.get('user_type') or '').strip().lower()
+    if not name:
+        return jsonify({'message': 'اسم المستخدم مطلوب'}), 400
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]{2,}', email):
+        return jsonify({'message': 'البريد الإلكتروني غير صالح'}), 400
+    if role_name not in ADMIN_CREATABLE_ROLES:
+        return jsonify({'message': 'الدور المطلوب غير موجود'}), 400
+    if phone and len(_normalize_phone(phone)) < 8:
+        return jsonify({'message': 'رقم الهاتف غير صالح'}), 400
+    if User.query.filter(func.lower(User.email) == email).first():
+        return jsonify({'message': 'البريد الإلكتروني مستخدم بالفعل'}), 409
+    if phone and _phone_in_use(phone):
+        return jsonify({'message': 'رقم الهاتف مستخدم بالفعل'}), 409
+
+    generated = not data.get('password')
+    password = _generate_temporary_password() if generated else data.get('password')
+    error = _password_strength_error(password)
+    if error:
+        return jsonify({'message': error}), 400
+
+    first_name, last_name = _split_name(name)
+    base_username = re.sub(r'[^A-Za-z0-9_.-]', '', email.split('@')[0]) or 'user'
+    username = base_username
+    counter = 1
+    while User.query.filter_by(username=username).first():
+        username = f'{base_username}{counter}'
+        counter += 1
+
+    try:
+        user = User(
+            username=username,
+            email=email,
+            password_hash=generate_password_hash(password),
+            user_type=role_name,
+            is_active=True,
+            must_change_password=True,
+        )
+        db.session.add(user)
+        db.session.flush()
+
+        # ملف مريض أساسي لكل حساب كما في التسجيل العام، حتى تعمل
+        # الصفحات الشخصية بجانب الدور المعيّن مباشرة.
+        db.session.add(Patient(
+            user_id=user.id,
+            first_name=first_name,
+            last_name=last_name,
+            email=email,
+            phone=phone,
+            date_of_birth=datetime.utcnow().date(),
+            gender='',
+            national_id=f'admin-created-{user.id}',
+        ))
+
+        if role_name == 'doctor':
+            db.session.add(Doctor(
+                user_id=user.id,
+                first_name=first_name,
+                last_name=last_name,
+                email=email,
+                phone=phone,
+                license_number=str(data.get('license_number') or f'ADMIN-{user.id}'),
+                specialization=str(data.get('specialization') or ''),
+                is_verified=True,
+                is_active=True,
+            ))
+        if role_name == 'doctor' or role_name in PROVIDER_ROLES:
+            db.session.add(ProviderRegistration(
+                user_id=user.id,
+                provider_type=role_name,
+                legal_name=str(data.get('legal_name') or name),
+                license_number=str(data.get('license_number') or ''),
+                phone=phone,
+                address=str(data.get('address') or ''),
+                city=str(data.get('city') or ''),
+                details={'created_by_super_admin': True},
+                status='approved',
+                reviewed_by=current_user.id,
+                reviewed_at=datetime.utcnow(),
+            ))
+        if role_name == 'nurse':
+            db.session.add(NurseProfile(
+                user_id=user.id,
+                full_name=name,
+                qualification=str(data.get('qualification') or 'غير محدد'),
+                license_number=str(data.get('license_number') or f'ADMIN-{user.id}'),
+                is_active=True,
+            ))
+        if role_name in ('admin', 'super_admin'):
+            db.session.add(Admin(
+                user_id=user.id,
+                first_name=first_name,
+                last_name=last_name,
+                phone=phone,
+                email=email,
+                admin_type=role_name,
+                can_access_dashboard=True,
+                can_manage_users=True,
+                can_manage_doctors=True,
+                can_manage_hospitals=True,
+                can_manage_content=True,
+                can_view_reports=True,
+                can_manage_system_settings=role_name == 'super_admin',
+                is_active=True,
+                is_super_admin=role_name == 'super_admin',
+            ))
+        if role_name != 'patient':
+            _ensure_active_role(user.id, role_name)
+
+        _write_audit(
+            current_user, 'admin_user_created',
+            f'إنشاء مستخدم {email} بدور {role_name}',
+            user.id, resource='users', commit=False,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'تعذر إنشاء المستخدم. راجع البيانات وحاول مرة أخرى.'}), 500
+
+    response = {
+        'message': 'تم إنشاء المستخدم وتعيين دوره مباشرة. سيُطلب منه تغيير كلمة السر المؤقتة عند أول دخول.',
+        'user': {**user.to_dict(), 'name': name, 'phone': phone},
+        'must_change_password': True,
+    }
+    if generated:
+        # تظهر مرة واحدة في هذه الاستجابة فقط ولا تُحفظ أو تُسجل نصيًا.
+        response['temporary_password'] = password
+    return jsonify(response), 201
+
+
+@admin_bp.route('/users/<int:user_id>/password', methods=['PATCH'])
+@super_admin_only
+def reset_user_password_by_super_admin(current_user, user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({'message': 'المستخدم غير موجود'}), 404
+    data = request.get_json(silent=True) or {}
+    password = data.get('new_password')
+    if password != data.get('confirm_password'):
+        return jsonify({'message': 'كلمتا المرور غير متطابقتين'}), 400
+    error = _password_strength_error(password)
+    if error:
+        return jsonify({'message': error}), 400
+    try:
+        user.password_hash = generate_password_hash(password)
+        user.must_change_password = user.id != current_user.id
+        sessions = UserSession.query.filter(
+            UserSession.user_id == user.id,
+            UserSession.revoked_at.is_(None),
+        )
+        if user.id == current_user.id:
+            from flask import g
+            current_session = getattr(g, 'current_session', None)
+            if current_session is not None:
+                sessions = sessions.filter(UserSession.id != current_session.id)
+        revoked = sessions.update({'revoked_at': datetime.utcnow()})
+        _write_audit(
+            current_user, 'admin_user_password_reset',
+            f'تغيير كلمة سر {user.email} وإبطال {revoked} جلسة',
+            user.id, resource='users', commit=False,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'تعذر تغيير كلمة المرور'}), 500
+    return jsonify({
+        'message': 'تم تغيير كلمة المرور وإبطال جلسات المستخدم القديمة. سيُطلب منه تغييرها عند أول دخول.',
+        'revoked_sessions': revoked,
+        'must_change_password': bool(user.must_change_password),
+    })
+
+
+def _deletion_impact(user):
+    from src.models.appointment import Appointment
+    from src.models.consultation import Consultation
+    from src.models.lab_radiology import LabRequest, RadiologyRequest
+    from src.models.medication import PharmacyOrder
+    from src.models.prescription import Prescription
+
+    patient = Patient.query.filter_by(user_id=user.id).first()
+    doctor = Doctor.query.filter_by(user_id=user.id).first()
+    counts = {
+        'appointments': 0,
+        'consultations': Consultation.query.filter(or_(
+            Consultation.patient_id == user.id,
+            Consultation.doctor_id == user.id,
+        )).count(),
+        'lab_requests': LabRequest.query.filter_by(requesting_user_id=user.id).count(),
+        'radiology_requests': RadiologyRequest.query.filter_by(requesting_user_id=user.id).count(),
+        'pharmacy_orders': 0,
+        'prescriptions': Prescription.query.filter_by(pharmacy_user_id=user.id).count(),
+        'notifications': Notification.query.filter_by(user_id=user.id).count(),
+        'sessions': UserSession.query.filter_by(user_id=user.id).count(),
+    }
+    if patient:
+        counts['appointments'] += Appointment.query.filter_by(patient_id=patient.id).count()
+        counts['lab_requests'] += LabRequest.query.filter_by(patient_id=patient.id).count()
+        counts['radiology_requests'] += RadiologyRequest.query.filter_by(patient_id=patient.id).count()
+        counts['pharmacy_orders'] += PharmacyOrder.query.filter_by(patient_id=patient.id).count()
+        counts['prescriptions'] += Prescription.query.filter_by(patient_id=patient.id).count()
+    if doctor:
+        counts['appointments'] += Appointment.query.filter_by(doctor_id=doctor.id).count()
+        counts['prescriptions'] += Prescription.query.filter_by(doctor_id=doctor.id).count()
+    counts['linked_records'] = sum(
+        value for key, value in counts.items() if key not in ('sessions', 'notifications'))
+    return counts
+
+
+def _active_super_admin_count():
+    ids = {row.id for row in User.query.filter_by(
+        user_type='super_admin', is_active=True).all()}
+    for admin in Admin.query.filter_by(is_active=True).all():
+        if admin.is_super_admin or admin.admin_type == 'super_admin':
+            user = db.session.get(User, admin.user_id)
+            if user and user.is_active:
+                ids.add(user.id)
+    return len(ids)
+
+
+@admin_bp.route('/users/<int:user_id>/deletion-impact', methods=['GET'])
+@super_admin_only
+def user_deletion_impact(current_user, user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({'message': 'المستخدم غير موجود'}), 404
+    return jsonify({
+        'user': user.to_dict(),
+        'impact': _deletion_impact(user),
+        'mode': 'anonymize',
+        'warning': (
+            'الحذف هنا يلغي الحساب ويخفي هوية صاحبه نهائيًا، مع إبقاء '
+            'السجلات الطبية والطلبات والمواعيد المرتبطة من دون اسم أو '
+            'بريد أو هاتف، حفاظًا على سلامة بيانات الطرف الآخر والسجل الطبي.'
+        ),
+    })
+
+
+@admin_bp.route('/users/<int:user_id>', methods=['DELETE'])
+@super_admin_only
+def delete_user_by_super_admin(current_user, user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({'message': 'المستخدم غير موجود'}), 404
+    if user.id == current_user.id:
+        return jsonify({'message': 'لا يمكن حذف حسابك الحالي'}), 400
+    if _is_super_admin(user) and _active_super_admin_count() <= 1:
+        return jsonify({'message': 'لا يمكن حذف آخر مدير عام نشط'}), 400
+    data = request.get_json(silent=True) or {}
+    confirmation = str(data.get('confirmation') or '').strip()
+    if confirmation not in ('حذف', user.email):
+        return jsonify({'message': 'اكتب «حذف» أو بريد المستخدم للتأكيد'}), 400
+    if data.get('acknowledge_linked_data') is not True:
+        return jsonify({'message': 'أكّد أنك راجعت أثر الحذف على البيانات المرتبطة'}), 400
+
+    impact = _deletion_impact(user)
+    original_email = user.email
+    try:
+        UserSession.query.filter_by(user_id=user.id).delete()
+        patient = Patient.query.filter_by(user_id=user.id).first()
+        if patient:
+            patient.first_name = 'حساب'
+            patient.last_name = 'محذوف'
+            patient.email = ''
+            patient.phone = ''
+            patient.national_id = f'deleted-{user.id}'
+            patient.address = ''
+            patient.emergency_contact_name = ''
+            patient.emergency_contact_phone = ''
+        doctor = Doctor.query.filter_by(user_id=user.id).first()
+        if doctor:
+            doctor.first_name = 'حساب'
+            doctor.last_name = 'محذوف'
+            doctor.email = ''
+            doctor.phone = ''
+            doctor.is_active = False
+            doctor.is_verified = False
+        provider = ProviderRegistration.query.filter_by(user_id=user.id).first()
+        if provider:
+            provider.legal_name = 'حساب محذوف'
+            provider.phone = ''
+            provider.address = ''
+            provider.status = 'rejected'
+            provider.details = {}
+        nurse = NurseProfile.query.filter_by(user_id=user.id).first()
+        if nurse:
+            nurse.full_name = 'حساب محذوف'
+            nurse.is_active = False
+        admin = Admin.query.filter_by(user_id=user.id).first()
+        if admin:
+            admin.first_name = 'حساب'
+            admin.last_name = 'محذوف'
+            admin.email = ''
+            admin.phone = ''
+            admin.is_active = False
+            admin.is_super_admin = False
+        for user_role in UserRole.query.filter_by(user_id=user.id).all():
+            user_role.status = 'REJECTED'
+            user_role.activated_at = None
+        user.email = f'deleted-{user.id}@deleted.sahty.invalid'
+        user.username = f'deleted-{user.id}'
+        user.password_hash = generate_password_hash(secrets.token_urlsafe(32))
+        user.is_active = False
+        user.must_change_password = False
+        _write_audit(
+            current_user, 'admin_user_deleted',
+            f'حذف وإخفاء هوية {original_email}؛ سجلات مرتبطة محفوظة: {impact["linked_records"]}',
+            user.id, resource='users', commit=False,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'تعذر حذف الحساب الآن'}), 500
+    return jsonify({
+        'message': 'تم حذف الحساب وإخفاء هوية صاحبه نهائيًا، مع إبقاء السجلات المرتبطة من دون بيانات تعريفية.',
+        'deleted_user_id': user.id,
+        'mode': 'anonymize',
+        'impact': impact,
+    })
+
 
 
 @admin_bp.route('/audit-logs', methods=['GET'])

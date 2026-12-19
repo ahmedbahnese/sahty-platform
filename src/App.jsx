@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
@@ -77,6 +77,7 @@ function PublicRoute({ children }) {
   const { user, loading } = useAuth()
   if (loading) return <Spinner />
   if (!user) return children
+  if (user.must_change_password) return <Navigate to="/account-settings#password" replace />
   return <Navigate to={getDashboardPath(user)} replace />
 }
 
@@ -86,6 +87,7 @@ function ProtectedRoute({ children }) {
   const location = useLocation()
   if (loading) return <Spinner />
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search, message: 'سجّل دخولك أولًا للمتابعة، وهنرجعك لنفس الصفحة.' }} />
+  if (user.must_change_password && location.pathname !== '/account-settings') return <Navigate to="/account-settings#password" replace />
   return children
 }
 
@@ -95,6 +97,7 @@ function RoleRoute({ children, roles }) {
   const location = useLocation()
   if (loading) return <Spinner />
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search, message: 'سجّل دخولك أولًا للمتابعة، وهنرجعك لنفس الصفحة.' }} />
+  if (user.must_change_password) return <Navigate to="/account-settings#password" replace />
   if (!roles.includes(user.user_type)) return <Navigate to={getDashboardPath(user)} replace />
   return children
 }
@@ -110,36 +113,11 @@ function AppContent() {
   const { t } = useLanguage()
   const [splash, setSplash] = useState(true)
   const { isAuthenticated, user, loading: authLoading } = useAuth()
-  const { settings, cms, cmsPreview, loading: settingsLoading } = useSettings()
+  const { settings, loading: settingsLoading } = useSettings()
   const location = useLocation()
 
   // صفحة الإدارة بلا شريط عام — لا حاجة لحشوة الشريط الجانبي (w-72) هناك
   const isAdminPage = location.pathname === '/admin' || location.pathname.startsWith('/admin/')
-
-  // SEO من CMS لكل صفحة عامة + منع فهرسة الحسابات والسجلات إجباريًا.
-  useEffect(() => {
-    const PRIVATE = ['/dashboard','/admin','/medical-record','/clinical-summary','/account-settings','/appointments','/consultations','/prescriptions','/medications','/medication-orders','/lab-requests','/radiology-orders','/family-health','/vaccinations','/mental-health/chat','/doctor/','/public-record','/auth/','/login','/register','/forgot-password','/pending','/nursing']
-    const isPrivate = PRIVATE.some((prefix) => location.pathname === prefix || location.pathname.startsWith(prefix))
-    const page = (cms?.seo?.pages || []).find((item) => item.path === location.pathname)
-    const setMeta = (selector, attr, value) => {
-      let el = document.head.querySelector(selector)
-      if (!value) { el?.remove(); return }
-      if (!el) { el = document.createElement('meta'); document.head.appendChild(el) }
-      const [name, val] = selector.match(/\[(\w+)="([^"]+)"\]/).slice(1)
-      el.setAttribute(name, val); el.setAttribute(attr, value)
-    }
-    if (page?.title) document.title = t(page.title)
-    setMeta('meta[name="description"]', 'content', page?.description ? t(page.description) : '')
-    setMeta('meta[name="robots"]', 'content', isPrivate || page?.index === false ? 'noindex,nofollow' : 'index,follow')
-    setMeta('meta[property="og:title"]', 'content', page?.title ? t(page.title) : '')
-    setMeta('meta[property="og:description"]', 'content', page?.description ? t(page.description) : '')
-    setMeta('meta[property="og:image"]', 'content', page?.og_image || '')
-    let canonical = document.head.querySelector('link[rel="canonical"]')
-    if (page?.canonical) {
-      if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical) }
-      canonical.href = page.canonical.startsWith('http') ? page.canonical : window.location.origin + page.canonical
-    } else canonical?.remove()
-  }, [cms, location.pathname, t])
 
   if (splash) return <SplashScreen onDone={() => setSplash(false)} />
 
@@ -154,24 +132,11 @@ function AppContent() {
 
   return (
     <div className={`min-h-screen min-w-0 bg-slate-50 ${isAuthenticated && !isAdminPage ? 'lg:pl-72' : ''}`}>
-      {cmsPreview && (
-        <div className="px-4 py-2 text-center text-sm font-bold" role="status"
-          style={{ background: 'var(--warning-surface)', color: 'var(--text)' }}>
-          {t('معاينة مسودة — لا يراها الزوار')}
+      {settings.announcement_enabled && settings.announcement_text && (
+        <div className="bg-amber-500 px-4 py-2 text-center text-sm font-medium text-white" role="status">
+          {t(settings.announcement_text)}
         </div>
       )}
-      {(cms?.announcements?.length ? cms.announcements : (settings.announcement_enabled && settings.announcement_text
-        ? [{ id: 'legacy', text: settings.announcement_text, level: 'warning', audience: 'all' }] : []))
-        .filter((ann) => ann.audience === 'all'
-          || (ann.audience === 'guests' && !isAuthenticated)
-          || (ann.audience === 'patients' && user?.user_type === 'patient')
-          || (ann.audience === 'providers' && user && !['patient', 'admin', 'super_admin'].includes(user.user_type)))
-        .map((ann) => (
-          <div key={ann.id} className="px-4 py-2 text-center text-sm font-medium" role="status"
-            style={{ background: ann.level === 'urgent' ? 'var(--danger-solid)' : ann.level === 'warning' ? 'var(--warning-solid, var(--brand))' : 'var(--brand)', color: 'var(--brand-contrast)' }}>
-            {ann.link ? <a href={ann.link} className="underline underline-offset-2">{t(ann.text)}</a> : t(ann.text)}
-          </div>
-        ))}
       <ConnectivityBanner />
       <Navbar />
       <InstallPrompt />

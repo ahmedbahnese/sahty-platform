@@ -16,6 +16,8 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     user_type = db.Column(db.String(50), nullable=False, default='patient')  # patient, doctor, admin, super_admin
     is_active = db.Column(db.Boolean, default=True)
+    # كلمة سر مؤقتة عيّنها المدير العام: يجب تغييرها عند أول دخول.
+    must_change_password = db.Column(db.Boolean, default=False, nullable=False)
     last_login = db.Column(db.DateTime)
     login_count = db.Column(db.Integer, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -31,6 +33,7 @@ class User(db.Model):
             'email': self.email,
             'user_type': self.user_type,
             'is_active': self.is_active,
+            'must_change_password': bool(self.must_change_password),
             'last_login': self.last_login.isoformat() if self.last_login else None,
             'login_count': self.login_count,
             'created_at': self.created_at.isoformat() if self.created_at else None,
@@ -62,3 +65,40 @@ class UserSession(db.Model):
     @property
     def is_valid(self):
         return self.revoked_at is None and self.expires_at > datetime.utcnow()
+
+
+_user_security_columns_ready = False
+
+
+def ensure_user_security_columns():
+    """إضافة عمود إجبار تغيير كلمة السر إن غاب عن قاعدة الإنتاج.
+
+    التطبيق لا يشغّل alembic عند الإقلاع، والنموذج يقرأ العمود في كل
+    استعلام مستخدم، لذا يُنشأ مرة واحدة قبل أول طلب API.
+    """
+    global _user_security_columns_ready
+    if _user_security_columns_ready:
+        return
+    from sqlalchemy import inspect, text
+
+    try:
+        inspector = inspect(db.engine)
+        if not inspector.has_table('users'):
+            _user_security_columns_ready = True
+            return
+        existing = {c['name'] for c in inspector.get_columns('users')}
+        if 'must_change_password' not in existing:
+            is_sqlite = db.engine.dialect.name == 'sqlite'
+            ddl = ('ALTER TABLE users ADD COLUMN must_change_password '
+                   + ('BOOLEAN NOT NULL DEFAULT 0' if is_sqlite
+                      else 'BOOLEAN NOT NULL DEFAULT FALSE'))
+            if not is_sqlite:
+                ddl = ddl.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS')
+            with db.engine.begin() as conn:
+                conn.execute(text(ddl))
+        _user_security_columns_ready = True
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass

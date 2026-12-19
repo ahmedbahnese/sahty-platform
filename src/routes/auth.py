@@ -103,6 +103,17 @@ def token_required(f):
             if requested_role not in active_roles(current_user):
                 return jsonify({'message': 'الدور غير معتمد لحسابك'}), 403
             g.current_role = requested_role
+            if getattr(current_user, 'must_change_password', False):
+                allowed_paths = {
+                    '/api/auth/change-password',
+                    '/api/auth/logout',
+                    '/api/auth/profile',
+                }
+                if request.path not in allowed_paths:
+                    return jsonify({
+                        'message': 'غيّر كلمة السر المؤقتة أولًا قبل استخدام الحساب',
+                        'must_change_password': True,
+                    }), 403
             current_session.last_seen_at = datetime.datetime.utcnow()
             g.current_session = current_session
         except jwt.ExpiredSignatureError:
@@ -575,6 +586,7 @@ def login():
                 'user_type': requested_role,
                 'active_roles': active_roles(user),
                 'is_active': user.is_active,
+                'must_change_password': bool(user.must_change_password),
                 'profile': profile_data
             }
         }), 200
@@ -870,6 +882,7 @@ def get_profile(current_user):
                 'user_type': getattr(g, 'current_role', current_user.user_type),
                 'active_roles': active_roles(current_user),
                 'is_active': current_user.is_active,
+                'must_change_password': bool(current_user.must_change_password),
                 'last_login': current_user.last_login.isoformat() if current_user.last_login else None,
                 'profile': profile_data
             }
@@ -1159,6 +1172,7 @@ def change_password(current_user):
         if not check_password_hash(current_user.password_hash, data['current_password']):
             return jsonify({'message': 'كلمة المرور الحالية غير صحيحة'}), 400
         current_user.password_hash = generate_password_hash(data['new_password'])
+        current_user.must_change_password = False
         UserSession.query.filter(
             UserSession.user_id == current_user.id,
             UserSession.revoked_at.is_(None),
