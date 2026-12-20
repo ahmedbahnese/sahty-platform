@@ -27,7 +27,7 @@ from src.models.patient import MedicalRecord
 from src.models.family_health import FamilyGroup, FamilyMember
 from src.services.ai_knowledge import (
     DrugInfoError, RAG_STATUS, ensure_ai_batch2_tables, lookup_drug_info,
-    seed_knowledge_sources, valid_drug_name)
+    search_egypt_drugs, seed_knowledge_sources, valid_drug_name)
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.conversation_context import normalize_history
 
@@ -2586,19 +2586,53 @@ def drug_info(current_user):
     """تحذيرات/موانع دواء من نشرة FDA بالاسم الإنجليزي — بلا جرعات."""
     name = (request.args.get('name') or '').strip()
     if not valid_drug_name(name):
-        return jsonify({
-            'success': False,
-            'error': ('اكتب اسم الدواء بالإنجليزية (العلمي أو التجاري) '
-                      'للبحث في نشرات FDA — مثال: metformin'),
-        }), 400
+        # اسم عربي/تجاري مصري: نصل لمادته الفعالة من أدوية مصر أولًا
+        try:
+            egypt = search_egypt_drugs(name)
+            scientific = (egypt['matches'][0]['scientific']
+                          if egypt.get('matches') else '')
+            candidate = scientific.split('+')[0].strip()
+        except Exception:
+            candidate = ''
+        if valid_drug_name(candidate):
+            name = candidate
+        else:
+            return jsonify({'success': True, 'found': False, 'query': name,
+                            'message': ('لقينا بحثك في أدوية مصر فوق إن وُجد، '
+                                        'لكن نشرة FDA محتاجة الاسم العلمي '
+                                        'بالإنجليزية — جرّب كتابته أو اسأل الصيدلي.'),
+                            'source': {'name': 'FDA DailyMed/openFDA',
+                                       'url': 'https://dailymed.nlm.nih.gov/dailymed/'}})
     try:
         result = lookup_drug_info(name)
+        if result.get('found') and not result.get('egyptian_explanation'):
+            try:
+                result['egyptian_explanation'] = get_ai_service(
+                ).explain_drug_egyptian(name, result.get('sections'))
+            except Exception:
+                result['egyptian_explanation'] = None
     except DrugInfoError:
         return jsonify({
             'success': False,
             'error': ('تعذر الوصول إلى مصدر FDA DailyMed/openFDA حالياً '
                       '— حاول مرة أخرى بعد قليل.'),
         }), 502
+    return jsonify({'success': True, **result})
+
+
+@ai_bp.route('/egypt-drugs', methods=['GET'])
+@optional_token
+def egypt_drugs(current_user):
+    """بحث أدوية مصر بالاسم التجاري عربي/إنجليزي أو المادة الفعالة."""
+    name = (request.args.get('name') or '').strip()
+    if len(name) < 2:
+        return jsonify({'success': False,
+                        'error': 'اكتب اسم الدواء أو المادة الفعالة (حرفين على الأقل).'}), 400
+    try:
+        result = search_egypt_drugs(name)
+    except Exception:
+        return jsonify({'success': False,
+                        'error': 'تعذر الوصول لقاعدة أدوية مصر حاليًا — حاول مرة أخرى بعد قليل.'}), 502
     return jsonify({'success': True, **result})
 
 

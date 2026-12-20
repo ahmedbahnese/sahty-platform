@@ -309,3 +309,94 @@ def lookup_drug_info(name, fetcher=None):
             _cache.clear()
         _cache[cache_key] = (now, result)
     return result
+
+
+# ── أدوية مصر: قاعدة مفتوحة CC0 + روابط هيئة الدواء الرسمية ─────────────
+# لا توجد API رسمية مجانية من هيئة الدواء المصرية (بحثها محمي برمز
+# تحقق)، فالبحث بالأسماء التجارية المصرية من قاعدة مجتمعية مفتوحة
+# CC0 مع التصريح بحدودها، والتحقق الرسمي بروابط الهيئة. لا أسعار
+# ولا توفر: السعر يحدد عند الطلب والتوفر عند الصيدلية نفسها.
+EGYPT_DRUGS_CSV_URL = (
+    'https://raw.githubusercontent.com/karem505/'
+    'egyptian-drug-database/main/data/egyptian-drugs.csv')
+EGYPT_DRUGS_SOURCE = {
+    'name': 'قاعدة أدوية مصر المفتوحة (CC0) — مصدر مجتمعي غير رسمي، آخر تحديث معلن يونيو 2026',
+    'url': 'https://opentoolteam.com/en/karem505/egyptian-drug-database',
+    'eda_registered_url': 'https://eservices.edaegypt.gov.eg/EDASearch/SearchRegDrugs.aspx',
+    'eda_similars_url': 'http://eservices.edaegypt.gov.eg/EDASimilars/',
+    'note': ('الاسم العربي تقريبي للبحث وقد يختلف عن المسجل رسميًا. '
+             'المثيل الرسمي يشترط نفس المادة والتركيز والشكل الصيدلي — '
+             'تأكد مع الصيدلي، وتحقق من التسجيل في هيئة الدواء المصرية.'),
+}
+_egypt_cache = {'at': 0.0, 'rows': None}
+
+
+def _fetch_egypt_csv():
+    req = urllib.request.Request(
+        EGYPT_DRUGS_CSV_URL, headers={'User-Agent': 'Sahty/1.0'})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return resp.read().decode('utf-8', 'replace')
+
+
+def _egypt_rows(csv_text=None):
+    import csv
+    import io
+    if csv_text is None:
+        now = time.monotonic()
+        if _egypt_cache['rows'] is not None and now - _egypt_cache['at'] < 86400:
+            return _egypt_cache['rows']
+        csv_text = _fetch_egypt_csv()
+    rows = []
+    for row in csv.DictReader(io.StringIO(csv_text)):
+        rows.append({
+            'name_en': (row.get('commercial_name_en') or '').strip(),
+            'name_ar': (row.get('commercial_name_ar') or '').strip(),
+            'scientific': (row.get('scientific_name') or '').strip(),
+            'manufacturer': (row.get('manufacturer') or '').strip(),
+            'drug_class': (row.get('drug_class') or '').strip(),
+            'route': (row.get('route') or '').strip(),
+        })
+    rows = [r for r in rows if r['name_en'] or r['name_ar']]
+    if csv_text is not None and len(rows) > 1000:
+        _egypt_cache.update(at=time.monotonic(), rows=rows)
+    return rows
+
+
+def _norm_sci(value):
+    parts = [p.strip().lower() for p in re.split(r'[+]', value or '') if p.strip()]
+    return ' + '.join(sorted(parts))
+
+
+def search_egypt_drugs(query, csv_text=None, limit=12):
+    """بحث بالاسم التجاري عربي/إنجليزي أو المادة الفعالة في أدوية مصر.
+
+    يرجع المطابقات وأدوية بنفس المادة الفعالة (مثائل محتملة) بلا سعر
+    وبلا توفر. fetcher عبر csv_text قابل للحقن في الاختبارات.
+    """
+    q = (query or '').strip().lower()
+    if len(q) < 2:
+        return {'found': False, 'matches': [], 'same_scientific': [],
+                'source': EGYPT_DRUGS_SOURCE}
+    rows = _egypt_rows(csv_text)
+    matches = [r for r in rows
+               if q in r['name_en'].lower() or q in r['name_ar']
+               or q in r['scientific'].lower()]
+    # الأقرب: يبدأ بالاسم ثم الأقصر
+    matches.sort(key=lambda r: (
+        0 if r['name_en'].lower().startswith(q) or r['name_ar'].startswith(q) else 1,
+        len(r['name_en'])))
+    matches = matches[:limit]
+    same = []
+    if matches:
+        sci = _norm_sci(matches[0]['scientific'])
+        if sci:
+            seen = {m['name_en'].lower() for m in matches}
+            for r in rows:
+                if _norm_sci(r['scientific']) == sci \
+                        and r['name_en'].lower() not in seen:
+                    same.append(r)
+                    seen.add(r['name_en'].lower())
+                if len(same) >= limit:
+                    break
+    return {'found': bool(matches), 'query': query, 'matches': matches,
+            'same_scientific': same, 'source': EGYPT_DRUGS_SOURCE}

@@ -509,6 +509,26 @@ class AIService:
             raise _AIProviderLimitError(str(last_error))
         raise last_error
 
+    def explain_drug_egyptian(self, drug_name, sections):
+        """شرح نشرة الدواء بعربي مصري بسيط من نص النشرة فقط، بلا جرعات."""
+        text = "\n\n".join(
+            f"[{key}] {value.get('text', '')[:1200]}"
+            for key, value in (sections or {}).items() if value)
+        if not text:
+            return None
+        prompt = (
+            "اشرح معلومات الدواء التالية من نشرته الرسمية بعربي مصري "
+            "بسيط يفهمه أي حد، في عناوين قصيرة: بيستخدم في إيه، "
+            "مين ما ياخدوش، تحذيرات مهمة، بيتداخل مع أدوية إيه، "
+            "آثار جانبية ممكنة، الحمل، الحفظ والتوزيع، نصائح عملية. "
+            "التزم بنص النشرة فقط ولا تضف معلومة من عندك، ولا تذكر "
+            "أي جرعة أو عدد مرات أو مدة علاج، واختم بجملة: الكلام ده "
+            "شرح مبسط للنشرة ومش بديل عن كلام الدكتور أو الصيدلي.\n\n"
+            f"الدواء: {drug_name}\n\n{text[:9000]}")
+        return self._chat_complete(
+            'chat', [{'role': 'user', 'content': prompt}],
+            task='drug_explain_egyptian', max_tokens=900)
+
     def _transcribe(self, audio_file, language: str = 'ar',
                     filename: str = None, content_type: str = None) -> str:
         """Audio transcription: Groq (Whisper) first, then OpenAI. Gemini has no transcription.

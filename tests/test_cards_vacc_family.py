@@ -50,3 +50,29 @@ def test_services_cards_home_style_and_floating_page():
     vacc = (ROOT / 'src/pages/VaccinationPage.jsx').read_text()
     assert "API('/')" not in vacc
     assert "getJson('/family-members')" in vacc
+
+
+def test_egypt_drugs_search_same_scientific_no_price():
+    from src.services.ai_knowledge import search_egypt_drugs
+    csv_text = (
+        'commercial_name_en,commercial_name_ar,scientific_name,manufacturer,drug_class,route,price_egp\n'
+        'Panadol Extra,بنادول اكسترا,Paracetamol + Caffeine,GSK,Analgesic,Oral,50\n'
+        'Adol,أدول,Paracetamol,Julphar,Analgesic,Oral,20\n'
+        'Paramol,بارامول,Paracetamol,Memphis,Analgesic,Oral,15\n')
+    result = search_egypt_drugs('أدول', csv_text=csv_text)
+    assert result['found'] and result['matches'][0]['name_en'] == 'Adol'
+    assert {m['name_en'] for m in result['same_scientific']} == {'Paramol'}
+    assert 'price' not in str(result).lower().replace('price status', '')
+    assert 'edaegypt' in result['source']['eda_registered_url']
+
+
+def test_schedule_egypt_mandatory_optional_split(client):
+    headers = _register(client)
+    data = client.get('/api/vaccinations/schedule', headers=headers).get_json()
+    child = data['child_schedule']; adult = data['adult_schedule']
+    names = ' '.join(i['vaccine_name'] for i in child)
+    assert 'السحائي الثنائي' in names and 'الثنائي كبار' in names
+    assert any(i['category'] == 'mandatory' for i in child)
+    assert any(i['category'] == 'additional' for i in child)
+    pregnant = [i for i in adult if 'حوامل' in i['vaccine_name']]
+    assert pregnant and pregnant[0]['category'] == 'mandatory'

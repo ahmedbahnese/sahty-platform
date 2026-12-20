@@ -23,11 +23,21 @@ export default function DrugInfoPanel() {
   const [name, setName] = useState('')
   const [info, setInfo] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [egypt, setEgypt] = useState(null)
 
   const search = async () => {
     const query = name.trim()
     if (!query) return
-    setLoading(true); setInfo(null)
+    setLoading(true); setInfo(null); setEgypt(null)
+    // بحث أدوية مصر بالاسم التجاري عربي/إنجليزي أو المادة الفعالة
+    try {
+      const token0 = localStorage.getItem('token')
+      const r0 = await fetch(`/api/ai/egypt-drugs?name=${encodeURIComponent(query)}`, {
+        headers: token0 ? { Authorization: `Bearer ${token0}` } : {},
+      })
+      const d0 = await r0.json().catch(() => null)
+      if (r0.ok && d0?.success) setEgypt(d0)
+    } catch { /* بحث مصر اختياري لا يوقف نشرة FDA */ }
     try {
       const token = localStorage.getItem('token')
       const response = await fetch(`/api/ai/drug-info?name=${encodeURIComponent(query)}`, {
@@ -53,18 +63,17 @@ export default function DrugInfoPanel() {
           {t('الأدوية وبدائلها وتفاعل الأدوية وتوزيع الأدوية ونصائح حولها')}
         </h2>
         <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
-          {t('اكتب اسم الدواء بالإنجليزية (العلمي أو التجاري) لعرض بدائله بنفس المادة الفعالة وتفاعلاته وتوزيعه وحفظه ونصائح حوله من نشرة FDA DailyMed/openFDA — بلا جرعات موصوفة، والبديل معلومة لا قرار استبدال: راجع الصيدلي أو الطبيب قبل أي تغيير.')}
+          {t('اكتب اسم الدواء بالعربي أو الإنجليزية: هنبحث عنه في أدوية مصر وبدائله بنفس المادة الفعالة، ونشرح نشرته بعربي مصري بسيط — بلا جرعات موصوفة، والبديل معلومة لا قرار استبدال: راجع الصيدلي أو الطبيب قبل أي تغيير.')}
         </p>
         <div className="mt-4 flex gap-2">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && search()}
-            placeholder={t('مثال: metformin أو paracetamol (acetaminophen)')}
-            dir="ltr"
+            placeholder={t('مثال: بنادول أو metformin أو المادة الفعالة')}
             className="min-w-0 flex-1 rounded-xl border px-4 py-3 text-sm"
             style={{ borderColor: 'var(--border)', background: 'var(--surface-2)', color: 'var(--text)' }}
-            aria-label={t('اسم الدواء بالإنجليزية')}
+            aria-label={t('اسم الدواء')}
           />
           <button type="button" onClick={search} disabled={loading || !name.trim()}
             className="flex shrink-0 items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-50"
@@ -73,6 +82,46 @@ export default function DrugInfoPanel() {
             {loading ? t('جاري البحث...') : t('بحث')}
           </button>
         </div>
+
+        {egypt?.found && (
+          <div className="mt-5 space-y-4">
+            <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}>
+              <h4 className="font-black">{t('في مصر: أدوية مطابقة لبحثك')}</h4>
+              <div className="mt-2 space-y-2">
+                {egypt.matches.map((m, i) => (
+                  <div key={i} className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+                    <p className="font-bold">{m.name_ar || m.name_en} <span dir="ltr" style={{ color: 'var(--text-muted)' }}>{m.name_en}</span></p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {t('المادة الفعالة')}: <span dir="ltr">{m.scientific || '—'}</span>
+                      {m.manufacturer ? <> · {t('الشركة')}: <span dir="ltr">{m.manufacturer}</span></> : null}
+                      {m.route ? <> · {t('طريقة الاستخدام')}: <span dir="ltr">{m.route}</span></> : null}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              {egypt.same_scientific?.length > 0 && (
+                <>
+                  <h5 className="mt-4 font-black">{t('أدوية بنفس المادة الفعالة في مصر (مثائل محتملة)')}</h5>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {egypt.same_scientific.map((m, i) => (
+                      <button key={i} type="button" onClick={() => setName(m.name_en)}
+                        className="rounded-full border px-3 py-1.5 text-sm font-bold transition active:scale-95"
+                        style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--brand)' }}>
+                        {m.name_ar || m.name_en}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              <p className="mt-3 text-xs leading-5" style={{ color: 'var(--text-muted)' }}>
+                {t(egypt.source?.note)} {t('المصدر')}: {egypt.source?.name} —{' '}
+                <a className="font-bold underline" style={{ color: 'var(--brand)' }} href={egypt.source?.eda_registered_url} target="_blank" rel="noreferrer">{t('تحقق من التسجيل في هيئة الدواء')}</a>
+                {' · '}
+                <a className="font-bold underline" style={{ color: 'var(--brand)' }} href={egypt.source?.eda_similars_url} target="_blank" rel="noreferrer">{t('مثيل وبديل — هيئة الدواء')}</a>
+              </p>
+            </div>
+          </div>
+        )}
 
         {info && (
           info.success === false ? (
@@ -126,6 +175,15 @@ export default function DrugInfoPanel() {
                 </p>
               </div>
 
+              {info.egyptian_explanation && (
+                <section className="rounded-2xl border p-4" style={{ borderColor: 'var(--brand)', background: 'var(--surface-2)' }}>
+                  <h4 className="font-black">{t('الشرح بالعربي المصري البسيط')}</h4>
+                  <p className="mt-1 whitespace-pre-wrap text-sm leading-7">{info.egyptian_explanation}</p>
+                </section>
+              )}
+              <details>
+                <summary className="cursor-pointer text-sm font-bold" style={{ color: 'var(--brand)' }}>{t('نص النشرة الأصلي بالإنجليزية (لمن يريد التفاصيل)')}</summary>
+                <div className="mt-3 space-y-4">
               {SECTIONS.filter(([key]) => info.sections?.[key]).map(([key, label]) => (
                 <section key={key} className="rounded-2xl border p-4" style={{ borderColor: 'var(--border)' }}>
                   <h4 className="font-black">{t(label)}</h4>
@@ -137,6 +195,8 @@ export default function DrugInfoPanel() {
                   )}
                 </section>
               ))}
+                </div>
+              </details>
 
               <p className="text-sm font-semibold" style={{ color: 'var(--warning, #b45309)' }}>{t(info.disclaimer)}</p>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>

@@ -17,6 +17,17 @@ vaccination_bp = Blueprint('vaccination', __name__, url_prefix='/api/vaccination
 # ── جدول اللقاحات الموصى بها للبالغين (حسب العمر) ─────────────────────────────
 ADULT_SCHEDULE = [
     {
+        'vaccine_name': 'توكسيد التيتانوس للحوامل (مصر)',
+        'disease_prevented': 'التيتانوس للأم والمولود',
+        'frequency': 'pregnancy',
+        'recommended_ages': 'الحامل بعد الشهر الثالث، وقبل الولادة بأسبوعين على الأقل',
+        'notes': ('حسب بروتوكول وزارة الصحة 2026 وحسب تاريخها التطعيمي: '
+                  'جرعة تنشيطية واحدة إن أكملت تطعيمات الطفولة والمدارس، '
+                  'أو 3 جرعات إن توقفت عند عمر عام ونصف، أو 5 جرعات إن '
+                  'كان تاريخها غير معروف أو أقل من 3 جرعات'),
+        'category': 'mandatory',
+    },
+    {
         'vaccine_name': 'لقاح الإنفلونزا الموسمي',
         'disease_prevented': 'الإنفلونزا',
         'frequency': 'yearly',
@@ -116,15 +127,23 @@ CHILD_SCHEDULE = [
     {'age_months': 2, 'vaccine_name': 'المكورات الرئوية PCV — جرعات حسب العمر', 'disease_prevented': 'أمراض المكورات الرئوية', 'recommended_ages': 'تبدأ عادة من عمر شهرين', 'notes': 'اختياري — اسأل طبيب الأطفال عن النوع والمواعيد', 'category': 'additional'},
     {'age_months': 12, 'vaccine_name': 'الجديري المائي Varicella', 'disease_prevented': 'الجديري المائي', 'recommended_ages': 'من عمر 12 شهرًا عادة', 'notes': 'اختياري — جرعاته حسب توصية طبيب الأطفال', 'category': 'additional'},
     {'age_months': 12, 'vaccine_name': 'التهاب الكبد A', 'disease_prevented': 'التهاب الكبد A', 'recommended_ages': 'من عمر 12 شهرًا عادة', 'notes': 'اختياري — جرعتان عادة بفاصل يحدده الطبيب', 'category': 'additional'},
+    {'age_months': 6, 'vaccine_name': 'الإنفلونزا الموسمية للأطفال', 'disease_prevented': 'الإنفلونزا', 'recommended_ages': 'من عمر 6 أشهر، كل موسم', 'notes': 'اختياري — جرعات أول موسم حسب العمر وتوصية الطبيب', 'category': 'additional'},
+    {'age_months': 108, 'vaccine_name': 'فيروس الورم الحليمي HPV', 'disease_prevented': 'سرطان عنق الرحم وأمراض HPV', 'recommended_ages': 'من عمر 9 سنوات عادة', 'notes': 'اختياري — الجرعات حسب العمر وتوصية الطبيب', 'category': 'additional'},
+    # تطعيمات المدارس في مصر (برنامج وزارة الصحة 2026/2027): سحائي
+    # ثنائي AC لأولى ابتدائي وأولى إعدادي، وثنائي كبار Td لثانية ورابعة ابتدائي.
+    {'age_months': 72, 'vaccine_name': 'السحائي الثنائي AC — الصف الأول الابتدائي', 'disease_prevented': 'الالتهاب السحائي', 'recommended_ages': 'الصف الأول الابتدائي', 'notes': 'تطعيم مدارس مجاني بفرق طبية داخل المدرسة', 'category': 'mandatory'},
+    {'age_months': 84, 'vaccine_name': 'الثنائي كبار Td — الصف الثاني الابتدائي', 'disease_prevented': 'الدفتيريا والتيتانوس', 'recommended_ages': 'الصف الثاني الابتدائي', 'notes': 'تطعيم مدارس مجاني بفرق طبية داخل المدرسة', 'category': 'mandatory'},
+    {'age_months': 108, 'vaccine_name': 'الثنائي كبار Td — الصف الرابع الابتدائي', 'disease_prevented': 'الدفتيريا والتيتانوس', 'recommended_ages': 'الصف الرابع الابتدائي', 'notes': 'تطعيم مدارس مجاني بفرق طبية داخل المدرسة', 'category': 'mandatory'},
+    {'age_months': 144, 'vaccine_name': 'السحائي الثنائي AC — الصف الأول الإعدادي', 'disease_prevented': 'الالتهاب السحائي', 'recommended_ages': 'الصف الأول الإعدادي', 'notes': 'تطعيم مدارس مجاني بفرق طبية داخل المدرسة', 'category': 'mandatory'},
 ]
 
 SCHEDULE_SOURCES = {
     'child': {
-        'name': 'وزارة الصحة والسكان المصرية — جدول التطعيمات الأساسية من الولادة حتى 18 شهرًا',
+        'name': 'وزارة الصحة والسكان المصرية — الأساسي 0-18 شهرًا وتطعيمات المدارس وتيتانوس الحوامل، والاختياري بتوصية الطبيب',
         'url': 'https://www.facebook.com/egypt.mohp/posts/pfbid0kL1ggpxnUynE1XKzado8QG6j91bBynKysJDkZr7ViPN2GaGDEWC53XkGo8Hx72oel',
     },
     'adult': {
-        'name': 'CDC — Adult Immunization Schedule by Age',
+        'name': 'وزارة الصحة المصرية (تيتانوس الحوامل) + CDC للبالغين — لا إجباري عام للبالغين في مصر عدا فئات محددة كالحوامل ومتطلبات سفر/عمل',
         'url': 'https://www.cdc.gov/vaccines/hcp/imz-schedules/adult-age-compliant.html',
     },
 }

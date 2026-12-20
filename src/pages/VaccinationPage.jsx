@@ -111,7 +111,7 @@ function ScheduleTab({ schedule, sources, expandSchedule, setExpandSchedule, set
       </p>
       <p className="rounded-2xl border px-4 py-3 text-xs leading-6"
         style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
-        {t('الجدول الأساسي للأطفال في مصر من الولادة حتى 18 شهرًا وفق وزارة الصحة والسكان المصرية، والبالغون وفق توصيات CDC للبالغين مع مراجعة الطبيب حسب الحالة.')}
+        {t('الإجباري للأطفال في مصر: الأساسي من الولادة حتى 18 شهرًا وتطعيمات المدارس (سحائي وثنائي) وفق وزارة الصحة، والاختياري بتوصية طبيب الأطفال. للبالغين لا إجباري عام في مصر عدا فئات كالحوامل ومتطلبات سفر أو عمل، وباقي الجدول توصيات CDC مع مراجعة الطبيب حسب الحالة.')}
         {source?.url && (
           <> {t('مصدر الجدول')}: <a href={source.url} target="_blank" rel="noreferrer" className="font-bold underline" style={{ color: 'var(--brand)' }}>{source.name}</a></>
         )}
@@ -133,7 +133,7 @@ function ScheduleTab({ schedule, sources, expandSchedule, setExpandSchedule, set
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-blue-400 inline-block" />
-            <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">{t('تطعيمات إضافية ({count})', { count: additional.length })}</p>
+            <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">{t('تطعيمات اختيارية ({count})', { count: additional.length })}</p>
           </div>
           <div className={`space-y-2 ${!expandSchedule && additional.length > 4 ? 'max-h-64 overflow-hidden relative' : ''}`}>
             {additional.map((item, i) => <VaccineRow key={i} item={item} />)}
