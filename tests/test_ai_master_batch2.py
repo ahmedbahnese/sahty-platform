@@ -354,9 +354,28 @@ def test_drug_info_not_found_is_explicit():
 
 
 def test_drug_info_endpoint_validation_and_upstream_error(client, monkeypatch):
-    assert client.get(
-        '/api/ai/drug-info', query_string={'name': 'ميتفورمين'}
-    ).status_code == 400
+    # الاسم العربي يصل لمادته الفعالة من أدوية مصر ثم لنشرة FDA،
+    # بمحاكاة كاملة فلا يعتمد الاختبار على شبكة حقيقية.
+    monkeypatch.setattr(
+        ai_routes, 'search_egypt_drugs',
+        lambda name: {'matches': [{'scientific': 'metformin'}]})
+    monkeypatch.setattr(
+        ai_routes, 'lookup_drug_info',
+        lambda name: {'found': True, 'generic_name': name, 'sections': {}})
+    response = client.get(
+        '/api/ai/drug-info', query_string={'name': 'ميتفورمين'})
+    assert response.status_code == 200
+    assert response.get_json()['generic_name'] == 'metformin'
+
+    # اسم عربي بلا مطابقة مصرية: لا نتيجة صريحة برسالة واضحة، لا خطأ.
+    monkeypatch.setattr(
+        ai_routes, 'search_egypt_drugs', lambda name: {'matches': []})
+    response = client.get(
+        '/api/ai/drug-info', query_string={'name': 'دواء غير موجود'})
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body['found'] is False
+    assert 'الاسم العلمي' in body['message']
 
     def _boom(name):
         raise DrugInfoError('down')
