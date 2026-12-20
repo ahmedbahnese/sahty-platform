@@ -291,7 +291,7 @@ export const EN = {
   'أمراض مزمنة، حساسية، ملاحظات...': 'Chronic diseases, allergies, notes...',
   'أمراض وتشخيصات': 'Diseases and Diagnoses',
   'أمراض وراثية': 'Genetic Conditions',
-  'أنت الآن دون اتصال. سيتم الاحتفاظ بالواجهة المتاحة مؤقتًا.': 'You are now offline. The available interface will be kept temporarily.',
+  'أنت الآن دون اتصال. الصفحات العامة والدليل يعملان من النسخة المحفوظة وقد تكون بيانات الدليل قديمة، وبياناتك الخاصة تحتاج إنترنت.': 'You are offline. Public pages and the directory work from the saved copy and directory data may be stale; your private data needs a connection.',
   'أنت تستخدم صحتي كتطبيق مثبّت — يمكنك فتحه من شاشتك الرئيسية في أي وقت، ويعمل بدون إنترنت.': 'You are using Sahty as an installed app — you can open it from your home screen anytime, and it works offline.',
   'أنت مسؤول عن صحة البيانات التي تسجّل بها، وعن الحفاظ على سرية كلمة مرورك وعدم مشاركتها مع أي شخص. أي نشاط يتم من حسابك يُعدّ صادرًا عنك، فإذا لاحظت استخدامًا غير مصرح به لحسابك راسلنا فورًا.': 'You are responsible for the accuracy of the data you register with, and for keeping your password confidential and not sharing it with anyone. Any activity carried out from your account is deemed to be by you, so if you notice unauthorized use of your account, email us immediately.',
   'أنثى': 'Female',

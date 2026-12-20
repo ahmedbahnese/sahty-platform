@@ -4,7 +4,9 @@ import './index.css'
 import App from './App.jsx'
 
 if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
-  navigator.serviceWorker.register('/sw.js').catch(() => {})
+  // updateViaCache 'none': always check for a newer worker on open so a
+  // fresh deploy (and its precache) reaches the installed app promptly.
+  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {})
 }
 
 // رسائل تحقق بلغة التطبيق بدل فقاعات المتصفح الإنجليزية

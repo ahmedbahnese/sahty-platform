@@ -1,85 +1,156 @@
-/* Sahty service worker: offline app shell + emergency push notifications. */
-// Bumped v1 -> v2 with the rate-limit fix (2026-11-28): the old cache may
-// hold poisoned error responses (429/500/503) stored by the previous SW;
-// the activate handler deletes every cache whose name is not CACHE, so the
-// bump clears them on the next SW activation.
-const CACHE = 'sahty-v5' // v5: شعار صحتي الجديد — كسر كاش الأيقونة القديمة
-const APP_SHELL = ['/', '/index.html', '/icons/icon.svg?v=2', '/icons/emergency.svg?v=2', '/icons/v2/icon-192.png', '/manifest.webmanifest']
+/* Sahty service worker: instant installed-app opening + emergency push.
+ *
+ * v6 (2026-12-20): the app shell and every public page chunk are precached
+ * at install/first open, so reopening the installed app renders instantly
+ * from cache and public pages work with no connection. Navigation is
+ * cache-first with a background refresh of the shell.
+ *
+ * Privacy: NO private API response is ever cached. The previous worker
+ * cached successful /api/* responses (except admin/public settings), which
+ * could include patient data; bumping the cache names makes activate delete
+ * those old caches. Only the public directory (facilities/doctors lists,
+ * without any location parameters) is cached, stamped with the time it was
+ * fetched, and served offline as explicitly stale data. Every other API
+ * call is network-only; offline it fails fast with a clear Arabic message
+ * instead of serving anything stored.
+ */
+const SHELL_CACHE = 'sahty-shell-v6'
+const DATA_CACHE = 'sahty-public-data-v6'
+const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
+const APP_SHELL = [
+  '/',
+  '/index.html',
+  '/offline.html',
+  '/manifest.webmanifest',
+  '/icons/icon.svg?v=2',
+  '/icons/emergency.svg?v=2',
+  '/icons/v2/icon-192.png',
+  '/icons/v2/icon-512.png',
+]
+
+// Public directory lists that may be cached for offline use. Anything else
+// under /api/ is private by default and never touches the cache.
+const PUBLIC_DATA_PATHS = new Set(['/api/facilities', '/api/facilities/metadata', '/api/doctors'])
+
+function isCacheablePublicData(url) {
+  if (!PUBLIC_DATA_PATHS.has(url.pathname)) return false
+  // A nearest-search URL carries the user's coordinates; never store it.
+  if (url.searchParams.has('lat') || url.searchParams.has('lng')) return false
+  return true
+}
+
+async function precache() {
+  const cache = await caches.open(SHELL_CACHE)
+  let files = [...APP_SHELL]
+  try {
+    // Generated at build time: every public page chunk (admin and the
+    // English dictionary are excluded; they runtime-cache if ever opened).
+    const response = await fetch('/precache-manifest.json', { cache: 'no-store' })
+    if (response.ok) {
+      const manifest = await response.json()
+      if (Array.isArray(manifest.files)) files = [...new Set([...files, ...manifest.files])]
+    }
+  } catch {
+    // Shell-only precache still gives instant opening.
+  }
+  // Add one by one so a single missing file cannot fail the whole install.
+  await Promise.all(files.map(file => cache.add(file).catch(() => {})))
+}
 
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
-  )
+  event.waitUntil(precache().then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))
+      // Deleting every non-v6 cache also purges API responses the old
+      // worker may have stored, including any patient data.
+      .then(keys => Promise.all(keys.filter(key => !KEEP_CACHES.includes(key)).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
   )
 })
+
+function offlineApiResponse() {
+  return new Response(
+    JSON.stringify({ error: 'لا يوجد اتصال بالإنترنت. بياناتك الخاصة تحتاج اتصالًا لعرضها، ولم يتم حفظها على الجهاز.' }),
+    { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+  )
+}
+
+async function stampedCopy(response) {
+  const headers = new Headers(response.headers)
+  headers.set('x-sahty-cached-at', new Date().toISOString())
+  const body = await response.clone().arrayBuffer()
+  return new Response(body, { status: response.status, statusText: response.statusText, headers })
+}
+
+async function publicData(request) {
+  const cache = await caches.open(DATA_CACHE)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8000)
+  try {
+    const response = await fetch(request, { signal: controller.signal })
+    if (response.ok) cache.put(request, await stampedCopy(response))
+    return response
+  } catch {
+    const hit = await cache.match(request)
+    if (hit) return hit // stamped copy: the UI discloses it may be stale
+    return offlineApiResponse()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function navigation(request) {
+  const cache = await caches.open(SHELL_CACHE)
+  const shell = await cache.match('/index.html')
+  // Refresh the shell in the background so the next open is current,
+  // without making this open wait for the network.
+  const refresh = fetch(request)
+    .then(response => {
+      if (response.ok) return cache.put('/index.html', response.clone()).then(() => response)
+      return response
+    })
+    .catch(() => null)
+  if (shell) return shell
+  const fresh = await refresh
+  if (fresh) return fresh
+  return (await cache.match('/offline.html')) || offlineApiResponse()
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(SHELL_CACHE)
+  const hit = await cache.match(request)
+  if (hit) return hit
+  const response = await fetch(request)
+  if (response.ok) cache.put(request, response.clone())
+  return response
+}
 
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return
 
-  // Public settings: network-only — never cached, never served from cache.
-  // An admin save must reach every client on the next load, and a cached
-  // maintenance_mode=false could otherwise hide an active maintenance page.
-  if (url.pathname.startsWith('/api/public/')) {
-    event.respondWith(fetch(event.request))
-    return
-  }
-
-  // API data: network first, cache fallback when offline.
-  // - Only successful responses are cached: a 429/500/503 must never be
-  //   stored, or the app would keep serving the error while offline.
-  // - /api/admin/* is never cached: admin data changes on every approval.
-  // - /api/public/* is never cached either (see above): public settings must
-  //   always be fresh — a stale cached copy would keep showing the old theme,
-  //   announcement or maintenance state after an admin save.
-  // - The fetch has a 15 s timeout: without one a hung request left the
-  //   admin dashboard spinning forever.
   if (url.pathname.startsWith('/api/')) {
+    // Public directory: network first, stamped cache only when offline.
+    // Everything else (patient data, auth, admin, settings, AI): network
+    // only, never cached, never served from cache.
     event.respondWith(
-      (async () => {
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 15000)
-        try {
-          const response = await fetch(event.request, { signal: controller.signal })
-          if (response.ok && !url.pathname.startsWith('/api/admin/')) {
-            const copy = response.clone()
-            caches.open(CACHE).then(cache => cache.put(event.request, copy))
-          }
-          return response
-        } catch {
-          return caches.match(event.request)
-        } finally {
-          clearTimeout(timer)
-        }
-      })()
+      isCacheablePublicData(url)
+        ? publicData(event.request)
+        : fetch(event.request).catch(() => offlineApiResponse())
     )
     return
   }
 
-  // Navigation: network first, offline falls back to the cached app shell.
   if (event.request.mode === 'navigate') {
-    event.respondWith(fetch(event.request).catch(() => caches.match('/index.html')))
+    event.respondWith(navigation(event.request))
     return
   }
 
-  // Static assets: cache first.
-  event.respondWith(
-    caches.match(event.request).then(hit => {
-      if (hit) return hit
-      return fetch(event.request).then(response => {
-        const copy = response.clone()
-        caches.open(CACHE).then(cache => cache.put(event.request, copy))
-        return response
-      })
-    })
-  )
+  // Hashed assets, icons, manifest: cache first (precached at install).
+  event.respondWith(cacheFirst(event.request))
 })
 
 // Emergency push notification from the server.
