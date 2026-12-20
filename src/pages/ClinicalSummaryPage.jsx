@@ -23,16 +23,6 @@ function authHeaders(token) {
   return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 }
 
-function calcAge(dob) {
-  if (!dob) return null
-  const today = new Date()
-  const birth = new Date(dob)
-  let age = today.getFullYear() - birth.getFullYear()
-  if (today.getMonth() < birth.getMonth() ||
-    (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())) age--
-  return age
-}
-
 function fmtDate(iso) {
   if (!iso) return '—'
   try {
