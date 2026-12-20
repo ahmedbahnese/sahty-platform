@@ -8,7 +8,7 @@ from src.models.user import db, User
 from src.models.patient import Patient
 from src.models.doctor import Doctor
 from src.models.appointment import Appointment, AppointmentHistory
-from src.models.notification import Notification
+from src.models.notification import Notification, dedupe_notifications
 from src.routes.auth import token_required
 
 appointment_bp = Blueprint('appointment', __name__)
@@ -661,9 +661,12 @@ def join_appointment_video(current_user, appt_id):
 @appointment_bp.route('/notifications', methods=['GET'])
 @token_required
 def get_notifications(current_user):
-    notifs = Notification.query.filter_by(user_id=current_user.id)\
-        .order_by(Notification.created_at.desc()).limit(50).all()
-    unread = Notification.query.filter_by(user_id=current_user.id, is_read=False).count()
+    notifs = dedupe_notifications(
+        Notification.query.filter_by(user_id=current_user.id)
+        .order_by(Notification.created_at.desc()).limit(50).all())
+    unread = len(dedupe_notifications(
+        Notification.query.filter_by(user_id=current_user.id, is_read=False)
+        .order_by(Notification.created_at.desc()).all()))
     return jsonify({
         'notifications': [n.to_dict() for n in notifs],
         'unread_count':  unread,

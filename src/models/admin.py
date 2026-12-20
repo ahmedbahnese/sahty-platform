@@ -1,5 +1,5 @@
 from flask_sqlalchemy import SQLAlchemy
-from datetime import datetime
+from datetime import datetime, timedelta
 from src.models.user import db
 
 class SystemOwner(db.Model):
@@ -271,6 +271,22 @@ class AuditLog(db.Model):
             'session_id': self.session_id,
             'success': self.success,
             'error_message': self.error_message,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': (self.created_at.isoformat() + 'Z') if self.created_at else None
         }
+
+
+ADMIN_AUDIT_RETENTION = timedelta(hours=24)
+
+
+def purge_expired_admin_audit_logs(now=None):
+    """حذف سجل نشاط الإدارة الأقدم من 24 ساعة فقط.
+
+    audit_logs هو سجل الإدارة المعروض للمدير؛ لا يمس هذا الحذف تدقيق
+    مقدّمي الخدمات/المستشفى ولا أي سجل طبي أو طلب. يُستدعى عند قراءة
+    السجل وكتابة إجراء جديد، فلا يحتاج مهمة مجدولة مدفوعة.
+    """
+    cutoff = (now or datetime.utcnow()) - ADMIN_AUDIT_RETENTION
+    return (AuditLog.query
+            .filter(AuditLog.created_at < cutoff)
+            .delete(synchronize_session=False))
 

@@ -10,7 +10,7 @@ from flask import Blueprint, jsonify, request
 from sqlalchemy import func, or_
 from werkzeug.security import generate_password_hash
 
-from src.models.admin import Admin, AuditLog
+from src.models.admin import Admin, AuditLog, purge_expired_admin_audit_logs
 from src.models.doctor import Doctor, DoctorAvailability
 from src.models.patient import Patient
 from src.models.provider import PROVIDER_ROLES, ProviderRegistration
@@ -37,6 +37,7 @@ def admin_only(f):
 
 def _write_audit(admin, action, description, resource_id=None, resource='provider_registrations', commit=True):
     try:
+        purge_expired_admin_audit_logs()
         db.session.add(AuditLog(
             user_id=admin.id,
             user_email=admin.email,
@@ -137,8 +138,12 @@ def review_role_request(current_user, request_id):
     db.session.add(Notification(
         user_id=item.user_id,
         title='تم تحديث طلب الدور المهني',
-        message='تم اعتماد طلبك ويمكنك التبديل إلى الدور الجديد.' if decision == 'APPROVED'
-        else 'تم تحديث حالة طلب الدور المهني.',
+        message=(
+            'تم اعتماد طلبك ويمكنك التبديل إلى الدور الجديد.'
+            if decision == 'APPROVED' else
+            'طلبك يحتاج معلومات إضافية قبل الاعتماد.'
+            if decision == 'MORE_INFORMATION' else
+            'تم رفض طلب الدور المهني.'),
         type='system',
     ))
     db.session.commit()
@@ -671,8 +676,10 @@ def delete_user_by_super_admin(current_user, user_id):
 @admin_bp.route('/audit-logs', methods=['GET'])
 @admin_only
 def audit_logs(current_user):
-    from src.models.admin import AuditLog
-    limit = min(int(request.args.get('limit', 100)), 500)
+    # الاحتفاظ 24 ساعة فقط: الحذف التلقائي عند كل قراءة للسجل.
+    purge_expired_admin_audit_logs()
+    db.session.commit()
+    limit = min(max(int(request.args.get('limit', 100)), 1), 500)
     logs = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(limit).all()
     return jsonify([{
         'id': log.id,
@@ -684,7 +691,7 @@ def audit_logs(current_user):
         'resource_id': log.resource_id,
         'description': log.description,
         'ip_address': log.ip_address,
-        'created_at': log.created_at.isoformat() if log.created_at else None,
+        'created_at': (log.created_at.isoformat() + 'Z') if log.created_at else None,
     } for log in logs])
 
 
@@ -723,6 +730,8 @@ def emergency_broadcast(current_user):
     title = (data.get('title') or 'تنبيه طوارئ — صحتي').strip()
     body = (data.get('body') or '').strip()
     url = (data.get('url') or '/emergency').strip()
+    if not url.startswith('/') or url.startswith('//'):
+        return jsonify({'message': 'رابط الإشعار يجب أن يكون صفحة داخل صحتي'}), 400
     if not body:
         return jsonify({'message': 'نص التنبيه مطلوب'}), 400
     private_key = os.environ.get('VAPID_PRIVATE_KEY', '').strip()
@@ -743,7 +752,9 @@ def emergency_broadcast(current_user):
                     'keys': {'p256dh': sub.p256dh, 'auth': sub.auth},
                 },
                 data=json.dumps(
-                    {'title': title, 'body': body, 'url': url, 'tag': 'sahty-emergency'},
+                    {'title': title, 'body': body, 'url': url,
+                     'tag': f'sahty-broadcast-{int(datetime.utcnow().timestamp())}',
+                     'sent_at': datetime.utcnow().isoformat() + 'Z'},
                     ensure_ascii=False,
                 ),
                 vapid_private_key=private_key,

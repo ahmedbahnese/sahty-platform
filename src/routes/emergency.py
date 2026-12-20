@@ -151,7 +151,7 @@ def _find_user_by_phone(phone):
     return None
 
 
-def _send_push(user_id, title, body, url='/emergency'):
+def _send_push(user_id, title, body, url='/emergency', tag='sahty-emergency'):
     """إشعار push فوري لأجهزة مستخدم بعينه بمفاتيح المشروع الحالية."""
     private_key = os.environ.get('VAPID_PRIVATE_KEY', '').strip()
     if not private_key:
@@ -169,7 +169,8 @@ def _send_push(user_id, title, body, url='/emergency'):
                     'keys': {'p256dh': sub.p256dh, 'auth': sub.auth},
                 },
                 data=json.dumps(
-                    {'title': title, 'body': body, 'url': url, 'tag': 'sahty-emergency'},
+                    {'title': title, 'body': body, 'url': url, 'tag': tag,
+                     'sent_at': datetime.utcnow().isoformat() + 'Z'},
                     ensure_ascii=False,
                 ),
                 vapid_private_key=private_key,
@@ -401,6 +402,8 @@ def trigger_sos(current_user):
                 user_match.id,
                 f'🆘 إنذار طوارئ من {patient_name}',
                 'يحتاج مساعدة طارئة الآن — افتح صحتي لعرض الموقع وبطاقة الطوارئ',
+                url=f'/emergency?alert={alert.id}',
+                tag=f'sahty-emergency-{alert.id}',
             )
             notified += 1
 
@@ -739,7 +742,9 @@ def notify_family(current_user, alert_id):
             'emergency', alert.id,
         )
         _send_push(user_match.id, f'🆘 طوارئ: {patient_name}',
-                   'تنبيه طوارئ — افتح صحتي لعرض التفاصيل والموقع')
+                   'تنبيه طوارئ — افتح صحتي لعرض التفاصيل والموقع',
+                   url=f'/emergency?alert={alert.id}',
+                   tag=f'sahty-emergency-{alert.id}')
         notified += 1
 
     alert.family_notified = True

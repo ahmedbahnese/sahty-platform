@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Bell, BellRing, Check, Calendar, Droplets, Activity, AlertCircle, X, Volume2, RefreshCw } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { exactTimeAgo, formatCairoDateTime } from '../lib/dateFormat'
 
 const TYPE_ICON = {
   appointment: Calendar,
@@ -17,13 +18,15 @@ const TYPE_COLOR = {
 }
 
 export default function NotificationBell() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
+  const navigate = useNavigate()
   const { isAuthenticated, token } = useAuth()
   const [unread, setUnread]           = useState(0)
   const [notifications, setNotifs]    = useState([])
   const [open, setOpen]               = useState(false)
   const [loading, setLoading]         = useState(false)
   const [panelTop, setPanelTop]       = useState(null)
+  const [nowTick, setNowTick]         = useState(() => Date.now())
   const [mutedUntil, setMutedUntil]   = useState(() => Number(localStorage.getItem('sehaty_notifications_mute_until') || 0))
   const dropdownRef = useRef(null)
   const buttonRef   = useRef(null)
@@ -59,6 +62,14 @@ export default function NotificationBell() {
       new Notification(t('صحتي'), { body: t('سيتم عرض تنبيهاتك المهمة هنا.') })
     }
   }
+
+  // الوقت النسبي يتحدث حيًا أثناء فتح اللوحة.
+  useEffect(() => {
+    if (!open) return
+    setNowTick(Date.now())
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [open])
 
   // Close on outside click / Escape (الموبايل والديسكتوب)
   useEffect(() => {
@@ -126,16 +137,23 @@ export default function NotificationBell() {
     } catch { /* silent */ }
   }
 
-  const markOne = async (id) => {
+  const markOne = async (notification) => {
     try {
       await fetch('/api/notifications/mark-read', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ ids: [id] }),
+        body: JSON.stringify({ ids: [notification.id] }),
       })
-      setNotifs(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n))
-      setUnread(prev => Math.max(0, prev - 1))
+      setNotifs(prev => prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n))
+      if (!notification.is_read) setUnread(prev => Math.max(0, prev - 1))
     } catch { /* silent */ }
+  }
+
+  // الضغط على الإشعار رابط لصفحة الحدث نفسه، ويعلّمه مقروءًا.
+  const openNotification = (notification) => {
+    markOne(notification)
+    setOpen(false)
+    navigate(notification.target_url || '/dashboard')
   }
 
   const toggleMute = (hours) => {
@@ -149,17 +167,12 @@ export default function NotificationBell() {
     e.stopPropagation()
     try {
       await fetch(`/api/notifications/${id}`, { method: 'DELETE', headers: authHeaders() })
-      setNotifs(prev => prev.filter(n => n.id !== id))
+      setNotifs(prev => {
+        const removed = prev.find(n => n.id === id)
+        if (removed && !removed.is_read) setUnread(u => Math.max(0, u - 1))
+        return prev.filter(n => n.id !== id)
+      })
     } catch { /* silent */ }
-  }
-
-  const timeAgo = (iso) => {
-    if (!iso) return ''
-    const diff = (Date.now() - new Date(iso).getTime()) / 1000
-    if (diff < 60)   return t('الآن')
-    if (diff < 3600) return t('منذ {n} د', { n: Math.floor(diff / 60) })
-    if (diff < 86400) return t('منذ {n} س', { n: Math.floor(diff / 3600) })
-    return t('منذ {n} ي', { n: Math.floor(diff / 86400) })
   }
 
   if (!isAuthenticated) return null
@@ -242,7 +255,10 @@ export default function NotificationBell() {
                 return (
                   <div
                     key={n.id}
-                    onClick={() => markOne(n.id)}
+                    role="link"
+                    tabIndex={0}
+                    onClick={() => openNotification(n)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNotification(n) } }}
                     className="group flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-(--surface-2)"
                     style={{
                       borderBottom: '1px solid var(--border)',
@@ -259,7 +275,13 @@ export default function NotificationBell() {
                       <p className="mt-0.5 break-words text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                         {t(n.message)}
                       </p>
-                      <p className="mt-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>{timeAgo(n.created_at)}</p>
+                      <p className="mt-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                        {exactTimeAgo(n.created_at, t, nowTick)}
+                        {' · '}
+                        {formatCairoDateTime(n.created_at, lang)}
+                        {' '}
+                        {t('بتوقيت القاهرة')}
+                      </p>
                     </div>
                     <div className="flex shrink-0 flex-col items-center gap-1">
                       {!n.is_read && (

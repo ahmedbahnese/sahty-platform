@@ -3,7 +3,7 @@
 """
 from flask import Blueprint, request, jsonify
 from src.models.user import db
-from src.models.notification import Notification
+from src.models.notification import Notification, dedupe_notifications
 from src.models.push_subscription import PushSubscription
 from src.routes.auth import token_required
 
@@ -22,10 +22,14 @@ def list_notifications(current_user):
     if unread_only:
         query = query.filter_by(is_read=False)
 
-    total  = query.count()
-    unread = Notification.query.filter_by(user_id=current_user.id, is_read=False).count()
-    items  = query.order_by(Notification.created_at.desc())\
-        .offset((page - 1) * per_page).limit(per_page).all()
+    # التكرار الحرفي المتقارب حدث واحد: يُطوى في العرض والعدّ معًا.
+    all_items = dedupe_notifications(
+        query.order_by(Notification.created_at.desc()).all())
+    total  = len(all_items)
+    unread = len(dedupe_notifications(
+        Notification.query.filter_by(user_id=current_user.id, is_read=False)
+        .order_by(Notification.created_at.desc()).all()))
+    items  = all_items[(page - 1) * per_page: page * per_page]
 
     return jsonify({
         'notifications': [n.to_dict() for n in items],
@@ -40,7 +44,9 @@ def list_notifications(current_user):
 @token_required
 def unread_count(current_user):
     """عدد الإشعارات غير المقروءة فقط (للـ polling)"""
-    count = Notification.query.filter_by(user_id=current_user.id, is_read=False).count()
+    count = len(dedupe_notifications(
+        Notification.query.filter_by(user_id=current_user.id, is_read=False)
+        .order_by(Notification.created_at.desc()).all()))
     return jsonify({'unread_count': count}), 200
 
 
@@ -60,7 +66,21 @@ def mark_read(current_user):
 
     query = Notification.query.filter_by(user_id=current_user.id, is_read=False)
     if ids:
-        query = query.filter(Notification.id.in_(ids))
+        # تعليم المطويّ معه: التكرار الحرفي المتقارب لنفس الحدث يُعلَّم كله.
+        chosen = Notification.query.filter(
+            Notification.user_id == current_user.id,
+            Notification.id.in_(ids)).all()
+        expanded = set(ids)
+        for item in chosen:
+            for dup in Notification.query.filter_by(
+                    user_id=current_user.id, title=item.title,
+                    message=item.message, type=item.type,
+                    reference_type=item.reference_type,
+                    reference_id=item.reference_id).all():
+                if (item.created_at and dup.created_at and abs(
+                        (item.created_at - dup.created_at).total_seconds()) <= 120):
+                    expanded.add(dup.id)
+        query = query.filter(Notification.id.in_(expanded))
 
     updated = query.update({'is_read': True}, synchronize_session=False)
     db.session.commit()

@@ -21,7 +21,7 @@ from datetime import datetime
 
 from flask import Blueprint, jsonify, make_response, request
 
-from src.models.admin import AuditLog
+from src.models.admin import AuditLog, purge_expired_admin_audit_logs
 from src.models.cms import SiteCmsDocument, SiteCmsVersion
 from src.models.notification import Notification
 from src.models.user import User, db
@@ -449,6 +449,8 @@ def get_admin_cms(current_user):
     row = _get_document()
     versions = (SiteCmsVersion.query.order_by(SiteCmsVersion.version.desc())
                 .limit(20).all())
+    purge_expired_admin_audit_logs()
+    db.session.commit()
     audit = (AuditLog.query.filter_by(resource='website_cms')
              .order_by(AuditLog.created_at.desc()).limit(30).all())
     return jsonify({
@@ -462,7 +464,7 @@ def get_admin_cms(current_user):
         'versions': [v.meta() for v in versions],
         'audit': [{'action': a.action, 'description': a.description,
                    'user_email': a.user_email,
-                   'created_at': a.created_at.isoformat() if a.created_at else None}
+                   'created_at': (a.created_at.isoformat() + 'Z') if a.created_at else None}
                   for a in audit],
         'audience_counts': {key: _audience_query(key).count()
                             for key in ('all', 'patients', 'providers')},

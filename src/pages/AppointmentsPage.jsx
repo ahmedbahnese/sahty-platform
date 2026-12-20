@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { exactTimeAgo, formatCairoDateTime } from '../lib/dateFormat'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
@@ -407,8 +409,9 @@ function CancelModal({ appt, onClose, onCancelled, token }) {
 
 export default function AppointmentsPage() {
   const { t, lang } = useLanguage()
-  const locale = lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn'
   const { token, isPatient, isDoctor } = useAuth()
+  const navigate = useNavigate()
+  const [nowTick, setNowTick] = useState(() => Date.now())
   const [appointments, setAppointments]   = useState([])
   const [stats, setStats]                 = useState({})
   const [notifications, setNotifications] = useState([])
@@ -466,13 +469,28 @@ export default function AppointmentsPage() {
     setModal({ type, appt })
   }
 
-  const markNotifsRead = async () => {
-    await fetch(`${API}/appointments/notifications/mark-read`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-    })
-    setNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
-    setUnreadCount(0)
+  // فتح اللوحة لا يعني قراءة الكل؛ الضغط على إشعار يعلّمه وحده
+  // مقروءًا ويفتح صفحة الحدث الذي يخصه.
+  const openNotification = async (notification) => {
+    try {
+      await fetch(`${API}/notifications/mark-read`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [notification.id] }),
+      })
+    } catch { /* التنقل لا ينتظر التعليم */ }
+    setNotifications(prev => prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n))
+    if (!notification.is_read) setUnreadCount(prev => Math.max(0, prev - 1))
+    setShowNotifs(false)
+    navigate(notification.target_url || '/appointments')
   }
+
+  useEffect(() => {
+    if (!showNotifs) return
+    setNowTick(Date.now())
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [showNotifs])
 
   const now = new Date()
   const filtered = {
@@ -503,7 +521,7 @@ export default function AppointmentsPage() {
             </div>
             <div className="flex items-center gap-3">
               <div className="relative">
-                <button onClick={() => { setShowNotifs(v => !v); if (!showNotifs) markNotifsRead() }}
+                <button onClick={() => setShowNotifs(v => !v)}
                   className="relative bg-white/20 hover:bg-white/30 rounded-xl p-2.5 transition-colors">
                   <Bell className="w-5 h-5" />
                   {unreadCount > 0 && (
@@ -519,10 +537,19 @@ export default function AppointmentsPage() {
                       {notifications.length === 0 ? (
                         <p className="text-center text-gray-400 text-sm py-8">{t('لا توجد إشعارات')}</p>
                       ) : notifications.map(n => (
-                        <div key={n.id} className={`px-4 py-3 border-b last:border-0 ${!n.is_read ? 'bg-blue-50' : ''}`}>
+                        <div key={n.id} role="link" tabIndex={0}
+                          onClick={() => openNotification(n)}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNotification(n) } }}
+                          className={`cursor-pointer px-4 py-3 border-b last:border-0 hover:bg-gray-50 ${!n.is_read ? 'bg-blue-50' : ''}`}>
                           <p className="text-sm font-medium text-gray-900">{t(n.title)}</p>
                           <p className="text-xs text-gray-500 mt-0.5">{t(n.message)}</p>
-                          <p className="text-xs text-gray-400 mt-1">{new Date(n.created_at).toLocaleString(locale)}</p>
+                          <p className="text-xs text-gray-400 mt-1">
+                            {exactTimeAgo(n.created_at, t, nowTick)}
+                            {' · '}
+                            {formatCairoDateTime(n.created_at, lang)}
+                            {' '}
+                            {t('بتوقيت القاهرة')}
+                          </p>
                         </div>
                       ))}
                     </div>

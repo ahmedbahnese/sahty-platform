@@ -1467,8 +1467,11 @@ def inbox_transition(current_user, entity_type, entity_id):
               'completed': 'اكتمل طلبك', 'cancelled': 'تم إلغاء طلبك',
               'under_review': 'طلبك قيد المراجعة'}
     if patient_user_id and patient_user_id != current_user.id:
-        _notify(patient_user_id, labels.get(target, 'تحديث على طلبك'),
-                note or f'{ENTITY_LABELS[entity_type]} رقم #{item.id}',
+        _notify(patient_user_id,
+                f"{labels.get(target, 'تحديث على طلبك')} — "
+                f"{ENTITY_LABELS[entity_type]} رقم #{item.id}",
+                note or f'{ENTITY_LABELS[entity_type]} رقم #{item.id}: '
+                        f'{labels.get(target, "تم تحديث الحالة")}.',
                 entity_type, item.id)
     db.session.commit()
     refreshed = [i for i in _collect_inbox(current_user, role)

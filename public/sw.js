@@ -162,19 +162,34 @@ self.addEventListener('push', event => {
     data = { body: event.data ? event.data.text() : '' }
   }
   const title = data.title || 'تنبيه طوارئ — صحتي'
+  // الضغط يفتح صفحة داخل صحتي فقط، لا رابطًا خارجيًا مضللًا.
+  const rawUrl = typeof data.url === 'string' ? data.url : ''
+  const url = rawUrl.startsWith('/') && !rawUrl.startsWith('//')
+    ? rawUrl : '/emergency'
+  const sentAt = data.sent_at ? new Date(data.sent_at) : null
+  const sentLabel = sentAt && !Number.isNaN(sentAt.getTime())
+    ? `\n${sentAt.toLocaleString('ar-EG-u-ca-gregory-nu-latn', {
+        timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit',
+        year: 'numeric', hour: '2-digit', minute: '2-digit',
+      })} بتوقيت القاهرة`
+    : ''
   const options = {
-    body: data.body || 'يوجد تنبيه طوارئ جديد. اضغط لفتح صفحة الطوارئ.',
+    body: (data.body || 'يوجد تنبيه طوارئ جديد. اضغط لفتح صفحة الطوارئ.') + sentLabel,
     icon: '/icons/emergency.svg',
     badge: '/icons/emergency.svg',
     tag: data.tag || 'sahty-emergency',
-    data: { url: data.url || '/emergency' },
+    renotify: true,
+    timestamp: sentAt && !Number.isNaN(sentAt.getTime()) ? sentAt.getTime() : Date.now(),
+    data: { url },
   }
   event.waitUntil(self.registration.showNotification(title, options))
 })
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  const url = (event.notification.data && event.notification.data.url) || '/emergency'
+  const rawUrl = event.notification.data && event.notification.data.url
+  const url = typeof rawUrl === 'string' && rawUrl.startsWith('/')
+    && !rawUrl.startsWith('//') ? rawUrl : '/emergency'
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       for (const client of list) {

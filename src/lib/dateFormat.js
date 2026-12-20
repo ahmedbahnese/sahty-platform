@@ -91,3 +91,53 @@ export function approxDobFromAge(age, today = new Date()) {
   const year = approxBirthYear(age, today)
   return year === null ? '' : `${year}-01-01`
 }
+
+// وقت الإشعار الحقيقي: «منذ قد إيه بالظبط» من لحظة الحدث، لا تقريب
+// لساعة/يوم. الخادم يرسل UTC بلاحقة Z؛ ولو وصل وقت بلا منطقة زمنية
+// (بيانات قديمة) يُفسَّر UTC أيضًا حتى لا ينزاح بتوقيت الهاتف.
+export function parseServerTime(value) {
+  if (!value) return null
+  const raw = String(value).trim()
+  const naive = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?$/.test(raw)
+  const d = new Date(naive ? `${raw.replace(' ', 'T')}Z` : raw)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+export function exactTimeAgo(value, t, now = Date.now()) {
+  const d = parseServerTime(value)
+  if (!d) return ''
+  const seconds = Math.max(0, Math.floor((now - d.getTime()) / 1000))
+  if (seconds < 5) return t('الآن')
+  if (seconds < 60) return t('منذ {n} ثانية', { n: seconds })
+  const minutes = Math.floor(seconds / 60)
+  const restSeconds = seconds % 60
+  if (minutes < 60) {
+    return restSeconds
+      ? t('منذ {m} دقيقة و{s} ثانية', { m: minutes, s: restSeconds })
+      : t('منذ {m} دقيقة', { m: minutes })
+  }
+  const hours = Math.floor(minutes / 60)
+  const restMinutes = minutes % 60
+  if (hours < 24) {
+    return restMinutes
+      ? t('منذ {h} ساعة و{m} دقيقة', { h: hours, m: restMinutes })
+      : t('منذ {h} ساعة', { h: hours })
+  }
+  const days = Math.floor(hours / 24)
+  const restHours = hours % 24
+  return restHours
+    ? t('منذ {d} يوم و{h} ساعة', { d: days, h: restHours })
+    : t('منذ {d} يوم', { d: days })
+}
+
+// التاريخ الكامل بتوقيت القاهرة وميلاديًا، بجانب الوقت النسبي.
+export function formatCairoDateTime(value, lang = 'ar') {
+  const d = parseServerTime(value)
+  if (!d) return ''
+  return d.toLocaleString(gregorianLocale(lang), {
+    calendar: 'gregory',
+    timeZone: 'Africa/Cairo',
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  })
+}
