@@ -205,7 +205,7 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
     if (!form.vaccine_name) return
     setSaving(true)
     try {
-      const res = await fetch(API('/'), {
+      const res = await fetch(API(''), {
         method: 'POST',
         headers: authHdr(),
         body: JSON.stringify(form),
@@ -492,22 +492,21 @@ export default function VaccinationPage() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    try {
-      const [vacRes, schedRes, upRes] = await Promise.all([
-        fetch(API('/'), { headers: authHdr() }),
-        fetch(API('/schedule'), { headers: authHdr() }),
-        fetch(API('/upcoming'), { headers: authHdr() }),
-      ])
-      const [vacData, schedData, upData] = await Promise.all([vacRes.json(), schedRes.json(), upRes.json()])
-      if (vacData.success) setVaccinations(vacData.vaccinations)
-      if (schedData.success) { setSchedule(schedData.schedule || []); setScheduleSources(schedData.sources || null) }
-      if (upData.success) { setUpcoming(upData.upcoming); setOverdue(upData.overdue) }
-
-      // كل أفراد الأسرة الحاليين من كل العائلات، لا أول عائلة فقط.
-      const memRes = await fetch(API('/family-members'), { headers: authHdr() })
-      const memData = await memRes.json()
-      if (memData.success) setFamilyMembers(memData.members || [])
-    } catch (e) { console.error(e) }
+    // كل طلب مستقل: فشل أي طلب (أو رد غير JSON) لا يوقف الباقي،
+    // خصوصًا أفراد الأسرة الذين كانوا يختفون عند فشل طلب التطعيمات.
+    const getJson = async (path) => {
+      try {
+        const res = await fetch(API(path), { headers: authHdr() })
+        return await res.json().catch(() => null)
+      } catch { return null }
+    }
+    const [vacData, schedData, upData, memData] = await Promise.all([
+      getJson(''), getJson('/schedule'), getJson('/upcoming'), getJson('/family-members'),
+    ])
+    if (vacData?.success) setVaccinations(vacData.vaccinations || [])
+    if (schedData?.success) { setSchedule(schedData.schedule || []); setScheduleSources(schedData.sources || null) }
+    if (upData?.success) { setUpcoming(upData.upcoming || []); setOverdue(upData.overdue || []) }
+    if (memData?.success) setFamilyMembers(memData.members || [])
     setLoading(false)
   }, [])
 

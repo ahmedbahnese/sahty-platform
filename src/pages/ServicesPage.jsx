@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
+import { DetailDrawer } from '../components/orders/OrdersUI'
 import { 
   Calendar, 
   Video, 
@@ -19,12 +20,14 @@ import {
   MapPin,
   Clock,
   CheckCircle,
-  ArrowRight
+  ArrowRight,
+  ArrowLeft
 } from 'lucide-react'
 
 export default function ServicesPage() {
   const { t } = useLanguage()
   const [selectedCategory, setSelectedCategory] = useState('all')
+  const [openService, setOpenService] = useState(null)
   const navigate = useNavigate()
 
   const serviceCategories = [
@@ -192,6 +195,7 @@ export default function ServicesPage() {
     }
   ]
 
+  const tones = ['var(--tone-blue-surface)', 'var(--tone-indigo-surface)', 'var(--tone-red-surface)', 'var(--tone-cyan-surface)', 'var(--tone-green-surface)', 'var(--tone-orange-surface)']
   const filteredServices = selectedCategory === 'all' 
     ? services 
     : services.filter(service => service.category === selectedCategory)
@@ -261,78 +265,59 @@ export default function ServicesPage() {
           </p>
         </div>
 
-        {/* قائمة الخدمات */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredServices.map((service) => {
+        {/* قائمة الخدمات — بطاقات كالرئيسية، والضغط يفتح صفحة عائمة */}
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {filteredServices.map((service, i) => {
             const IconComponent = service.icon
             return (
-              <div key={service.id} className="overflow-hidden rounded-3xl border shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
-                {/* رأس البطاقة */}
-                <div className="p-6">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="rounded-2xl p-3" style={{ background: 'var(--info-surface, var(--surface-2))' }}>
-                      <IconComponent className="h-6 w-6" style={{ color: 'var(--brand)' }} />
-                    </div>
-                    {service.popular && (
-                      <span className="rounded-full px-2.5 py-1 text-xs font-bold" style={{ background: 'var(--success-surface, var(--surface-2))', color: 'var(--success, var(--brand))' }}>
-                        {t('الأكثر طلباً')}
-                      </span>
-                    )}
-                    {service.comingSoon && (
-                      <span className="bg-amber-100 text-amber-800 text-xs font-medium px-2 py-1 rounded-full">
-                        {t('قريباً')}
-                      </span>
-                    )}
-                  </div>
-
-                  <h3 className="mb-2 text-lg font-black">
-                    {t(service.title)}
-                  </h3>
-                  <p className="mb-4 text-sm leading-7" style={{ color: 'var(--text-muted)' }}>
-                    {t(service.description)}
-                  </p>
-
-                  {/* الميزات */}
-                  <div className="space-y-2 mb-6">
-                    {service.features.map((feature, index) => (
-                      <div key={index} className="flex items-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                        <CheckCircle className="ml-2 h-4 w-4 shrink-0" style={{ color: 'var(--success, var(--brand))' }} />
-                        <span>{t(feature)}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* معلومات السعر والمدة */}
-                  <div className="mb-5 flex items-center justify-between text-sm" style={{ color: 'var(--text-muted)' }}>
-                    <div className="flex items-center">
-                      <Clock className="h-4 w-4 ml-1" />
-                      <span>{t(service.duration)}</span>
-                    </div>
-                    <div className="font-black" style={{ color: 'var(--brand)' }}>
-                      {t(service.price)}
-                    </div>
-                  </div>
+              <button key={service.id} type="button" onClick={() => setOpenService(service)}
+                className="group rounded-2xl border p-8 text-start transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
+                style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
+                <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl" style={{ background: tones[i % tones.length] }}>
+                  <IconComponent className="h-7 w-7" style={{ color: 'var(--brand)' }} />
                 </div>
-
-                {/* تذييل البطاقة */}
-                <div className="border-t px-6 py-4" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}>
-                  <Button 
-                    onClick={() => handleServiceRequest(service.id)}
-                    disabled={service.comingSoon}
-                    className="w-full flex items-center justify-center"
-                  >
-                    {service.comingSoon ? t('ستتوفر قريباً') : (
-                      <>
-                        {t('طلب الخدمة')}
-                        <ArrowRight className="h-4 w-4 mr-2" />
-                      </>
-                    )}
-                  </Button>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="mb-3 text-xl font-bold">{t(service.title)}</h3>
+                  {service.popular && (
+                    <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-bold" style={{ background: 'var(--success-surface, var(--surface-2))', color: 'var(--success, var(--brand))' }}>
+                      {t('الأكثر طلباً')}
+                    </span>
+                  )}
                 </div>
-              </div>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>{t(service.description)}</p>
+                <div className="mt-4 flex items-center gap-2 text-sm font-medium transition-all group-hover:gap-3" style={{ color: 'var(--brand)' }}>
+                  <span>{t('تعرف أكثر')}</span>
+                  <ArrowLeft className="h-4 w-4" />
+                </div>
+              </button>
             )
           })}
         </div>
+
+        {/* صفحة الخدمة العائمة */}
+        <DetailDrawer open={!!openService} onClose={() => setOpenService(null)}
+          title={openService ? t(openService.title) : ''} subtitle={openService ? t(openService.description) : ''}>
+          {openService && (
+            <div className="space-y-5 p-5" style={{ color: 'var(--text)' }}>
+              <div className="space-y-2">
+                {openService.features.map((feature, index) => (
+                  <div key={index} className="flex items-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                    <CheckCircle className="ml-2 h-4 w-4 shrink-0" style={{ color: 'var(--success, var(--brand))' }} />
+                    <span>{t(feature)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center justify-between text-sm" style={{ color: 'var(--text-muted)' }}>
+                <div className="flex items-center"><Clock className="ml-1 h-4 w-4" /><span>{t(openService.duration)}</span></div>
+                <div className="font-black" style={{ color: 'var(--brand)' }}>{t(openService.price)}</div>
+              </div>
+              <Button onClick={() => handleServiceRequest(openService.id)} className="flex w-full items-center justify-center">
+                {t('طلب الخدمة')}
+                <ArrowRight className="mr-2 h-4 w-4" />
+              </Button>
+            </div>
+          )}
+        </DetailDrawer>
 
         {/* قسم المزايا */}
         <div className="mt-10 rounded-3xl border p-6 shadow-sm sm:p-8" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>

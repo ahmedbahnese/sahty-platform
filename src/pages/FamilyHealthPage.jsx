@@ -303,6 +303,10 @@ export default function FamilyHealthPage() {
     { value: 'test', label: 'تحليل / فحص' },
     { value: 'radiology', label: 'أشعة' },
     { value: 'medication', label: 'دواء' },
+    { value: 'ecg', label: 'رسم قلب' },
+    { value: 'blood_gas', label: 'غازات دم' },
+    { value: 'allergy', label: 'حساسية' },
+    { value: 'visit', label: 'زيارة طبية' },
     { value: 'note', label: 'ملاحظة' },
   ]
 
@@ -689,12 +693,22 @@ export default function FamilyHealthPage() {
                 ))}
               </div>
               <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                {t('أضف عمليات وتحاليل وأشعة وتطعيمات وزيارات من زر «إضافة سجل» وستظهر في سجلاته وتقريره الشامل.')}
+                {t('أضف أمراضًا وعمليات وتطعيمات وتحاليل ورسم قلب وأشعة وأدوية وزيارات كما في ملفك الطبي، وستظهر في سجلاته وتقريره الشامل.')}
               </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {recordTypes.map(rt => (
+                  <button key={rt.value} type="button"
+                    onClick={() => { setEditingRecordId(null); setRecordForm(p => ({ ...p, record_type: rt.value })); setShowRecordForm(true); setTimeout(() => document.getElementById('member-record-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) }}
+                    className="rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-95"
+                    style={{ borderColor: 'var(--border)', background: 'var(--surface-2)', color: 'var(--brand)' }}>
+                    + {t(rt.label)}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {showRecordForm && (
-              <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
+              <div id="member-record-form" className="bg-white rounded-xl shadow-sm border p-5 mb-6">
                 <h3 className="font-bold text-gray-800 mb-4">{editingRecordId ? t('تعديل السجل الصحي') : t('إضافة سجل صحي')}</h3>
                 <form onSubmit={addRecord} className="space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
