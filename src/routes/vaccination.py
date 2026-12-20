@@ -97,6 +97,22 @@ ADULT_SCHEDULE = [
         'recommended_ages': 'جميع الأعمار',
         'notes': 'الجرعة الأولية + جرعات تعزيز دورية حسب التوصيات الحديثة'
     },
+    {
+        'vaccine_name': 'السحائي الرباعي ACWY — حج وعمرة',
+        'disease_prevented': 'الالتهاب السحائي',
+        'frequency': 'travel',
+        'recommended_ages': 'قبل السفر للحج أو العمرة بـ10 أيام على الأقل',
+        'notes': 'إجباري للسفر للحج والعمرة — جرعة واحدة والشهادة صالحة 5 سنوات',
+        'category': 'mandatory',
+    },
+    {
+        'vaccine_name': 'الحمى الصفراء — سفر لدول موبوءة',
+        'disease_prevented': 'الحمى الصفراء',
+        'frequency': 'travel',
+        'recommended_ages': 'قبل السفر بـ10 أيام على الأقل حسب وجهة السفر',
+        'notes': 'إجباري حسب وجهة السفر — جرعة واحدة بحماية مدى الحياة',
+        'category': 'mandatory',
+    },
 ]
 
 # ── جدول الأطفال الأساسي في مصر (وزارة الصحة والسكان) ───────────────────────
@@ -131,6 +147,9 @@ CHILD_SCHEDULE = [
     {'age_months': 108, 'vaccine_name': 'فيروس الورم الحليمي HPV', 'disease_prevented': 'سرطان عنق الرحم وأمراض HPV', 'recommended_ages': 'من عمر 9 سنوات عادة', 'notes': 'اختياري — الجرعات حسب العمر وتوصية الطبيب', 'category': 'additional'},
     # تطعيمات المدارس في مصر (برنامج وزارة الصحة 2026/2027): سحائي
     # ثنائي AC لأولى ابتدائي وأولى إعدادي، وثنائي كبار Td لثانية ورابعة ابتدائي.
+    {'age_months': 2, 'vaccine_name': 'الحمى الشوكية نمط B (MenB)', 'disease_prevented': 'الالتهاب السحائي نمط B', 'recommended_ages': 'عمر شهرين و4 أشهر ومنشطة 12-15 شهرًا', 'notes': 'اختياري موصى به (جدول فاكسيرا) — باستشارة طبيب الأطفال', 'category': 'additional'},
+    {'age_months': 9, 'vaccine_name': 'الحمى الشوكية الرباعي ACWY للأطفال', 'disease_prevented': 'الالتهاب السحائي', 'recommended_ages': 'عمر 9 و12 شهرًا', 'notes': 'اختياري موصى به (جدول فاكسيرا) — باستشارة طبيب الأطفال', 'category': 'additional'},
+    {'age_months': 18, 'vaccine_name': 'الإنفلونزا البكتيرية Hib — منشطة إضافية', 'disease_prevented': 'الإنفلونزا البكتيرية Hib', 'recommended_ages': 'عمر 18-24 شهرًا', 'notes': 'اختياري موصى به (جدول فاكسيرا) — باستشارة طبيب الأطفال', 'category': 'additional'},
     {'age_months': 72, 'vaccine_name': 'السحائي الثنائي AC — الصف الأول الابتدائي', 'disease_prevented': 'الالتهاب السحائي', 'recommended_ages': 'الصف الأول الابتدائي', 'notes': 'تطعيم مدارس مجاني بفرق طبية داخل المدرسة', 'category': 'mandatory'},
     {'age_months': 84, 'vaccine_name': 'الثنائي كبار Td — الصف الثاني الابتدائي', 'disease_prevented': 'الدفتيريا والتيتانوس', 'recommended_ages': 'الصف الثاني الابتدائي', 'notes': 'تطعيم مدارس مجاني بفرق طبية داخل المدرسة', 'category': 'mandatory'},
     {'age_months': 108, 'vaccine_name': 'الثنائي كبار Td — الصف الرابع الابتدائي', 'disease_prevented': 'الدفتيريا والتيتانوس', 'recommended_ages': 'الصف الرابع الابتدائي', 'notes': 'تطعيم مدارس مجاني بفرق طبية داخل المدرسة', 'category': 'mandatory'},
