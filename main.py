@@ -64,7 +64,8 @@ from src.models.lab_radiology import LabRequest, RadiologyRequest
 from src.routes.lab_radiology import lab_radiology_bp
 from src.models.emergency import EmergencyAlert, FamilyContact
 from src.routes.emergency import emergency_bp
-from src.models.family_health import FamilyGroup, FamilyMember, FamilyMemberHealthRecord, FamilyHealthGoal
+from src.models.family_health import (FamilyGroup, FamilyMember, FamilyMemberHealthRecord,
+                                      FamilyHealthGoal, ensure_family_member_body_columns)
 from src.routes.ai import ai_bp
 from src.routes.family_health import family_bp
 from src.routes.medication import medication_bp
@@ -296,6 +297,7 @@ def _ensure_provider_location_columns():
     if flask_request.path.startswith('/api'):
         ensure_user_security_columns()
         ensure_provider_location_columns()
+        ensure_family_member_body_columns()
 
 
 @app.before_request

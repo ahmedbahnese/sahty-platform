@@ -147,7 +147,7 @@ export default function PublicMedicalRecordPage() {
               ['فصيلة الدم', patient?.blood_type || '—'],
               ['الهاتف', patient?.phone || '—'],
               ['الطول / الوزن', `${patient?.height || '—'} سم / ${patient?.weight || '—'} كجم`],
-              ['BMI', patient?.bmi || '—'],
+              ['BMI', patient?.bmi ? `${patient.bmi} — ${t(patient.bmi_category || '')} (${t(patient.bmi_note || '')})` : '—'],
               ['جهة اتصال الطوارئ', patient?.emergency_contact_name || '—'],
               ['هاتف الطوارئ', patient?.emergency_contact_phone || '—'],
             ].map(([label, value]) => (

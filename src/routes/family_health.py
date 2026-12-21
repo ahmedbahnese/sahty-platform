@@ -12,6 +12,7 @@ from src.models.family_health import FamilyGroup, FamilyMember, FamilyMemberHeal
 from src.models.medical_record import VitalSignsReading, ensure_vital_signs_table
 from src.services.ai_service import AIService
 from src.routes.ai import _require_quota, _consume_quota
+from src.services.bmi import parse_body_measure
 
 family_bp = Blueprint('family', __name__, url_prefix='/api/family')
 
@@ -164,6 +165,13 @@ def add_member(current_user, group_id):
         except (TypeError, ValueError):
             return jsonify({'success': False, 'error': 'تاريخ الميلاد غير صالح'}), 400
 
+    height, err = parse_body_measure(data.get('height'), 'height')
+    if err:
+        return jsonify({'success': False, 'error': err}), 400
+    weight, err = parse_body_measure(data.get('weight'), 'weight')
+    if err:
+        return jsonify({'success': False, 'error': err}), 400
+
     existing = _find_duplicate_member(
         group_id, data['first_name'], data['last_name'], data.get('phone'), dob)
     if existing:
@@ -183,6 +191,8 @@ def add_member(current_user, group_id):
         gender=data.get('gender'),
         blood_type=data.get('blood_type'),
         phone=data.get('phone'),
+        height=height,
+        weight=weight,
         chronic_diseases=json.dumps(data.get('chronic_diseases', []), ensure_ascii=False),
         allergies=json.dumps(data.get('allergies', []), ensure_ascii=False),
         current_medications=json.dumps(data.get('current_medications', []), ensure_ascii=False),
@@ -231,6 +241,13 @@ def update_member(current_user, member_id):
             member.date_of_birth = date.fromisoformat(data['date_of_birth'])
         except ValueError:
             pass
+
+    for kind in ('height', 'weight'):
+        if kind in data:
+            value, err = parse_body_measure(data.get(kind), kind)
+            if err:
+                return jsonify({'success': False, 'error': err}), 400
+            setattr(member, kind, value)
 
     for json_field in ['chronic_diseases', 'allergies', 'current_medications']:
         if json_field in data:

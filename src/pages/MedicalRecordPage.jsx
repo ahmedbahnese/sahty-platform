@@ -5,6 +5,7 @@ import { printMedicalDocument } from '../lib/printDocument'
 import AgeDobField from '../components/AgeDobField'
 import VitalSignsSection, { vitalLine } from '../components/VitalSignsSection'
 import { calcAge, formatDob } from '../lib/age'
+import { bmiInfo } from '../lib/bmi'
 import { useSearchParams } from 'react-router-dom'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -168,9 +169,7 @@ function PatientVitalsCard({ api }) {
 
   const age = calcAge(profile.date_of_birth)
 
-  const bmi = profile.height && profile.weight
-    ? (profile.weight / Math.pow(profile.height / 100, 2)).toFixed(1)
-    : null
+  const bmi = bmiInfo(profile.height, profile.weight, age)
 
   const bloodTypeColors = { 'A+': 'bg-red-100 text-red-800', 'A-': 'bg-red-100 text-red-800', 'B+': 'bg-blue-100 text-blue-800', 'B-': 'bg-blue-100 text-blue-800', 'AB+': 'bg-purple-100 text-purple-800', 'AB-': 'bg-purple-100 text-purple-800', 'O+': 'bg-green-100 text-green-800', 'O-': 'bg-green-100 text-green-800' }
 
@@ -202,10 +201,10 @@ function PatientVitalsCard({ api }) {
                 <span className="text-sm text-gray-700">{t('{weight} كجم', { weight: profile.weight })}</span>
               </div>
             )}
-            {bmi && (
-              <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm">
+            {bmi.bmi !== null && (
+              <div className="flex items-center gap-1.5 bg-white rounded-lg px-3 py-2 border shadow-sm" title={t(bmi.note)}>
                 <Activity className="w-4 h-4 text-indigo-500" />
-                <span className="text-sm text-gray-700">BMI: {bmi}</span>
+                <span className="text-sm text-gray-700">{t('BMI {bmi} — {category}', { bmi: bmi.bmi, category: t(bmi.category) })}</span>
               </div>
             )}
             {profile.date_of_birth && (
@@ -239,6 +238,9 @@ function PatientVitalsCard({ api }) {
             <Pencil className="w-3.5 h-3.5 ml-1" /> {t('تعديل')}
           </Button>
         </div>
+        {bmi.bmi !== null && (
+          <p className="mt-2 text-xs text-gray-500">{t(bmi.note)}</p>
+        )}
       </CardContent>
 
       <Dialog open={editing} onOpenChange={setEditing}>
@@ -1371,6 +1373,7 @@ function MedicalReportModal({ api, open, onClose }) {
     [t('فصيلة الدم'), patient.blood_type || report?.patient?.blood_type || '—'],
     [t('الهاتف'), patient.phone || report?.patient?.phone || '—'],
     [t('الطول / الوزن'), t('{height} سم / {weight} كجم', { height: patient.height || '—', weight: patient.weight || '—' })],
+    [t('مؤشر الكتلة BMI'), (() => { const b = bmiInfo(patient.height, patient.weight, age); return b.bmi === null ? '—' : `${b.bmi} — ${t(b.category)} (${t(b.note)})` })()],
   ]
 
   const printDoc = () => printMedicalDocument({

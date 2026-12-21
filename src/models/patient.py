@@ -1,6 +1,7 @@
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
 from src.models.user import db
+from src.services.bmi import bmi_info
 
 class Patient(db.Model):
     """
@@ -66,6 +67,9 @@ class Patient(db.Model):
             'blood_type': self.blood_type,
             'height': self.height,
             'weight': self.weight,
+            **bmi_info(self.height, self.weight,
+                       __import__('src.services.age', fromlist=['calc_age']).calc_age(
+                           self.date_of_birth) if self.date_of_birth else None),
             'emergency_contact_name': self.emergency_contact_name,
             'emergency_contact_phone': self.emergency_contact_phone,
             'insurance_number': self.insurance_number,

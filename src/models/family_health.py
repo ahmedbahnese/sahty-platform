@@ -4,6 +4,7 @@
 
 from datetime import datetime
 from src.models.user import db
+from src.services.bmi import bmi_info
 
 
 class FamilyGroup(db.Model):
@@ -50,6 +51,8 @@ class FamilyMember(db.Model):
     gender = db.Column(db.String(10))                          # male, female
     blood_type = db.Column(db.String(5))
     phone = db.Column(db.String(20))
+    height = db.Column(db.Float)  # سم — BMI محسوب منه ومن الوزن لحظيًا
+    weight = db.Column(db.Float)  # كجم
 
     # المعلومات الطبية الأساسية
     chronic_diseases = db.Column(db.Text)                      # JSON list
@@ -96,6 +99,9 @@ class FamilyMember(db.Model):
             'gender': self.gender,
             'blood_type': self.blood_type,
             'phone': self.phone,
+            'height': self.height,
+            'weight': self.weight,
+            **bmi_info(self.height, self.weight, age),
             'chronic_diseases': _safe_json(self.chronic_diseases),
             'allergies': _safe_json(self.allergies),
             'current_medications': _safe_json(self.current_medications),
@@ -169,3 +175,40 @@ class FamilyHealthGoal(db.Model):
             'progress': self.progress,
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
+
+
+_family_body_columns_ready = False
+
+
+def ensure_family_member_body_columns():
+    """إضافة عمودي الطول والوزن لفرد الأسرة إن غابا عن قاعدة الإنتاج.
+
+    التطبيق لا يشغّل alembic عند الإقلاع، والنموذج يقرأ العمودين في كل
+    استعلام فرد أسرة، لذا يُنشآن مرة واحدة قبل أول طلب API.
+    """
+    global _family_body_columns_ready
+    if _family_body_columns_ready:
+        return
+    from sqlalchemy import inspect, text
+
+    try:
+        inspector = inspect(db.engine)
+        if not inspector.has_table('family_members'):
+            _family_body_columns_ready = True
+            return
+        existing = {c['name'] for c in inspector.get_columns('family_members')}
+        missing = [name for name in ('height', 'weight') if name not in existing]
+        if missing:
+            is_sqlite = db.engine.dialect.name == 'sqlite'
+            with db.engine.begin() as conn:
+                for name in missing:
+                    ddl = f'ALTER TABLE family_members ADD COLUMN {name} FLOAT'
+                    if not is_sqlite:
+                        ddl = ddl.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS')
+                    conn.execute(text(ddl))
+        _family_body_columns_ready = True
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass

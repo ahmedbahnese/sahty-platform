@@ -1,5 +1,13 @@
 // قاموس الإنجليزية — يُحمَّل عند اختيار الإنجليزية فقط حتى لا يثقل البداية العربية.
 export const EN = {
+  'نقص الوزن': 'Underweight',
+  'ضمن النطاق الطبيعي': 'Within the healthy range',
+  'زيادة الوزن': 'Overweight',
+  'سمنة': 'Obesity',
+  'يحتاج تقييم حسب العمر': 'Needs age-based assessment',
+  'مؤشر عام لا تشخيص — يُفسَّر مع الطبيب حسب العمر والحالة': 'A general indicator, not a diagnosis — interpret with a doctor based on age and condition',
+  'للأطفال يُفسَّر BMI بمنحنيات العمر والجنس مع الطبيب، لا بتصنيف البالغين': 'For children, BMI is interpreted with age and sex charts by a doctor, not adult categories',
+  'BMI {bmi} — {category}': 'BMI {bmi} — {category}',
   'إرشادات غذائية ونصائح لياقة وأسئلة وأجوبة فورية، مع توجيهك لمختص عند الحاجة.': 'Nutrition guidance, fitness tips and instant Q&A, with referral to a specialist when needed.',
   'هذه إرشادات عامة لا تغني عن استشارة طبيب تغذية، خاصة مع مرض مزمن أو حمل أو أدوية منتظمة.': 'This is general guidance and does not replace a nutrition doctor, especially with a chronic condition, pregnancy or regular medicines.',
   'نصائح حسب مشكلتك': 'Tips for your concern',

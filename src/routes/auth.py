@@ -954,10 +954,10 @@ def get_profile(current_user):
                         if value not in ('male', 'female'):
                             return jsonify({'message': 'النوع غير صالح'}), 400
                     if field in ('height', 'weight'):
-                        try:
-                            value = float(value) if value not in (None, '') else None
-                        except (TypeError, ValueError):
-                            return jsonify({'message': 'الطول أو الوزن غير صالح'}), 400
+                        from src.services.bmi import parse_body_measure
+                        value, err = parse_body_measure(value, field)
+                        if err:
+                            return jsonify({'message': err}), 400
                     setattr(patient, field, value)
                     if field in ('first_name', 'last_name') and hasattr(current_user, field):
                         setattr(current_user, field, value)

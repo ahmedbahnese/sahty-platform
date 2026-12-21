@@ -2,13 +2,19 @@ import { useState, useEffect } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
 import VitalSignsSection from '../components/VitalSignsSection'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
+import { calcAge, formatDob } from '../lib/age'
+import { bmiInfo } from '../lib/bmi'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   Users, Plus, Heart, User, Calendar, Activity, Brain,
-  ChevronDown, ChevronUp, X, Check, Target, FileText, Pencil, Trash2, Printer
+  ChevronDown, ChevronUp, X, Check, Target, FileText, Pencil, Trash2, Printer,
+  AlertTriangle, Pill, Syringe, FlaskConical, Zap, RadioTower, History,
+  Stethoscope, Droplets, Ruler, Weight, Phone, CalendarDays
 } from 'lucide-react'
 
 const API = (path) => `/api/family${path}`
@@ -39,12 +45,13 @@ export default function FamilyHealthPage() {
   const [memberReport, setMemberReport] = useState(null)
   const [fixedGroup, setFixedGroup] = useState(null)  // أسرة محددة عند الإضافة من داخلها
   const [linkRequests, setLinkRequests] = useState([])
+  const [activeMemberTab, setActiveMemberTab] = useState('diseases')
 
   const [groupForm, setGroupForm] = useState({ name: '', description: '' })
   const [saving, setSaving] = useState(false)
   const [memberForm, setMemberForm] = useState({
     group_id: '', first_name: '', last_name: '', relationship: '', date_of_birth: '',
-    gender: '', blood_type: '', phone: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
+    gender: '', blood_type: '', phone: '', height: '', weight: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
   })
   const [recordForm, setRecordForm] = useState({
     record_type: 'checkup', title: '', description: '', date: '', next_due_date: '', doctor_name: '', hospital_name: ''
@@ -101,7 +108,7 @@ export default function FamilyHealthPage() {
     try {
       const res = await fetch(API(`/members/${member.id}`), { headers: authHeader() })
       const data = await res.json()
-      if (data.success) setMemberRecords(data.records)
+      if (data.success) { setMemberRecords(data.records); if (data.member) setActiveMember(data.member) }
     } catch (e) { console.error(e) }
     setView('member-detail')
   }
@@ -148,7 +155,7 @@ export default function FamilyHealthPage() {
     setMemberForm({
       group_id: group?.id || activeGroup?.id || groups[0]?.id || '',
       first_name: '', last_name: '', relationship: '', date_of_birth: '',
-      gender: '', blood_type: '', phone: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
+      gender: '', blood_type: '', phone: '', height: '', weight: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
     })
     setShowMemberForm(true)
   }
@@ -173,8 +180,14 @@ export default function FamilyHealthPage() {
           : { type: 'success', text: editingMemberId ? t('تم تعديل بيانات الفرد') : t('تم إضافة الفرد') })
         setShowMemberForm(false)
         setEditingMemberId(null)
-        const targetGroup = groups.find(g => g.id === Number(targetGroupId)) || activeGroup
-        if (targetGroup) loadGroup(targetGroup)
+        if (editingMemberId && activeMember?.id === editingMemberId && data.member) {
+          // تعديل من داخل ملف الفرد: يبقى في ملفه وتتحدث بطاقته وBMI فورًا
+          setActiveMember(data.member)
+          setMembers(list => list.map(m => m.id === data.member.id ? data.member : m))
+        } else {
+          const targetGroup = groups.find(g => g.id === Number(targetGroupId)) || activeGroup
+          if (targetGroup) loadGroup(targetGroup)
+        }
         fetchGroups()
         // إضافة تلقائية لجهات الطوارئ مربوطة بالفرد نفسه، بلا تكرار
         if (!editingMemberId && data.member?.id && memberForm.phone) {
@@ -201,6 +214,7 @@ export default function FamilyHealthPage() {
       first_name: member.first_name || '', last_name: member.last_name || '',
       relationship: member.relationship || '', date_of_birth: member.date_of_birth || '',
       gender: member.gender || '', blood_type: member.blood_type || '', phone: member.phone || '',
+      height: member.height || '', weight: member.weight || '',
       chronic_diseases: member.chronic_diseases || [], allergies: member.allergies || [],
       current_medications: member.current_medications || [], notes: member.notes || ''
     })
@@ -312,6 +326,53 @@ export default function FamilyHealthPage() {
     { value: 'note', label: 'ملاحظة' },
   ]
 
+
+  // ملف فرد الأسرة بنفس تبويبات ملف المريض في الصورة تمامًا
+  const memberTabs = [
+    { id: 'diseases', label: 'الأمراض', icon: <Activity className="w-4 h-4" />, types: ['disease'], addType: 'disease', listKey: 'chronic_diseases', listLabel: 'الأمراض المزمنة' },
+    { id: 'surgeries', label: 'العمليات', icon: <Stethoscope className="w-4 h-4" />, types: ['surgery'], addType: 'surgery' },
+    { id: 'allergies', label: 'الحساسية', icon: <AlertTriangle className="w-4 h-4" />, types: ['allergy'], addType: 'allergy', listKey: 'allergies', listLabel: 'الحساسية' },
+    { id: 'medications', label: 'الأدوية', icon: <Pill className="w-4 h-4" />, types: ['medication'], addType: 'medication', listKey: 'current_medications', listLabel: 'الأدوية الحالية' },
+    { id: 'vaccinations', label: 'التطعيمات', icon: <Syringe className="w-4 h-4" />, types: ['vaccination'], addType: 'vaccination' },
+    { id: 'lab_tests', label: 'التحاليل', icon: <FlaskConical className="w-4 h-4" />, types: ['test'], addType: 'test' },
+    { id: 'vital_signs', label: 'العلامات الحيوية', icon: <Heart className="w-4 h-4" />, types: ['vital_signs'], addType: null },
+    { id: 'blood_gas', label: 'غازات الدم', icon: <Activity className="w-4 h-4" />, types: ['blood_gas'], addType: 'blood_gas' },
+    { id: 'ecg', label: 'رسم القلب', icon: <Zap className="w-4 h-4" />, types: ['ecg'], addType: 'ecg' },
+    { id: 'radiology', label: 'الأشعة', icon: <RadioTower className="w-4 h-4" />, types: ['radiology'], addType: 'radiology' },
+    { id: 'history', label: 'التاريخ المرضي', icon: <History className="w-4 h-4" />, types: null, addType: 'visit' },
+  ]
+
+  const openRecordForm = (type) => {
+    setEditingRecordId(null)
+    setRecordForm(p => ({ ...p, record_type: type }))
+    setShowRecordForm(true)
+    setTimeout(() => document.getElementById('member-record-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+  }
+
+  const renderMemberRecord = (r) => (
+    <div key={r.id} className="rounded-xl border p-4 shadow-sm" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}>
+            {t(recordTypes.find(rt => rt.value === r.record_type)?.label || r.record_type)}
+          </span>
+          <span className="font-medium">{r.title}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-sm" style={{ color: 'var(--text-muted)' }}>{r.date}</span>
+          <button onClick={() => editRecord(r)} className="rounded p-1 hover:opacity-70" title={t('تعديل')}><Pencil size={14} /></button>
+          <button onClick={() => deleteRecord(r)} className="rounded p-1 text-red-500 hover:opacity-70" title={t('حذف')}><Trash2 size={14} /></button>
+        </div>
+      </div>
+      {r.description && <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>{r.description}</p>}
+      <div className="mt-2 flex flex-wrap gap-4 text-xs" style={{ color: 'var(--text-muted)' }}>
+        {r.doctor_name && <span>👨‍⚕️ {r.doctor_name}</span>}
+        {r.hospital_name && <span>🏥 {r.hospital_name}</span>}
+        {r.next_due_date && <span className="text-orange-500">{t('📅 متابعة: {date}', { date: r.next_due_date })}</span>}
+      </div>
+    </div>
+  )
+
   const memberFormBlock = showMemberForm ? (
             <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
               <h3 className="font-bold text-gray-800 mb-4">{editingMemberId ? t('تعديل بيانات الفرد') : t('إضافة فرد جديد')}</h3>
@@ -375,7 +436,23 @@ export default function FamilyHealthPage() {
                     <Label>{t('رقم الهاتف')}</Label>
                     <Input value={memberForm.phone} onChange={e => setMemberForm(p => ({ ...p, phone: e.target.value }))} />
                   </div>
+                  <div>
+                    <Label>{t('الطول (سم)')}</Label>
+                    <Input type="number" min="50" max="250" step="0.1" placeholder="170" value={memberForm.height}
+                      onChange={e => setMemberForm(p => ({ ...p, height: e.target.value }))} />
+                  </div>
+                  <div>
+                    <Label>{t('الوزن (كجم)')}</Label>
+                    <Input type="number" min="2" max="500" step="0.1" placeholder="70" value={memberForm.weight}
+                      onChange={e => setMemberForm(p => ({ ...p, weight: e.target.value }))} />
+                  </div>
                 </div>
+                {(() => { const b = bmiInfo(memberForm.height, memberForm.weight, calcAge(memberForm.date_of_birth)); return b.bmi !== null ? (
+                  <p className="rounded-lg px-3 py-2 text-sm font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>
+                    {t('BMI {bmi} — {category}', { bmi: b.bmi, category: t(b.category) })}
+                    <span className="block text-xs font-normal" style={{ color: 'var(--text-muted)' }}>{t(b.note)}</span>
+                  </p>
+                ) : null })()}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {[['chronic_diseases', 'الأمراض المزمنة'], ['allergies', 'الحساسية'], ['current_medications', 'الأدوية الحالية']].map(([key, label]) => (
                     <div key={key}>
@@ -437,7 +514,7 @@ export default function FamilyHealthPage() {
         )}
 
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {view !== 'groups' && (
               <button onClick={() => {
@@ -482,7 +559,7 @@ export default function FamilyHealthPage() {
             </div>
           )}
           {view === 'member-detail' && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button onClick={loadMemberReport} variant="outline" className="text-blue-600 border-blue-300">
                 <FileText size={16} className="ml-1" /> {t('التقرير الشامل')}
               </Button>
@@ -662,65 +739,147 @@ export default function FamilyHealthPage() {
           </>
         )}
 
-        {/* ── Member Detail View ── */}
-        {view === 'member-detail' && activeMember && (
+        {/* ── Member Detail View: نفس شكل ملف المريض في الصورة ── */}
+        {view === 'member-detail' && activeMember && (() => {
+          const bmi = bmiInfo(activeMember.height, activeMember.weight, activeMember.age)
+          const chip = "flex items-center gap-1.5 rounded-lg border px-3 py-2 shadow-sm"
+          const chipStyle = { background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }
+          return (
           <>
-            <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                <div><span className="text-gray-400 block">{t('العمر')}</span><span className="font-medium">{activeMember.age ? t('{age} سنة', { age: activeMember.age }) : '—'}</span></div>
-                <div><span className="text-gray-400 block">{t('الجنس')}</span><span className="font-medium">{activeMember.gender === 'male' ? t('ذكر') : activeMember.gender === 'female' ? t('أنثى') : '—'}</span></div>
-                <div><span className="text-gray-400 block">{t('فصيلة الدم')}</span><span className="font-medium text-red-600">{activeMember.blood_type || '—'}</span></div>
-                <div><span className="text-gray-400 block">{t('الهاتف')}</span><span className="font-medium">{activeMember.phone || '—'}</span></div>
-              </div>
-              {activeMember.notes && <p className="mt-3 text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">📋 {activeMember.notes}</p>}
-            </div>
+            <Card className="mb-6 border-blue-100 bg-gradient-to-l from-blue-50 to-white shadow-sm">
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex flex-1 flex-wrap items-center gap-3">
+                    <div className={chip} style={chipStyle}>
+                      <User className="h-4 w-4 text-blue-500" />
+                      <span className="text-sm font-semibold">{activeMember.full_name}</span>
+                      {activeMember.age != null && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>({t('{age} سنة', { age: activeMember.age })})</span>}
+                    </div>
+                    {activeMember.blood_type && (
+                      <div className={chip} style={chipStyle}>
+                        <Droplets className="h-4 w-4 text-red-500" />
+                        <span className="text-sm font-bold">{activeMember.blood_type}</span>
+                      </div>
+                    )}
+                    {activeMember.height && (
+                      <div className={chip} style={chipStyle}>
+                        <Ruler className="h-4 w-4 text-teal-500" />
+                        <span className="text-sm">{t('{height} سم', { height: activeMember.height })}</span>
+                      </div>
+                    )}
+                    {activeMember.weight && (
+                      <div className={chip} style={chipStyle}>
+                        <Weight className="h-4 w-4 text-orange-500" />
+                        <span className="text-sm">{t('{weight} كجم', { weight: activeMember.weight })}</span>
+                      </div>
+                    )}
+                    {bmi.bmi !== null && (
+                      <div className={chip} style={chipStyle} title={t(bmi.note)}>
+                        <Activity className="h-4 w-4 text-indigo-500" />
+                        <span className="text-sm">{t('BMI {bmi} — {category}', { bmi: bmi.bmi, category: t(bmi.category) })}</span>
+                      </div>
+                    )}
+                    {activeMember.date_of_birth && (
+                      <div className={chip} style={chipStyle}>
+                        <CalendarDays className="h-4 w-4 text-violet-500" />
+                        <span className="text-sm">{formatDob(activeMember.date_of_birth)}</span>
+                      </div>
+                    )}
+                    {activeMember.phone && (
+                      <div className={chip} style={chipStyle}>
+                        <Phone className="h-4 w-4 text-emerald-500" />
+                        <span className="text-sm" dir="ltr">{activeMember.phone}</span>
+                      </div>
+                    )}
+                    {(activeMember.allergies || []).length > 0 && (
+                      <div className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 shadow-sm">
+                        <AlertTriangle className="h-4 w-4 text-red-500" />
+                        <span className="text-sm font-medium text-red-700">{t('حساسية: {list}', { list: activeMember.allergies.join('، ') })}</span>
+                      </div>
+                    )}
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => editMember(activeMember)} className="shrink-0">
+                    <Pencil className="ml-1 h-3.5 w-3.5" /> {t('تعديل')}
+                  </Button>
+                </div>
+                {bmi.bmi !== null && <p className="mt-2 text-xs text-gray-500">{t(bmi.note)}</p>}
+                {activeMember.notes && <p className="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">📋 {activeMember.notes}</p>}
+              </CardContent>
+            </Card>
 
             {memberFormBlock}
-            {/* الملف الطبي للفرد: نفس أقسام ملف المريض فوق بياناته وسجلاته */}
-            <div id="member-medical-file" className="mb-6 rounded-3xl border p-5 shadow-sm" style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-2 font-bold"><FileText size={18} /> {t('الملف الطبي للفرد')}</h3>
-                <Button type="button" variant="outline" onClick={() => editMember(activeMember)}>{t('تعديل بيانات الملف')}</Button>
-              </div>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                {[['chronic_diseases', 'الأمراض المزمنة'], ['allergies', 'الحساسية'], ['current_medications', 'الأدوية الحالية']].map(([key, label]) => (
-                  <div key={key} className="rounded-2xl border p-4" style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}>
-                    <p className="mb-2 text-sm font-bold">{t(label)}</p>
-                    {(activeMember[key] || []).length ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {activeMember[key].map((v, i) => <span key={i} className="rounded-full px-2 py-1 text-xs font-semibold" style={{ background: 'var(--surface)', color: 'var(--text)' }}>{v}</span>)}
-                      </div>
-                    ) : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{t('لا يوجد مسجل')}</p>}
-                  </div>
-                ))}
-              </div>
-              <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                {t('أضف أمراضًا وعمليات وتطعيمات وتحاليل ورسم قلب وأشعة وأدوية وزيارات كما في ملفك الطبي، وستظهر في سجلاته وتقريره الشامل.')}
-              </p>
-              <div className="mt-4 rounded-2xl border p-4" style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}>
-                <VitalSignsSection endpoint={`/api/family/members/${activeMember.id}/vital-signs`} />
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {recordTypes.map(rt => (
-                  <button key={rt.value} type="button"
-                    onClick={() => { setEditingRecordId(null); setRecordForm(p => ({ ...p, record_type: rt.value })); setShowRecordForm(true); setTimeout(() => document.getElementById('member-record-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) }}
-                    className="rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-95"
-                    style={{ borderColor: 'var(--border)', background: 'var(--surface-2)', color: 'var(--brand)' }}>
-                    + {t(rt.label)}
-                  </button>
-                ))}
-              </div>
+
+            <div id="member-medical-file">
+              <Tabs value={activeMemberTab} onValueChange={setActiveMemberTab}>
+                <TabsList className="mb-6 flex h-auto flex-wrap gap-1 rounded-xl border bg-white p-2 shadow-sm">
+                  {memberTabs.map(tab => (
+                    <TabsTrigger key={tab.id} value={tab.id}
+                      className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+                      {tab.icon} {t(tab.label)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {memberTabs.map(tab => {
+                  const records = tab.types === null
+                    ? memberRecords
+                    : memberRecords.filter(r => tab.types.includes(r.record_type))
+                  const listValues = tab.listKey ? (activeMember[tab.listKey] || []) : []
+                  return (
+                    <TabsContent key={tab.id} value={tab.id}>
+                      <Card className="shadow-sm">
+                        <CardHeader className="border-b pb-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-blue-600">{tab.icon}</span>
+                              <CardTitle className="text-lg">{t(tab.label)}</CardTitle>
+                            </div>
+                            {tab.addType && (
+                              <Button type="button" onClick={() => openRecordForm(tab.addType)} className="gap-2 bg-blue-600 hover:bg-blue-700">
+                                <Plus className="h-4 w-4" /> {t('إضافة سجل')}
+                              </Button>
+                            )}
+                          </div>
+                        </CardHeader>
+                        <CardContent className="space-y-3 pt-6">
+                          {tab.id === 'vital_signs' ? (
+                            <VitalSignsSection endpoint={`/api/family/members/${activeMember.id}/vital-signs`} />
+                          ) : (
+                            <>
+                              {listValues.length > 0 && (
+                                <div>
+                                  <p className="mb-2 text-sm font-bold">{t(tab.listLabel)}</p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {listValues.map((v, i) => (
+                                      <span key={i} className="rounded-full px-2.5 py-1 text-xs font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>{v}</span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                              {records.length === 0 && listValues.length === 0 ? (
+                                <div className="py-10 text-center" style={{ color: 'var(--text-muted)' }}>
+                                  <FileText className="mx-auto mb-3 h-10 w-10 opacity-30" />
+                                  <p>{t('لا توجد سجلات بعد')}</p>
+                                </div>
+                              ) : records.map(renderMemberRecord)}
+                            </>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </TabsContent>
+                  )
+                })}
+              </Tabs>
             </div>
 
             {showRecordForm && (
-              <div id="member-record-form" className="bg-white rounded-xl shadow-sm border p-5 mb-6">
-                <h3 className="font-bold text-gray-800 mb-4">{editingRecordId ? t('تعديل السجل الصحي') : t('إضافة سجل صحي')}</h3>
+              <div id="member-record-form" className="mb-6 rounded-xl border bg-white p-5 shadow-sm">
+                <h3 className="mb-4 font-bold text-gray-800">{editingRecordId ? t('تعديل السجل الصحي') : t('إضافة سجل صحي')}</h3>
                 <form onSubmit={addRecord} className="space-y-3">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div>
                       <Label>{t('نوع السجل *')}</Label>
                       <select value={recordForm.record_type} onChange={e => setRecordForm(p => ({ ...p, record_type: e.target.value }))}
-                        className="w-full border rounded-md px-3 py-2 text-sm">
+                        className="w-full rounded-md border px-3 py-2 text-sm">
                         {recordTypes.map(r => <option key={r.value} value={r.value}>{t(r.label)}</option>)}
                       </select>
                     </div>
@@ -756,44 +915,9 @@ export default function FamilyHealthPage() {
                 </form>
               </div>
             )}
-
-            <h3 className="font-bold text-gray-700 mb-3 flex items-center gap-2">
-              <FileText size={18} /> {t('السجلات الصحية ({count})', { count: memberRecords.length })}
-            </h3>
-            {memberRecords.length === 0 ? (
-              <div className="bg-white rounded-xl p-8 text-center text-gray-400">
-                <FileText size={40} className="mx-auto mb-3 opacity-25" />
-                <p>{t('لا توجد سجلات صحية')}</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {memberRecords.map(r => (
-                  <div key={r.id} className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-xs bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full mr-2">
-                          {t(recordTypes.find(rt => rt.value === r.record_type)?.label || r.record_type)}
-                        </span>
-                        <span className="font-medium text-gray-800">{r.title}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm text-gray-400">{r.date}</span>
-                        <button onClick={() => editRecord(r)} className="rounded p-1 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title={t('تعديل')}><Pencil size={14} /></button>
-                        <button onClick={() => deleteRecord(r)} className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600" title={t('حذف')}><Trash2 size={14} /></button>
-                      </div>
-                    </div>
-                    {r.description && <p className="text-sm text-gray-600 mt-2">{r.description}</p>}
-                    <div className="flex gap-4 mt-2 text-xs text-gray-400">
-                      {r.doctor_name && <span>👨‍⚕️ {r.doctor_name}</span>}
-                      {r.hospital_name && <span>🏥 {r.hospital_name}</span>}
-                      {r.next_due_date && <span className="text-orange-500">{t('📅 متابعة: {date}', { date: r.next_due_date })}</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </>
-        )}
+          )
+        })()}
 
         {/* ── Goals View ── */}
         {view === 'goals' && (
@@ -896,7 +1020,11 @@ export default function FamilyHealthPage() {
               <span>{t('الهاتف: {phone}', { phone: memberReport.member.phone || '—' })}</span>
               <span>{t('الفصيلة: {bloodType}', { bloodType: memberReport.member.blood_type || '—' })}</span>
               <span>{t('الجنس: {gender}', { gender: memberReport.member.gender || '—' })}</span>
+              <span>{t('الطول')}: {memberReport.member.height ? t('{height} سم', { height: memberReport.member.height }) : '—'}</span>
+              <span>{t('الوزن')}: {memberReport.member.weight ? t('{weight} كجم', { weight: memberReport.member.weight }) : '—'}</span>
+              <span>BMI: {memberReport.member.bmi ? `${memberReport.member.bmi} — ${t(memberReport.member.bmi_category || '')}` : '—'}</span>
             </div>
+            {memberReport.member.bmi && <p className="mt-2 text-xs text-gray-500">{t(memberReport.member.bmi_note || '')}</p>}
             <div className="mt-5 space-y-3">
               {memberReport.records.length ? memberReport.records.map(record => (
                 <div key={record.id} className="rounded-xl border p-3 text-sm">

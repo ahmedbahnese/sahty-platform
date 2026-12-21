@@ -12,6 +12,8 @@ from src.models.medical_record import (
     BloodGasReading, ECGRecord, VitalSignsReading, ensure_vital_signs_table
 )
 from src.routes.auth import token_required
+from src.services.bmi import bmi_info, parse_body_measure
+from src.services.age import calc_age
 
 medical_record_bp = Blueprint('medical_record', __name__)
 
@@ -657,6 +659,7 @@ def get_patient_profile(current_user):
         'blood_type': patient.blood_type,
         'height': patient.height,
         'weight': patient.weight,
+        **bmi_info(patient.height, patient.weight, calc_age(patient.date_of_birth)),
         'phone': patient.phone,
         'address': patient.address,
         'allergies': allergies,
@@ -670,10 +673,12 @@ def update_patient_vitals(current_user):
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
     data = request.get_json(silent=True) or {}
-    if 'height' in data and data['height'] is not None:
-        patient.height = float(data['height'])
-    if 'weight' in data and data['weight'] is not None:
-        patient.weight = float(data['weight'])
+    for kind in ('height', 'weight'):
+        if kind in data:
+            value, err = parse_body_measure(data.get(kind), kind)
+            if err:
+                return jsonify({'message': err}), 400
+            setattr(patient, kind, value)
     if 'blood_type' in data and data['blood_type']:
         patient.blood_type = data['blood_type']
     if 'date_of_birth' in data and data['date_of_birth']:
@@ -690,6 +695,7 @@ def update_patient_vitals(current_user):
         patient.address = str(data['address']).strip()[:500]
     db.session.commit()
     return jsonify({'height': patient.height, 'weight': patient.weight,
+                    **bmi_info(patient.height, patient.weight, calc_age(patient.date_of_birth)),
                     'blood_type': patient.blood_type,
                     'phone': patient.phone, 'address': patient.address,
                     'date_of_birth': patient.date_of_birth.isoformat() if patient.date_of_birth else None}), 200
@@ -734,7 +740,7 @@ def get_medical_report(current_user):
             'blood_type': patient.blood_type,
             'height': patient.height,
             'weight': patient.weight,
-            'bmi': round(patient.weight / ((patient.height / 100) ** 2), 1) if patient.height and patient.weight else None,
+            **bmi_info(patient.height, patient.weight, age),
             'phone': patient.phone,
             'address': patient.address,
             'emergency_contact_name': patient.emergency_contact_name,
@@ -1110,7 +1116,7 @@ def get_public_report(token):
             'blood_type': patient.blood_type or '—',
             'height': patient.height,
             'weight': patient.weight,
-            'bmi': round(patient.weight / ((patient.height / 100) ** 2), 1) if patient.height and patient.weight else None,
+            **bmi_info(patient.height, patient.weight, age),
             'phone': patient.phone,
             'emergency_contact_name': patient.emergency_contact_name or '—',
             'emergency_contact_phone': patient.emergency_contact_phone or '—',
