@@ -695,6 +695,10 @@ function VaccinationsTab({ api }) {
   const [patient, setPatient] = useState(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [confirmVaccine, setConfirmVaccine] = useState(null)
+  const [confirmDate, setConfirmDate] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [confirmError, setConfirmError] = useState('')
   const [activeView, setActiveView] = useState('schedule') // 'schedule' | 'given'
 
   const loadGiven = useCallback(() => api.get('/vaccinations').then(d => Array.isArray(d) && setGiven(d)), [api])
@@ -753,6 +757,28 @@ function VaccinationsTab({ api }) {
       setError(t('تعذر الاتصال بالخادم، لم يُسجَّل التطعيم — حاول مرة أخرى'))
     } finally { setLoading(false) }
   }
+  // تدفق أحمد: اختيار من الجدول ← «تسجيل» ← موافقة ← يظهر مسجلًا
+  const confirmRegister = async () => {
+    if (!confirmVaccine || confirming) return
+    setConfirming(true); setConfirmError('')
+    try {
+      const res = await api.post('/vaccinations', {
+        vaccine_name: confirmVaccine.nameAr,
+        disease_prevented: confirmVaccine.disease,
+        dose_number: 1, total_doses: null,
+        date_given: confirmDate || new Date().toISOString().split('T')[0],
+      })
+      if (res?.id) {
+        await loadGiven()
+        setNotice(t('تم تسجيل تطعيم {name} بنجاح ✓', { name: confirmVaccine.nameAr }))
+        setConfirmVaccine(null)
+      } else {
+        setConfirmError(t(res?.error || res?.message || 'تعذر تسجيل التطعيم، حاول مرة أخرى'))
+      }
+    } catch {
+      setConfirmError(t('تعذر الاتصال بالخادم، لم يُسجَّل التطعيم — حاول مرة أخرى'))
+    } finally { setConfirming(false) }
+  }
   const remove = async (id) => { if (confirm(t('حذف هذا التطعيم؟'))) { await api.del(`/vaccinations/${id}`); loadGiven() } }
 
   const VaccineRow = ({ v }) => {
@@ -781,7 +807,9 @@ function VaccinationsTab({ api }) {
             : null
           }
           {!given_ && (
-            <Button size="sm" variant="outline" onClick={() => openAdd({ vaccine_name: v.nameAr, disease_prevented: v.disease })} className="text-xs py-1 h-7">
+            <Button size="sm" variant="outline" data-register-vaccine
+              onClick={() => { setConfirmVaccine(v); setConfirmDate(new Date().toISOString().split('T')[0]); setConfirmError('') }}
+              className="text-xs py-1 h-7">
               {t('تسجيل')}
             </Button>
           )}
@@ -884,6 +912,31 @@ function VaccinationsTab({ api }) {
             ))}
         </div>
       )}
+
+      <Dialog open={!!confirmVaccine} onOpenChange={(o) => { if (!o && !confirming) setConfirmVaccine(null) }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>{t('موافقة على تسجيل التطعيم')}</DialogTitle></DialogHeader>
+          {confirmVaccine && (
+            <div className="space-y-3 py-2">
+              <p className="text-sm text-gray-700">
+                {t('هل توافق على تسجيل تطعيم «{name}»؟', { name: t(confirmVaccine.nameAr) })}
+              </p>
+              <p className="text-xs text-gray-500">{t(confirmVaccine.disease)} · {t(confirmVaccine.ageLabel)}</p>
+              <div>
+                <label className="text-xs text-gray-500 mb-1 block">{t('تاريخ التطعيم')}</label>
+                <Input type="date" value={confirmDate} onChange={e => setConfirmDate(e.target.value)} />
+              </div>
+              {confirmError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">{confirmError}</p>}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={confirming} onClick={() => setConfirmVaccine(null)}>{t('إلغاء')}</Button>
+            <Button data-confirm-register onClick={confirmRegister} disabled={confirming} className="bg-blue-600 hover:bg-blue-700">
+              {confirming ? <Loader2 className="w-4 h-4 animate-spin" /> : t('موافقة وتسجيل')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">

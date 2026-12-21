@@ -57,7 +57,7 @@ function isMandatory(item) {
 }
 
 // ── ScheduleTab component ─────────────────────────────────────────────────────
-function ScheduleTab({ schedule, sources, expandSchedule, setExpandSchedule, setAddPrefill, setShowAdd }) {
+function ScheduleTab({ schedule, sources, expandSchedule, setExpandSchedule, onRegister }) {
   const { t } = useLanguage()
   const [scheduleFor, setScheduleFor] = useState(() => new URLSearchParams(window.location.search).get('schedule') === 'child' ? 'child' : 'adult') // 'adult' | 'child'
 
@@ -81,7 +81,8 @@ function ScheduleTab({ schedule, sources, expandSchedule, setExpandSchedule, set
         <Badge status={item.status} />
         {item.status !== 'taken' && (
           <button
-            onClick={() => { setAddPrefill({ vaccine_name: item.vaccine_name, disease_prevented: item.disease_prevented }); setShowAdd(true) }}
+            data-register-vaccine
+            onClick={() => onRegister(item)}
             className="text-xs text-blue-600 hover:underline border border-blue-200 px-2 py-1 rounded-lg"
           >
             {t('سجّل')}
@@ -322,6 +323,40 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
   )
 }
 
+// موافقة قبل التسجيل: اختيار من الجدول ← «تسجيل» ← موافقة ← مسجل
+function ConfirmRegisterModal({ vaccine, date, setDate, error, saving, onCancel, onConfirm }) {
+  const { t } = useLanguage()
+  if (!vaccine) return null
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={saving ? undefined : onCancel}>
+      <div role="dialog" aria-modal="true" aria-label={t('موافقة على تسجيل التطعيم')}
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-5 border-b">
+          <h3 className="font-bold text-gray-900 flex items-center gap-2">
+            <Syringe className="w-5 h-5 text-blue-600" /> {t('موافقة على تسجيل التطعيم')}
+          </h3>
+          <button onClick={onCancel} disabled={saving}><X className="w-5 h-5 text-gray-400" /></button>
+        </div>
+        <div className="p-5 space-y-3">
+          <p className="text-sm text-gray-700">{t('هل توافق على تسجيل تطعيم «{name}»؟', { name: vaccine.vaccine_name })}</p>
+          {vaccine.disease_prevented && <p className="text-xs text-gray-500">{vaccine.disease_prevented}</p>}
+          <div>
+            <Label>{t('تاريخ التطعيم')}</Label>
+            <Input type="date" value={date} onChange={e => setDate(e.target.value)} className="mt-1" />
+          </div>
+          {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">{error}</p>}
+        </div>
+        <div className="flex justify-end gap-3 p-5 border-t">
+          <Button variant="outline" disabled={saving} onClick={onCancel}>{t('إلغاء')}</Button>
+          <Button data-confirm-register disabled={saving} onClick={onConfirm} className="bg-blue-600 hover:bg-blue-700">
+            {saving ? t('جاري التسجيل...') : t('موافقة وتسجيل')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function FamilyMemberVaccinations({ members }) {
   const { t } = useLanguage()
   const [selected, setSelected] = useState(null)
@@ -330,6 +365,10 @@ function FamilyMemberVaccinations({ members }) {
   const [showAdd, setShowAdd] = useState(false)
   const [addPrefill, setAddPrefill] = useState({})
   const [notice, setNotice] = useState('')
+  const [confirmVac, setConfirmVac] = useState(null)
+  const [confirmDate, setConfirmDate] = useState('')
+  const [confirmError, setConfirmError] = useState('')
+  const [confirming, setConfirming] = useState(false)
 
   const loadMember = async (m) => {
     setSelected(m)
@@ -414,7 +453,7 @@ function FamilyMemberVaccinations({ members }) {
                     <div className="flex items-center gap-2">
                       <Badge status={item.status} />
                       {item.status !== 'taken' && (
-                        <button onClick={() => { setAddPrefill({ vaccine_name: item.vaccine_name, disease_prevented: item.disease_prevented }); setShowAdd(true) }}
+                        <button data-register-vaccine onClick={() => { setConfirmVac(item); setConfirmDate(new Date().toISOString().split('T')[0]); setConfirmError('') }}
                           className="text-xs text-blue-600 hover:underline">{t('سجّل')}</button>
                       )}
                     </div>
@@ -426,6 +465,21 @@ function FamilyMemberVaccinations({ members }) {
         </div>
       )}
 
+      <ConfirmRegisterModal vaccine={confirmVac} date={confirmDate} setDate={setConfirmDate}
+        error={confirmError} saving={confirming}
+        onCancel={() => setConfirmVac(null)}
+        onConfirm={async () => {
+          if (confirming) return
+          setConfirming(true); setConfirmError('')
+          try {
+            await addMemberVac({ vaccine_name: confirmVac.vaccine_name,
+              disease_prevented: confirmVac.disease_prevented || '',
+              date: confirmDate || new Date().toISOString().split('T')[0],
+              next_due_date: '', provider: '', hospital_name: '', reaction: '' })
+            setConfirmVac(null)
+          } catch (e) { setConfirmError(t(e.message || 'تعذر تسجيل التطعيم، حاول مرة أخرى')) }
+          finally { setConfirming(false) }
+        }} />
       {showAdd && (
         <AddMemberVacModal
           key={addPrefill.vaccine_name || 'new'}
@@ -507,6 +561,10 @@ export default function VaccinationPage() {
   const [addPrefill, setAddPrefill] = useState({})
   const [expandSchedule, setExpandSchedule] = useState(false)
   const [notice, setNotice] = useState('')
+  const [confirmVac, setConfirmVac] = useState(null)
+  const [confirmDate, setConfirmDate] = useState('')
+  const [confirmError, setConfirmError] = useState('')
+  const [confirming, setConfirming] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -679,8 +737,7 @@ export default function VaccinationPage() {
                     sources={scheduleSources}
                     expandSchedule={expandSchedule}
                     setExpandSchedule={setExpandSchedule}
-                    setAddPrefill={setAddPrefill}
-                    setShowAdd={setShowAdd}
+                    onRegister={(item) => { setConfirmVac(item); setConfirmDate(new Date().toISOString().split('T')[0]); setConfirmError('') }}
                   />
                 )}
 
@@ -702,6 +759,24 @@ export default function VaccinationPage() {
         </div>
       </div>
 
+      <ConfirmRegisterModal vaccine={confirmVac} date={confirmDate} setDate={setConfirmDate}
+        error={confirmError} saving={confirming}
+        onCancel={() => setConfirmVac(null)}
+        onConfirm={async () => {
+          if (confirming) return
+          setConfirming(true); setConfirmError('')
+          try {
+            const res = await fetch(API(''), { method: 'POST', headers: authHdr(),
+              body: JSON.stringify({ vaccine_name: confirmVac.vaccine_name,
+                disease_prevented: confirmVac.disease_prevented || '',
+                dose_number: 1, total_doses: null,
+                date_given: confirmDate || new Date().toISOString().split('T')[0] }) })
+            const data = await res.json().catch(() => null)
+            if (res.ok && data?.success) { onVacSaved(data.vaccination); setConfirmVac(null) }
+            else setConfirmError(t(data?.error || 'تعذر تسجيل التطعيم، حاول مرة أخرى'))
+          } catch { setConfirmError(t('تعذر الاتصال بالخادم، لم يُسجَّل التطعيم — حاول مرة أخرى')) }
+          finally { setConfirming(false) }
+        }} />
       {showAdd && (
         <AddVaccinationModal
           key={addPrefill.vaccine_name || 'new'}
