@@ -277,20 +277,17 @@ export default function Navbar() {
             بلا بيلز تنقّل: وجهاتها في السايدبار/البوتوم ناف/الفوتر. */}
         <div className="flex h-16 items-center gap-1 sm:gap-2">
 
-          {/* زر القائمة الجانبية واضح ودائمًا ظاهر مكتبيًا وهاتفيًا ولكل
-              المستخدمين وكل الصفحات: القائمة عائمة فوق الموقع عند الفتح
-              فقط، فلا تحجز مكانًا ولا تترك فراغًا عند الفتح أو الغلق. */}
+          {/* زر القائمة الجانبية أيقونة فقط كما كان، ودائمًا ظاهر مكتبيًا
+              وهاتفيًا ولكل المستخدمين وكل الصفحات: القائمة عائمة فوق
+              الموقع عند الفتح فقط، فلا تحجز مكانًا ولا تترك فراغًا. */}
           <button ref={sidebarButtonRef} type="button" data-sidebar-toggle
             onClick={() => setSidebarOpen(v => !v)}
             aria-label={sidebarOpen ? t('إغلاق القائمة الجانبية') : t('فتح القائمة الجانبية')}
             aria-haspopup="dialog" aria-expanded={sidebarOpen}
             title={t('القائمة الجانبية')}
-            className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-sm font-black shadow-sm transition hover:brightness-105 active:scale-[0.97] sm:px-3"
-            style={sidebarOpen
-              ? { background: 'var(--brand)', color: 'var(--brand-contrast)', borderColor: 'var(--brand)' }
-              : { background: 'var(--info-surface)', color: 'var(--brand)', borderColor: 'var(--brand)' }}>
-            {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            <span>{t('القائمة')}</span>
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+            style={{ color: 'var(--text)' }}>
+            <Menu className="h-5 w-5" />
           </button>
 
           {/* Logo — اللوجو الوحيد في الموقع */}
