@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
+import VitalSignsSection from '../components/VitalSignsSection'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -305,6 +306,7 @@ export default function FamilyHealthPage() {
     { value: 'medication', label: 'دواء' },
     { value: 'ecg', label: 'رسم قلب' },
     { value: 'blood_gas', label: 'غازات دم' },
+    { value: 'vital_signs', label: 'علامات حيوية' },
     { value: 'allergy', label: 'حساسية' },
     { value: 'visit', label: 'زيارة طبية' },
     { value: 'note', label: 'ملاحظة' },
@@ -695,6 +697,9 @@ export default function FamilyHealthPage() {
               <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {t('أضف أمراضًا وعمليات وتطعيمات وتحاليل ورسم قلب وأشعة وأدوية وزيارات كما في ملفك الطبي، وستظهر في سجلاته وتقريره الشامل.')}
               </p>
+              <div className="mt-4 rounded-2xl border p-4" style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}>
+                <VitalSignsSection endpoint={`/api/family/members/${activeMember.id}/vital-signs`} />
+              </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {recordTypes.map(rt => (
                   <button key={rt.value} type="button"

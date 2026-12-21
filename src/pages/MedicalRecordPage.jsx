@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { printMedicalDocument } from '../lib/printDocument'
 import AgeDobField from '../components/AgeDobField'
+import VitalSignsSection, { vitalLine } from '../components/VitalSignsSection'
 import { calcAge, formatDob } from '../lib/age'
 import { useSearchParams } from 'react-router-dom'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
@@ -1305,7 +1306,7 @@ function MedicalHistoryTab({ api }) {
 // ══════════════════════════════════════════════
 // التقرير الطبي الشامل الموحد: الملخص السريري + التقرير الشامل في مكان
 // واحد داخل الملف الطبي فقط، وبنفس QR بطاقة الطوارئ القابل للإلغاء/التجديد
-// الذي يفتح ملخص الملف للقراءة فقط. عرض وطباعة وإرسال وحفظ صورة وPDF.
+// الذي يفتح الملف الطبي الشامل للقراءة فقط مع صوره المحملة. عرض وطباعة وإرسال وحفظ صورة وPDF.
 function MedicalReportModal({ api, open, onClose }) {
   const { t, lang } = useLanguage()
   const [data, setData] = useState(null)
@@ -1353,6 +1354,12 @@ function MedicalReportModal({ api, open, onClose }) {
       table: { headers: [t('التحليل'), t('التاريخ'), t('النتيجة'), t('الحالة')], rows: (summary.lab_tests || []).map(l => [l.test_name, fmt(l.test_date), [l.result_value, l.unit].filter(Boolean).join(' '), t(statusLabels[l.status] || l.status || '')]) } },
     { title: t('الأشعة والتصوير الطبي'), emptyText: t('لا توجد أشعة مكتملة مسجلة'),
       items: (summary.radiology || []).map(r => ({ title: [t(scanTypeLabels[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '), meta: fmt(r.scan_date), body: [r.findings, r.impression].filter(Boolean).join(' · ') })) },
+    { title: t('العلامات الحيوية'), emptyText: t('لا توجد قراءات علامات حيوية مسجلة'),
+      items: (summary.vital_signs || []).map(r => ({ title: vitalLine(r, t), meta: [fmt(r.reading_date), r.reading_time].filter(Boolean).join(' · '), body: r.notes || '' })) },
+    { title: t('غازات الدم'), emptyText: t('لا توجد قراءات غازات دم مسجلة'),
+      items: (summary.blood_gas || []).map(r => ({ title: ['pH', 'pCO2', 'HCO3', 'O2', 'SpO2', 'K', 'Lactate'].map((k, i) => [r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i] ? `${k} ${[r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i]}` : null).filter(Boolean).join(' · ') || '—', meta: [fmt(r.reading_date), r.reading_time, r.mode].filter(Boolean).join(' · '), body: r.notes || '' })) },
+    { title: t('رسم القلب'), emptyText: t('لا توجد رسومات قلب مسجلة'),
+      items: (summary.ecg_records || []).map(r => ({ title: r.findings || t('رسم قلب'), meta: fmt(r.ecg_date), body: [r.facility, r.ordering_doctor, r.notes].filter(Boolean).join(' · ') })) },
     { title: t('زيارات الطبيب'), emptyText: t('لا توجد زيارات طبية مكتملة مسجلة'),
       items: (summary.visits || []).map(v => ({ title: v.doctor?.name || t('طبيب'), meta: fmt(v.appointment_date), body: [v.doctor?.specialization, v.reason].filter(Boolean).join(' · ') })) },
   ] : []
@@ -1368,7 +1375,7 @@ function MedicalReportModal({ api, open, onClose }) {
 
   const printDoc = () => printMedicalDocument({
     t, lang, title: t('التقرير الطبي الشامل'), patientRows, sections,
-    qrUrl, qrLabel: t('امسح لفتح ملخص الملف الطبي'),
+    qrUrl, qrLabel: t('امسح لفتح الملف الطبي الشامل'),
   })
 
   const saveImage = () => {
@@ -1448,7 +1455,7 @@ function MedicalReportModal({ api, open, onClose }) {
                 <div className="text-center">
                   <img src={`https://api.qrserver.com/v1/create-qr-code/?size=168x168&data=${encodeURIComponent(qrUrl)}`}
                     alt="QR" className="h-28 w-28 rounded-lg border" style={{ borderColor: 'var(--border)' }} />
-                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{t('نفس QR بطاقة الطوارئ — يفتح ملخص الملف')}</p>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{t('نفس QR بطاقة الطوارئ — يفتح الملف الطبي الشامل للقراءة فقط')}</p>
                 </div>
               ) : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{t('مشاركة الملف ملغاة من إعداداتك')}</p>}
             </div>
@@ -1762,6 +1769,7 @@ export default function MedicalRecordPage() {
     { id: 'medications', label: t('الأدوية'),        icon: <Pill className="w-4 h-4" />,          component: <MedicationsTab api={api} /> },
     { id: 'vaccinations',label: t('التطعيمات'),      icon: <Syringe className="w-4 h-4" />,       component: <VaccinationsTab api={api} /> },
     { id: 'lab_tests',   label: t('التحاليل'),       icon: <FlaskConical className="w-4 h-4" />,  component: <LabTestsTab api={api} /> },
+    { id: 'vital_signs', label: t('العلامات الحيوية'), icon: <Heart className="w-4 h-4" />, component: <VitalSignsSection endpoint="/api/medical-record/vital-signs" /> },
     { id: 'blood_gas',   label: t('غازات الدم'),     icon: <Activity className="w-4 h-4" />,      component: <BloodGasTab api={api} /> },
     { id: 'ecg',         label: t('رسم القلب'),      icon: <Zap className="w-4 h-4" />,           component: <ECGTab api={api} /> },
     { id: 'radiology',   label: t('الأشعة'),         icon: <RadioTower className="w-4 h-4" />,    component: <RadiologyTab api={api} /> },

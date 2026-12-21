@@ -335,3 +335,54 @@ class MedicalHistory(db.Model):
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }
+
+
+class VitalSignsReading(db.Model):
+    """قراءة علامات حيوية واحدة بسطر واحد: حرارة/نبض/تنفس/ضغط/أكسجين/سكر.
+
+    للمريض نفسه أو لفرد من أفراد أسرته، فيبقى ملف المريض مطابقًا
+    لملف أي فرد أسرة في هذا القسم وباقي الأقسام.
+    """
+    __tablename__ = 'vital_signs_readings'
+
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patients.id'), nullable=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id'), nullable=True)
+
+    reading_date = db.Column(db.Date)
+    reading_time = db.Column(db.String(10))        # HH:MM
+    temperature = db.Column(db.String(20))         # الحرارة °C
+    heart_rate = db.Column(db.String(20))          # النبض /دقيقة
+    respiratory_rate = db.Column(db.String(20))    # التنفس /دقيقة
+    blood_pressure = db.Column(db.String(20))      # الضغط 120/80
+    spo2 = db.Column(db.String(20))                # تشبع الأكسجين %
+    blood_sugar = db.Column(db.String(20))         # سكر الدم RBS mg/dL
+    notes = db.Column(db.Text)
+    attachment_data = db.Column(db.Text)           # base64 صورة مرفقة
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'patient_id': self.patient_id,
+            'family_member_id': self.family_member_id,
+            'reading_date': self.reading_date.isoformat() if self.reading_date else None,
+            'reading_time': self.reading_time,
+            'temperature': self.temperature,
+            'heart_rate': self.heart_rate,
+            'respiratory_rate': self.respiratory_rate,
+            'blood_pressure': self.blood_pressure,
+            'spo2': self.spo2,
+            'blood_sugar': self.blood_sugar,
+            'notes': self.notes,
+            'attachment_data': self.attachment_data,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+def ensure_vital_signs_table():
+    """إنشاء ذاتي آمن (checkfirst) — التطبيق لا يشغّل alembic عند الإقلاع."""
+    try:
+        VitalSignsReading.__table__.create(db.engine, checkfirst=True)
+    except Exception:
+        db.session.rollback()

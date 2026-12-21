@@ -9,6 +9,7 @@ from flask import Blueprint, request, jsonify
 from src.routes.auth import token_required
 from src.models.user import db
 from src.models.family_health import FamilyGroup, FamilyMember, FamilyMemberHealthRecord, FamilyHealthGoal
+from src.models.medical_record import VitalSignsReading, ensure_vital_signs_table
 from src.services.ai_service import AIService
 from src.routes.ai import _require_quota, _consume_quota
 
@@ -353,6 +354,88 @@ def delete_member_record(current_user, member_id, record_id):
     return jsonify({'success': True, 'message': 'تم حذف السجل'})
 
 
+# ─────────────────────────────────────────
+# العلامات الحيوية لفرد الأسرة (نفس قسم ملف المريض)
+# ─────────────────────────────────────────
+_VITAL_FIELDS = ('reading_time', 'temperature', 'heart_rate', 'respiratory_rate',
+                 'blood_pressure', 'spo2', 'blood_sugar', 'notes')
+
+
+def _parse_vital_date(value):
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').date()
+    except (ValueError, TypeError):
+        return None
+
+
+@family_bp.route('/members/<int:member_id>/vital-signs', methods=['GET'])
+@token_required
+def get_member_vital_signs(current_user, member_id):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    ensure_vital_signs_table()
+    rows = VitalSignsReading.query.filter_by(family_member_id=member_id).order_by(
+        VitalSignsReading.reading_date.desc(), VitalSignsReading.created_at.desc()).all()
+    return jsonify([r.to_dict() for r in rows]), 200
+
+
+@family_bp.route('/members/<int:member_id>/vital-signs', methods=['POST'])
+@token_required
+def add_member_vital_signs(current_user, member_id):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    ensure_vital_signs_table()
+    data = request.get_json(silent=True) or {}
+    row = VitalSignsReading(
+        family_member_id=member_id,
+        reading_date=_parse_vital_date(data.get('reading_date')),
+        attachment_data=data.get('attachment_data'),
+        **{f: data.get(f) for f in _VITAL_FIELDS},
+    )
+    db.session.add(row)
+    db.session.commit()
+    return jsonify(row.to_dict()), 201
+
+
+@family_bp.route('/members/<int:member_id>/vital-signs/<int:rid>', methods=['PUT'])
+@token_required
+def update_member_vital_signs(current_user, member_id, rid):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    ensure_vital_signs_table()
+    row = VitalSignsReading.query.filter_by(id=rid, family_member_id=member_id).first()
+    if not row:
+        return jsonify({'success': False, 'error': 'القراءة غير موجودة'}), 404
+    data = request.get_json(silent=True) or {}
+    for f in _VITAL_FIELDS + ('attachment_data',):
+        if f in data:
+            setattr(row, f, data[f])
+    if 'reading_date' in data:
+        row.reading_date = _parse_vital_date(data['reading_date'])
+    db.session.commit()
+    return jsonify(row.to_dict()), 200
+
+
+@family_bp.route('/members/<int:member_id>/vital-signs/<int:rid>', methods=['DELETE'])
+@token_required
+def delete_member_vital_signs(current_user, member_id, rid):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    ensure_vital_signs_table()
+    row = VitalSignsReading.query.filter_by(id=rid, family_member_id=member_id).first()
+    if not row:
+        return jsonify({'success': False, 'error': 'القراءة غير موجودة'}), 404
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({'success': True, 'message': 'تم حذف القراءة'})
+
+
 @family_bp.route('/members/<int:member_id>/report', methods=['GET'])
 @token_required
 def get_member_report(current_user, member_id):
@@ -367,6 +450,10 @@ def get_member_report(current_user, member_id):
         'success': True,
         'member': member.to_dict(),
         'records': [record.to_dict() for record in records],
+        'vital_signs': [r.to_dict() for r in (
+            ensure_vital_signs_table() or VitalSignsReading.query.filter_by(
+                family_member_id=member_id).order_by(
+                VitalSignsReading.reading_date.desc()).all())],
         'generated_at': datetime.utcnow().isoformat(),
     })
 

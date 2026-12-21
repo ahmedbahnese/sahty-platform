@@ -9,7 +9,7 @@ from src.models.patient import Patient, Allergy
 from src.models.medication import Medication
 from src.models.medical_record import (
     Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory,
-    BloodGasReading, ECGRecord
+    BloodGasReading, ECGRecord, VitalSignsReading, ensure_vital_signs_table
 )
 from src.routes.auth import token_required
 
@@ -695,6 +695,15 @@ def update_patient_vitals(current_user):
                     'date_of_birth': patient.date_of_birth.isoformat() if patient.date_of_birth else None}), 200
 
 
+
+def _vital_signs_of(patient_id):
+    ensure_vital_signs_table()
+    return [r.to_dict() for r in VitalSignsReading.query.filter_by(
+        patient_id=patient_id).order_by(
+        VitalSignsReading.reading_date.desc(),
+        VitalSignsReading.created_at.desc()).all()]
+
+
 # ──────────────────────────────────────────────
 # تقرير طبي شامل (JSON)
 # ──────────────────────────────────────────────
@@ -739,6 +748,12 @@ def get_medical_report(current_user):
         'recent_radiology': radiology,
         'surgeries': [s.to_dict() for s in Surgery.query.filter_by(patient_id=patient.id).order_by(Surgery.surgery_date.desc()).all()],
         'medical_history': history.to_dict() if history else {},
+        'diseases': diseases,
+        'vital_signs': _vital_signs_of(patient.id),
+        'blood_gas': [r.to_dict() for r in BloodGasReading.query.filter_by(
+            patient_id=patient.id).order_by(BloodGasReading.reading_date.desc()).all()],
+        'ecg_records': [r.to_dict() for r in ECGRecord.query.filter_by(
+            patient_id=patient.id).order_by(ECGRecord.ecg_date.desc()).all()],
     }), 200
 
 
@@ -823,6 +838,14 @@ def get_clinical_summary(current_user):
         'lab_tests': [l.to_dict() for l in completed_labs],
         'radiology': [r.to_dict() for r in completed_radiology],
         'visits': visits_data,
+        'vaccinations': [v.to_dict() for v in Vaccination.query.filter_by(patient_id=patient.id).all()],
+        'vital_signs': _vital_signs_of(patient.id),
+        'blood_gas': [r.to_dict() for r in BloodGasReading.query.filter_by(
+            patient_id=patient.id).order_by(BloodGasReading.reading_date.desc()).all()],
+        'ecg_records': [r.to_dict() for r in ECGRecord.query.filter_by(
+            patient_id=patient.id).order_by(ECGRecord.ecg_date.desc()).all()],
+        'medical_history': (lambda h: h.to_dict() if h else {})(
+            MedicalHistory.query.filter_by(patient_id=patient.id).first()),
     }), 200
 
 
@@ -900,6 +923,81 @@ def delete_blood_gas(current_user, rid):
     return jsonify({'message': 'تم الحذف'}), 200
 
 
+
+# ──────────────────────────────────────────────
+# العلامات الحيوية (سطر واحد للقراءة)
+# ──────────────────────────────────────────────
+_VITAL_FIELDS = ('reading_time', 'temperature', 'heart_rate', 'respiratory_rate',
+                 'blood_pressure', 'spo2', 'blood_sugar', 'notes')
+
+
+@medical_record_bp.route('/vital-signs', methods=['GET'])
+@token_required
+def get_vital_signs(current_user):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    ensure_vital_signs_table()
+    rows = VitalSignsReading.query.filter_by(patient_id=patient.id).order_by(
+        VitalSignsReading.reading_date.desc(), VitalSignsReading.created_at.desc()).all()
+    return jsonify([r.to_dict() for r in rows]), 200
+
+
+@medical_record_bp.route('/vital-signs', methods=['POST'])
+@token_required
+def add_vital_signs(current_user):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    ensure_vital_signs_table()
+    data = request.get_json(silent=True) or {}
+    row = VitalSignsReading(
+        patient_id=patient.id,
+        reading_date=_parse_date(data.get('reading_date')),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
+        **{f: data.get(f) for f in _VITAL_FIELDS},
+    )
+    db.session.add(row)
+    db.session.commit()
+    return jsonify(row.to_dict()), 201
+
+
+@medical_record_bp.route('/vital-signs/<int:rid>', methods=['PUT'])
+@token_required
+def update_vital_signs(current_user, rid):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    ensure_vital_signs_table()
+    row = VitalSignsReading.query.filter_by(id=rid, patient_id=patient.id).first()
+    if not row:
+        return jsonify({'message': 'لم يتم العثور على القراءة'}), 404
+    data = request.get_json(silent=True) or {}
+    for f in _VITAL_FIELDS:
+        if f in data:
+            setattr(row, f, data[f])
+    if 'attachment_data' in data:
+        row.attachment_data = _compressed_attachment(data['attachment_data'])
+    if 'reading_date' in data:
+        row.reading_date = _parse_date(data['reading_date'])
+    db.session.commit()
+    return jsonify(row.to_dict()), 200
+
+
+@medical_record_bp.route('/vital-signs/<int:rid>', methods=['DELETE'])
+@token_required
+def delete_vital_signs(current_user, rid):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    ensure_vital_signs_table()
+    row = VitalSignsReading.query.filter_by(id=rid, patient_id=patient.id).first()
+    if not row:
+        return jsonify({'message': 'لم يتم العثور على القراءة'}), 404
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({'message': 'تم الحذف'}), 200
+
 # ──────────────────────────────────────────────
 # رسومات القلب (ECG)
 # ──────────────────────────────────────────────
@@ -972,7 +1070,7 @@ def delete_ecg(current_user, rid):
 # ──────────────────────────────────────────────
 @medical_record_bp.route('/public/<string:token>', methods=['GET'])
 def get_public_report(token):
-    """ملخص ملف للقراءة فقط عبر رمز كارت الطوارئ القابل للإلغاء/التجديد.
+    """الملف الطبي الشامل للقراءة فقط عبر رمز كارت الطوارئ القابل للإلغاء/التجديد.
 
     الملغي والغلط يرجعان نفس الرسالة الآمنة من غير أي بيانات، ولا
     تخرج معرفات داخلية أو رقم قومي أو عنوان.
@@ -985,36 +1083,69 @@ def get_public_report(token):
     if patient is None:
         return jsonify({'message': 'هذا الرابط غير صالح أو تم إلغاؤه'}), 404
 
+    def clean(rows):
+        """سجلات كاملة بمرفقاتها، بلا معرفات داخلية."""
+        out = []
+        for r in rows:
+            d = r.to_dict()
+            for k in ('id', 'patient_id', 'family_member_id'):
+                d.pop(k, None)
+            out.append(d)
+        return out
+
     allergies = Allergy.query.filter_by(patient_id=patient.id).all()
-    diseases = Disease.query.filter_by(patient_id=patient.id).filter(
-        Disease.status.in_(['active', 'chronic'])).all()
+    diseases = Disease.query.filter_by(patient_id=patient.id).order_by(
+        Disease.diagnosis_date.desc()).all()
     medications = Medication.query.filter_by(
         patient_id=patient.id, is_active=True).all()
+    history = MedicalHistory.query.filter_by(patient_id=patient.id).first()
     from src.services.age import calc_age
     age = calc_age(patient.date_of_birth)
     return jsonify({
         'patient': {
             'name': f"{patient.first_name} {patient.last_name}",
             'age': age,
+            'date_of_birth': patient.date_of_birth.isoformat() if patient.date_of_birth else None,
             'gender': getattr(patient, 'gender', None),
             'blood_type': patient.blood_type or '—',
+            'height': patient.height,
+            'weight': patient.weight,
+            'bmi': round(patient.weight / ((patient.height / 100) ** 2), 1) if patient.height and patient.weight else None,
             'phone': patient.phone,
             'emergency_contact_name': patient.emergency_contact_name or '—',
             'emergency_contact_phone': patient.emergency_contact_phone or '—',
         },
-        'allergies': [
-            {'allergen': a.allergen, 'severity': a.severity} for a in allergies],
-        'active_diseases': [
-            {'name': d.name, 'status': d.status} for d in diseases],
-        'current_medications': [
-            {'name': m.name, 'dosage': m.dosage, 'frequency': m.frequency}
-            for m in medications],
+        'allergies': clean(allergies),
+        'diseases': clean(diseases),
+        'active_diseases': clean([d for d in diseases if d.status in ('active', 'chronic')]),
+        'surgeries': clean(Surgery.query.filter_by(patient_id=patient.id).order_by(
+            Surgery.surgery_date.desc()).all()),
+        'current_medications': clean(medications),
+        'vaccinations': clean(Vaccination.query.filter_by(patient_id=patient.id).all()),
+        'lab_tests': clean(LabTest.query.filter_by(patient_id=patient.id).order_by(
+            LabTest.test_date.desc()).all()),
+        'recent_lab_tests': clean(LabTest.query.filter_by(patient_id=patient.id).order_by(
+            LabTest.test_date.desc()).all()),
+        'radiology': clean(Radiology.query.filter_by(patient_id=patient.id).order_by(
+            Radiology.scan_date.desc()).all()),
+        'recent_radiology': clean(Radiology.query.filter_by(patient_id=patient.id).order_by(
+            Radiology.scan_date.desc()).all()),
+        'vital_signs': [{k: v for k, v in r.items()
+                         if k not in ('id', 'patient_id', 'family_member_id')}
+                        for r in _vital_signs_of(patient.id)],
+        'blood_gas': clean(BloodGasReading.query.filter_by(patient_id=patient.id).order_by(
+            BloodGasReading.reading_date.desc()).all()),
+        'ecg_records': clean(ECGRecord.query.filter_by(patient_id=patient.id).order_by(
+            ECGRecord.ecg_date.desc()).all()),
+        'medical_history': ({k: v for k, v in history.to_dict().items()
+                             if k not in ('id', 'patient_id')} if history else {}),
         'summary': (
             f"فصيلة الدم: {patient.blood_type or 'غير مسجلة'} — "
             f"الحساسية: {', '.join(a.allergen for a in allergies) or 'لا يوجد مسجل'} — "
-            f"الأمراض المزمنة: {', '.join(d.name for d in diseases) or 'لا يوجد مسجل'} — "
+            f"الأمراض المزمنة: {', '.join(d.name for d in diseases if d.status in ('active', 'chronic')) or 'لا يوجد مسجل'} — "
             f"الأدوية الحالية: {', '.join(m.name for m in medications) or 'لا يوجد مسجل'}"
         ),
+        'full_record': True,
         'read_only': True,
     }), 200
 
