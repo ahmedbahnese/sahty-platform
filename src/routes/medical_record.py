@@ -1256,10 +1256,14 @@ def get_public_token(current_user):
     token = current_token(row)
     if not token:
         return jsonify({'message': 'مشاركة الملف ملغاة من إعداداتك', 'enabled': False}), 200
+    public_url = f"{request.host_url.rstrip('/')}/public-record/{token}"
+    # صورة QR تُولّد على خادمنا — الرابط لا يخرج لأي خدمة خارجية.
+    from src.services.qr_image import qr_png_base64
     return jsonify({
         'token': token,
         'enabled': True,
-        'public_url': f"{request.host_url.rstrip('/')}/public-record/{token}",
+        'public_url': public_url,
+        'qr_base64': qr_png_base64(public_url),
     }), 200
 
 

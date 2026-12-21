@@ -1315,6 +1315,7 @@ function MedicalReportModal({ api, open, onClose }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [qrUrl, setQrUrl] = useState(null)
+  const [qrBase64, setQrBase64] = useState(null)
   const [shareMsg, setShareMsg] = useState('')
 
   useEffect(() => {
@@ -1328,6 +1329,8 @@ function MedicalReportModal({ api, open, onClose }) {
       setData({ summary, report })
       setQrUrl(tok?.enabled && tok?.token
         ? `${window.location.origin}/public-record/${tok.token}` : null)
+      // صورة QR من خادم صحتي — الرابط لا يُرسل لأي خدمة خارجية
+      setQrBase64(tok?.enabled ? (tok?.qr_base64 || null) : null)
     }).catch(() => setData(null)).finally(() => setLoading(false))
   }, [open, api])
 
@@ -1385,7 +1388,7 @@ function MedicalReportModal({ api, open, onClose }) {
 
   const printDoc = () => printMedicalDocument({
     t, lang, title: t('التقرير الطبي الشامل'), patientRows, sections,
-    qrUrl, qrLabel: t('امسح لفتح الملف الطبي الشامل'),
+    qrBase64, qrLabel: t('امسح لفتح الملف الطبي الشامل'),
   })
 
   const saveImage = () => {
@@ -1461,9 +1464,9 @@ function MedicalReportModal({ api, open, onClose }) {
               <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
                 {patientRows.map(([k, v]) => <FieldRow key={k} label={k} value={v} />)}
               </div>
-              {qrUrl ? (
+              {qrUrl && qrBase64 ? (
                 <div className="text-center">
-                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=168x168&data=${encodeURIComponent(qrUrl)}`}
+                  <img src={`data:image/png;base64,${qrBase64}`}
                     alt="QR" className="h-28 w-28 rounded-lg border" style={{ borderColor: 'var(--border)' }} />
                   <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{t('نفس QR بطاقة الطوارئ — يفتح الملف الطبي الشامل للقراءة فقط')}</p>
                 </div>

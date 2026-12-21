@@ -138,14 +138,13 @@ def _require_quota(current_user, bucket):
         return jsonify({
             'success': False,
             'code': 'ai_daily_limit',
+            # موعد التجديد فقط — لا عدد للحد اليومي في الرسالة.
             'error': (
-                f"وصلت إلى حدك اليومي المجاني من {AI_BUCKET_LABELS[bucket]} "
-                f"({AI_DAILY_LIMITS[bucket]} يومياً). ستتجدد حصتك في الساعة 12:00 منتصف الليل بتوقيت القاهرة، "
-                f"وباقي خدمات التطبيق (الدليل، الحجوزات، الأدوية) تعمل بدون حدود."
+                'انتهت حصتك المجانية لهذه الخدمة اليوم. '
+                'تتجدد الحصة في الساعة 12:00 منتصف الليل بتوقيت القاهرة، '
+                'وباقي خدمات التطبيق (الدليل، الحجوزات، الأدوية) تعمل كالمعتاد.'
             ),
             'bucket': bucket,
-            'limit': AI_DAILY_LIMITS[bucket],
-            'used': getattr(row, f'{bucket}_count'),
             'resets_at': _cairo_next_midnight_iso(),
         }), 429
     return None
@@ -1352,6 +1351,42 @@ def _is_current_emergency(text):
         return False
     return True
 
+
+# كلمات الأزمة النفسية — رد حتمي قبل الحصة والنموذج في كل شات
+# (العام والصحة النفسية وفاحص الأعراض)، فلا يحجبه نفاد الحصة أبدًا.
+_CRISIS_PHRASES = (
+    'انتحار', 'اقتل نفسي', 'اريد ان اموت', 'انهي حياتي',
+    'لا اريد العيش', 'لا اريد ان اعيش', 'اؤذي نفسي', 'ايذاء النفس',
+    'ايذاء نفسي', 'الموت افضل', 'لا قيمه لحياتي', 'انتهي من حياتي',
+    'افكر في الانتحار', 'اريد الانتحار',
+)
+
+_CRISIS_RESPONSE = (
+    "أنا معك، وما تشعر به مهم ويستحق أن يُسمَع. لو كنت تفكر في إيذاء نفسك الآن، "
+    "اتصل فوراً بالإسعاف على 123 أو بالشرطة على 122، أو تواصل حالاً مع شخص تثق به "
+    "ولا تبقَ وحدك. يمكنك أيضاً حجز موعد مع طبيب نفسي حقيقي — حضورياً أو عن بُعد — "
+    "من صفحة الصحة النفسية. أنت لست وحدك، والمساعدة متاحة."
+)
+
+
+def _contains_crisis(text):
+    """كشف حتمي لكلمات الخطر في رسالة المستخدم (بعد توحيد الحروف العربية)."""
+    if not text:
+        return False
+    normalized = _normalize_arabic_name(text)
+    return any(phrase in normalized for phrase in _CRISIS_PHRASES)
+
+
+def _crisis_reply():
+    return {
+        'success': True,
+        'response': _CRISIS_RESPONSE,
+        'crisis_detected': True,
+        'referral_suggested': True,
+        'urgency_level': 'عاجل',
+        'actions': [_action('emergency'), _action('mental_health')],
+    }
+
 def _safety_precheck(message):
     """Deterministic emergency/dosage handling before quota and model.
 
@@ -1359,6 +1394,8 @@ def _safety_precheck(message):
     فيه «إذا كانت تعاني من صعوبة تنفس» لا يطلّع إنذار طوارئ كاذب،
     ونقاش روشتة مكتوبة لا يُرفض كطلب جرعة.
     """
+    if _contains_crisis(message):
+        return _crisis_reply()
     text = _norm_chat(message)
     if _is_current_emergency(text):
         return {
@@ -1396,7 +1433,9 @@ def _chat_message_response(current_user, message, history):
     """
     safety = _safety_precheck(message)
     if safety:
-        if safety.get('emergency_detected'):
+        if safety.get('crisis_detected'):
+            record_safety_event('crisis')
+        elif safety.get('emergency_detected'):
             record_safety_event('emergency')
         elif safety.get('dosage_refused'):
             record_safety_event('dosage_refusal')
@@ -1555,33 +1594,6 @@ def confirm_record_proposal(current_user):
 # ────────────────────────────────────────────────────
 # الطبيب النفسي الذكي (دعم نفسي أولي)
 # ────────────────────────────────────────────────────
-# كلمات الأزمة — فحص حتمي على الخادم قبل أي استدعاء للذكاء الاصطناعي
-# وقبل الحصة: رد الأزمة لا يُحجب أبداً بسبب نفاد الحصة ولا يستهلك منها.
-# كل العبارات هنا بصيغة موحّدة (أ/إ/آ → ا، ة → ه، ى → ي، بلا تشكيل).
-_CRISIS_PHRASES = (
-    'انتحار', 'اقتل نفسي', 'اريد ان اموت', 'انهي حياتي',
-    'لا اريد العيش', 'لا اريد ان اعيش', 'اؤذي نفسي', 'ايذاء النفس',
-    'ايذاء نفسي', 'الموت افضل', 'لا قيمه لحياتي', 'انتهي من حياتي',
-    'افكر في الانتحار', 'اريد الانتحار',
-)
-
-
-def _contains_crisis(text):
-    """كشف حتمي لكلمات الخطر في رسالة المستخدم (بعد توحيد الحروف العربية)."""
-    if not text:
-        return False
-    normalized = _normalize_arabic_name(text)
-    return any(phrase in normalized for phrase in _CRISIS_PHRASES)
-
-
-_CRISIS_RESPONSE = (
-    "أنا معك، وما تشعر به مهم ويستحق أن يُسمَع. لو كنت تفكر في إيذاء نفسك الآن، "
-    "اتصل فوراً بالإسعاف على 123 أو بالشرطة على 122، أو تواصل حالاً مع شخص تثق به "
-    "ولا تبقَ وحدك. يمكنك أيضاً حجز موعد مع طبيب نفسي حقيقي — حضورياً أو عن بُعد — "
-    "من صفحة الصحة النفسية. أنت لست وحدك، والمساعدة متاحة."
-)
-
-
 @ai_bp.route('/mental-chat', methods=['POST'])
 @token_required
 def mental_health_chat(current_user):
@@ -1599,13 +1611,7 @@ def mental_health_chat(current_user):
 
     if _contains_crisis(message):
         record_safety_event('crisis')
-        return jsonify({
-            'success': True,
-            'response': _CRISIS_RESPONSE,
-            'crisis_detected': True,
-            'referral_suggested': True,
-            'urgency_level': 'عاجل',
-        })
+        return jsonify(_crisis_reply())
 
     # محادثات الصحة النفسية لا تُحفظ أبداً — حتى بطلب صريح. الرفض بعد
     # فحص الأزمة أعلاه حتى لا يُحجب رد الأزمة أبداً.
@@ -1775,6 +1781,11 @@ def symptom_checker(current_user):
     symptoms = data['symptoms']
     if isinstance(symptoms, str):
         symptoms = [s.strip() for s in symptoms.split('،') if s.strip()]
+
+    # طوارئ/أزمة حتمية قبل الحصة — لا يحجبها نفاد الحد أبدًا.
+    safety = _safety_precheck('، '.join(str(x) for x in symptoms))
+    if safety:
+        return jsonify(safety)
 
     patient_info = None
     if current_user and current_user.user_type == 'patient':
@@ -2122,6 +2133,11 @@ def symptom_checker_v2(current_user):
 
     if not symptoms:
         return jsonify({'success': False, 'error': 'الأعراض مطلوبة'}), 400
+
+    # طوارئ/أزمة حتمية قبل الحصة — لا يحجبها نفاد الحد أبدًا.
+    safety = _safety_precheck('، '.join(str(x) for x in symptoms))
+    if safety:
+        return jsonify(safety)
 
     patient_info = None
     if current_user and current_user.user_type == 'patient':

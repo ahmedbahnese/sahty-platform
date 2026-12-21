@@ -173,11 +173,12 @@ function sectionHtml(section) {
 //              table?: { headers: [], rows: [[]] },
 //              items?: [{ title, meta?, body? }] }]
 export function buildMedicalPrintHtml({
-  t, lang = 'ar', title, subtitle, issuedLabel, patientRows = [], sections = [], qrUrl, qrLabel, footerNote,
+  t, lang = 'ar', title, subtitle, issuedLabel, patientRows = [], sections = [], qrBase64, qrLabel, footerNote,
 }) {
   const dir = lang === 'en' ? 'ltr' : 'rtl'
-  const qr = qrUrl
-    ? `<div class="pd-qr"><img src="https://api.qrserver.com/v1/create-qr-code/?size=168x168&data=${encodeURIComponent(qrUrl)}" alt="QR" /><p>${escapeHtml(qrLabel || t('امسح للقراءة'))}</p></div>`
+  // QR صورة مولّدة على خادم صحتي فقط — رابط الملف لا يُرسل لخدمة خارجية.
+  const qr = qrBase64
+    ? `<div class="pd-qr"><img src="data:image/png;base64,${escapeHtml(qrBase64)}" alt="QR" /><p>${escapeHtml(qrLabel || t('امسح للقراءة'))}</p></div>`
     : ''
   return `
 <div dir="${dir}" lang="${lang === 'en' ? 'en' : 'ar'}">

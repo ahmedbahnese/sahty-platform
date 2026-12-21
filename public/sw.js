@@ -1,6 +1,7 @@
 /* Sahty service worker: instant installed-app opening + emergency push.
  *
- * v6 (2026-12-20): the app shell and every public page chunk are precached
+ * v7 (2026-12-21): doctors cache purged (unapproved doctors must not
+ * linger offline); v6 (2026-12-20): the app shell and every public page chunk are precached
  * at install/first open, so reopening the installed app renders instantly
  * from cache and public pages work with no connection. Navigation is
  * cache-first with a background refresh of the shell.
@@ -14,8 +15,8 @@
  * call is network-only; offline it fails fast with a clear Arabic message
  * instead of serving anything stored.
  */
-const SHELL_CACHE = 'sahty-shell-v6'
-const DATA_CACHE = 'sahty-public-data-v6'
+const SHELL_CACHE = 'sahty-shell-v7'
+const DATA_CACHE = 'sahty-public-data-v7'
 const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
 const APP_SHELL = [
   '/',
@@ -64,7 +65,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      // Deleting every non-v6 cache also purges API responses the old
+      // Deleting every non-v7 cache also purges API responses the old
       // worker may have stored, including any patient data.
       .then(keys => Promise.all(keys.filter(key => !KEEP_CACHES.includes(key)).map(key => caches.delete(key))))
       .then(() => self.clients.claim())

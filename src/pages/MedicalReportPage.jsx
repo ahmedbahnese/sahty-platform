@@ -35,6 +35,7 @@ export default function MedicalReportPage() {
   const [report, setReport]   = useState(null)
   const [loading, setLoading] = useState(true)
   const [qrUrl, setQrUrl]     = useState(null)
+  const [qrBase64, setQrBase64] = useState(null)
 
   useEffect(() => {
     const headers = { Authorization: `Bearer ${token}` }
@@ -46,6 +47,8 @@ export default function MedicalReportPage() {
       if (tok.token) {
         const base = window.location.origin
         setQrUrl(`${base}/public-record/${tok.token}`)
+        // صورة QR من خادم صحتي — الرابط لا يُرسل لأي خدمة خارجية
+        setQrBase64(tok.qr_base64 || null)
       }
     }).finally(() => setLoading(false))
   }, [token])
@@ -162,7 +165,7 @@ export default function MedicalReportPage() {
         [t('طوارئ'), patient?.emergency_contact_phone || '—'],
       ],
       sections,
-      qrUrl,
+      qrBase64,
     })
   }
 
@@ -205,11 +208,11 @@ export default function MedicalReportPage() {
               </p>
             </div>
             {/* QR Code */}
-            {qrUrl && (
+            {qrUrl && qrBase64 && (
               <div className="text-center">
                 <div className="w-24 h-24 bg-gray-100 rounded-xl flex items-center justify-center print:block">
                   <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${encodeURIComponent(qrUrl)}`}
+                    src={`data:image/png;base64,${qrBase64}`}
                     alt="QR"
                     className="w-24 h-24 rounded-lg"
                   />

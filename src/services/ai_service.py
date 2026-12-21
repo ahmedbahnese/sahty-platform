@@ -30,8 +30,8 @@ from src.services.conversation_context import (  # noqa: E402
 
 _MODEL_KEY = {'chat': 'chat_model', 'vision': 'vision_model', 'voice': 'voice_model'}
 _FREE_LIMIT_MESSAGE = (
-    'انتهت الحصة المجانية لدى مزوّد الذكاء الاصطناعي. '
-    'حاول غداً بعد تجدد الحد المجاني.'
+    'انتهت الحصة المجانية للذكاء الاصطناعي اليوم. '
+    'تتجدد الحصة في الساعة 12:00 منتصف الليل بتوقيت القاهرة.'
 )
 
 

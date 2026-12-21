@@ -463,7 +463,9 @@ def register():
                 email=email,
                 phone=data.get('phone', ''),
                 license_number=data.get('license_number', f'LIC-{new_user.id}'),
-                specialization=data.get('specialization', '')
+                specialization=data.get('specialization', ''),
+                # قبل اعتماد الإدارة: مخفي من الدليل والحجز تمامًا.
+                is_verified=False, is_active=False,
             )
             db.session.add(doctor)
         if user_type != 'patient':
@@ -1403,7 +1405,10 @@ def list_doctors(current_user):
     يُرجع فقط الحقول الضرورية لواجهة الحجز (لا بيانات حساسة).
     """
     from src.models.doctor import Doctor
-    doctors = Doctor.query.filter_by(is_active=True).all()
+    from src.services.doctor_visibility import is_bookable_doctor
+    # قائمة الحجز: القابلون للحجز فعلًا فقط (معتمد + جدول + رسوم).
+    doctors = [d for d in Doctor.query.filter_by(is_active=True).all()
+               if is_bookable_doctor(d)]
     safe = [
         {
             'id':                   d.id,
@@ -1419,6 +1424,7 @@ def list_doctors(current_user):
             'rating':               d.rating,
             'total_reviews':        d.total_reviews,
             'is_verified':          d.is_verified,
+            'bookable':             True,
         }
         for d in doctors
     ]

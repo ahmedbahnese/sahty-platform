@@ -13,7 +13,7 @@ from werkzeug.security import generate_password_hash
 
 from src.models.appointment import Appointment
 from src.models.consultation import Consultation
-from src.models.doctor import Doctor
+from src.models.doctor import Doctor, DoctorAvailability
 from src.models.patient import Patient
 from src.models.provider_foundation import ProviderClosure
 from src.models.user import User, db
@@ -60,9 +60,15 @@ def _make_doctor(verified=True):
         license_number=f"D3-{uuid.uuid4().hex[:8]}",
         specialization="باطنة", sub_specialization="جهاز هضمي",
         years_of_experience=10, clinic_name="عيادة أولى",
-        clinic_address="شارع التحرير", consultation_fee=None,
+        clinic_address="شارع التحرير", consultation_fee=300,
         consultation_duration=30, is_verified=verified, is_active=True)
     db.session.add(doctor)
+    db.session.flush()
+    for day in range(7):
+        db.session.add(DoctorAvailability(
+            doctor_id=doctor.id, day_of_week=day,
+            start_time=datetime.time(8, 0), end_time=datetime.time(20, 0),
+            is_available=True))
     db.session.commit()
     return user, doctor
 
@@ -169,17 +175,20 @@ def test_doctor_service_types_prices_and_booking_rules(client):
     }).get_json()["service"]
     assert video["delivery_places"] == ["online"]
     home = client.post("/api/provider/services", headers=_h(token), json={
-        "name": "زيارة منزلية", "category": "home_visit",
+        "name": "زيارة منزلية", "category": "home_visit", "price": 400,
         "is_active": True}).get_json()["service"]
-    assert home["price"] is None
-    assert home["price_label"] == "السعر يحدد عند الطلب"
+    unpriced = client.post("/api/provider/services", headers=_h(token), json={
+        "name": "خدمة بلا سعر", "category": "other",
+        "is_active": True}).get_json()["service"]
+    assert unpriced["price"] is None
+    assert unpriced["price_label"] == "السعر يحدد عند الطلب"
     hidden = client.post("/api/provider/services", headers=_h(token), json={
         "name": "كشف مخفي", "category": "clinic_visit", "price": 100,
         "is_active": False}).get_json()["service"]
 
     public = client.get(f"/api/provider/public/doctor/{user.id}").get_json()
     assert {s["name"] for s in public["services"]} == {
-        "استشارة فيديو", "زيارة منزلية"}  # المفعّلة فقط
+        "استشارة فيديو", "زيارة منزلية", "خدمة بلا سعر"}  # المفعّلة فقط
 
     when = _future()
     # خدمة غير مفعّلة لا يُحجز بها، ونوع لا يناسب الخدمة يُرفض
@@ -192,14 +201,14 @@ def test_doctor_service_types_prices_and_booking_rules(client):
         "appointment_type": "in_person",
         "provider_service_id": video["id"]}).status_code == 400
 
-    # زيارة منزلية بسعر عند الطلب — لا سعر مخترع
+    # زيارة منزلية بسعر الطبيب المعلن
     booked = client.post("/api/appointments", headers=_h(patient_token), json={
         "doctor_id": doctor.id, "appointment_date": when.isoformat(),
         "appointment_type": "home_visit",
         "provider_service_id": home["id"]})
     assert booked.status_code == 201, booked.get_json()
     appt = booked.get_json()["appointment"]
-    assert appt["fee"] is None
+    assert appt["fee"] == 400
     assert appt["provider_service_id"] == home["id"]
 
     # صندوق الطبيب الموحّد يعرض الزيارة المنزلية بعنوانها

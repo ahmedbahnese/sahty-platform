@@ -503,7 +503,7 @@ function DoctorCard({ doctor }) {
               className="px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90"
               style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
               <Calendar className="h-4 w-4 inline ml-1.5" />
-              {doctor.availability_days?.length > 0 ? t('احجز موعداً') : t('تواصل مع العيادة')}
+              {doctor.bookable ? t('احجز موعداً') : t('تواصل مع العيادة')}
             </a>
           </div>
         </div>

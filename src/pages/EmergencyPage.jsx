@@ -184,7 +184,7 @@ export default function EmergencyPage() {
       const body = { ...ambForm, latitude: coords?.lat, longitude: coords?.lng }
       const res  = await fetch(`${API}/emergency/ambulance`, { method:'POST', headers: hdr, body: JSON.stringify(body) })
       const data = await res.json()
-      if (res.ok) { setAmbResult(data); showToast(t('تم إرسال طلب الإسعاف')); loadAlerts() }
+      if (res.ok) { setAmbResult(data); showToast(t('تم تسجيل طلبك في صحتي فقط — اتصل بالإسعاف 123 فورًا')); loadAlerts() }
       else showToast(data.message || t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
@@ -539,10 +539,13 @@ export default function EmergencyPage() {
 
               {ambResult ? (
                 <div className="text-center space-y-4 py-4">
-                  <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
-                    <CheckCircle size={30} className="text-green-600" />
+                  <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto">
+                    <AlertTriangle size={30} className="text-red-600" />
                   </div>
-                  <p className="text-green-700 font-bold">{t('تم إرسال طلب الإسعاف!')}</p>
+                  <p className="text-red-700 font-bold">{t('تم تسجيل طلبك في صحتي فقط، ولم يُرسَل إلى أي جهة إسعاف.')}</p>
+                  <a href="tel:123" className="flex items-center justify-center gap-2 w-full rounded-xl bg-red-600 px-4 py-3 text-base font-extrabold text-white hover:bg-red-700">
+                    <Phone size={18} /> {t('اتصل بالإسعاف 123 فورًا')}
+                  </a>
                   <div className="bg-gray-50 rounded-xl p-3 text-sm text-right space-y-1">
                     <p>{t('رقم المرجع:')} <span className="font-mono font-bold text-red-600">{ambResult.ref_number}</span></p>
                     <p className="text-gray-500 text-xs">{t('احتفظ بهذا الرقم للمتابعة')}</p>
@@ -551,6 +554,12 @@ export default function EmergencyPage() {
                 </div>
               ) : (
                 <form onSubmit={submitAmbulance} className="space-y-4">
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-bold text-red-800">
+                    {t('هذا النموذج يسجّل طلبك في صحتي فقط ولا يصل إلى أي جهة إسعاف. في الطوارئ اتصل بالإسعاف على 123 فورًا.')}
+                    <a href="tel:123" className="mt-2 flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 font-extrabold text-white hover:bg-red-700">
+                      <Phone size={16} /> {t('اتصل بالإسعاف 123 فورًا')}
+                    </a>
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-gray-600 mb-1">{t('الاسم *')}</label>
@@ -604,7 +613,7 @@ export default function EmergencyPage() {
                   <button type="submit" disabled={busy}
                     className="w-full bg-red-600 hover:bg-red-700 text-white rounded-xl py-3 font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60">
                     <Ambulance size={16} />
-                    {busy ? t('جاري الإرسال...') : t('إرسال طلب الإسعاف')}
+                    {busy ? t('جاري التسجيل...') : t('تسجيل الطلب في صحتي')}
                   </button>
                 </form>
               )}

@@ -116,8 +116,14 @@ def consultations(current_user):
     # Registered doctors keep user_type='patient' in the DB (the role lives in
     # UserRole / the JWT claim) — accept when a Doctor row exists and is active.
     doctor_profile = Doctor.query.filter_by(user_id=doctor.id).first()
-    if doctor.user_type != "doctor" and not (doctor_profile and doctor_profile.is_active):
+    from src.services.doctor_visibility import (
+        CONTACT_CLINIC_MESSAGE, has_availability_schedule, has_enabled_fee,
+        is_directory_doctor, is_public_doctor)
+    if not doctor_profile or not is_public_doctor(doctor_profile):
         return jsonify({"message": "الطبيب غير متاح"}), 400
+    if is_directory_doctor(doctor_profile) or not doctor_profile.is_verified:
+        return jsonify({"message": CONTACT_CLINIC_MESSAGE,
+                        "bookable": False}), 400
     try:
         scheduled_at = datetime.fromisoformat(str(data["scheduled_at"]).replace("Z", "+00:00"))
     except ValueError:
@@ -148,6 +154,10 @@ def consultations(current_user):
                 "message": "خدمة الفيديو المختارة غير مفعّلة أو غير متاحة"}), 400
         if service.duration_minutes:
             duration_minutes = service.duration_minutes
+    if not has_availability_schedule(doctor_profile) or \
+            not has_enabled_fee(doctor_profile, service):
+        return jsonify({"message": CONTACT_CLINIC_MESSAGE,
+                        "bookable": False}), 400
     # ساعات عمل الطبيب وإغلاقاته تُفحص خادميًا (الأساس المشترك).
     from src.models.provider_foundation import booking_block_reason
     block = booking_block_reason(

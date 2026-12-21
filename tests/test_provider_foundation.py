@@ -58,7 +58,7 @@ def _make_doctor():
         phone="01099999999", email=user.email,
         license_number=f"PF-{uuid.uuid4().hex[:8]}",
         specialization="باطنة", is_verified=True, is_active=True,
-        consultation_duration=30)
+        consultation_fee=250, consultation_duration=30)
     db.session.add(doctor)
     db.session.commit()
     return user, doctor

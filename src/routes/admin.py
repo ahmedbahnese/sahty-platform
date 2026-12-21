@@ -111,7 +111,11 @@ def review_role_request(current_user, request_id):
 
     if decision == 'APPROVED' and item.requested_role == 'doctor':
         patient = Patient.query.filter_by(user_id=item.user_id).first()
-        if patient and not Doctor.query.filter_by(user_id=item.user_id).first():
+        existing_doctor = Doctor.query.filter_by(user_id=item.user_id).first()
+        if existing_doctor:
+            existing_doctor.is_verified = True
+            existing_doctor.is_active = True
+        if patient and not existing_doctor:
             credentials = item.credentials or {}
             db.session.add(Doctor(
                 user_id=item.user_id,
@@ -174,6 +178,24 @@ def review_provider(current_user, registration_id):
         if doctor:
             doctor.is_verified = decision == 'approved'
             doctor.is_active = decision == 'approved'
+        elif decision == 'approved':
+            patient_row = Patient.query.filter_by(
+                user_id=registration.user_id).first()
+            details = registration.details or {}
+            name_parts = (registration.legal_name or '').split(None, 1)
+            db.session.add(Doctor(
+                user_id=registration.user_id,
+                first_name=(patient_row.first_name if patient_row
+                            else name_parts[0] if name_parts else ''),
+                last_name=(patient_row.last_name if patient_row
+                           else name_parts[1] if len(name_parts) > 1 else ''),
+                email=registration.user.email if registration.user else '',
+                phone=registration.phone or '',
+                license_number=registration.license_number
+                or f'LIC-{registration.user_id}',
+                specialization=details.get('specialization') or '',
+                is_verified=True, is_active=True,
+            ))
     if registration.provider_type == 'nurse':
         nurse = NurseProfile.query.filter_by(user_id=registration.user_id).first()
         if nurse:

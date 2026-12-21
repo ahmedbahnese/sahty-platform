@@ -5,6 +5,7 @@
 
 from datetime import datetime, date, time, timedelta
 import json
+import re
 
 from flask import Blueprint, request, jsonify
 from src.routes.auth import token_required
@@ -29,6 +30,31 @@ def _notify_user(user_id, title, message, ref_type='medication', ref_id=None):
         reference_id=ref_id,
         reference_type=ref_type,
     ))
+
+
+def _duration_days(duration_text):
+    """أيام مدة الوصفة من نصها الحر («7 أيام»، «أسبوعين»، «شهر»،
+    «2 weeks») — None إن لم تُفهم، بلا اختراع مدة."""
+    text = str(duration_text or '').strip()
+    if not text:
+        return None
+    # أرقام عربية مشرقية → غربية
+    text = text.translate(str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789'))
+    lowered = text.lower()
+    if any(w in lowered for w in ('أسبوعين', 'اسبوعين', 'two weeks')):
+        return 14
+    if any(w in lowered for w in ('شهرين', 'two months')):
+        return 60
+    match = re.search(r'(\d+)', lowered)
+    number = int(match.group(1)) if match else None
+    if any(w in lowered for w in ('أسبوع', 'اسبوع', 'week')):
+        return (number or 1) * 7
+    if any(w in lowered for w in ('شهر', 'month')):
+        return (number or 1) * 30
+    if any(w in lowered for w in ('يوم', 'أيام', 'ايام', 'day')):
+        return number
+    # رقم وحده في حقل المدة = أيام كما كتبه الطبيب
+    return number
 
 
 def _check_and_notify_missed(med, patient):
@@ -213,10 +239,9 @@ def import_from_prescription(current_user, prescription_id):
         if existing:
             continue
 
-        # احسب تاريخ الانتهاء من المدة
-        end_date = None
-        if item.duration_days:
-            end_date = today + timedelta(days=item.duration_days)
+        # احسب تاريخ الانتهاء من مدة الوصفة النصية (duration)
+        days = _duration_days(item.duration)
+        end_date = today + timedelta(days=days) if days else None
 
         med = Medication(
             patient_id=patient.id,
@@ -225,9 +250,9 @@ def import_from_prescription(current_user, prescription_id):
             source='prescription',
             name=item.drug_name,
             dosage=item.dosage or '',
-            form=item.dosage_form or 'tablet',
+            form=item.form or 'tablet',
             frequency=item.frequency or 'مرة يومياً',
-            duration=f'{item.duration_days} يوماً' if item.duration_days else None,
+            duration=item.duration or None,
             instructions=item.instructions,
             start_date=today,
             end_date=end_date,

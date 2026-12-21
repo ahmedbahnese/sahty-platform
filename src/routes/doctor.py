@@ -21,12 +21,9 @@ doctor_bp = Blueprint('doctor', __name__, url_prefix='/api/doctors')
 PROFILE_UPLOAD_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'static', 'uploads', 'doctor_profiles'))
 ALLOWED_PROFILE_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
 
-DEMO_DOCTOR_PHONES = {'01012345678'}
-DEMO_EMAIL_DOMAINS = ('@sahty.app', '@sehaty.com', '@example.com')
-
-def _is_demo_doctor(doctor):
-    email = (doctor.email or '').strip().lower()
-    return (doctor.phone or '').strip() in DEMO_DOCTOR_PHONES or email.endswith(DEMO_EMAIL_DOMAINS)
+from src.services.doctor_visibility import (
+    CONTACT_CLINIC_MESSAGE, is_bookable_doctor, is_demo_doctor as _is_demo_doctor,
+    is_public_doctor, public_doctors_query)
 
 DAYS_AR = {0: 'الاثنين', 1: 'الثلاثاء', 2: 'الأربعاء',
            3: 'الخميس', 4: 'الجمعة', 5: 'السبت', 6: 'الأحد'}
@@ -51,14 +48,9 @@ def list_doctors():
     page           = request.args.get('page', 1, type=int)
     per_page       = min(request.args.get('per_page', 20, type=int), 50)
 
-    query = Doctor.query.filter_by(is_active=True)
-    # سجل طبيب مدير المنصة غير المنشور (ترخيص مؤقت) لا يظهر للعامة
-    query = query.filter(~Doctor.license_number.like('ADMIN-ROLE-%'))
-    # Demo/test doctor accounts stay usable for Ahmed's testing but are
-    # never shown to the public directory.
-    query = query.filter(~Doctor.phone.in_(DEMO_DOCTOR_PHONES))
-    for domain in DEMO_EMAIL_DOMAINS:
-        query = query.filter(~Doctor.email.ilike(f'%{domain}'))
+    # العامة فقط: معتمد من الإدارة أو طبيب دليل مزروع للعرض.
+    # المسجّل ذاتيًا قبل الاعتماد وغير المنشور والتجريبي مخفيون.
+    query = public_doctors_query()
 
     if search:
         query = query.filter(or_(
@@ -100,6 +92,7 @@ def _doctor_summary(doctor):
         doctor_id=doctor.id, status='completed'
     ).count()
     d['availability_days'] = _get_availability_days(doctor.id)
+    d['bookable'] = is_bookable_doctor(doctor)
     return d
 
 
@@ -120,10 +113,11 @@ def _get_availability_days(doctor_id):
 def get_doctor(doctor_id):
     """الملف الشخصي الكامل للطبيب"""
     doctor = Doctor.query.get_or_404(doctor_id)
-    if not doctor.is_active or _is_demo_doctor(doctor) or (doctor.license_number or '').startswith('ADMIN-ROLE-'):
+    if not is_public_doctor(doctor):
         return jsonify({'error': 'الطبيب غير متاح'}), 404
 
     data = doctor.to_public_dict()
+    data['bookable'] = is_bookable_doctor(doctor)
     data['availability']  = _get_availability_days(doctor_id)
     data['appointments_count'] = Appointment.query.filter_by(
         doctor_id=doctor_id, status='completed'
@@ -171,8 +165,12 @@ def get_available_slots(doctor_id):
     ?days=7  (عدد الأيام للأمام، افتراضياً 7)
     """
     doctor = Doctor.query.get_or_404(doctor_id)
-    if not doctor.is_active:
-        return jsonify({'slots': []}), 200
+    if not is_bookable_doctor(doctor):
+        # غير معتمد/غير منشور/بلا جدول توفر أو رسوم مفعّلة:
+        # لا مواعيد حجز — تواصل مع العيادة.
+        return jsonify({'slots': [], 'total': 0, 'doctor_id': doctor_id,
+                        'bookable': False,
+                        'message': CONTACT_CLINIC_MESSAGE}), 200
 
     days_ahead = min(request.args.get('days', 7, type=int), 30)
     duration   = doctor.consultation_duration or 30  # دقيقة

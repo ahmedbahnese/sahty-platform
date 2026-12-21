@@ -84,19 +84,9 @@ def _patient_emergency_info(patient: Patient) -> dict:
 
 
 def _qr_base64(data: str) -> str:
-    """توليد QR وإعادته كـ base64 PNG."""
-    qr = qrcode.QRCode(
-        version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_H,
-        box_size=8,
-        border=3,
-    )
-    qr.add_data(data)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="#c0392b", back_color="white")
-    buf = io.BytesIO()
-    img.save(buf, format='PNG')
-    return base64.b64encode(buf.getvalue()).decode()
+    """توليد QR محليًا وإعادته كـ base64 PNG (لا خدمة خارجية)."""
+    from src.services.qr_image import qr_png_base64
+    return qr_png_base64(data, fill_color='#c0392b')
 
 
 
@@ -467,10 +457,16 @@ def request_ambulance(current_user):
     db.session.add(alert)
     db.session.commit()
 
+    # لا متلقٍّ لهذا الطلب داخل صحتي ولا خارجها: تسجيل فقط،
+    # ولا ندّعي الإرسال — التوجيه الصريح هو الاتصال بالإسعاف 123.
     return jsonify({
-        'message': 'تم إرسال طلب الإسعاف',
+        'message': ('تم تسجيل طلبك في صحتي فقط، ولم يُرسَل إلى أي جهة '
+                    'إسعاف. اتصل بالإسعاف على 123 فورًا.'),
         'alert':   alert.to_dict(),
         'ref_number': f"EMG-{alert.id:05d}",
+        'dispatched': False,
+        'recipient': None,
+        'call_number': '123',
     }), 201
 
 

@@ -219,9 +219,15 @@ def book_appointment(current_user):
     if data['appointment_type'] not in APPOINTMENT_TYPES:
         return jsonify({'message': 'نوع الموعد غير مدعوم'}), 400
     doctor = Doctor.query.get(doctor_id)
-    if not doctor or not doctor.is_active or (doctor.phone or '') == '01012345678' \
-            or (doctor.email or '').lower().endswith(('@sahty.app', '@sehaty.com')):
+    from src.services.doctor_visibility import (
+        CONTACT_CLINIC_MESSAGE, has_availability_schedule, has_enabled_fee,
+        is_directory_doctor, is_public_doctor)
+    if not doctor or not is_public_doctor(doctor):
         return jsonify({'message': 'الطبيب غير موجود أو غير نشط'}), 404
+    if is_directory_doctor(doctor) or not doctor.is_verified:
+        # طبيب دليل للعرض فقط أو غير معتمد: لا حجز إلكتروني.
+        return jsonify({'message': CONTACT_CLINIC_MESSAGE,
+                        'bookable': False}), 400
 
     try:
         appt_date = datetime.fromisoformat(data['appointment_date'])
@@ -284,6 +290,13 @@ def book_appointment(current_user):
     block = booking_block_reason(doctor.user_id, 'doctor', appt_date, duration)
     if block:
         return jsonify({'message': block}), 400
+    # لا حجز بلا جدول توفر مفعّل وبلا رسوم معلنة من الطبيب/المدير.
+    if not has_availability_schedule(doctor):
+        return jsonify({'message': CONTACT_CLINIC_MESSAGE,
+                        'bookable': False}), 400
+    if not has_enabled_fee(doctor, service):
+        return jsonify({'message': CONTACT_CLINIC_MESSAGE,
+                        'bookable': False}), 400
     # توافق مع جدول الطبيب القائم إن لم تُزامَن ساعات الأساس بعد.
     from src.models.doctor import DoctorAvailability
     from src.models.provider_foundation import ProviderWorkingHours
@@ -328,7 +341,7 @@ def book_appointment(current_user):
         duration=duration,
         reason=data.get('reason'),
         symptoms=data.get('symptoms'),
-        # بلا خدمة مختارة يبقى أجر الطبيب المعلن كما هو (قد يكون فارغًا)
+        # الرسوم المعلنة إلزامية للحجز (أجر الطبيب أو سعر الخدمة)
         fee=service.price if service else doctor.consultation_fee,
         clinic_id=clinic_id,
         provider_service_id=service.id if service else None,

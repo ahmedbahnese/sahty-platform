@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from werkzeug.security import generate_password_hash
 
@@ -28,6 +28,21 @@ def _token(user):
 def test_video_consultation_chat_and_doctor_result(app, client):
     patient = _user('service-patient@test.com', 'patient')
     doctor = _user('service-doctor@test.com', 'doctor')
+    # طبيب معتمد بجدول توفر ورسوم مفعّلة (قاعدة الحجز الحالية)
+    from src.models.doctor import Doctor, DoctorAvailability
+    profile = Doctor(
+        user_id=doctor.id, first_name='طبيب', last_name='خدمة',
+        phone='01055554444', email=doctor.email,
+        license_number='LIC-SERVICE-1', specialization='باطنة',
+        is_verified=True, is_active=True, consultation_fee=200)
+    db.session.add(profile)
+    db.session.flush()
+    for day in range(7):
+        db.session.add(DoctorAvailability(
+            doctor_id=profile.id, day_of_week=day,
+            start_time=time(8, 0), end_time=time(20, 0),
+            is_available=True))
+    db.session.commit()
     patient_token = _token(patient)
     doctor_token = _token(doctor)
 

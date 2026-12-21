@@ -891,13 +891,8 @@ def sitemap_xml():
              '/blood-bank', '/emergency', '/mental-health', '/symptom-checker',
              '/ai-assistant', '/privacy', '/terms']
     try:
-        from src.models.doctor import Doctor
-        doctors = Doctor.query.filter_by(is_active=True).all()
-        for d in doctors:
-            if (d.phone or '') == '01012345678':
-                continue
-            if (d.email or '').lower().endswith(('@sahty.app', '@sehaty.com')):
-                continue
+        from src.services.doctor_visibility import public_doctors_query
+        for d in public_doctors_query().all():
             paths.append(f'/doctors/{d.id}')
     except Exception:
         db.session.rollback()

@@ -392,7 +392,9 @@ export default function DoctorProfilePage() {
               ) : Object.keys(slotsByDate).length === 0 ? (
                 <div className="text-center py-10 text-gray-400">
                   <Calendar className="h-10 w-10 opacity-30 mx-auto mb-2" />
-                  <p className="text-sm">{t('لا توجد أوقات متاحة خلال هذه الفترة')}</p>
+                  <p className="text-sm">{doctor.bookable
+                    ? t('لا توجد أوقات متاحة خلال هذه الفترة')
+                    : t('الحجز الإلكتروني غير متاح لهذا الطبيب حاليًا — تواصل مع العيادة مباشرة للحجز.')}</p>
                 </div>
               ) : (
                 <div className="space-y-5">
@@ -549,7 +551,7 @@ export default function DoctorProfilePage() {
 
             {/* Book CTA */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-              {!(doctor.availability?.length > 0) ? (
+              {!doctor.bookable ? (
                 <>
                   <h3 className="text-sm font-bold text-gray-900 mb-3">{t('تواصل مع العيادة')}</h3>
                   <p className="text-sm text-gray-500">
