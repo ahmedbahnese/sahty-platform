@@ -41,6 +41,17 @@ const ROLE_LABELS = {
 }
 
 const NAVIGATION = {
+  guest: [
+    ['home', '/', 'الرئيسية', Home],
+    ['directory', '/directory', 'الدليل الطبي', Building2],
+    ['doctors', '/doctors', 'الأطباء', Stethoscope],
+    ['services', '/services', 'الخدمات', ClipboardList],
+    ['symptom-checker', '/symptom-checker', 'فاحص الأعراض', Activity],
+    ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
+    ['emergency', '/emergency', 'الطوارئ', AlertTriangle],
+    ['login', '/login', 'تسجيل الدخول', Users],
+    ['register', '/register', 'إنشاء حساب', Settings],
+  ],
   patient: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
     ['directory', '/directory', 'الدليل الطبي', Building2],
@@ -178,7 +189,7 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
   const location = useLocation()
   const [query, setQuery] = useState('')
   const [showMore, setShowMore] = useState(false)
-  const role = user?.user_type || 'patient'
+  const role = user?.user_type || 'guest'
   const links = NAVIGATION[role] || NAVIGATION.patient
   const filteredLinks = useMemo(
     () => links.filter(([, , label]) => label.includes(query.trim()) || t(label).toLowerCase().includes(query.trim().toLowerCase())),
@@ -202,7 +213,7 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
       </div>)}
 
       {!collapsed && (
-        <div className="px-4 pt-4">
+        <div className="px-4 pt-4" style={floating ? { paddingInlineEnd: '3.5rem' } : undefined}>
           <label className="relative block">
             <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
@@ -217,7 +228,7 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
       )}
 
       <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label={t('التنقل الرئيسي')}>
-        {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-ink-muted">{t(ROLE_LABELS[role] || roleLabel)}</p>}
+        {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-ink-muted">{t(ROLE_LABELS[role] || (role === 'guest' ? 'القائمة الرئيسية' : roleLabel))}</p>}
         <div className="space-y-1">
           {visibleLinks.map(([key, path, label, Icon]) => (
             <Link
@@ -250,7 +261,7 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
         </div>
       </nav>
 
-      {!collapsed && (
+      {!collapsed && user && (
         <div className="border-t border-line p-3">
           <Link to="/account-settings" onClick={onClose} className="flex items-center gap-3 rounded-xl p-2 hover:bg-surface-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-(--brand-ink) to-(--brand) text-sm font-bold text-white">{initial}</span>
@@ -299,11 +310,13 @@ export default function RoleSidebar({ drawerOpen = false, onDrawerClose }) {
   return (
     <>
       {mounted && (
-        <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
-          <button type="button" aria-label="إغلاق القائمة" onClick={onDrawerClose}
+        // تبدأ تحت الشريط العلوي (64px) حتى يبقى زر «القائمة» ظاهرًا
+        // وقابلًا للضغط للإغلاق، والموقع بعرضه الكامل بلا فراغ جانبي.
+        <div className="fixed inset-x-0 bottom-0 top-[6.3125rem] z-[60] lg:top-16" role="dialog" aria-modal="true" aria-label="القائمة الجانبية" data-sidebar-drawer>
+          <button type="button" aria-label="إغلاق القائمة" onClick={onDrawerClose} data-sidebar-backdrop
             className={`absolute inset-0 h-full w-full cursor-default ${closing ? 'sehaty-backdrop-closing' : 'sehaty-backdrop-anim'}`}
             style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(2px)' }} />
-          <aside className={`sehaty-drawer-anim ${closing ? 'sehaty-drawer-closing' : ''} absolute bottom-3 top-[calc(4rem+0.5rem)] w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-3xl`}
+          <aside className={`sehaty-drawer-anim ${closing ? 'sehaty-drawer-closing' : ''} absolute bottom-3 top-2 w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-3xl`}
             style={{ insetInlineStart: '0.75rem', background: 'var(--surface)', color: 'var(--text)' }}>
             <button ref={closeRef} type="button" onClick={onDrawerClose} aria-label="إغلاق القائمة الجانبية"
               className="absolute top-2 z-10 flex h-9 w-9 items-center justify-center rounded-xl hover:bg-(--surface-2)"

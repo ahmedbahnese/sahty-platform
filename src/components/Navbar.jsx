@@ -43,7 +43,9 @@ export default function Navbar() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [servicesSheetOpen, setServicesSheetOpen] = useState(false)
   const [desktopServicesOpen, setDesktopServicesOpen] = useState(false)
+  const [mobileServicesOpen, setMobileServicesOpen] = useState(false)
   const desktopServicesRef = useRef(null)
+  const mobileServicesRef = useRef(null)
   const sidebarButtonRef = useRef(null)
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
@@ -111,22 +113,25 @@ export default function Navbar() {
     }
   }, [userMenuOpen, accountSheetOpen])
 
-  useEffect(() => { setDesktopServicesOpen(false); setServicesSheetOpen(false) }, [location.pathname])
+  useEffect(() => { setDesktopServicesOpen(false); setMobileServicesOpen(false); setServicesSheetOpen(false); setSidebarOpen(false) }, [location.pathname])
   useEffect(() => {
-    if (!desktopServicesOpen) return undefined
+    if (!desktopServicesOpen && !mobileServicesOpen) return undefined
     const onDown = (e) => {
       if (desktopServicesRef.current && !desktopServicesRef.current.contains(e.target)) {
         setDesktopServicesOpen(false)
       }
+      if (mobileServicesRef.current && !mobileServicesRef.current.contains(e.target)) {
+        setMobileServicesOpen(false)
+      }
     }
-    const onKey = (e) => { if (e.key === 'Escape') setDesktopServicesOpen(false) }
+    const onKey = (e) => { if (e.key === 'Escape') { setDesktopServicesOpen(false); setMobileServicesOpen(false) } }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [desktopServicesOpen])
+  }, [desktopServicesOpen, mobileServicesOpen])
 
   const submitRoleApplication = async (event) => {
     event.preventDefault()
@@ -198,6 +203,70 @@ export default function Navbar() {
     { path: '/nursing', label: 'الزيارات المنزلية', icon: House },
     { path: '/services', label: 'خدمات أخرى', icon: LayoutGrid },
   ]
+  // الشريط العلوي بعد «صحتي» بترتيب أحمد: لوحة التحكم، الأطباء،
+  // الدليل الطبي، الخدمات (قائمة منسدلة)، الطوارئ. عزل أدوار مقدمي
+  // الخدمة السابق باقٍ: لا روابط أطباء/دليل في شريطهم العلوي.
+  const topBarLinks = [
+    { path: ['admin', 'super_admin'].includes(user?.user_type) ? '/admin' : '/dashboard', label: 'لوحة التحكم' },
+    { path: '/doctors', label: 'الأطباء' },
+    { path: '/directory', label: 'الدليل الطبي' },
+    { services: true, label: 'الخدمات' },
+    { path: '/emergency', label: 'الطوارئ' },
+  ].filter((l) => !(
+    (user?.user_type === 'nurse' && ['/doctors', '/directory'].includes(l.path))
+    || (['doctor', 'hospital', 'lab', 'pharmacy', 'radiology_center', 'blood_bank'].includes(user?.user_type) && l.path === '/doctors')
+  ))
+  const servicesMenu = (onClose, mobile) => (
+    <div role="menu" aria-label={t('الخدمات')}
+      className={mobile
+        ? 'sehaty-menu-pop fixed inset-x-4 top-[6.75rem] z-50 mx-auto w-auto max-w-sm rounded-3xl p-2'
+        : 'sehaty-menu-pop absolute top-[calc(100%+8px)] z-50 w-64 max-w-[calc(100vw-2rem)] rounded-3xl p-2'}
+      style={{ insetInlineStart: mobile ? undefined : 0, background: 'var(--surface)', color: 'var(--text)' }}>
+      {patientServiceLinks.map((link) => {
+        const LinkIcon = link.icon
+        return (
+          <Link key={link.path} to={link.path} role="menuitem"
+            onClick={onClose}
+            className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold transition hover:bg-(--surface-2) active:scale-[0.98]">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl"
+              style={{ background: 'var(--info-surface)', color: 'var(--brand)' }}>
+              <LinkIcon className="h-5 w-5" />
+            </span>
+            {t(link.label)}
+          </Link>
+        )
+      })}
+    </div>
+  )
+  const topBarItem = (l, mobile) => {
+    const cls = mobile
+      ? 'whitespace-nowrap rounded-lg px-1.5 py-2 text-[13px] font-bold transition-colors hover:bg-(--surface-2)'
+      : 'whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)'
+    if (l.services) {
+      const open = mobile ? mobileServicesOpen : desktopServicesOpen
+      const setOpen = mobile ? setMobileServicesOpen : setDesktopServicesOpen
+      return (
+        <div key="services" ref={mobile ? mobileServicesRef : desktopServicesRef} className="relative">
+          <button type="button" data-top-services-toggle
+            onClick={() => setOpen(v => !v)}
+            aria-haspopup="menu" aria-expanded={open}
+            className={`flex items-center gap-0.5 ${cls}`}
+            style={{ color: patientServiceLinks.some(x => location.pathname.startsWith(x.path)) ? 'var(--brand)' : 'var(--text)' }}>
+            {t(l.label)}
+            <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+          </button>
+          {open && servicesMenu(() => setOpen(false), mobile)}
+        </div>
+      )
+    }
+    return (
+      <Link key={l.path + l.label} to={l.path} className={cls}
+        aria-current={location.pathname === l.path ? 'page' : undefined}
+        style={{ color: location.pathname === l.path ? 'var(--brand)' : (l.path === '/emergency' ? 'var(--danger, #dc2626)' : 'var(--text)') }}>
+        {t(l.label)}
+      </Link>
+    )
+  }
 
   return (
     <>
@@ -208,16 +277,21 @@ export default function Navbar() {
             بلا بيلز تنقّل: وجهاتها في السايدبار/البوتوم ناف/الفوتر. */}
         <div className="flex h-16 items-center gap-1 sm:gap-2">
 
-          {isAuthenticated && !isAdminPage && (
-            <button ref={sidebarButtonRef} type="button"
-              onClick={() => setSidebarOpen(v => !v)}
-              aria-label={t('فتح القائمة الجانبية')} aria-haspopup="dialog" aria-expanded={sidebarOpen}
-              title={t('القائمة الجانبية')}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
-              style={{ color: 'var(--text)' }}>
-              <Menu className="h-5 w-5" />
-            </button>
-          )}
+          {/* زر القائمة الجانبية واضح ودائمًا ظاهر مكتبيًا وهاتفيًا ولكل
+              المستخدمين وكل الصفحات: القائمة عائمة فوق الموقع عند الفتح
+              فقط، فلا تحجز مكانًا ولا تترك فراغًا عند الفتح أو الغلق. */}
+          <button ref={sidebarButtonRef} type="button" data-sidebar-toggle
+            onClick={() => setSidebarOpen(v => !v)}
+            aria-label={sidebarOpen ? t('إغلاق القائمة الجانبية') : t('فتح القائمة الجانبية')}
+            aria-haspopup="dialog" aria-expanded={sidebarOpen}
+            title={t('القائمة الجانبية')}
+            className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-sm font-black shadow-sm transition hover:brightness-105 active:scale-[0.97] sm:px-3"
+            style={sidebarOpen
+              ? { background: 'var(--brand)', color: 'var(--brand-contrast)', borderColor: 'var(--brand)' }
+              : { background: 'var(--info-surface)', color: 'var(--brand)', borderColor: 'var(--brand)' }}>
+            {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            <span>{t('القائمة')}</span>
+          </button>
 
           {/* Logo — اللوجو الوحيد في الموقع */}
           <Link to="/" className="flex shrink-0 items-center gap-2" aria-label={t(cms?.identity?.site_name || 'صحتي')}>
@@ -229,56 +303,9 @@ export default function Navbar() {
             <span className="whitespace-nowrap text-base font-bold sm:text-lg" style={{ color: 'var(--text)' }}>{t(cms?.identity?.site_name || 'صحتي')}</span>
           </Link>
 
-          {/* روابط القائمة العلوية من CMS — ديسكتوب فقط، الموبايل بوتوم ناف */}
-          <nav aria-label={t('القائمة العلوية')} className="hidden min-w-0 items-center gap-1 lg:flex">
-            {(cms?.nav?.links || []).filter((l) => l.visible
-              // لوحتا التمريض والطبيب بلا روابط قائمة الأطباء/الملف الطبي
-              && !(user?.user_type === 'nurse'
-                && ['/doctors', '/medical-record', '/directory', '/hospitals'].includes(l.link))
-              && !(user?.user_type === 'doctor'
-                && ['/doctors', '/medical-record'].includes(l.link))
-              && !(['hospital', 'lab', 'pharmacy', 'radiology_center', 'blood_bank']
-                .includes(user?.user_type)
-                && ['/doctors', '/medical-record'].includes(l.link)))
-              .slice(0, 6).map((l) => l.link === '/services' ? (
-              // «الخدمات» في الشريط العلوي مكتبيًا تفتح قائمة اختيار
-              <div key={l.link + l.label} ref={desktopServicesRef} className="relative">
-                <button type="button" data-desktop-services-toggle
-                  onClick={() => setDesktopServicesOpen(v => !v)}
-                  aria-haspopup="menu" aria-expanded={desktopServicesOpen}
-                  className="flex items-center gap-1 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)"
-                  style={{ color: patientServiceLinks.some(x => location.pathname.startsWith(x.path)) ? 'var(--brand)' : 'var(--text)' }}>
-                  {t(l.label)}
-                  <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${desktopServicesOpen ? 'rotate-180' : ''}`} />
-                </button>
-                {desktopServicesOpen && (
-                  <div role="menu" aria-label={t('الخدمات')}
-                    className="sehaty-menu-pop absolute top-[calc(100%+8px)] z-50 w-64 rounded-3xl p-2"
-                    style={{ insetInlineStart: 0, background: 'var(--surface)', color: 'var(--text)' }}>
-                    {patientServiceLinks.map((link) => {
-                      const LinkIcon = link.icon
-                      return (
-                        <Link key={link.path} to={link.path} role="menuitem"
-                          onClick={() => setDesktopServicesOpen(false)}
-                          className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold transition hover:bg-(--surface-2) active:scale-[0.98]">
-                          <span className="flex h-9 w-9 items-center justify-center rounded-xl"
-                            style={{ background: 'var(--info-surface)', color: 'var(--brand)' }}>
-                            <LinkIcon className="h-5 w-5" />
-                          </span>
-                          {t(link.label)}
-                        </Link>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <Link key={l.link + l.label} to={l.link}
-                className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)"
-                style={{ color: location.pathname === l.link ? 'var(--brand)' : 'var(--text)' }}>
-                {t(l.label)}
-              </Link>
-            ))}
+          {/* الشريط العلوي بعد «صحتي» بترتيب أحمد — مكتبيًا في نفس السطر */}
+          <nav aria-label={t('القائمة العلوية')} data-top-bar className="hidden min-w-0 items-center gap-1 lg:flex">
+            {topBarLinks.map((l) => topBarItem(l, false))}
           </nav>
 
           <div className="min-w-0 flex-1" />
@@ -358,13 +385,17 @@ export default function Navbar() {
           )}
 
         </div>
+        {/* هاتفيًا: نفس ترتيب الشريط العلوي في صف ثانٍ ظاهر كله بلا فيض */}
+        <nav aria-label={t('القائمة العلوية')} data-top-bar-mobile
+          className="flex items-center justify-between gap-0.5 border-t lg:hidden"
+          style={{ borderColor: 'var(--border)' }}>
+          {topBarLinks.map((l) => topBarItem(l, true))}
+        </nav>
       </div>
     </nav>
 
-    {isAuthenticated && !isAdminPage && (
-      <RoleSidebar drawerOpen={sidebarOpen}
-        onDrawerClose={() => { setSidebarOpen(false); sidebarButtonRef.current?.focus() }} />
-    )}
+    <RoleSidebar drawerOpen={sidebarOpen}
+      onDrawerClose={() => { setSidebarOpen(false); sidebarButtonRef.current?.focus() }} />
 
     {/* شريط الدور الحالي: يظهر لمدير المنصة فقط أثناء حساب دور آخر كامل،
         مع رجوع سريع لدور المدير. ألوان من متغيرات CSS فقط. */}
