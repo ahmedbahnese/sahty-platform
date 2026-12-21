@@ -270,7 +270,6 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
 // الحساب + داشبورد الدور + الفوتر/بانر الطوارئ (عدّ آلي قبل/بعد)،
 // فحذف الدرج لا يفقد أي وجهة.
 export default function RoleSidebar({ drawerOpen = false, onDrawerClose }) {
-  const [collapsed, setCollapsed] = useState(false)
   const closeRef = useRef(null)
   // حركة غلق ناعمة: تبقى القائمة مرسومة حتى تنتهي حركة الخروج
   const [mounted, setMounted] = useState(false)
@@ -295,13 +294,10 @@ export default function RoleSidebar({ drawerOpen = false, onDrawerClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawerOpen, onDrawerClose])
 
+  // القائمة عائمة فوق الموقع عند الفتح فقط: لا شريط ثابت يحجز مكانًا،
+  // فالموقع يظهر بالكامل بلا فراغ جانبي عند الفتح أو الغلق.
   return (
     <>
-      <aside className={`fixed bottom-0 left-0 top-16 z-40 hidden border-r transition-all duration-300 ease-out lg:block ${collapsed ? 'w-20' : 'w-72'}`}
-        style={{ borderColor: 'var(--border)', background: 'var(--surface)',
-          boxShadow: 'inset -1px 0 0 color-mix(in srgb, var(--brand) 14%, transparent), 12px 0 32px -24px rgba(15,36,68,.35)' }}>
-        <SidebarContent collapsed={collapsed} onClose={() => setCollapsed(value => !value)} />
-      </aside>
       {mounted && (
         <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
           <button type="button" aria-label="إغلاق القائمة" onClick={onDrawerClose}

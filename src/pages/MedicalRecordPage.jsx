@@ -1202,7 +1202,7 @@ function MedicalHistoryTab({ api }) {
     setLoading(true)
     const res = await api.put('/history', form)
     setLoading(false)
-    if (res.patient_id) { setData(res); setEditing(false) }
+    if (res && (res.patient_id || res.success)) { setData(res); setEditing(false) }
   }
 
   const addFamily = () => {
@@ -1221,16 +1221,18 @@ function MedicalHistoryTab({ api }) {
       <div className="flex justify-end">
         <Button onClick={() => setEditing(true)} className="gap-2 bg-blue-600 hover:bg-blue-700"><Pencil className="w-4 h-4" /> {t('تعديل التاريخ المرضي')}</Button>
       </div>
-      {!data || Object.keys(data).length === 0 ? (
-        <div className="text-center py-16 text-gray-400"><History className="w-12 h-12 mx-auto mb-3 opacity-30" /><p>{t('لم يتم إدخال التاريخ المرضي بعد')}</p></div>
+      {/* بطاقات التاريخ المرضي تظهر دائمًا كما في ملف فرد العائلة،
+          والقيم الفارغة «—» حتى تُدخل من زر التعديل. */}
+      {data === null ? (
+        <div className="text-center py-16 text-gray-400"><History className="w-12 h-12 mx-auto mb-3 opacity-30" /></div>
       ) : (
         <div className="grid md:grid-cols-2 gap-6">
           <Card><CardHeader><CardTitle className="text-base">{t('العادات الصحية')}</CardTitle></CardHeader>
             <CardContent className="grid grid-cols-2 gap-4">
-              <FieldRow label={t('التدخين')} value={t(smokeLabels[data.smoking_status] || data.smoking_status)} />
+              <FieldRow label={t('التدخين')} value={data.smoking_status ? t(smokeLabels[data.smoking_status] || data.smoking_status) : '—'} />
               {data.smoking_years && <FieldRow label={t('سنوات التدخين')} value={t('{count} سنة', { count: data.smoking_years })} />}
-              <FieldRow label={t('الكحول')} value={t(alcoholLabels[data.alcohol_use] || data.alcohol_use)} />
-              <FieldRow label={t('النشاط البدني')} value={t(activityLabels[data.physical_activity] || data.physical_activity)} />
+              <FieldRow label={t('الكحول')} value={data.alcohol_use ? t(alcoholLabels[data.alcohol_use] || data.alcohol_use) : '—'} />
+              <FieldRow label={t('النشاط البدني')} value={data.physical_activity ? t(activityLabels[data.physical_activity] || data.physical_activity) : '—'} />
             </CardContent>
           </Card>
           <Card><CardHeader><CardTitle className="text-base">{t('الحالات المزمنة والوراثية')}</CardTitle></CardHeader>

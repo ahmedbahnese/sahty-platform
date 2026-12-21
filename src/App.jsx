@@ -119,9 +119,6 @@ function AppContent() {
   const { settings, cms, cmsPreview, loading: settingsLoading } = useSettings()
   const location = useLocation()
 
-  // صفحة الإدارة بلا شريط عام — لا حاجة لحشوة الشريط الجانبي (w-72) هناك
-  const isAdminPage = location.pathname === '/admin' || location.pathname.startsWith('/admin/')
-
   // SEO من CMS لكل صفحة عامة + منع فهرسة الحسابات والسجلات إجباريًا.
   useEffect(() => {
     const PRIVATE = ['/dashboard','/admin','/medical-record','/clinical-summary','/account-settings','/appointments','/consultations','/prescriptions','/medications','/medication-orders','/lab-requests','/radiology','/family-health','/vaccinations','/mental-health/chat','/doctor/','/provider','/public-record','/auth/','/login','/register','/forgot-password','/pending','/nursing']
@@ -177,7 +174,7 @@ function AppContent() {
   }
 
   return (
-    <div className={`min-h-screen min-w-0 bg-slate-50 ${isAuthenticated && !isAdminPage ? 'lg:pl-72' : ''}`}>
+    <div className="min-h-screen min-w-0 bg-slate-50">
       {cmsPreview && (
         <div className="px-4 py-2 text-center text-sm font-bold" role="status"
           style={{ background: 'var(--warning-surface)', color: 'var(--text)' }}>

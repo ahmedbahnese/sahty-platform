@@ -13,16 +13,15 @@ const isSahtyStaticPreview =
   process.env.VERCEL_GIT_COMMIT_REF === 'deploy/vercel-python-311'
 
 // Emits dist/precache-manifest.json listing every built JS/CSS file so the
-// service worker can precache all public pages at install/first open and
-// reopen instantly offline. The admin chunk and the English dictionary are
-// excluded (not public pages; they runtime-cache if ever opened), which
-// keeps the precache download small.
+// service worker precaches the WHOLE site (every page, admin and English
+// dictionary included) at install/first open: the installed app on phone
+// or desktop opens any page instantly and offline. Only code is cached —
+// never patient data (the worker keeps every private API network-only).
 const precacheManifest = {
   name: 'sahty-precache-manifest',
   generateBundle(_options, bundle) {
     const files = Object.keys(bundle)
       .filter(file => /\.(js|css)$/.test(file))
-      .filter(file => !/AdminDashboard|enDictionary/.test(file))
       .map(file => `/${file}`)
       .sort()
     this.emitFile({

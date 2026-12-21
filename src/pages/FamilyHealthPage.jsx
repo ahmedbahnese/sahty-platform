@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
-import { VitalSignsTable } from '../components/VitalSignsSection'
+import { VitalSignsTable, VITAL_FIELDS, groupVitalSigns } from '../components/VitalSignsSection'
+import { printMedicalDocument } from '../lib/printDocument'
 import { visitLine } from '../components/VisitLogSection'
 import { MedicalRecordTabs, useMedicalRecordApi } from './MedicalRecordPage'
 import { useSearchParams } from 'react-router-dom'
@@ -53,7 +54,7 @@ function MemberMedicalFile({ memberId }) {
 }
 
 export default function FamilyHealthPage() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const [groups, setGroups] = useState([])
   const [activeGroup, setActiveGroup] = useState(null)
   const [members, setMembers] = useState([])
@@ -332,6 +333,79 @@ export default function FamilyHealthPage() {
     const data = await res.json()
     if (data.success) { setMsg({ type: 'success', text: t('تم حذف الفرد') }); loadGroup(activeGroup); fetchGroups() }
     else setMsg({ type: 'error', text: data.error || t('تعذر حذف الفرد') })
+  }
+
+
+  // طباعة تقرير الفرد بنفس مستند طباعة ملف المريض بالضبط: ترويسة وتذييل
+  // بالشعار وكل الأقسام وصفحات حسب الحجم، لا طباعة صفحة الموقع كلها.
+  const printMemberReport = () => {
+    if (!memberReport) return
+    const m = memberReport.member || {}
+    const fmt = (iso) => iso
+      ? new Date(iso).toLocaleDateString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')
+      : '—'
+    const byType = (types) => (memberReport.records || []).filter(r => types.includes(r.record_type))
+    const item = (r) => ({
+      title: r.title || '—',
+      meta: fmt(r.date),
+      body: [r.description, r.doctor_name,
+        ...Object.entries(r.details || {})
+          .filter(([k, v]) => v && typeof v !== 'object' && !k.includes('attachment') && k !== '_sync_key')
+          .map(([k, v]) => `${t(REPORT_FIELD_LABELS[k] || k)}: ${String(v)}`),
+        r.next_due_date ? `${t('المتابعة: {date}', { date: r.next_due_date })}` : '']
+        .filter(Boolean).join(' · '),
+    })
+    const history = byType(['history'])[0]?.details || {}
+    const known = ['disease', 'surgery', 'allergy', 'medication', 'vaccination',
+      'test', 'lab', 'radiology', 'blood_gas', 'ecg', 'history', 'visit', 'checkup']
+    const sections = [
+      { title: t('التاريخ المرضي'), emptyText: t('لا توجد أمراض مسجلة'), items: byType(['disease']).map(item) },
+      { title: t('العمليات الجراحية'), emptyText: t('لا توجد عمليات جراحية مسجلة'), items: byType(['surgery']).map(item) },
+      { title: t('⚠ الحساسية'), emptyText: t('لا توجد حساسية مسجلة'), items: byType(['allergy']).map(item) },
+      { title: t('الأدوية الحالية'), emptyText: t('لا توجد أدوية حالية مسجلة'), items: byType(['medication']).map(item) },
+      { title: t('التطعيمات'), emptyText: t('لا توجد تطعيمات مسجلة'), items: byType(['vaccination']).map(item) },
+      { title: t('التحاليل المخبرية'), emptyText: t('لا توجد تحاليل مكتملة مسجلة'), items: byType(['test', 'lab']).map(item) },
+      { title: t('الأشعة والتصوير الطبي'), emptyText: t('لا توجد أشعة مكتملة مسجلة'), items: byType(['radiology']).map(item) },
+      { title: t('العلامات الحيوية'), emptyText: t('لا توجد قراءات علامات حيوية مسجلة'),
+        table: { headers: [t('الوقت'), ...VITAL_FIELDS.map(f => `${t(f.label)}${f.unit ? ` (${f.unit})` : ''}`), t('ملاحظات')],
+          rows: groupVitalSigns(memberReport.vital_signs || []).flatMap(g => [
+            { group: fmt(g.date) },
+            ...g.readings.map(r => [r.reading_time || '—', ...VITAL_FIELDS.map(f => r[f.key] || '—'), r.notes || '—']),
+          ]) } },
+      { title: t('غازات الدم'), emptyText: t('لا توجد قراءات غازات دم مسجلة'), items: byType(['blood_gas']).map(item) },
+      { title: t('رسم القلب'), emptyText: t('لا توجد رسومات قلب مسجلة'), items: byType(['ecg']).map(item) },
+      { title: t('سجل الزيارات'), emptyText: t('لا توجد زيارات مسجلة بعد'),
+        items: (memberReport.visit_log || []).map(r => ({
+          title: visitLine(r, t), meta: [fmt(r.visit_date), r.visit_time].filter(Boolean).join(' · '), body: '',
+        })) },
+      { title: t('العادات الصحية والحالات المزمنة والوراثية'), emptyText: t('لم يتم إدخال التاريخ المرضي بعد'),
+        rows: [
+          [t('التدخين'), history.smoking_status || '—'],
+          [t('الكحول'), history.alcohol_use || '—'],
+          [t('النشاط البدني'), history.physical_activity || '—'],
+          [t('أمراض مزمنة'), history.chronic_conditions || '—'],
+          [t('أمراض وراثية'), history.genetic_conditions || '—'],
+          [t('ملاحظات'), history.general_notes || '—'],
+          [t('التاريخ العائلي'), (history.family_history || []).map(f => [f.disease, f.relation, f.notes].filter(Boolean).join(' · ')).join('؛ ') || '—'],
+        ] },
+      ...((memberReport.records || []).some(r => !known.includes(r.record_type))
+        ? [{ title: t('سجلات أخرى'), items: (memberReport.records || []).filter(r => !known.includes(r.record_type)).map(item) }]
+        : []),
+    ]
+    printMedicalDocument({
+      t, lang, title: t('التقرير الطبي الشامل'),
+      subtitle: `${m.full_name || ''}${m.relationship ? ` — ${t(m.relationship)}` : ''}`,
+      patientRows: [
+        [t('الاسم'), m.full_name || '—'],
+        [t('تاريخ الميلاد'), formatDob(m.date_of_birth)],
+        [t('العمر'), m.age ? t('{count} سنة', { count: m.age }) : '—'],
+        [t('فصيلة الدم'), m.blood_type || '—'],
+        [t('الهاتف'), m.phone || '—'],
+        [t('الطول / الوزن'), t('{height} سم / {weight} كجم', { height: m.height || '—', weight: m.weight || '—' })],
+        [t('مؤشر الكتلة BMI'), m.bmi ? `${m.bmi} — ${t(m.bmi_category || '')} (${t(m.bmi_note || '')})` : '—'],
+      ],
+      sections,
+    })
   }
 
   const loadMemberReport = async () => {
@@ -1085,7 +1159,7 @@ export default function FamilyHealthPage() {
                 <p className="text-sm text-gray-500">{memberReport.member.full_name} — {t(memberReport.member.relationship)}</p>
               </div>
               <div className="flex gap-2">
-                <button onClick={() => window.print()} className="rounded-lg border px-3 py-2 text-sm"><Printer size={15} className="ml-1 inline" /> {t('طباعة')}</button>
+                <button onClick={printMemberReport} className="rounded-lg border px-3 py-2 text-sm"><Printer size={15} className="ml-1 inline" /> {t('طباعة')}</button>
                 <button onClick={() => setMemberReport(null)}><X /></button>
               </div>
             </div>

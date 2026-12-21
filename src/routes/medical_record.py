@@ -619,7 +619,7 @@ def get_medical_history(current_user):
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
     history = MedicalHistory.query.filter_by(patient_id=patient.id).first()
-    return jsonify(history.to_dict() if history else {}), 200
+    return jsonify(history.to_dict() if history else {'family_history': []}), 200
 
 
 @medical_record_bp.route('/history', methods=['PUT'])

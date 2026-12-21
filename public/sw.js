@@ -1,7 +1,9 @@
 /* Sahty service worker: instant installed-app opening + emergency push.
  *
- * v7 (2026-12-21): doctors cache purged (unapproved doctors must not
- * linger offline); v6 (2026-12-20): the app shell and every public page chunk are precached
+ * v8 (2026-12-21): the WHOLE site (every page chunk, admin and English
+ * dictionary included) is precached so the installed app on desktop or
+ * phone opens any page instantly/offline; v7: doctors cache purged;
+ * v6 (2026-12-20): the app shell and every public page chunk are precached
  * at install/first open, so reopening the installed app renders instantly
  * from cache and public pages work with no connection. Navigation is
  * cache-first with a background refresh of the shell.
@@ -15,8 +17,8 @@
  * call is network-only; offline it fails fast with a clear Arabic message
  * instead of serving anything stored.
  */
-const SHELL_CACHE = 'sahty-shell-v7'
-const DATA_CACHE = 'sahty-public-data-v7'
+const SHELL_CACHE = 'sahty-shell-v8'
+const DATA_CACHE = 'sahty-public-data-v8'
 const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
 const APP_SHELL = [
   '/',
@@ -44,8 +46,7 @@ async function precache() {
   const cache = await caches.open(SHELL_CACHE)
   let files = [...APP_SHELL]
   try {
-    // Generated at build time: every public page chunk (admin and the
-    // English dictionary are excluded; they runtime-cache if ever opened).
+    // Generated at build time: every page chunk of the whole site.
     const response = await fetch('/precache-manifest.json', { cache: 'no-store' })
     if (response.ok) {
       const manifest = await response.json()
@@ -65,7 +66,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      // Deleting every non-v7 cache also purges API responses the old
+      // Deleting every non-v8 cache also purges API responses the old
       // worker may have stored, including any patient data.
       .then(keys => Promise.all(keys.filter(key => !KEEP_CACHES.includes(key)).map(key => caches.delete(key))))
       .then(() => self.clients.claim())

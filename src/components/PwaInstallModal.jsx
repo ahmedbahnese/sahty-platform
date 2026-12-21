@@ -83,7 +83,7 @@ export default function PwaInstallModal({ open, onClose }) {
         </div>
         <h2 className="text-lg font-bold text-gray-900">{t('التطبيق مثبّت على جهازك')}</h2>
         <p className="mt-2 text-sm leading-relaxed text-gray-600">
-          {t('أنت تستخدم صحتي كتطبيق مثبّت — يمكنك فتحه من شاشتك الرئيسية في أي وقت، ويعمل بدون إنترنت.')}
+          {t('أنت تستخدم صحتي كتطبيق مثبّت — الموقع كله يفتح منه على الكمبيوتر أو الهاتف، وكل الصفحات تعمل بسرعة وبدون إنترنت.')}
         </p>
         {notificationsStep}
         <button onClick={onClose} className="mt-6 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-700">
@@ -99,7 +99,7 @@ export default function PwaInstallModal({ open, onClose }) {
         </div>
         <h2 className="text-lg font-bold text-gray-900">{t('تثبيت تطبيق صحتي')}</h2>
         <p className="mt-2 text-sm leading-relaxed text-gray-600">
-          {t('سيظهر التطبيق على شاشتك الرئيسية ويعمل بدون إنترنت، مع وصول سريع للطوارئ والدليل الطبي.')}
+          {t('الموقع كله يفتح من التطبيق على الكمبيوتر أو الهاتف: كل الصفحات بسرعة وبدون إنترنت، وبياناتك الخاصة تحتاج اتصالًا ولا تُحفظ على الجهاز.')}
         </p>
         {declined && (
           <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">

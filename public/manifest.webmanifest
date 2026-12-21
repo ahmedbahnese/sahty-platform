@@ -43,7 +43,7 @@
   ],
   "lang": "ar",
   "name": "صحتي - منصة الرعاية الصحية",
-  "orientation": "portrait",
+  "orientation": "any",
   "scope": "/",
   "short_name": "صحتي",
   "shortcuts": [
@@ -100,9 +100,91 @@
       "name": "بنك الدم",
       "short_name": "بنك الدم",
       "url": "/blood-bank"
+    },
+    {
+      "description": "ابحث عن طبيب واحجز موعدًا",
+      "icons": [
+        {
+          "src": "/icons/v2/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/icon.svg?v=2",
+          "sizes": "512x512",
+          "type": "image/svg+xml"
+        }
+      ],
+      "name": "الأطباء",
+      "short_name": "الأطباء",
+      "url": "/doctors"
+    },
+    {
+      "description": "مواعيدك القادمة والسابقة",
+      "icons": [
+        {
+          "src": "/icons/v2/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/icon.svg?v=2",
+          "sizes": "512x512",
+          "type": "image/svg+xml"
+        }
+      ],
+      "name": "مواعيدي",
+      "short_name": "المواعيد",
+      "url": "/appointments"
+    },
+    {
+      "description": "ملفك الطبي الشامل",
+      "icons": [
+        {
+          "src": "/icons/v2/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/icon.svg?v=2",
+          "sizes": "512x512",
+          "type": "image/svg+xml"
+        }
+      ],
+      "name": "الملف الطبي",
+      "short_name": "ملفي",
+      "url": "/medical-record"
+    },
+    {
+      "description": "مساعد صحتي الطبي",
+      "icons": [
+        {
+          "src": "/icons/v2/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/icon.svg?v=2",
+          "sizes": "512x512",
+          "type": "image/svg+xml"
+        }
+      ],
+      "name": "المساعد الذكي",
+      "short_name": "المساعد",
+      "url": "/ai-assistant"
     }
   ],
   "start_url": "/",
   "theme_color": "#0f2444",
-  "id": "/"
+  "id": "/",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "categories": [
+    "health",
+    "medical",
+    "lifestyle"
+  ]
 }
