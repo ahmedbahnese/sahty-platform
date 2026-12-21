@@ -386,3 +386,44 @@ def ensure_vital_signs_table():
         VitalSignsReading.__table__.create(db.engine, checkfirst=True)
     except Exception:
         db.session.rollback()
+
+
+class VisitLog(db.Model):
+    """سجل زيارة طبيب أو فحص للمريض أو فرد أسرته."""
+    __tablename__ = 'visit_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patients.id'), nullable=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id'), nullable=True)
+    visit_date = db.Column(db.Date)
+    visit_time = db.Column(db.String(10))
+    provider = db.Column(db.String(200))       # طبيب/تخصص أو فحص
+    place = db.Column(db.String(200))          # مكان
+    reason = db.Column(db.Text)                # سبب
+    result_notes = db.Column(db.Text)          # نتيجة/ملاحظات
+    follow_up_date = db.Column(db.Date)        # موعد متابعة
+    attachment_data = db.Column(db.Text)
+    source = db.Column(db.String(20), default='manual')  # manual / appointment
+    appointment_id = db.Column(db.Integer, unique=True, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'patient_id': self.patient_id,
+            'source': self.source or 'manual', 'appointment_id': self.appointment_id,
+            'family_member_id': self.family_member_id,
+            'visit_date': self.visit_date.isoformat() if self.visit_date else None,
+            'visit_time': self.visit_time, 'provider': self.provider,
+            'place': self.place, 'reason': self.reason,
+            'result_notes': self.result_notes,
+            'follow_up_date': self.follow_up_date.isoformat() if self.follow_up_date else None,
+            'attachment_data': self.attachment_data,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+def ensure_visit_logs_table():
+    try:
+        VisitLog.__table__.create(db.engine, checkfirst=True)
+    except Exception:
+        db.session.rollback()

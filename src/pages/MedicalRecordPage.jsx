@@ -3,7 +3,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { printMedicalDocument } from '../lib/printDocument'
 import AgeDobField from '../components/AgeDobField'
-import VitalSignsSection, { vitalLine } from '../components/VitalSignsSection'
+import VitalSignsSection, { VITAL_FIELDS, groupVitalSigns } from '../components/VitalSignsSection'
+import VisitLogSection, { visitLine } from '../components/VisitLogSection'
 import { calcAge, formatDob } from '../lib/age'
 import { bmiInfo } from '../lib/bmi'
 import { useSearchParams } from 'react-router-dom'
@@ -1357,13 +1358,19 @@ function MedicalReportModal({ api, open, onClose }) {
     { title: t('الأشعة والتصوير الطبي'), emptyText: t('لا توجد أشعة مكتملة مسجلة'),
       items: (summary.radiology || []).map(r => ({ title: [t(scanTypeLabels[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '), meta: fmt(r.scan_date), body: [r.findings, r.impression].filter(Boolean).join(' · ') })) },
     { title: t('العلامات الحيوية'), emptyText: t('لا توجد قراءات علامات حيوية مسجلة'),
-      items: (summary.vital_signs || []).map(r => ({ title: vitalLine(r, t), meta: [fmt(r.reading_date), r.reading_time].filter(Boolean).join(' · '), body: r.notes || '' })) },
+      table: { headers: [t('الوقت'), ...VITAL_FIELDS.map(f => `${t(f.label)}${f.unit ? ` (${f.unit})` : ''}`), t('ملاحظات')],
+        rows: groupVitalSigns(summary.vital_signs || []).flatMap(g => [
+          { group: fmt(g.date) },
+          ...g.readings.map(r => [r.reading_time || '—', ...VITAL_FIELDS.map(f => r[f.key] || '—'), r.notes || '—']),
+        ]) } },
     { title: t('غازات الدم'), emptyText: t('لا توجد قراءات غازات دم مسجلة'),
       items: (summary.blood_gas || []).map(r => ({ title: ['pH', 'pCO2', 'HCO3', 'O2', 'SpO2', 'K', 'Lactate'].map((k, i) => [r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i] ? `${k} ${[r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i]}` : null).filter(Boolean).join(' · ') || '—', meta: [fmt(r.reading_date), r.reading_time, r.mode].filter(Boolean).join(' · '), body: r.notes || '' })) },
     { title: t('رسم القلب'), emptyText: t('لا توجد رسومات قلب مسجلة'),
       items: (summary.ecg_records || []).map(r => ({ title: r.findings || t('رسم قلب'), meta: fmt(r.ecg_date), body: [r.facility, r.ordering_doctor, r.notes].filter(Boolean).join(' · ') })) },
     { title: t('زيارات الطبيب'), emptyText: t('لا توجد زيارات طبية مكتملة مسجلة'),
       items: (summary.visits || []).map(v => ({ title: v.doctor?.name || t('طبيب'), meta: fmt(v.appointment_date), body: [v.doctor?.specialization, v.reason].filter(Boolean).join(' · ') })) },
+    { title: t('سجل الزيارات'), emptyText: t('لا توجد زيارات مسجلة بعد'),
+      items: (summary.visit_log || []).map(r => ({ title: visitLine(r, t), meta: [fmt(r.visit_date), r.visit_time].filter(Boolean).join(' · '), body: '' })) },
   ] : []
 
   const patientRows = [
@@ -1388,7 +1395,7 @@ function MedicalReportModal({ api, open, onClose }) {
       lines.push(`— ${s.title}`)
       const rows = s.items?.length
         ? s.items.map(i => `${i.title}${i.meta ? ` (${i.meta})` : ''}${i.body ? ` — ${i.body}` : ''}`)
-        : s.table?.rows?.length ? s.table.rows.map(r => r.join(' · ')) : [s.emptyText]
+        : s.table?.rows?.length ? s.table.rows.map(r => r.group ? `【${r.group}】` : r.join(' · ')) : [s.emptyText]
       rows.forEach(r => lines.push(`• ${r}`))
       lines.push('')
     })
@@ -1467,8 +1474,13 @@ function MedicalReportModal({ api, open, onClose }) {
                 <h3 className="mb-2 font-bold">{s.title}</h3>
                 {(s.items?.length || s.table?.rows?.length) ? (
                   <ul className="space-y-1 text-sm">
-                    {(s.items || s.table.rows.map(r => ({ title: r.join(' · ') }))).map((i, idx) => (
-                      <li key={idx}>{i.title}{i.meta ? ` — ${i.meta}` : ''}{i.body ? ` · ${i.body}` : ''}</li>
+                    {(s.items || s.table.rows.map(r => r.group
+                      ? { title: r.group, group: true }
+                      : { title: r.join(' · ') })).map((i, idx) => (
+                      <li key={idx} className={i.group ? 'mt-2 border-t-2 pt-1.5 text-base font-extrabold' : ''}
+                        style={i.group ? { borderColor: 'var(--brand)' } : undefined}>
+                        {i.title}{i.meta ? ` — ${i.meta}` : ''}{i.body ? ` · ${i.body}` : ''}
+                      </li>
                     ))}
                   </ul>
                 ) : <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{s.emptyText}</p>}
@@ -1777,6 +1789,7 @@ export default function MedicalRecordPage() {
     { id: 'ecg',         label: t('رسم القلب'),      icon: <Zap className="w-4 h-4" />,           component: <ECGTab api={api} /> },
     { id: 'radiology',   label: t('الأشعة'),         icon: <RadioTower className="w-4 h-4" />,    component: <RadiologyTab api={api} /> },
     { id: 'history',     label: t('التاريخ المرضي'), icon: <History className="w-4 h-4" />,       component: <MedicalHistoryTab api={api} /> },
+    { id: 'visit_log',   label: t('سجل الزيارات'),  icon: <CalendarDays className="w-4 h-4" />,  component: <VisitLogSection endpoint="/api/medical-record/visit-log" /> },
   ]
 
   return (

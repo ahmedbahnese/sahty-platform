@@ -9,7 +9,8 @@ from src.models.patient import Patient, Allergy
 from src.models.medication import Medication
 from src.models.medical_record import (
     Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory,
-    BloodGasReading, ECGRecord, VitalSignsReading, ensure_vital_signs_table
+    BloodGasReading, ECGRecord, VitalSignsReading, ensure_vital_signs_table,
+    VisitLog, ensure_visit_logs_table
 )
 from src.routes.auth import token_required
 from src.services.bmi import bmi_info, parse_body_measure
@@ -702,6 +703,14 @@ def update_patient_vitals(current_user):
 
 
 
+def _visit_logs_of(patient_id):
+    from src.services.visit_log_sync import sync_visit_log
+    sync_visit_log(patient_id=patient_id)
+    return [r.to_dict() for r in VisitLog.query.filter_by(
+        patient_id=patient_id).order_by(
+        VisitLog.visit_date.desc(), VisitLog.created_at.desc()).all()]
+
+
 def _vital_signs_of(patient_id):
     ensure_vital_signs_table()
     return [r.to_dict() for r in VitalSignsReading.query.filter_by(
@@ -756,6 +765,7 @@ def get_medical_report(current_user):
         'medical_history': history.to_dict() if history else {},
         'diseases': diseases,
         'vital_signs': _vital_signs_of(patient.id),
+        'visit_log': _visit_logs_of(patient.id),
         'blood_gas': [r.to_dict() for r in BloodGasReading.query.filter_by(
             patient_id=patient.id).order_by(BloodGasReading.reading_date.desc()).all()],
         'ecg_records': [r.to_dict() for r in ECGRecord.query.filter_by(
@@ -850,6 +860,7 @@ def get_clinical_summary(current_user):
             patient_id=patient.id).order_by(BloodGasReading.reading_date.desc()).all()],
         'ecg_records': [r.to_dict() for r in ECGRecord.query.filter_by(
             patient_id=patient.id).order_by(ECGRecord.ecg_date.desc()).all()],
+        'visit_log': _visit_logs_of(patient.id),
         'medical_history': (lambda h: h.to_dict() if h else {})(
             MedicalHistory.query.filter_by(patient_id=patient.id).first()),
     }), 200
@@ -1004,6 +1015,80 @@ def delete_vital_signs(current_user, rid):
     db.session.commit()
     return jsonify({'message': 'تم الحذف'}), 200
 
+
+# ──────────────────────────────────────────────
+# سجل الزيارات (طبيب/فحص)
+# ──────────────────────────────────────────────
+_VISIT_FIELDS = ('visit_time', 'provider', 'place', 'reason', 'result_notes')
+
+
+@medical_record_bp.route('/visit-log', methods=['GET'])
+@token_required
+def get_visit_log(current_user):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    return jsonify(_visit_logs_of(patient.id)), 200
+
+
+@medical_record_bp.route('/visit-log', methods=['POST'])
+@token_required
+def add_visit_log(current_user):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    ensure_visit_logs_table()
+    data = request.get_json(silent=True) or {}
+    row = VisitLog(
+        patient_id=patient.id,
+        visit_date=_parse_date(data.get('visit_date')),
+        follow_up_date=_parse_date(data.get('follow_up_date')),
+        attachment_data=_compressed_attachment(data.get('attachment_data')),
+        **{f: data.get(f) for f in _VISIT_FIELDS},
+    )
+    db.session.add(row)
+    db.session.commit()
+    return jsonify(row.to_dict()), 201
+
+
+@medical_record_bp.route('/visit-log/<int:rid>', methods=['PUT'])
+@token_required
+def update_visit_log(current_user, rid):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    ensure_visit_logs_table()
+    row = VisitLog.query.filter_by(id=rid, patient_id=patient.id).first()
+    if not row:
+        return jsonify({'message': 'لم يتم العثور على الزيارة'}), 404
+    data = request.get_json(silent=True) or {}
+    for f in _VISIT_FIELDS:
+        if f in data:
+            setattr(row, f, data[f])
+    if 'attachment_data' in data:
+        row.attachment_data = _compressed_attachment(data['attachment_data'])
+    if 'visit_date' in data:
+        row.visit_date = _parse_date(data['visit_date'])
+    if 'follow_up_date' in data:
+        row.follow_up_date = _parse_date(data['follow_up_date'])
+    db.session.commit()
+    return jsonify(row.to_dict()), 200
+
+
+@medical_record_bp.route('/visit-log/<int:rid>', methods=['DELETE'])
+@token_required
+def delete_visit_log(current_user, rid):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    ensure_visit_logs_table()
+    row = VisitLog.query.filter_by(id=rid, patient_id=patient.id).first()
+    if not row:
+        return jsonify({'message': 'لم يتم العثور على الزيارة'}), 404
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({'message': 'تم الحذف'}), 200
+
 # ──────────────────────────────────────────────
 # رسومات القلب (ECG)
 # ──────────────────────────────────────────────
@@ -1139,6 +1224,9 @@ def get_public_report(token):
         'vital_signs': [{k: v for k, v in r.items()
                          if k not in ('id', 'patient_id', 'family_member_id')}
                         for r in _vital_signs_of(patient.id)],
+        'visit_log': [{k: v for k, v in r.items()
+                       if k not in ('id', 'patient_id', 'family_member_id', 'appointment_id')}
+                      for r in _visit_logs_of(patient.id)],
         'blood_gas': clean(BloodGasReading.query.filter_by(patient_id=patient.id).order_by(
             BloodGasReading.reading_date.desc()).all()),
         'ecg_records': clean(ECGRecord.query.filter_by(patient_id=patient.id).order_by(

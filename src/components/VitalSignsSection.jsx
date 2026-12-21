@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Activity, Plus, Pencil, Trash2, Loader2, ZoomIn, Camera } from 'lucide-react'
+import { groupVitalSigns } from '../lib/vitalSigns'
+
+export { groupVitalSigns }
 
 // العلامات الحيوية: قراءة واحدة في سطر واحد بالعربي، مثل قراءات غازات
 // الدم — التاريخ والوقت ثم الحرارة والنبض والتنفس والضغط وتشبع
@@ -22,6 +25,56 @@ export function vitalLine(r, t) {
     .filter(f => r[f.key])
     .map(f => `${t(f.label)} ${r[f.key]}${f.unit ? ` ${f.unit}` : ''}`)
   return parts.join(' · ') || '—'
+}
+
+export function VitalSignsTable({ items, t, fmtDate, renderActions }) {
+  const groups = groupVitalSigns(items)
+  const cols = 1 + VITAL_FIELDS.length + (renderActions ? 1 : 0)
+  return (
+    <div className="overflow-x-auto print:overflow-visible">
+      <table className="w-full min-w-[640px] border-collapse text-sm print:min-w-0 print:text-xs">
+        <thead>
+          <tr style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>
+            <th className="px-3 py-2.5 text-start font-semibold">{t('الوقت')}</th>
+            {VITAL_FIELDS.map(f => (
+              <th key={f.key} className="px-3 py-2.5 text-center font-semibold">
+                {t(f.label)}{f.unit ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({f.unit})</span> : null}
+              </th>
+            ))}
+            {renderActions && <th className="print:hidden px-3 py-2.5 text-center font-semibold">{t('إجراء')}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map(g => (
+            <Fragment key={g.date}>
+              <tr>
+                <td colSpan={cols} className="px-3 py-2 text-base font-extrabold"
+                  style={{
+                    color: 'var(--text)', background: 'var(--surface-2)',
+                    borderTop: '3px solid var(--brand)',
+                  }}>
+                  {fmtDate ? (fmtDate(g.date) || g.date) : g.date}
+                </td>
+              </tr>
+              {g.readings.map(r => (
+                <tr key={r.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td className="whitespace-nowrap px-3 py-2.5">
+                    <span className="font-bold" style={{ color: 'var(--text)' }}>{r.reading_time || '—'}</span>
+                    {r.notes && <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{r.notes}</span>}
+                  </td>
+                  {VITAL_FIELDS.map(f => (
+                    <td key={f.key} className="px-3 py-2.5 text-center font-mono font-medium"
+                      style={{ color: 'var(--text)' }}>{r[f.key] || '—'}</td>
+                  ))}
+                  {renderActions && <td className="print:hidden px-3 py-2.5">{renderActions(r)}</td>}
+                </tr>
+              ))}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 export default function VitalSignsSection({ endpoint }) {
@@ -98,30 +151,20 @@ export default function VitalSignsSection({ endpoint }) {
           <p>{t('لا توجد قراءات علامات حيوية بعد')}</p>
         </div>
       ) : (
-        <div className="space-y-2">
-          {items.map(r => (
-            <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2.5 text-sm"
-              style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-              <span className="font-bold whitespace-nowrap" style={{ color: 'var(--text)' }}>
-                {r.reading_date || '—'}{r.reading_time ? ` · ${r.reading_time}` : ''}
-              </span>
-              <span style={{ color: 'var(--text)' }}>{vitalLine(r, t)}</span>
-              {r.notes && <span style={{ color: 'var(--text-muted)' }}>({r.notes})</span>}
-              <span className="ms-auto flex items-center gap-1">
-                {r.attachment_data && (
-                  <button onClick={() => setLightbox(r.attachment_data)} aria-label={t('عرض الصورة')}
-                    className="text-blue-500 hover:text-blue-700"><ZoomIn className="w-4 h-4" /></button>
-                )}
-                <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(r)} aria-label={t('تعديل')}>
-                  <Pencil className="w-3.5 h-3.5" />
-                </Button>
-                <Button size="icon" variant="ghost" className="w-7 h-7 text-red-500" onClick={() => remove(r.id)} aria-label={t('حذف')}>
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              </span>
-            </div>
-          ))}
-        </div>
+        <VitalSignsTable items={items} t={t} renderActions={r => (
+          <span className="flex items-center justify-center gap-1">
+            {r.attachment_data && (
+              <button onClick={() => setLightbox(r.attachment_data)} aria-label={t('عرض الصورة')}
+                className="text-blue-500 hover:text-blue-700"><ZoomIn className="w-4 h-4" /></button>
+            )}
+            <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(r)} aria-label={t('تعديل')}>
+              <Pencil className="w-3.5 h-3.5" />
+            </Button>
+            <Button size="icon" variant="ghost" className="w-7 h-7 text-red-500" onClick={() => remove(r.id)} aria-label={t('حذف')}>
+              <Trash2 className="w-3.5 h-3.5" />
+            </Button>
+          </span>
+        )} />
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>

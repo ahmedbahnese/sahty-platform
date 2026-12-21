@@ -8,8 +8,10 @@ from datetime import datetime, date
 from flask import Blueprint, request, jsonify
 from src.routes.auth import token_required
 from src.models.user import db
-from src.models.family_health import FamilyGroup, FamilyMember, FamilyMemberHealthRecord, FamilyHealthGoal
-from src.models.medical_record import VitalSignsReading, ensure_vital_signs_table
+from src.models.family_health import (FamilyGroup, FamilyMember, FamilyMemberHealthRecord,
+                                      FamilyHealthGoal, ensure_family_record_details_column)
+from src.models.medical_record import (VitalSignsReading, ensure_vital_signs_table,
+                                       VisitLog, ensure_visit_logs_table)
 from src.services.ai_service import AIService
 from src.routes.ai import _require_quota, _consume_quota
 from src.services.bmi import parse_body_measure
@@ -309,6 +311,8 @@ def add_member_record(current_user, member_id):
         except ValueError:
             pass
 
+    ensure_family_record_details_column()
+    details = data.get('details') if isinstance(data.get('details'), dict) else {}
     record = FamilyMemberHealthRecord(
         member_id=member_id,
         record_type=data['record_type'],
@@ -318,7 +322,8 @@ def add_member_record(current_user, member_id):
         next_due_date=next_due,
         result=data.get('result'),
         doctor_name=data.get('doctor_name'),
-        hospital_name=data.get('hospital_name')
+        hospital_name=data.get('hospital_name'),
+        details=json.dumps(details, ensure_ascii=False) if details else None
     )
     db.session.add(record)
     db.session.commit()
@@ -337,7 +342,10 @@ def update_member_record(current_user, member_id, record_id):
     if not record:
         return jsonify({'success': False, 'error': 'السجل غير موجود'}), 404
 
+    ensure_family_record_details_column()
     data = request.get_json() or {}
+    if isinstance(data.get('details'), dict):
+        record.details = json.dumps(data['details'], ensure_ascii=False)
     for field in ('record_type', 'title', 'description', 'result', 'doctor_name', 'hospital_name'):
         if field in data:
             setattr(record, field, data[field])
@@ -453,6 +461,82 @@ def delete_member_vital_signs(current_user, member_id, rid):
     return jsonify({'success': True, 'message': 'تم حذف القراءة'})
 
 
+
+_VISIT_FIELDS = ('visit_time', 'provider', 'place', 'reason', 'result_notes')
+
+
+@family_bp.route('/members/<int:member_id>/visit-log', methods=['GET'])
+@token_required
+def get_member_visit_log(current_user, member_id):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    from src.services.visit_log_sync import sync_visit_log
+    sync_visit_log(family_member_id=member_id)
+    rows = VisitLog.query.filter_by(family_member_id=member_id).order_by(
+        VisitLog.visit_date.desc(), VisitLog.created_at.desc()).all()
+    return jsonify([r.to_dict() for r in rows])
+
+
+@family_bp.route('/members/<int:member_id>/visit-log', methods=['POST'])
+@token_required
+def add_member_visit_log(current_user, member_id):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    ensure_visit_logs_table()
+    data = request.get_json(silent=True) or {}
+    row = VisitLog(
+        family_member_id=member_id,
+        visit_date=_parse_vital_date(data.get('visit_date')),
+        follow_up_date=_parse_vital_date(data.get('follow_up_date')),
+        attachment_data=data.get('attachment_data'),
+        **{f: data.get(f) for f in _VISIT_FIELDS},
+    )
+    db.session.add(row)
+    db.session.commit()
+    return jsonify(row.to_dict()), 201
+
+
+@family_bp.route('/members/<int:member_id>/visit-log/<int:rid>', methods=['PUT'])
+@token_required
+def update_member_visit_log(current_user, member_id, rid):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    ensure_visit_logs_table()
+    row = VisitLog.query.filter_by(id=rid, family_member_id=member_id).first()
+    if not row:
+        return jsonify({'success': False, 'error': 'الزيارة غير موجودة'}), 404
+    data = request.get_json(silent=True) or {}
+    for f in _VISIT_FIELDS:
+        if f in data:
+            setattr(row, f, data[f])
+    if 'attachment_data' in data:
+        row.attachment_data = data['attachment_data']
+    if 'visit_date' in data:
+        row.visit_date = _parse_vital_date(data['visit_date'])
+    if 'follow_up_date' in data:
+        row.follow_up_date = _parse_vital_date(data['follow_up_date'])
+    db.session.commit()
+    return jsonify(row.to_dict())
+
+
+@family_bp.route('/members/<int:member_id>/visit-log/<int:rid>', methods=['DELETE'])
+@token_required
+def delete_member_visit_log(current_user, member_id, rid):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    ensure_visit_logs_table()
+    row = VisitLog.query.filter_by(id=rid, family_member_id=member_id).first()
+    if not row:
+        return jsonify({'success': False, 'error': 'الزيارة غير موجودة'}), 404
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({'success': True, 'message': 'تم حذف الزيارة'})
+
+
 @family_bp.route('/members/<int:member_id>/report', methods=['GET'])
 @token_required
 def get_member_report(current_user, member_id):
@@ -460,6 +544,9 @@ def get_member_report(current_user, member_id):
     member = _get_member_or_404(current_user, member_id)
     if isinstance(member, tuple):
         return member
+    ensure_family_record_details_column()
+    from src.services.visit_log_sync import sync_visit_log
+    sync_visit_log(family_member_id=member_id)
     records = FamilyMemberHealthRecord.query.filter_by(
         member_id=member_id
     ).order_by(FamilyMemberHealthRecord.date.desc()).all()
@@ -467,6 +554,9 @@ def get_member_report(current_user, member_id):
         'success': True,
         'member': member.to_dict(),
         'records': [record.to_dict() for record in records],
+        'visit_log': [r.to_dict() for r in VisitLog.query.filter_by(
+            family_member_id=member_id).order_by(
+            VisitLog.visit_date.desc(), VisitLog.created_at.desc()).all()],
         'vital_signs': [r.to_dict() for r in (
             ensure_vital_signs_table() or VitalSignsReading.query.filter_by(
                 family_member_id=member_id).order_by(

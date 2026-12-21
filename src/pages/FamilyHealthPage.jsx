@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
-import VitalSignsSection from '../components/VitalSignsSection'
+import VitalSignsSection, { VitalSignsTable } from '../components/VitalSignsSection'
+import VisitLogSection, { visitLine } from '../components/VisitLogSection'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { calcAge, formatDob } from '../lib/age'
@@ -54,7 +55,7 @@ export default function FamilyHealthPage() {
     gender: '', blood_type: '', phone: '', height: '', weight: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
   })
   const [recordForm, setRecordForm] = useState({
-    record_type: 'checkup', title: '', description: '', date: '', next_due_date: '', doctor_name: '', hospital_name: ''
+    record_type: 'checkup', title: '', description: '', date: '', next_due_date: '', doctor_name: '', hospital_name: '', details: {}
   })
   const [goalForm, setGoalForm] = useState({ title: '', description: '', target_date: '', member_id: '' })
 
@@ -234,7 +235,9 @@ export default function FamilyHealthPage() {
     try {
       const path = editingRecordId ? `/members/${activeMember.id}/records/${editingRecordId}` : `/members/${activeMember.id}/records`
       const res = await fetch(API(path), {
-        method: editingRecordId ? 'PUT' : 'POST', headers: authHeader(), body: JSON.stringify(recordForm)
+        method: editingRecordId ? 'PUT' : 'POST', headers: authHeader(),
+        body: JSON.stringify({ ...recordForm,
+          title: recordForm.title || Object.values(recordForm.details || {}).find(v => v) || '' })
       })
       const data = await res.json()
       if (data.success) {
@@ -252,7 +255,7 @@ export default function FamilyHealthPage() {
       record_type: record.record_type || 'checkup', title: record.title || '',
       description: record.description || '', date: record.date || '',
       next_due_date: record.next_due_date || '', doctor_name: record.doctor_name || '',
-      hospital_name: record.hospital_name || ''
+      hospital_name: record.hospital_name || '', details: record.details || {}
     })
     setShowRecordForm(true)
   }
@@ -327,6 +330,20 @@ export default function FamilyHealthPage() {
   ]
 
 
+  // حقول كل تبويب بنفس نموذج ملف المريض بالضبط (نفس الحقول والتسميات)
+  const memberRecordFields = {
+    disease: ['اسم المرض *', 'رمز ICD', 'الحالة', 'الشدة', 'الطبيب المعالج', 'المستشفى / العيادة', 'ملخص العلاج', 'ملاحظات'],
+    surgery: ['اسم العملية *', 'نوع العملية', 'الجراح', 'المستشفى', 'نوع التخدير', 'النتيجة', 'مضاعفات (إن وجدت)', 'ملاحظات ما بعد العملية'],
+    allergy: ['المسبب للحساسية *', 'الشدة', 'رد الفعل', 'ملاحظات'],
+    medication: ['اسم الدواء *', 'الجرعة *', 'التكرار *', 'الشكل', 'المدة', 'تعليمات خاصة'],
+    vaccination: ['اسم التطعيم *', 'المرض الذي يقي منه', 'رقم الجرعة', 'إجمالي الجرعات', 'الجهة المقدِّمة (مستشفى / مركز صحي)', 'موضع الحقن', 'رقم دفعة اللقاح', 'تفاعل ما بعد التطعيم (إن وجد)', 'ملاحظات'],
+    test: ['اسم التحليل *', 'التصنيف', 'اسم المعمل', 'الطبيب الطالب', 'قيمة النتيجة', 'الوحدة', 'المجال الطبيعي', 'الحالة', 'التفسير'],
+    radiology: ['نوع الأشعة *', 'الجزء المصوَّر *', 'المركز / المستشفى', 'طبيب الأشعة', 'الطبيب الطالب', 'سبب الطلب', 'النتائج', 'التفسير النهائي', 'التوصيات'],
+    ecg: ['المركز / المستشفى', 'الطبيب المعالج', 'النتائج / الملاحظات'],
+    blood_gas: ['وضع التنفس (Mode)', 'pH', 'pCO2', 'HCO3', 'O2', 'SpO2', 'K', 'Lactate', 'ملاحظات'],
+    visit: ['طبيب / تخصص أو فحص *', 'المكان', 'السبب', 'النتيجة / ملاحظات'],
+  }
+
   // ملف فرد الأسرة بنفس تبويبات ملف المريض في الصورة تمامًا
   const memberTabs = [
     { id: 'diseases', label: 'الأمراض', icon: <Activity className="w-4 h-4" />, types: ['disease'], addType: 'disease', listKey: 'chronic_diseases', listLabel: 'الأمراض المزمنة' },
@@ -340,6 +357,7 @@ export default function FamilyHealthPage() {
     { id: 'ecg', label: 'رسم القلب', icon: <Zap className="w-4 h-4" />, types: ['ecg'], addType: 'ecg' },
     { id: 'radiology', label: 'الأشعة', icon: <RadioTower className="w-4 h-4" />, types: ['radiology'], addType: 'radiology' },
     { id: 'history', label: 'التاريخ المرضي', icon: <History className="w-4 h-4" />, types: null, addType: 'visit' },
+    { id: 'visit_log', label: 'سجل الزيارات', icon: <CalendarDays className="w-4 h-4" />, types: ['visit_log'], addType: null },
   ]
 
   const openRecordForm = (type) => {
@@ -365,6 +383,13 @@ export default function FamilyHealthPage() {
         </div>
       </div>
       {r.description && <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>{r.description}</p>}
+      {r.details && Object.entries(r.details).filter(([, v]) => v).length > 0 && (
+        <div className="mt-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2" style={{ color: 'var(--text-muted)' }}>
+          {Object.entries(r.details).filter(([, v]) => v).map(([k, v]) => (
+            <span key={k}><b style={{ color: 'var(--text)' }}>{t(k)}:</b> {v}</span>
+          ))}
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap gap-4 text-xs" style={{ color: 'var(--text-muted)' }}>
         {r.doctor_name && <span>👨‍⚕️ {r.doctor_name}</span>}
         {r.hospital_name && <span>🏥 {r.hospital_name}</span>}
@@ -843,6 +868,8 @@ export default function FamilyHealthPage() {
                         <CardContent className="space-y-3 pt-6">
                           {tab.id === 'vital_signs' ? (
                             <VitalSignsSection endpoint={`/api/family/members/${activeMember.id}/vital-signs`} />
+                          ) : tab.id === 'visit_log' ? (
+                            <VisitLogSection endpoint={`/api/family/members/${activeMember.id}/visit-log`} />
                           ) : (
                             <>
                               {listValues.length > 0 && (
@@ -878,35 +905,30 @@ export default function FamilyHealthPage() {
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div>
                       <Label>{t('نوع السجل *')}</Label>
-                      <select value={recordForm.record_type} onChange={e => setRecordForm(p => ({ ...p, record_type: e.target.value }))}
+                      <select value={recordForm.record_type}
+                        onChange={e => setRecordForm(p => ({ ...p, record_type: e.target.value, details: {} }))}
                         className="w-full rounded-md border px-3 py-2 text-sm">
                         {recordTypes.map(r => <option key={r.value} value={r.value}>{t(r.label)}</option>)}
                       </select>
                     </div>
                     <div>
-                      <Label>{t('العنوان *')}</Label>
-                      <Input value={recordForm.title} onChange={e => setRecordForm(p => ({ ...p, title: e.target.value }))} required />
-                    </div>
-                    <div>
                       <Label>{t('التاريخ *')}</Label>
                       <Input type="date" value={recordForm.date} onChange={e => setRecordForm(p => ({ ...p, date: e.target.value }))} required />
                     </div>
+                    {(memberRecordFields[recordForm.record_type] || ['العنوان *', 'الوصف / النتيجة']).map(label => (
+                      <div key={label}>
+                        <Label>{t(label)}</Label>
+                        <Input value={(recordForm.details || {})[label] || ''}
+                          required={label.endsWith('*')}
+                          onChange={e => setRecordForm(p => ({
+                            ...p, details: { ...(p.details || {}), [label]: e.target.value },
+                          }))} />
+                      </div>
+                    ))}
                     <div>
                       <Label>{t('موعد المتابعة')}</Label>
                       <Input type="date" value={recordForm.next_due_date} onChange={e => setRecordForm(p => ({ ...p, next_due_date: e.target.value }))} />
                     </div>
-                    <div>
-                      <Label>{t('اسم الطبيب')}</Label>
-                      <Input value={recordForm.doctor_name} onChange={e => setRecordForm(p => ({ ...p, doctor_name: e.target.value }))} />
-                    </div>
-                    <div>
-                      <Label>{t('المستشفى / العيادة')}</Label>
-                      <Input value={recordForm.hospital_name} onChange={e => setRecordForm(p => ({ ...p, hospital_name: e.target.value }))} />
-                    </div>
-                  </div>
-                  <div>
-                    <Label>{t('الوصف / النتيجة')}</Label>
-                    <Input value={recordForm.description} onChange={e => setRecordForm(p => ({ ...p, description: e.target.value }))} />
                   </div>
                   <div className="flex gap-2">
                     <Button type="submit" className="bg-blue-600 hover:bg-blue-700">{t('حفظ')}</Button>
@@ -1025,11 +1047,33 @@ export default function FamilyHealthPage() {
               <span>BMI: {memberReport.member.bmi ? `${memberReport.member.bmi} — ${t(memberReport.member.bmi_category || '')}` : '—'}</span>
             </div>
             {memberReport.member.bmi && <p className="mt-2 text-xs text-gray-500">{t(memberReport.member.bmi_note || '')}</p>}
+            {memberReport.visit_log?.length > 0 && (
+              <div className="mt-5">
+                <h3 className="mb-2 font-bold">{t('سجل الزيارات')}</h3>
+                <div className="space-y-2">
+                  {memberReport.visit_log.map(r => (
+                    <div key={r.id} className="rounded-xl border p-3 text-sm">
+                      <b>{r.visit_date || '—'}{r.visit_time ? ` · ${r.visit_time}` : ''}</b>
+                      <span> — {visitLine(r, t)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {memberReport.vital_signs?.length > 0 && (
+              <div className="mt-5">
+                <h3 className="mb-2 font-bold">{t('العلامات الحيوية')}</h3>
+                <VitalSignsTable items={memberReport.vital_signs} t={t} />
+              </div>
+            )}
             <div className="mt-5 space-y-3">
               {memberReport.records.length ? memberReport.records.map(record => (
                 <div key={record.id} className="rounded-xl border p-3 text-sm">
                   <div className="flex justify-between gap-3"><b>{record.title}</b><span className="text-gray-400">{record.date}</span></div>
                   {record.description && <p className="mt-1 text-gray-600">{record.description}</p>}
+                  {record.details && Object.entries(record.details).filter(([, v]) => v).map(([k, v]) => (
+                    <p key={k} className="mt-1 text-gray-600"><b>{t(k)}:</b> {v}</p>
+                  ))}
                   {record.next_due_date && <p className="mt-1 text-xs text-orange-600">{t('المتابعة: {date}', { date: record.next_due_date })}</p>}
                 </div>
               )) : <p className="text-center text-gray-400">{t('لا توجد سجلات صحية')}</p>}

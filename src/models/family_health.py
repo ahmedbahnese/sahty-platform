@@ -127,6 +127,7 @@ class FamilyMemberHealthRecord(db.Model):
     doctor_name = db.Column(db.String(200))
     hospital_name = db.Column(db.String(200))
     attachments = db.Column(db.Text)                           # JSON list of file paths
+    details = db.Column(db.Text)                               # JSON حقول النوع بنفس نموذج ملف المريض
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -142,6 +143,7 @@ class FamilyMemberHealthRecord(db.Model):
             'result': self.result,
             'doctor_name': self.doctor_name,
             'hospital_name': self.hospital_name,
+            'details': _parse_details(self.details),
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
 
@@ -212,3 +214,29 @@ def ensure_family_member_body_columns():
             db.session.rollback()
         except Exception:
             pass
+
+
+import json as _json
+
+
+def _parse_details(value):
+    if not value:
+        return {}
+    try:
+        parsed = _json.loads(value)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def ensure_family_record_details_column():
+    """إضافة ذاتية آمنة لعمود details في إنتاج بلا alembic عند الإقلاع."""
+    try:
+        from sqlalchemy import inspect, text
+        cols = [c['name'] for c in inspect(db.engine).get_columns('family_member_health_records')]
+        if 'details' not in cols:
+            with db.engine.begin() as conn:
+                conn.execute(text(
+                    'ALTER TABLE family_member_health_records ADD COLUMN details TEXT'))
+    except Exception:
+        db.session.rollback()

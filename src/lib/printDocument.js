@@ -71,6 +71,8 @@ const PRINT_CSS = `
     text-align: start; padding: 6px 8px; border-bottom: 1.5px solid #bfdbfe;
   }
   #${ROOT_ID} td { padding: 6px 8px; border-bottom: 1px solid #eef2f7; vertical-align: top; overflow-wrap: anywhere; }
+  #${ROOT_ID} td.pd-group-row { background: #eff6ff; color: #0f2444; font-size: 13.5px; font-weight: 800;
+    border-top: 2.5px solid #2563eb; padding: 7px 8px; }
   #${ROOT_ID} .pd-item { border: 1px solid #eef2f7; border-radius: 8px; padding: 8px 11px; margin-bottom: 7px; break-inside: avoid; }
   #${ROOT_ID} .pd-item-head { display: flex; justify-content: space-between; gap: 12px; }
   #${ROOT_ID} .pd-item-title { font-weight: 600; }
@@ -140,7 +142,11 @@ function sectionHtml(section) {
     for (const h of section.table.headers) parts.push(`<th>${escapeHtml(h)}</th>`)
     parts.push('</tr></thead><tbody>')
     for (const row of section.table.rows) {
-      parts.push('<tr>' + row.map(cell => `<td>${escapeHtml(cell || '—')}</td>`).join('') + '</tr>')
+      if (row.group) {
+        parts.push(`<tr><td class="pd-group-row" colspan="${section.table.headers.length}">${escapeHtml(row.group)}</td></tr>`)
+      } else {
+        parts.push('<tr>' + row.map(cell => `<td>${escapeHtml(cell || '—')}</td>`).join('') + '</tr>')
+      }
     }
     parts.push('</tbody></table>')
   }

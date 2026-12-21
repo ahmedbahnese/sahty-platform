@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
-import { vitalLine } from '../components/VitalSignsSection'
+import { VitalSignsTable } from '../components/VitalSignsSection'
+import { visitLine } from '../components/VisitLogSection'
 import {
   Activity, AlertTriangle, FileText, Loader2, Lock, Pill, RadioTower,
-  Syringe, Stethoscope, FlaskConical, Zap, Heart, Printer, X,
+  Syringe, Stethoscope, FlaskConical, Zap, Heart, Printer, X, CalendarDays,
 } from 'lucide-react'
 
 const statusLabels = { active: 'نشط', chronic: 'مزمن', resolved: 'شُفي', normal: 'طبيعي', abnormal: 'غير طبيعي', critical: 'حرج' }
@@ -82,7 +83,7 @@ export default function PublicMedicalRecordPage() {
   const {
     patient, allergies = [], diseases = [], surgeries = [],
     current_medications = [], vaccinations = [], lab_tests = [],
-    radiology = [], vital_signs = [], blood_gas = [], ecg_records = [],
+    radiology = [], vital_signs = [], blood_gas = [], ecg_records = [], visit_log = [],
     medical_history = {},
   } = record
   const fmt = (iso) => iso
@@ -161,13 +162,16 @@ export default function PublicMedicalRecordPage() {
 
         {vital_signs.length > 0 && (
           <Section title="العلامات الحيوية" icon={Heart}>
-            <div className="space-y-2">
-              {vital_signs.map((r, i) => (
-                <Row key={i} onOpen={setLightbox} attachment={r.attachment_data}
-                  title={vitalLine(r, t)}
-                  meta={join(fmt(r.reading_date), r.reading_time)} body={r.notes} />
-              ))}
-            </div>
+            <VitalSignsTable items={vital_signs} t={t} fmtDate={fmt}
+              renderActions={r => r.attachment_data ? (
+                <button type="button" onClick={() => setLightbox(r.attachment_data)}
+                  className="text-sm font-bold" style={{ color: 'var(--brand)' }}>
+                  {t('فتح الصورة')}
+                </button>
+              ) : null} />
+            {vital_signs.filter(r => r.attachment_data).map((r, i) => (
+              <Attachment key={i} src={r.attachment_data} label={t('صورة مرفقة')} onOpen={setLightbox} />
+            ))}
           </Section>
         )}
 
@@ -282,6 +286,18 @@ export default function PublicMedicalRecordPage() {
                 <Row key={i} onOpen={setLightbox} attachment={r.attachment_data}
                   title={r.findings || t('رسم قلب')} meta={fmt(r.ecg_date)}
                   body={join(r.facility, r.ordering_doctor, r.notes)} />
+              ))}
+            </div>
+          </Section>
+        )}
+
+        {visit_log.length > 0 && (
+          <Section title="سجل الزيارات" icon={CalendarDays}>
+            <div className="space-y-2">
+              {visit_log.map((r, i) => (
+                <Row key={i} onOpen={setLightbox} attachment={r.attachment_data}
+                  title={visitLine(r, t)}
+                  meta={join(fmt(r.visit_date), r.visit_time)} body={null} />
               ))}
             </div>
           </Section>
