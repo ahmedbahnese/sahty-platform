@@ -124,8 +124,11 @@ function AppContent() {
 
   // SEO من CMS لكل صفحة عامة + منع فهرسة الحسابات والسجلات إجباريًا.
   useEffect(() => {
-    const PRIVATE = ['/dashboard','/admin','/medical-record','/clinical-summary','/account-settings','/appointments','/consultations','/prescriptions','/medications','/medication-orders','/lab-requests','/radiology-orders','/family-health','/vaccinations','/mental-health/chat','/doctor/','/provider','/public-record','/auth/','/login','/register','/forgot-password','/pending','/nursing']
-    const isPrivate = PRIVATE.some((prefix) => location.pathname === prefix || location.pathname.startsWith(prefix))
+    const PRIVATE = ['/dashboard','/admin','/medical-record','/clinical-summary','/account-settings','/appointments','/consultations','/prescriptions','/medications','/medication-orders','/lab-requests','/radiology','/family-health','/vaccinations','/mental-health/chat','/doctor/','/provider','/public-record','/auth/','/login','/register','/forgot-password','/pending','/nursing']
+    // مطابقة بحد مسار: /provider لا يحجب /providers العامة،
+    // و/radiology لا يحجب /radiology-centers العامة.
+    const isPrivate = PRIVATE.some((prefix) => location.pathname === prefix
+      || location.pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`))
     const page = (cms?.seo?.pages || []).find((item) => item.path === location.pathname)
     const setMeta = (selector, attr, value) => {
       let el = document.head.querySelector(selector)
@@ -134,16 +137,30 @@ function AppContent() {
       const [name, val] = selector.match(/\[(\w+)="([^"]+)"\]/).slice(1)
       el.setAttribute(name, val); el.setAttribute(attr, value)
     }
+    const isHome = location.pathname === '/'
     if (page?.title) document.title = t(page.title)
-    setMeta('meta[name="description"]', 'content', page?.description ? t(page.description) : '')
+    else if (isHome) document.title = t('صحتي - منصة طبية شاملة للرعاية الصحية')
+    setMeta('meta[name="description"]', 'content', page?.description
+      ? t(page.description)
+      : isHome
+        ? t('صحتي - منصة طبية شاملة للرعاية الصحية: ابحث عن الأطباء والمستشفيات والصيدليات ومعامل التحاليل ومراكز الأشعة في القاهرة والإسكندرية والبحيرة')
+        : '')
     setMeta('meta[name="robots"]', 'content', isPrivate || page?.index === false ? 'noindex,nofollow' : 'index,follow')
-    setMeta('meta[property="og:title"]', 'content', page?.title ? t(page.title) : '')
-    setMeta('meta[property="og:description"]', 'content', page?.description ? t(page.description) : '')
-    setMeta('meta[property="og:image"]', 'content', page?.og_image || '')
+    setMeta('meta[property="og:title"]', 'content', page?.title
+      ? t(page.title)
+      : isHome ? t('صحتي - منصة طبية شاملة للرعاية الصحية') : '')
+    setMeta('meta[property="og:description"]', 'content', page?.description
+      ? t(page.description)
+      : isHome
+        ? t('ابحث عن الأطباء والمستشفيات والصيدليات ومعامل التحاليل ومراكز الأشعة، واحفظ ملفك الطبي، واستخدم المساعد الذكي وفحص الأعراض')
+        : '')
+    setMeta('meta[property="og:image"]', 'content', page?.og_image
+      || (isHome ? `${window.location.origin}/icons/v2/icon-512.png` : ''))
     let canonical = document.head.querySelector('link[rel="canonical"]')
-    if (page?.canonical) {
+    const canonicalPath = page?.canonical || (isHome ? '/' : '')
+    if (canonicalPath) {
       if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical) }
-      canonical.href = page.canonical.startsWith('http') ? page.canonical : window.location.origin + page.canonical
+      canonical.href = canonicalPath.startsWith('http') ? canonicalPath : window.location.origin + canonicalPath
     } else canonical?.remove()
   }, [cms, location.pathname, t])
 

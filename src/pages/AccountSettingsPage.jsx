@@ -456,7 +456,7 @@ export default function AccountSettingsPage() {
                 <Trash2 className="h-5 w-5" /> {t('منطقة الخطر')} — {t('حذف الحساب نهائيًا')}
               </h2>
               <p className="mt-1 text-sm leading-relaxed" style={{ color: 'var(--danger)' }}>
-                {t('هيتمسح حسابك وبياناتك الشخصية ومش هتقدر ترجع له. اكتب كلمة المرور للتأكيد.')}
+                {t('هيتمسح حسابك وبياناتك الشخصية ومش هتقدر ترجع له، وهيتلغي رمز QR الطبي واشتراكات الإشعارات وهتختفي هويتك المهنية من النشر. السجلات الطبية والطلبات المرتبطة بطرف آخر هتفضل موجودة من غير بياناتك التعريفية حفاظًا على بيانات الطرف الآخر. اكتب كلمة المرور للتأكيد.')}
               </p>
               <form className="mt-4 grid gap-4" onSubmit={submitDelete}>
                 <label className="block text-sm font-semibold" style={{ color: 'var(--danger)' }}>

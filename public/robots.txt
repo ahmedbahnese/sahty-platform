@@ -11,7 +11,7 @@ Disallow: /prescriptions
 Disallow: /medications
 Disallow: /medication-orders
 Disallow: /lab-requests
-Disallow: /radiology-orders
+Disallow: /radiology$
 Disallow: /family-health
 Disallow: /vaccinations
 Disallow: /mental-health/chat
@@ -22,6 +22,7 @@ Disallow: /login
 Disallow: /register
 Disallow: /forgot-password
 Disallow: /pending
-Disallow: /nursing
+Disallow: /nursing$
+Disallow: /provider$
 
 Sitemap: https://sahty-platform.vercel.app/sitemap.xml

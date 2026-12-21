@@ -631,52 +631,8 @@ def delete_user_by_super_admin(current_user, user_id):
     impact = _deletion_impact(user)
     original_email = user.email
     try:
-        UserSession.query.filter_by(user_id=user.id).delete()
-        patient = Patient.query.filter_by(user_id=user.id).first()
-        if patient:
-            patient.first_name = 'حساب'
-            patient.last_name = 'محذوف'
-            patient.email = ''
-            patient.phone = ''
-            patient.national_id = f'deleted-{user.id}'
-            patient.address = ''
-            patient.emergency_contact_name = ''
-            patient.emergency_contact_phone = ''
-        doctor = Doctor.query.filter_by(user_id=user.id).first()
-        if doctor:
-            doctor.first_name = 'حساب'
-            doctor.last_name = 'محذوف'
-            doctor.email = ''
-            doctor.phone = ''
-            doctor.is_active = False
-            doctor.is_verified = False
-        provider = ProviderRegistration.query.filter_by(user_id=user.id).first()
-        if provider:
-            provider.legal_name = 'حساب محذوف'
-            provider.phone = ''
-            provider.address = ''
-            provider.status = 'rejected'
-            provider.details = {}
-        nurse = NurseProfile.query.filter_by(user_id=user.id).first()
-        if nurse:
-            nurse.full_name = 'حساب محذوف'
-            nurse.is_active = False
-        admin = Admin.query.filter_by(user_id=user.id).first()
-        if admin:
-            admin.first_name = 'حساب'
-            admin.last_name = 'محذوف'
-            admin.email = ''
-            admin.phone = ''
-            admin.is_active = False
-            admin.is_super_admin = False
-        for user_role in UserRole.query.filter_by(user_id=user.id).all():
-            user_role.status = 'REJECTED'
-            user_role.activated_at = None
-        user.email = f'deleted-{user.id}@deleted.sahty.invalid'
-        user.username = f'deleted-{user.id}'
-        user.password_hash = generate_password_hash(secrets.token_urlsafe(32))
-        user.is_active = False
-        user.must_change_password = False
+        from src.services.account_deletion import anonymize_account
+        anonymize_account(user)
         _write_audit(
             current_user, 'admin_user_deleted',
             f'حذف وإخفاء هوية {original_email}؛ سجلات مرتبطة محفوظة: {impact["linked_records"]}',
@@ -687,7 +643,9 @@ def delete_user_by_super_admin(current_user, user_id):
         db.session.rollback()
         return jsonify({'message': 'تعذر حذف الحساب الآن'}), 500
     return jsonify({
-        'message': 'تم حذف الحساب وإخفاء هوية صاحبه نهائيًا، مع إبقاء السجلات المرتبطة من دون بيانات تعريفية.',
+        'message': ('تم حذف الحساب وإخفاء هوية صاحبه نهائيًا، وأُلغي رمز QR '
+                    'واشتراكات الإشعارات، مع إبقاء السجلات المرتبطة بطرف آخر '
+                    'من دون بيانات تعريفية.'),
         'deleted_user_id': user.id,
         'mode': 'anonymize',
         'impact': impact,

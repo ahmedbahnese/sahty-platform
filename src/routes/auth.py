@@ -611,32 +611,16 @@ def delete_own_account(current_user):
     password = data.get('password') or ''
     if not password or not check_password_hash(current_user.password_hash, password):
         return jsonify({'message': 'كلمة المرور غير صحيحة'}), 401
-    user_id = current_user.id
     try:
-        UserSession.query.filter_by(user_id=user_id).delete()
-        patient = Patient.query.filter_by(user_id=user_id).first()
-        if patient:
-            patient.first_name = 'حساب'
-            patient.last_name = 'محذوف'
-            patient.email = ''
-            patient.phone = ''
-            patient.national_id = f'deleted-{user_id}'
-            patient.address = ''
-        doctor = Doctor.query.filter_by(user_id=user_id).first()
-        if doctor:
-            doctor.is_active = False
-            doctor.phone = ''
-            doctor.email = ''
-        current_user.email = f'deleted-{user_id}@deleted.sahty.invalid'
-        current_user.username = f'deleted-{user_id}'
-        current_user.password_hash = generate_password_hash(secrets.token_urlsafe(32))
-        current_user.is_active = False
+        from src.services.account_deletion import (
+            DELETION_LIMIT_NOTE, anonymize_account)
+        anonymize_account(current_user)
         db.session.commit()
     except Exception:
         db.session.rollback()
         current_app.logger.exception('Account deletion failed')
         return jsonify({'message': 'تعذر حذف الحساب الآن. تواصل معنا على saheaty@gmail.com'}), 500
-    return jsonify({'message': 'تم حذف حسابك نهائيًا'}), 200
+    return jsonify({'message': DELETION_LIMIT_NOTE}), 200
 
 
 @auth_bp.route('/login', methods=['POST'])

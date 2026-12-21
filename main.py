@@ -888,6 +888,8 @@ def sitemap_xml():
     from xml.sax.saxutils import escape as xml_escape
     base = 'https://sahty-platform.vercel.app'
     paths = ['/', '/doctors', '/hospitals', '/directory', '/services',
+             '/pharmacies', '/labs-directory', '/radiology-centers',
+             '/fitness-nutrition', '/maternity-child',
              '/blood-bank', '/emergency', '/mental-health', '/symptom-checker',
              '/ai-assistant', '/privacy', '/terms']
     try:
