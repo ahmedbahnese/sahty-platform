@@ -209,8 +209,8 @@ def add_vaccination(current_user):
         patient_id=patient.id,
         vaccine_name=data['vaccine_name'],
         disease_prevented=data.get('disease_prevented'),
-        dose_number=data.get('dose_number', 1),
-        total_doses=data.get('total_doses'),
+        dose_number=_to_int(data.get('dose_number'), 1),
+        total_doses=_to_int(data.get('total_doses')),
         date_given=_parse_date(data.get('date_given')),
         next_due_date=_parse_date(data.get('next_due_date')),
         provider=data.get('provider'),
@@ -248,10 +248,14 @@ def update_vaccination(current_user, vac_id):
         return jsonify({'success': False, 'error': 'التطعيم غير موجود'}), 404
 
     data = request.get_json()
-    for field in ['vaccine_name', 'disease_prevented', 'dose_number', 'total_doses',
+    for field in ['vaccine_name', 'disease_prevented',
                   'provider', 'batch_number', 'administration_site', 'reaction', 'notes']:
         if field in data:
             setattr(vac, field, data[field])
+    if 'dose_number' in data:
+        vac.dose_number = _to_int(data['dose_number'], 1)
+    if 'total_doses' in data:
+        vac.total_doses = _to_int(data['total_doses'])
     if 'date_given' in data:
         vac.date_given = _parse_date(data['date_given'])
     if 'next_due_date' in data:
@@ -447,6 +451,17 @@ def get_child_schedule(current_user, member_id):
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────────
+
+def _to_int(val, default=None):
+    # النموذج يرسل إجمالي الجرعات فارغًا ('') إن لم يُكتب، وPostgreSQL
+    # يرفض النص الفارغ في عمود رقمي فيفشل الحفظ كله بخطأ 500 صامت.
+    if val in (None, ''):
+        return default
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
 
 def _parse_date(val):
     if not val:

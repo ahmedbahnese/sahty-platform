@@ -693,6 +693,8 @@ function VaccinationsTab({ api }) {
   const [form, setForm] = useState({})
   const [loading, setLoading] = useState(false)
   const [patient, setPatient] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
   const [activeView, setActiveView] = useState('schedule') // 'schedule' | 'given'
 
   const loadGiven = useCallback(() => api.get('/vaccinations').then(d => Array.isArray(d) && setGiven(d)), [api])
@@ -712,13 +714,16 @@ function VaccinationsTab({ api }) {
     ? VACCINE_SCHEDULE.filter(v => v.ageMonths <= ageMonths + 3)
     : VACCINE_SCHEDULE
 
-  const isGiven = (key) => given.some(g =>
-    g.vaccine_name?.toLowerCase().includes(key.toLowerCase()) ||
-    g.notes?.toLowerCase().includes(key.toLowerCase())
-  )
+  const isGiven = (v) => given.some(g => {
+    const name = (g.vaccine_name || '').trim().toLowerCase()
+    if (!name) return false
+    if (name === v.nameAr.trim().toLowerCase()) return true
+    // مفتاح الجدول كلمة مستقلة فقط (BCG) لا جزء من اسم آخر
+    return name.split(/[^a-z0-9]+/).includes(v.key.toLowerCase())
+  })
 
-  const isOverdue = (v) => ageMonths !== null && v.ageMonths < ageMonths - 1 && !isGiven(v.key)
-  const isDue = (v) => ageMonths !== null && Math.abs(v.ageMonths - ageMonths) <= 3 && !isGiven(v.key)
+  const isOverdue = (v) => ageMonths !== null && v.ageMonths < ageMonths - 1 && !isGiven(v)
+  const isDue = (v) => ageMonths !== null && Math.abs(v.ageMonths - ageMonths) <= 3 && !isGiven(v)
 
   const overdueVaccines = relevantSchedule.filter(isOverdue)
   const dueVaccines = relevantSchedule.filter(isDue)
@@ -729,15 +734,29 @@ function VaccinationsTab({ api }) {
   const openAdd = (prefill = {}) => { setEditing(null); setForm({ dose_number: 1, date_given: new Date().toISOString().split('T')[0], ...prefill }); setOpen(true) }
   const openEdit = (item) => { setEditing(item); setForm({ ...item }); setOpen(true) }
   const save = async () => {
-    setLoading(true)
-    const res = editing ? await api.put(`/vaccinations/${editing.id}`, form) : await api.post('/vaccinations', form)
-    setLoading(false)
-    if (res.id) { loadGiven(); setOpen(false) }
+    if (!form.vaccine_name?.trim()) { setError(t('اكتب اسم التطعيم أولًا')); return }
+    setLoading(true); setError('')
+    try {
+      const payload = { ...form, vaccine_name: form.vaccine_name.trim(),
+        dose_number: parseInt(form.dose_number) || 1,
+        total_doses: form.total_doses === '' || form.total_doses == null || Number.isNaN(form.total_doses)
+          ? null : (parseInt(form.total_doses) || null) }
+      const res = editing ? await api.put(`/vaccinations/${editing.id}`, payload) : await api.post('/vaccinations', payload)
+      if (res?.id) {
+        await loadGiven()
+        setNotice(t('تم تسجيل تطعيم {name} بنجاح ✓ — يمكنك تسجيل التالي الآن', { name: payload.vaccine_name }))
+        setOpen(false)
+      } else {
+        setError(t(res?.error || res?.message || 'تعذر تسجيل التطعيم، حاول مرة أخرى'))
+      }
+    } catch {
+      setError(t('تعذر الاتصال بالخادم، لم يُسجَّل التطعيم — حاول مرة أخرى'))
+    } finally { setLoading(false) }
   }
   const remove = async (id) => { if (confirm(t('حذف هذا التطعيم؟'))) { await api.del(`/vaccinations/${id}`); loadGiven() } }
 
   const VaccineRow = ({ v }) => {
-    const given_ = isGiven(v.key)
+    const given_ = isGiven(v)
     const overdue_ = isOverdue(v)
     const due_ = isDue(v)
     return (
@@ -773,6 +792,7 @@ function VaccinationsTab({ api }) {
 
   return (
     <div className="space-y-4">
+      {notice && <p role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-2.5 text-sm font-bold text-green-700">{notice}</p>}
       {/* تنبيهات */}
       {overdueVaccines.length > 0 && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4">
@@ -891,6 +911,7 @@ function VaccinationsTab({ api }) {
             <div className="col-span-2"><Input placeholder={t('ملاحظات')} value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} /></div>
             <ImageUpload label={t('📜 صورة شهادة التطعيم (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
           </div>
+          {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">{error}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
             <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>

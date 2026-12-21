@@ -180,6 +180,7 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
     notes: '',
   })
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const [suggestions, setSuggestions] = useState([])
 
   // Autocomplete from schedule
@@ -202,17 +203,23 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
   }
 
   const save = async () => {
-    if (!form.vaccine_name) return
-    setSaving(true)
+    if (!form.vaccine_name.trim()) { setError(t('اكتب اسم اللقاح أولًا')); return }
+    setSaving(true); setError('')
     try {
+      const payload = { ...form,
+        vaccine_name: form.vaccine_name.trim(),
+        dose_number: parseInt(form.dose_number) || 1,
+        total_doses: form.total_doses === '' ? null : (parseInt(form.total_doses) || null) }
       const res = await fetch(API(''), {
         method: 'POST',
         headers: authHdr(),
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       })
-      const data = await res.json()
-      if (data.success) { onSave(data.vaccination); onClose() }
-      else alert(t(data.error || 'حدث خطأ'))
+      const data = await res.json().catch(() => null)
+      if (res.ok && data?.success) { onSave(data.vaccination); onClose() }
+      else setError(t(data?.error || 'تعذر تسجيل التطعيم، حاول مرة أخرى'))
+    } catch {
+      setError(t('تعذر الاتصال بالخادم، لم يُسجَّل التطعيم — حاول مرة أخرى'))
     } finally { setSaving(false) }
   }
 
@@ -303,9 +310,10 @@ function AddVaccinationModal({ onClose, onSave, prefill = {}, scheduleList = [] 
             <textarea value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} rows={2} className="mt-1 w-full border rounded-md px-3 py-2 text-sm resize-none" />
           </div>
         </div>
+        {error && <p role="alert" className="mx-5 mb-1 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">{error}</p>}
         <div className="flex justify-end gap-3 p-5 border-t">
           <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
-          <Button onClick={save} disabled={saving || !form.vaccine_name} className="bg-blue-600 hover:bg-blue-700">
+          <Button onClick={save} disabled={saving || !form.vaccine_name.trim()} className="bg-blue-600 hover:bg-blue-700">
             {saving ? t('جاري الحفظ...') : t('حفظ التطعيم')}
           </Button>
         </div>
@@ -321,6 +329,7 @@ function FamilyMemberVaccinations({ members }) {
   const [loading, setLoading] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [addPrefill, setAddPrefill] = useState({})
+  const [notice, setNotice] = useState('')
 
   const loadMember = async (m) => {
     setSelected(m)
@@ -338,8 +347,10 @@ function FamilyMemberVaccinations({ members }) {
       headers: authHdr(),
       body: JSON.stringify(form),
     })
-    const d = await res.json()
-    if (d.success && selected) loadMember(selected)
+    const d = await res.json().catch(() => null)
+    if (!res.ok || !d?.success) throw new Error(d?.error || 'تعذر تسجيل التطعيم، حاول مرة أخرى')
+    setNotice(t('تم تسجيل تطعيم {name} بنجاح ✓', { name: form.vaccine_name }))
+    if (selected) loadMember(selected)
     return d
   }
 
@@ -356,6 +367,7 @@ function FamilyMemberVaccinations({ members }) {
         ))}
       </div>
 
+      {notice && <p role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-2.5 text-sm font-bold text-green-700">{notice}</p>}
       {loading && <p className="text-center text-gray-500 py-4">{t('جاري التحميل...')}</p>}
 
       {data && selected && !loading && (
@@ -416,6 +428,7 @@ function FamilyMemberVaccinations({ members }) {
 
       {showAdd && (
         <AddMemberVacModal
+          key={addPrefill.vaccine_name || 'new'}
           onClose={() => setShowAdd(false)}
           onSave={async (form) => { await addMemberVac(form); setShowAdd(false) }}
           prefill={addPrefill}
@@ -437,9 +450,12 @@ function AddMemberVacModal({ onClose, onSave, prefill = {} }) {
     reaction: '',
   })
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const save = async () => {
-    setSaving(true)
-    try { await onSave(form) } finally { setSaving(false) }
+    setSaving(true); setError('')
+    try { await onSave({ ...form, vaccine_name: form.vaccine_name.trim() }) }
+    catch (e) { setError(t(e.message || 'تعذر تسجيل التطعيم، حاول مرة أخرى')) }
+    finally { setSaving(false) }
   }
 
   return (
@@ -465,9 +481,10 @@ function AddMemberVacModal({ onClose, onSave, prefill = {} }) {
           <div><Label>{t('الجهة')}</Label><Input value={form.provider} onChange={e => setForm(f => ({ ...f, provider: e.target.value }))} className="mt-1" /></div>
           <div><Label>{t('تفاعل')}</Label><Input value={form.reaction} onChange={e => setForm(f => ({ ...f, reaction: e.target.value }))} className="mt-1" /></div>
         </div>
+        {error && <p role="alert" className="mx-5 mb-1 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">{error}</p>}
         <div className="flex justify-end gap-3 p-5 border-t">
           <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
-          <Button onClick={save} disabled={saving || !form.vaccine_name || !form.date} className="bg-blue-600 hover:bg-blue-700">
+          <Button onClick={save} disabled={saving || !form.vaccine_name.trim() || !form.date} className="bg-blue-600 hover:bg-blue-700">
             {saving ? t('حفظ...') : t('حفظ')}
           </Button>
         </div>
@@ -489,6 +506,7 @@ export default function VaccinationPage() {
   const [showAdd, setShowAdd] = useState(false)
   const [addPrefill, setAddPrefill] = useState({})
   const [expandSchedule, setExpandSchedule] = useState(false)
+  const [notice, setNotice] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -513,7 +531,8 @@ export default function VaccinationPage() {
   useEffect(() => { load() }, [load])
 
   const onVacSaved = (vac) => {
-    setVaccinations(prev => [vac, ...prev])
+    setVaccinations(prev => [vac, ...prev.filter(v => v.id !== vac.id)])
+    setNotice(t('تم تسجيل تطعيم {name} بنجاح ✓ — يمكنك تسجيل التالي الآن', { name: vac.vaccine_name }))
     load()
   }
 
@@ -555,6 +574,7 @@ export default function VaccinationPage() {
           </div>
         </div>
 
+        {notice && <p role="status" className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-bold text-green-700">{notice}</p>}
         {/* Alerts */}
         {overdue.length > 0 && (
           <div className="mb-4 bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
@@ -684,6 +704,7 @@ export default function VaccinationPage() {
 
       {showAdd && (
         <AddVaccinationModal
+          key={addPrefill.vaccine_name || 'new'}
           onClose={() => setShowAdd(false)}
           onSave={onVacSaved}
           prefill={addPrefill}

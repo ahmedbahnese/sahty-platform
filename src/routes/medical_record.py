@@ -27,6 +27,16 @@ def _get_patient(current_user):
     return patient, None, None
 
 
+def _to_int(value, default=None):
+    # '' من نموذج فارغ يرفضه PostgreSQL في عمود رقمي (500 صامت).
+    if value in (None, ''):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _parse_date(value):
     if not value:
         return None
@@ -395,8 +405,8 @@ def add_vaccination(current_user):
         patient_id=patient.id,
         vaccine_name=data['vaccine_name'],
         disease_prevented=data.get('disease_prevented'),
-        dose_number=data.get('dose_number', 1),
-        total_doses=data.get('total_doses'),
+        dose_number=_to_int(data.get('dose_number'), 1),
+        total_doses=_to_int(data.get('total_doses')),
         date_given=_parse_date(data.get('date_given')),
         next_due_date=_parse_date(data.get('next_due_date')),
         provider=data.get('provider'),
@@ -421,10 +431,14 @@ def update_vaccination(current_user, vacc_id):
     if not vaccination:
         return jsonify({'message': 'لم يتم العثور على التطعيم'}), 404
     data = request.get_json(silent=True) or {}
-    for field in ('vaccine_name', 'disease_prevented', 'dose_number', 'total_doses',
+    for field in ('vaccine_name', 'disease_prevented',
                   'provider', 'batch_number', 'administration_site', 'reaction', 'notes', 'attachment_data'):
         if field in data:
             setattr(vaccination, field, data[field])
+    if 'dose_number' in data:
+        vaccination.dose_number = _to_int(data['dose_number'], 1)
+    if 'total_doses' in data:
+        vaccination.total_doses = _to_int(data['total_doses'])
     for date_field in ('date_given', 'next_due_date'):
         if date_field in data:
             setattr(vaccination, date_field, _parse_date(data[date_field]))
