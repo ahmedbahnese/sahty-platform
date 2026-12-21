@@ -272,27 +272,43 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
 export default function RoleSidebar({ drawerOpen = false, onDrawerClose }) {
   const [collapsed, setCollapsed] = useState(false)
   const closeRef = useRef(null)
+  // حركة غلق ناعمة: تبقى القائمة مرسومة حتى تنتهي حركة الخروج
+  const [mounted, setMounted] = useState(false)
+  const [closing, setClosing] = useState(false)
 
   useEffect(() => {
-    if (!drawerOpen) return
-    closeRef.current?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') onDrawerClose?.() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    if (drawerOpen) {
+      setMounted(true)
+      setClosing(false)
+      const t = setTimeout(() => closeRef.current?.focus(), 30)
+      const onKey = (e) => { if (e.key === 'Escape') onDrawerClose?.() }
+      document.addEventListener('keydown', onKey)
+      return () => { clearTimeout(t); document.removeEventListener('keydown', onKey) }
+    }
+    if (mounted) {
+      setClosing(true)
+      const t = setTimeout(() => { setMounted(false); setClosing(false) }, 220)
+      return () => clearTimeout(t)
+    }
+    return undefined
+    // mounted مقصودة خارج الاعتماد حتى لا تعيد تشغيل الغلق
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawerOpen, onDrawerClose])
 
   return (
     <>
-      <aside className={`fixed bottom-0 left-0 top-16 z-40 hidden border-r shadow-sm transition-all duration-200 lg:block ${collapsed ? 'w-20' : 'w-72'}`}
-        style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+      <aside className={`fixed bottom-0 left-0 top-16 z-40 hidden border-r transition-all duration-300 ease-out lg:block ${collapsed ? 'w-20' : 'w-72'}`}
+        style={{ borderColor: 'var(--border)', background: 'var(--surface)',
+          boxShadow: 'inset -1px 0 0 color-mix(in srgb, var(--brand) 14%, transparent), 12px 0 32px -24px rgba(15,36,68,.35)' }}>
         <SidebarContent collapsed={collapsed} onClose={() => setCollapsed(value => !value)} />
       </aside>
-      {drawerOpen && (
+      {mounted && (
         <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true">
           <button type="button" aria-label="إغلاق القائمة" onClick={onDrawerClose}
-            className="absolute inset-0 h-full w-full cursor-default" style={{ background: 'rgba(0,0,0,0.45)' }} />
-          <aside className="sehaty-fade-up absolute bottom-3 top-[calc(4rem+0.5rem)] w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-3xl border shadow-2xl"
-            style={{ insetInlineStart: '0.75rem', background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--border)' }}>
+            className={`absolute inset-0 h-full w-full cursor-default ${closing ? 'sehaty-backdrop-closing' : 'sehaty-backdrop-anim'}`}
+            style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(2px)' }} />
+          <aside className={`sehaty-drawer-anim ${closing ? 'sehaty-drawer-closing' : ''} absolute bottom-3 top-[calc(4rem+0.5rem)] w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-3xl`}
+            style={{ insetInlineStart: '0.75rem', background: 'var(--surface)', color: 'var(--text)' }}>
             <button ref={closeRef} type="button" onClick={onDrawerClose} aria-label="إغلاق القائمة الجانبية"
               className="absolute top-2 z-10 flex h-9 w-9 items-center justify-center rounded-xl hover:bg-(--surface-2)"
               style={{ insetInlineEnd: 8, color: 'var(--text-muted)' }}>

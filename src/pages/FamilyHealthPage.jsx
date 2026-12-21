@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
-import VitalSignsSection, { VitalSignsTable } from '../components/VitalSignsSection'
-import VisitLogSection, { visitLine } from '../components/VisitLogSection'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
+import { VitalSignsTable } from '../components/VitalSignsSection'
+import { visitLine } from '../components/VisitLogSection'
+import { MedicalRecordTabs, useMedicalRecordApi } from './MedicalRecordPage'
+import { useSearchParams } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { calcAge, formatDob } from '../lib/age'
 import { bmiInfo } from '../lib/bmi'
@@ -15,11 +16,41 @@ import {
   Users, Plus, Heart, User, Calendar, Activity, Brain,
   ChevronDown, ChevronUp, X, Check, Target, FileText, Pencil, Trash2, Printer,
   AlertTriangle, Pill, Syringe, FlaskConical, Zap, RadioTower, History,
-  Stethoscope, Droplets, Ruler, Weight, Phone, CalendarDays
+  Stethoscope, Droplets, Ruler, Weight, Phone, CalendarDays,
+  QrCode, RefreshCw, Unlink, ShieldCheck, Link2
 } from 'lucide-react'
 
 const API = (path) => `/api/family${path}`
 const authHeader = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` })
+
+const REPORT_FIELD_LABELS = {
+  name: 'الاسم', status: 'الحالة', severity: 'الشدة', diagnosis_date: 'تاريخ التشخيص',
+  treating_doctor: 'الطبيب المعالج', hospital: 'المستشفى / العيادة',
+  treatment_summary: 'ملخص العلاج', notes: 'ملاحظات', surgery_type: 'نوع العملية',
+  surgery_date: 'تاريخ العملية', surgeon: 'الجراح', anesthesia_type: 'نوع التخدير',
+  outcome: 'النتيجة', complications: 'مضاعفات', allergen: 'المسبب للحساسية',
+  reaction: 'رد الفعل', dosage: 'الجرعة', frequency: 'التكرار', form: 'الشكل',
+  duration: 'المدة', instructions: 'تعليمات', vaccine_name: 'اسم التطعيم',
+  date_given: 'تاريخ التطعيم', provider: 'الجهة المقدِّمة', test_name: 'اسم التحليل',
+  test_date: 'تاريخ التحليل', lab_name: 'اسم المعمل', result_value: 'قيمة النتيجة',
+  unit: 'الوحدة', reference_range: 'المجال الطبيعي', interpretation: 'التفسير',
+  scan_type: 'نوع الأشعة', body_part: 'الجزء المصوَّر', scan_date: 'تاريخ الأشعة',
+  facility: 'المركز / المستشفى', findings: 'النتائج', impression: 'التفسير النهائي',
+  recommendation: 'التوصيات', reading_date: 'تاريخ القراءة', reading_time: 'الوقت',
+  mode: 'وضع التنفس', ecg_date: 'تاريخ رسم القلب', ordering_doctor: 'الطبيب الطالب',
+  radiologist: 'طبيب الأشعة', reason: 'سبب الطلب', start_date: 'تاريخ البدء',
+  end_date: 'تاريخ الانتهاء', next_due_date: 'موعد المتابعة',
+}
+
+function MemberMedicalFile({ memberId }) {
+  const api = useMedicalRecordApi(localStorage.getItem('token'),
+    `/api/family/members/${memberId}/record`)
+  return (
+    <MedicalRecordTabs api={api}
+      vitalSignsEndpoint={`/api/family/members/${memberId}/vital-signs`}
+      visitLogEndpoint={`/api/family/members/${memberId}/visit-log`} />
+  )
+}
 
 export default function FamilyHealthPage() {
   const { t } = useLanguage()
@@ -28,7 +59,6 @@ export default function FamilyHealthPage() {
   const [members, setMembers] = useState([])
   const [goals, setGoals] = useState([])
   const [activeMember, setActiveMember] = useState(null)
-  const [memberRecords, setMemberRecords] = useState([])
   const [aiAnalysis, setAiAnalysis] = useState(null)
   const [aiLoading, setAiLoading] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -38,15 +68,19 @@ export default function FamilyHealthPage() {
   // Forms
   const [showGroupForm, setShowGroupForm] = useState(false)
   const [showMemberForm, setShowMemberForm] = useState(false)
-  const [showRecordForm, setShowRecordForm] = useState(false)
   const [showGoalForm, setShowGoalForm] = useState(false)
   const [editingMemberId, setEditingMemberId] = useState(null)
   const [editingGroupId, setEditingGroupId] = useState(null)
-  const [editingRecordId, setEditingRecordId] = useState(null)
   const [memberReport, setMemberReport] = useState(null)
   const [fixedGroup, setFixedGroup] = useState(null)  // أسرة محددة عند الإضافة من داخلها
   const [linkRequests, setLinkRequests] = useState([])
-  const [activeMemberTab, setActiveMemberTab] = useState('diseases')
+  const [incomingSync, setIncomingSync] = useState([])
+  const [linkedSync, setLinkedSync] = useState([])
+  const [memberSync, setMemberSync] = useState(null)
+  const [syncForm, setSyncForm] = useState({ national_id: '', direction: 'both' })
+  const [syncQr, setSyncQr] = useState(null)
+  const [qrSyncRequest, setQrSyncRequest] = useState(null)
+  const [searchParams] = useSearchParams()
 
   const [groupForm, setGroupForm] = useState({ name: '', description: '' })
   const [saving, setSaving] = useState(false)
@@ -54,12 +88,22 @@ export default function FamilyHealthPage() {
     group_id: '', first_name: '', last_name: '', relationship: '', date_of_birth: '',
     gender: '', blood_type: '', phone: '', height: '', weight: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
   })
-  const [recordForm, setRecordForm] = useState({
-    record_type: 'checkup', title: '', description: '', date: '', next_due_date: '', doctor_name: '', hospital_name: '', details: {}
-  })
   const [goalForm, setGoalForm] = useState({ title: '', description: '', target_date: '', member_id: '' })
 
-  useEffect(() => { fetchGroups(); fetchLinkRequests() }, [])
+  useEffect(() => { fetchGroups(); fetchLinkRequests(); fetchSyncRequests() }, [])
+
+  // مسح QR المزامنة: يظهر الطلب لصاحب الحساب وحده ليقبل على جهازه
+  useEffect(() => {
+    const token = searchParams.get('sync')
+    if (!token) return
+    fetch(API('/sync-requests/by-token'), {
+      method: 'POST', headers: authHeader(),
+      body: JSON.stringify({ token, action: 'view' }),
+    }).then(r => r.json()).then(data => {
+      if (data.success) setQrSyncRequest({ ...data.request, token })
+      else setMsg({ type: 'error', text: data.error })
+    }).catch(() => {})
+  }, [searchParams])
 
   // طلبات ربط برقم هاتفي: لا ربط إلا بقبولي الصريح.
   const fetchLinkRequests = async () => {
@@ -80,6 +124,64 @@ export default function FamilyHealthPage() {
       }
     } catch (e) { console.error(e) }
   }
+
+  const fetchSyncRequests = async () => {
+    try {
+      const res = await fetch(API('/sync-requests'), { headers: authHeader() })
+      const data = await res.json()
+      if (data.success) { setIncomingSync(data.incoming || []); setLinkedSync(data.linked || []) }
+    } catch (e) { console.error(e) }
+  }
+  const syncAction = async (id, action) => {
+    try {
+      const res = await fetch(API(`/sync-requests/${id}/${action}`),
+        { method: 'POST', headers: authHeader() })
+      const data = await res.json()
+      setMsg({ type: data.success ? 'success' : 'error', text: data.message || data.error })
+      fetchSyncRequests()
+      if (activeMember) fetchMemberSync(activeMember.id)
+      return data
+    } catch { setMsg({ type: 'error', text: t('خطأ في الاتصال') }) }
+  }
+  const decideQrSync = async (action) => {
+    try {
+      const res = await fetch(API('/sync-requests/by-token'), {
+        method: 'POST', headers: authHeader(),
+        body: JSON.stringify({ token: qrSyncRequest.token, action }),
+      })
+      const data = await res.json()
+      setMsg({ type: data.success ? 'success' : 'error', text: data.message || data.error })
+      if (data.success) { setQrSyncRequest(null); fetchSyncRequests() }
+    } catch { setMsg({ type: 'error', text: t('خطأ في الاتصال') }) }
+  }
+  const fetchMemberSync = async (memberId) => {
+    try {
+      const res = await fetch(API(`/members/${memberId}/sync-status`), { headers: authHeader() })
+      const data = await res.json()
+      if (data.success) setMemberSync(data.request)
+    } catch (e) { console.error(e) }
+  }
+  const requestSync = async (e) => {
+    e.preventDefault()
+    try {
+      const res = await fetch(API(`/members/${activeMember.id}/sync-request`), {
+        method: 'POST', headers: authHeader(), body: JSON.stringify(syncForm),
+      })
+      const data = await res.json()
+      setMsg({ type: data.success ? 'success' : 'error', text: data.message || data.error })
+      if (data.success) { setSyncForm({ national_id: '', direction: 'both' }); fetchMemberSync(activeMember.id) }
+    } catch { setMsg({ type: 'error', text: t('خطأ في الاتصال') }) }
+  }
+  const showSyncQr = async (id) => {
+    try {
+      const res = await fetch(API(`/sync-requests/${id}/qr`),
+        { method: 'POST', headers: authHeader() })
+      const data = await res.json()
+      if (data.success) setSyncQr(data)
+      else setMsg({ type: 'error', text: data.error })
+    } catch { setMsg({ type: 'error', text: t('خطأ في الاتصال') }) }
+  }
+  const directionLabel = (d) => t({ both: 'في الاتجاهين', to_patient: 'من ملف الفرد إلى ملف صاحب الحساب', to_family: 'من ملف صاحب الحساب إلى ملف الفرد' }[d] || d)
 
   const fetchGroups = async () => {
     setLoading(true)
@@ -109,8 +211,10 @@ export default function FamilyHealthPage() {
     try {
       const res = await fetch(API(`/members/${member.id}`), { headers: authHeader() })
       const data = await res.json()
-      if (data.success) { setMemberRecords(data.records); if (data.member) setActiveMember(data.member) }
+      if (data.success && data.member) setActiveMember(data.member)
     } catch (e) { console.error(e) }
+    fetchMemberSync(member.id)
+    setSyncQr(null)
     setView('member-detail')
   }
 
@@ -230,44 +334,6 @@ export default function FamilyHealthPage() {
     else setMsg({ type: 'error', text: data.error || t('تعذر حذف الفرد') })
   }
 
-  const addRecord = async (e) => {
-    e.preventDefault()
-    try {
-      const path = editingRecordId ? `/members/${activeMember.id}/records/${editingRecordId}` : `/members/${activeMember.id}/records`
-      const res = await fetch(API(path), {
-        method: editingRecordId ? 'PUT' : 'POST', headers: authHeader(),
-        body: JSON.stringify({ ...recordForm,
-          title: recordForm.title || Object.values(recordForm.details || {}).find(v => v) || '' })
-      })
-      const data = await res.json()
-      if (data.success) {
-        setMsg({ type: 'success', text: editingRecordId ? t('تم تعديل السجل الصحي') : t('تم إضافة السجل الصحي') })
-        setShowRecordForm(false)
-        setEditingRecordId(null)
-        loadMember(activeMember)
-      }
-    } catch { setMsg({ type: 'error', text: t('خطأ في الإضافة') }) }
-  }
-
-  const editRecord = (record) => {
-    setEditingRecordId(record.id)
-    setRecordForm({
-      record_type: record.record_type || 'checkup', title: record.title || '',
-      description: record.description || '', date: record.date || '',
-      next_due_date: record.next_due_date || '', doctor_name: record.doctor_name || '',
-      hospital_name: record.hospital_name || '', details: record.details || {}
-    })
-    setShowRecordForm(true)
-  }
-
-  const deleteRecord = async (record) => {
-    if (!window.confirm(t('حذف هذا السجل الصحي؟'))) return
-    const res = await fetch(API(`/members/${activeMember.id}/records/${record.id}`), { method: 'DELETE', headers: authHeader() })
-    const data = await res.json()
-    if (data.success) { setMsg({ type: 'success', text: t('تم حذف السجل') }); loadMember(activeMember) }
-    else setMsg({ type: 'error', text: data.error || t('تعذر حذف السجل') })
-  }
-
   const loadMemberReport = async () => {
     const res = await fetch(API(`/members/${activeMember.id}/report`), { headers: authHeader() })
     const data = await res.json()
@@ -313,91 +379,6 @@ export default function FamilyHealthPage() {
   }
 
   const relationships = ['أب', 'أم', 'أخ', 'أخت', 'ابن', 'بنت', 'زوج', 'زوجة', 'جد', 'جدة', 'عم', 'خال', 'آخر']
-  const recordTypes = [
-    { value: 'checkup', label: 'فحص دوري' },
-    { value: 'disease', label: 'مرض / تشخيص' },
-    { value: 'surgery', label: 'عملية جراحية' },
-    { value: 'vaccination', label: 'تطعيم' },
-    { value: 'test', label: 'تحليل / فحص' },
-    { value: 'radiology', label: 'أشعة' },
-    { value: 'medication', label: 'دواء' },
-    { value: 'ecg', label: 'رسم قلب' },
-    { value: 'blood_gas', label: 'غازات دم' },
-    { value: 'vital_signs', label: 'علامات حيوية' },
-    { value: 'allergy', label: 'حساسية' },
-    { value: 'visit', label: 'زيارة طبية' },
-    { value: 'note', label: 'ملاحظة' },
-  ]
-
-
-  // حقول كل تبويب بنفس نموذج ملف المريض بالضبط (نفس الحقول والتسميات)
-  const memberRecordFields = {
-    disease: ['اسم المرض *', 'رمز ICD', 'الحالة', 'الشدة', 'الطبيب المعالج', 'المستشفى / العيادة', 'ملخص العلاج', 'ملاحظات'],
-    surgery: ['اسم العملية *', 'نوع العملية', 'الجراح', 'المستشفى', 'نوع التخدير', 'النتيجة', 'مضاعفات (إن وجدت)', 'ملاحظات ما بعد العملية'],
-    allergy: ['المسبب للحساسية *', 'الشدة', 'رد الفعل', 'ملاحظات'],
-    medication: ['اسم الدواء *', 'الجرعة *', 'التكرار *', 'الشكل', 'المدة', 'تعليمات خاصة'],
-    vaccination: ['اسم التطعيم *', 'المرض الذي يقي منه', 'رقم الجرعة', 'إجمالي الجرعات', 'الجهة المقدِّمة (مستشفى / مركز صحي)', 'موضع الحقن', 'رقم دفعة اللقاح', 'تفاعل ما بعد التطعيم (إن وجد)', 'ملاحظات'],
-    test: ['اسم التحليل *', 'التصنيف', 'اسم المعمل', 'الطبيب الطالب', 'قيمة النتيجة', 'الوحدة', 'المجال الطبيعي', 'الحالة', 'التفسير'],
-    radiology: ['نوع الأشعة *', 'الجزء المصوَّر *', 'المركز / المستشفى', 'طبيب الأشعة', 'الطبيب الطالب', 'سبب الطلب', 'النتائج', 'التفسير النهائي', 'التوصيات'],
-    ecg: ['المركز / المستشفى', 'الطبيب المعالج', 'النتائج / الملاحظات'],
-    blood_gas: ['وضع التنفس (Mode)', 'pH', 'pCO2', 'HCO3', 'O2', 'SpO2', 'K', 'Lactate', 'ملاحظات'],
-    visit: ['طبيب / تخصص أو فحص *', 'المكان', 'السبب', 'النتيجة / ملاحظات'],
-  }
-
-  // ملف فرد الأسرة بنفس تبويبات ملف المريض في الصورة تمامًا
-  const memberTabs = [
-    { id: 'diseases', label: 'الأمراض', icon: <Activity className="w-4 h-4" />, types: ['disease'], addType: 'disease', listKey: 'chronic_diseases', listLabel: 'الأمراض المزمنة' },
-    { id: 'surgeries', label: 'العمليات', icon: <Stethoscope className="w-4 h-4" />, types: ['surgery'], addType: 'surgery' },
-    { id: 'allergies', label: 'الحساسية', icon: <AlertTriangle className="w-4 h-4" />, types: ['allergy'], addType: 'allergy', listKey: 'allergies', listLabel: 'الحساسية' },
-    { id: 'medications', label: 'الأدوية', icon: <Pill className="w-4 h-4" />, types: ['medication'], addType: 'medication', listKey: 'current_medications', listLabel: 'الأدوية الحالية' },
-    { id: 'vaccinations', label: 'التطعيمات', icon: <Syringe className="w-4 h-4" />, types: ['vaccination'], addType: 'vaccination' },
-    { id: 'lab_tests', label: 'التحاليل', icon: <FlaskConical className="w-4 h-4" />, types: ['test'], addType: 'test' },
-    { id: 'vital_signs', label: 'العلامات الحيوية', icon: <Heart className="w-4 h-4" />, types: ['vital_signs'], addType: null },
-    { id: 'blood_gas', label: 'غازات الدم', icon: <Activity className="w-4 h-4" />, types: ['blood_gas'], addType: 'blood_gas' },
-    { id: 'ecg', label: 'رسم القلب', icon: <Zap className="w-4 h-4" />, types: ['ecg'], addType: 'ecg' },
-    { id: 'radiology', label: 'الأشعة', icon: <RadioTower className="w-4 h-4" />, types: ['radiology'], addType: 'radiology' },
-    { id: 'history', label: 'التاريخ المرضي', icon: <History className="w-4 h-4" />, types: null, addType: 'visit' },
-    { id: 'visit_log', label: 'سجل الزيارات', icon: <CalendarDays className="w-4 h-4" />, types: ['visit_log'], addType: null },
-  ]
-
-  const openRecordForm = (type) => {
-    setEditingRecordId(null)
-    setRecordForm(p => ({ ...p, record_type: type }))
-    setShowRecordForm(true)
-    setTimeout(() => document.getElementById('member-record-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
-  }
-
-  const renderMemberRecord = (r) => (
-    <div key={r.id} className="rounded-xl border p-4 shadow-sm" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}>
-            {t(recordTypes.find(rt => rt.value === r.record_type)?.label || r.record_type)}
-          </span>
-          <span className="font-medium">{r.title}</span>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="text-sm" style={{ color: 'var(--text-muted)' }}>{r.date}</span>
-          <button onClick={() => editRecord(r)} className="rounded p-1 hover:opacity-70" title={t('تعديل')}><Pencil size={14} /></button>
-          <button onClick={() => deleteRecord(r)} className="rounded p-1 text-red-500 hover:opacity-70" title={t('حذف')}><Trash2 size={14} /></button>
-        </div>
-      </div>
-      {r.description && <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>{r.description}</p>}
-      {r.details && Object.entries(r.details).filter(([, v]) => v).length > 0 && (
-        <div className="mt-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2" style={{ color: 'var(--text-muted)' }}>
-          {Object.entries(r.details).filter(([, v]) => v).map(([k, v]) => (
-            <span key={k}><b style={{ color: 'var(--text)' }}>{t(k)}:</b> {v}</span>
-          ))}
-        </div>
-      )}
-      <div className="mt-2 flex flex-wrap gap-4 text-xs" style={{ color: 'var(--text-muted)' }}>
-        {r.doctor_name && <span>👨‍⚕️ {r.doctor_name}</span>}
-        {r.hospital_name && <span>🏥 {r.hospital_name}</span>}
-        {r.next_due_date && <span className="text-orange-500">{t('📅 متابعة: {date}', { date: r.next_due_date })}</span>}
-      </div>
-    </div>
-  )
-
   const memberFormBlock = showMemberForm ? (
             <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
               <h3 className="font-bold text-gray-800 mb-4">{editingMemberId ? t('تعديل بيانات الفرد') : t('إضافة فرد جديد')}</h3>
@@ -538,6 +519,89 @@ export default function FamilyHealthPage() {
           </div>
         )}
 
+        {qrSyncRequest && (
+          <div className="mb-6 rounded-2xl border p-4 shadow-sm"
+            style={{ background: 'var(--surface)', borderColor: 'var(--brand)', color: 'var(--text)' }}>
+            <p className="flex items-center gap-2 font-black">
+              <QrCode className="h-5 w-5" style={{ color: 'var(--brand)' }} />
+              {t('موافقة على مزامنة ملفك الطبي')}
+            </p>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+              {t('{name} طلب مزامنة ملفك الطبي مع ملف فرد من عائلته ({relationship}) {direction}. المزامنة تضيف السجلات الناقصة فقط بلا حذف، ويمكنك فك الربط في أي وقت.', { name: qrSyncRequest.owner_name || t('أحد مستخدمي صحتي'), relationship: t(qrSyncRequest.relationship || ''), direction: directionLabel(qrSyncRequest.direction) })}
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={() => decideQrSync('accept')}
+                className="rounded-xl px-5 py-2.5 text-sm font-bold transition active:scale-95"
+                style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+                {t('موافقة ومزامنة')}
+              </button>
+              <button type="button" onClick={() => decideQrSync('reject')}
+                className="rounded-xl border px-5 py-2.5 text-sm font-bold transition active:scale-95"
+                style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+                {t('رفض')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {incomingSync.length > 0 && (
+          <div className="mb-6 space-y-3">
+            {incomingSync.map(req => (
+              <div key={req.id} className="rounded-2xl border p-4 shadow-sm"
+                style={{ background: 'var(--surface)', borderColor: 'var(--brand)', color: 'var(--text)' }}>
+                <p className="flex items-center gap-2 font-black">
+                  <Link2 className="h-5 w-5" style={{ color: 'var(--brand)' }} />
+                  {t('طلب مزامنة ملفك الطبي')}
+                </p>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                  {t('{name} طلب مزامنة ملفك الطبي مع ملف فرد من عائلته ({relationship}) {direction}. لن تتم المزامنة إلا بموافقتك هنا على جهازك، وهي تضيف الناقص فقط بلا حذف، ويمكنك فك الربط في أي وقت.', { name: req.owner_name || t('أحد مستخدمي صحتي'), relationship: t(req.relationship || ''), direction: directionLabel(req.direction) })}
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button type="button" onClick={() => syncAction(req.id, 'accept')}
+                    className="rounded-xl px-5 py-2.5 text-sm font-bold transition active:scale-95"
+                    style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+                    {t('موافقة ومزامنة')}
+                  </button>
+                  <button type="button" onClick={() => syncAction(req.id, 'reject')}
+                    className="rounded-xl border px-5 py-2.5 text-sm font-bold transition active:scale-95"
+                    style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+                    {t('رفض')}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {linkedSync.filter(r => !r.is_owner).length > 0 && (
+          <div className="mb-6 space-y-3">
+            {linkedSync.filter(r => !r.is_owner).map(req => (
+              <div key={req.id} className="rounded-2xl border p-4 shadow-sm"
+                style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
+                <p className="flex items-center gap-2 font-black">
+                  <ShieldCheck className="h-5 w-5 text-green-600" />
+                  {t('ملفك متزامن مع عائلة {name}', { name: req.owner_name })}
+                </p>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                  {t('المزامنة {direction} وتضيف الناقص فقط بلا حذف.', { direction: directionLabel(req.direction) })}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => syncAction(req.id, 'sync-now')}
+                    className="flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-95"
+                    style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+                    <RefreshCw className="h-4 w-4" /> {t('مزامنة الآن')}
+                  </button>
+                  <button type="button" onClick={() => { if (window.confirm(t('فك الربط يوقف المزامنة، وما نُسخ قبلًا يبقى في كل ملف. متأكد؟'))) syncAction(req.id, 'unlink') }}
+                    className="flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-sm font-bold transition active:scale-95"
+                    style={{ borderColor: 'var(--border)', color: 'var(--danger, #dc2626)' }}>
+                    <Unlink className="h-4 w-4" /> {t('فك الربط')}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Header */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -588,7 +652,7 @@ export default function FamilyHealthPage() {
               <Button onClick={loadMemberReport} variant="outline" className="text-blue-600 border-blue-300">
                 <FileText size={16} className="ml-1" /> {t('التقرير الشامل')}
               </Button>
-              <Button onClick={() => { setEditingRecordId(null); setShowRecordForm(!showRecordForm) }} className="bg-blue-600 hover:bg-blue-700">
+              <Button onClick={() => document.getElementById('member-medical-file')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="bg-blue-600 hover:bg-blue-700">
                 <Plus size={18} className="ml-1" /> {t('إضافة سجل')}
               </Button>
             </div>
@@ -834,109 +898,97 @@ export default function FamilyHealthPage() {
 
             {memberFormBlock}
 
-            <div id="member-medical-file">
-              <Tabs value={activeMemberTab} onValueChange={setActiveMemberTab}>
-                <TabsList className="mb-6 flex h-auto flex-wrap gap-1 rounded-xl border bg-white p-2 shadow-sm">
-                  {memberTabs.map(tab => (
-                    <TabsTrigger key={tab.id} value={tab.id}
-                      className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-                      {tab.icon} {t(tab.label)}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                {memberTabs.map(tab => {
-                  const records = tab.types === null
-                    ? memberRecords
-                    : memberRecords.filter(r => tab.types.includes(r.record_type))
-                  const listValues = tab.listKey ? (activeMember[tab.listKey] || []) : []
-                  return (
-                    <TabsContent key={tab.id} value={tab.id}>
-                      <Card className="shadow-sm">
-                        <CardHeader className="border-b pb-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-blue-600">{tab.icon}</span>
-                              <CardTitle className="text-lg">{t(tab.label)}</CardTitle>
-                            </div>
-                            {tab.addType && (
-                              <Button type="button" onClick={() => openRecordForm(tab.addType)} className="gap-2 bg-blue-600 hover:bg-blue-700">
-                                <Plus className="h-4 w-4" /> {t('إضافة سجل')}
-                              </Button>
-                            )}
-                          </div>
-                        </CardHeader>
-                        <CardContent className="space-y-3 pt-6">
-                          {tab.id === 'vital_signs' ? (
-                            <VitalSignsSection endpoint={`/api/family/members/${activeMember.id}/vital-signs`} />
-                          ) : tab.id === 'visit_log' ? (
-                            <VisitLogSection endpoint={`/api/family/members/${activeMember.id}/visit-log`} />
-                          ) : (
-                            <>
-                              {listValues.length > 0 && (
-                                <div>
-                                  <p className="mb-2 text-sm font-bold">{t(tab.listLabel)}</p>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {listValues.map((v, i) => (
-                                      <span key={i} className="rounded-full px-2.5 py-1 text-xs font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>{v}</span>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                              {records.length === 0 && listValues.length === 0 ? (
-                                <div className="py-10 text-center" style={{ color: 'var(--text-muted)' }}>
-                                  <FileText className="mx-auto mb-3 h-10 w-10 opacity-30" />
-                                  <p>{t('لا توجد سجلات بعد')}</p>
-                                </div>
-                              ) : records.map(renderMemberRecord)}
-                            </>
-                          )}
-                        </CardContent>
-                      </Card>
-                    </TabsContent>
-                  )
-                })}
-              </Tabs>
-            </div>
-
-            {showRecordForm && (
-              <div id="member-record-form" className="mb-6 rounded-xl border bg-white p-5 shadow-sm">
-                <h3 className="mb-4 font-bold text-gray-800">{editingRecordId ? t('تعديل السجل الصحي') : t('إضافة سجل صحي')}</h3>
-                <form onSubmit={addRecord} className="space-y-3">
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {/* مزامنة ملف الفرد مع حسابه بالرقم القومي بموافقته */}
+            <div className="mb-6 rounded-2xl border p-4 shadow-sm"
+              style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
+              <p className="flex items-center gap-2 font-black">
+                <Link2 className="h-5 w-5" style={{ color: 'var(--brand)' }} />
+                {t('مزامنة الملف الطبي مع حساب الفرد')}
+              </p>
+              {memberSync?.status === 'accepted' ? (
+                <>
+                  <p className="mt-1 flex items-center gap-1.5 text-sm" style={{ color: 'var(--text-muted)' }}>
+                    <ShieldCheck className="h-4 w-4 text-green-600" />
+                    {t('مرتبط ومتزامن {direction}. المزامنة تضيف الناقص فقط بلا حذف، وتتم تلقائيًا عند فتح الملف.', { direction: directionLabel(memberSync.direction) })}
+                  </p>
+                  {memberSync.last_synced_at && (
+                    <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {t('آخر مزامنة: {time}', { time: new Date(memberSync.last_synced_at + 'Z').toLocaleString('ar-EG-u-ca-gregory-nu-latn') })}
+                      {memberSync.last_result?.conflicts_kept > 0 && ` — ${t('سجلات متعارضة بقيت في الطرفين: {count}', { count: memberSync.last_result.conflicts_kept })}`}
+                    </p>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => syncAction(memberSync.id, 'sync-now').then(() => loadMember(activeMember))}
+                      className="flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-95"
+                      style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+                      <RefreshCw className="h-4 w-4" /> {t('مزامنة الآن')}
+                    </button>
+                    <button type="button" onClick={() => { if (window.confirm(t('فك الربط يوقف المزامنة، وما نُسخ قبلًا يبقى في كل ملف. متأكد؟'))) syncAction(memberSync.id, 'unlink') }}
+                      className="flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-sm font-bold transition active:scale-95"
+                      style={{ borderColor: 'var(--border)', color: 'var(--danger, #dc2626)' }}>
+                      <Unlink className="h-4 w-4" /> {t('فك الربط')}
+                    </button>
+                  </div>
+                </>
+              ) : memberSync?.status === 'pending' ? (
+                <>
+                  <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                    {t('طلب المزامنة {direction} بانتظار موافقة صاحب الحساب على جهازه، أو اعرض له رمز QR ليمسحه بهاتفه وهو مسجل دخوله.', { direction: directionLabel(memberSync.direction) })}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => showSyncQr(memberSync.id)}
+                      className="flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-95"
+                      style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+                      <QrCode className="h-4 w-4" /> {t('عرض رمز QR للموافقة')}
+                    </button>
+                    <button type="button" onClick={() => syncAction(memberSync.id, 'cancel')}
+                      className="rounded-xl border px-4 py-2.5 text-sm font-bold transition active:scale-95"
+                      style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+                      {t('إلغاء الطلب')}
+                    </button>
+                  </div>
+                  {syncQr && (
+                    <div className="mt-4 flex flex-col items-center gap-2">
+                      <img src={`data:image/png;base64,${syncQr.qr_base64}`} alt={t('رمز QR لموافقة المزامنة')}
+                        className="h-56 w-56 rounded-2xl border bg-white p-2" style={{ borderColor: 'var(--border)' }} />
+                      <p className="text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                        {t('يمسحه صاحب الحساب بهاتفه وهو مسجل دخوله، ثم يختار الموافقة على جهازه. الرمز صالح {minutes} دقائق ولمرة واحدة.', { minutes: syncQr.ttl_minutes })}
+                      </p>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                    {t('إن كان للفرد حساب في صحتي برقمه القومي، اطلب مزامنة ملفه هنا مع ملفه. لن تتم المزامنة إلا بموافقته الصريحة على جهازه أو بمسح رمز QR تعرضه له، والرقم القومي وحده لا يكشف أي بيانات.')}
+                  </p>
+                  <form onSubmit={requestSync} className="mt-3 flex flex-wrap items-end gap-2">
+                    <div className="min-w-56 flex-1">
+                      <Label>{t('الرقم القومي للفرد')}</Label>
+                      <Input inputMode="numeric" dir="ltr" maxLength={14} required
+                        placeholder="14 رقمًا" value={syncForm.national_id}
+                        onChange={e => setSyncForm(p => ({ ...p, national_id: e.target.value.replace(/[^\d٠-٩]/g, '') }))} />
+                    </div>
                     <div>
-                      <Label>{t('نوع السجل *')}</Label>
-                      <select value={recordForm.record_type}
-                        onChange={e => setRecordForm(p => ({ ...p, record_type: e.target.value, details: {} }))}
-                        className="w-full rounded-md border px-3 py-2 text-sm">
-                        {recordTypes.map(r => <option key={r.value} value={r.value}>{t(r.label)}</option>)}
+                      <Label>{t('اتجاه المزامنة')}</Label>
+                      <select value={syncForm.direction}
+                        onChange={e => setSyncForm(p => ({ ...p, direction: e.target.value }))}
+                        className="w-full rounded-md border px-3 py-2 text-sm" style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
+                        <option value="both">{t('في الاتجاهين')}</option>
+                        <option value="to_patient">{t('من ملف الفرد إلى ملف صاحب الحساب')}</option>
+                        <option value="to_family">{t('من ملف صاحب الحساب إلى ملف الفرد')}</option>
                       </select>
                     </div>
-                    <div>
-                      <Label>{t('التاريخ *')}</Label>
-                      <Input type="date" value={recordForm.date} onChange={e => setRecordForm(p => ({ ...p, date: e.target.value }))} required />
-                    </div>
-                    {(memberRecordFields[recordForm.record_type] || ['العنوان *', 'الوصف / النتيجة']).map(label => (
-                      <div key={label}>
-                        <Label>{t(label)}</Label>
-                        <Input value={(recordForm.details || {})[label] || ''}
-                          required={label.endsWith('*')}
-                          onChange={e => setRecordForm(p => ({
-                            ...p, details: { ...(p.details || {}), [label]: e.target.value },
-                          }))} />
-                      </div>
-                    ))}
-                    <div>
-                      <Label>{t('موعد المتابعة')}</Label>
-                      <Input type="date" value={recordForm.next_due_date} onChange={e => setRecordForm(p => ({ ...p, next_due_date: e.target.value }))} />
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button type="submit" className="bg-blue-600 hover:bg-blue-700">{t('حفظ')}</Button>
-                    <Button type="button" variant="outline" onClick={() => { setShowRecordForm(false); setEditingRecordId(null) }}>{t('إلغاء')}</Button>
-                  </div>
-                </form>
-              </div>
-            )}
+                    <Button type="submit" className="bg-blue-600 hover:bg-blue-700">{t('طلب المزامنة')}</Button>
+                  </form>
+                </>
+              )}
+            </div>
+
+            {/* تبويبات الفرد هي تبويبات ملف المريض نفسها: نفس الفتح والعرض والإدخال */}
+            <div id="member-medical-file">
+              <MemberMedicalFile memberId={activeMember.id} />
+            </div>
           </>
           )
         })()}
@@ -1071,8 +1123,10 @@ export default function FamilyHealthPage() {
                 <div key={record.id} className="rounded-xl border p-3 text-sm">
                   <div className="flex justify-between gap-3"><b>{record.title}</b><span className="text-gray-400">{record.date}</span></div>
                   {record.description && <p className="mt-1 text-gray-600">{record.description}</p>}
-                  {record.details && Object.entries(record.details).filter(([, v]) => v).map(([k, v]) => (
-                    <p key={k} className="mt-1 text-gray-600"><b>{t(k)}:</b> {v}</p>
+                  {record.details && Object.entries(record.details)
+                    .filter(([k, v]) => v && typeof v !== 'object' && !k.includes('attachment') && k !== '_sync_key')
+                    .map(([k, v]) => (
+                    <p key={k} className="mt-1 text-gray-600"><b>{t(REPORT_FIELD_LABELS[k] || k)}:</b> {String(v)}</p>
                   ))}
                   {record.next_due_date && <p className="mt-1 text-xs text-orange-600">{t('المتابعة: {date}', { date: record.next_due_date })}</p>}
                 </div>

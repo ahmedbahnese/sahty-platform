@@ -650,6 +650,9 @@ def get_patient_profile(current_user):
     patient = Patient.query.filter_by(user_id=current_user.id).first()
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    # مزامنة تلقائية مع ملف فرد الأسرة المرتبط بموافقة صاحب الحساب
+    from src.services.family_sync import auto_sync_for_patient
+    auto_sync_for_patient(patient.id)
     allergies = [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()]
     return jsonify({
         'id': patient.id,

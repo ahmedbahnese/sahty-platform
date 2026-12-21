@@ -214,6 +214,9 @@ def get_member(current_user, member_id):
     member = _get_member_or_404(current_user, member_id)
     if isinstance(member, tuple):
         return member
+    # مزامنة تلقائية عند فتح ملف الفرد إن كان الربط مقبولًا
+    from src.services.family_sync import auto_sync_for_member
+    auto_sync_for_member(member_id)
     records = [r.to_dict() for r in FamilyMemberHealthRecord.query.filter_by(member_id=member_id).order_by(
         FamilyMemberHealthRecord.date.desc()).all()]
     return jsonify({'success': True, 'member': member.to_dict(), 'records': records})
@@ -705,3 +708,292 @@ def decide_link_request_route(current_user, req_id, action):
     return jsonify({'success': True, 'request': req.to_dict(),
                     'message': ('تم ربط حسابك بالعائلة' if action == 'accept'
                                 else 'تم رفض طلب الربط')})
+
+
+# ─────────────────────────────────────────
+# ملف فرد الأسرة بنفس تبويبات ملف المريض بالضبط
+# نفس أقسام وحقول /api/medical-record لكن على سجلات الفرد،
+# فتفتح الأمراض والعمليات وغيرها عنده كما تفتح في ملف المريض.
+# ─────────────────────────────────────────
+def _member_record_dict(record):
+    from src.services.family_sync import family_record_to_patient_dict
+    return family_record_to_patient_dict(record)
+
+
+@family_bp.route('/members/<int:member_id>/record/patient-profile', methods=['GET'])
+@token_required
+def member_record_profile(current_user, member_id):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    return jsonify({
+        'id': member.id,
+        'first_name': member.first_name,
+        'last_name': member.last_name,
+        'date_of_birth': member.date_of_birth.isoformat() if member.date_of_birth else None,
+        'gender': member.gender,
+        'blood_type': member.blood_type,
+        'height': member.height,
+        'weight': member.weight,
+        'phone': member.phone,
+    })
+
+
+@family_bp.route('/members/<int:member_id>/record/history', methods=['GET', 'PUT'])
+@token_required
+def member_record_history(current_user, member_id):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    ensure_family_record_details_column()
+    record = FamilyMemberHealthRecord.query.filter_by(
+        member_id=member_id, record_type='history').first()
+    if request.method == 'GET':
+        data = {}
+        if record:
+            try:
+                data = json.loads(record.details or '{}')
+            except Exception:
+                data = {}
+        data.setdefault('family_history', [])
+        return jsonify(data)
+    data = request.get_json(silent=True) or {}
+    clean = {k: v for k, v in data.items()
+             if k not in ('id', 'patient_id', 'created_at', 'updated_at')}
+    if record:
+        record.details = json.dumps(clean, ensure_ascii=False)
+    else:
+        record = FamilyMemberHealthRecord(
+            member_id=member_id, record_type='history',
+            title='التاريخ المرضي', date=date.today(),
+            details=json.dumps(clean, ensure_ascii=False))
+        db.session.add(record)
+    db.session.commit()
+    return jsonify({'success': True, **clean})
+
+
+@family_bp.route('/members/<int:member_id>/record/<section>', methods=['GET', 'POST'])
+@token_required
+def member_record_section(current_user, member_id, section):
+    from src.services.family_sync import SECTIONS, _clean_details, _to_date
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    if section not in SECTIONS:
+        return jsonify({'success': False, 'error': 'القسم غير موجود'}), 404
+    _, record_type, title_field, date_field = SECTIONS[section]
+    ensure_family_record_details_column()
+    if request.method == 'GET':
+        records = FamilyMemberHealthRecord.query.filter_by(
+            member_id=member_id, record_type=record_type).order_by(
+            FamilyMemberHealthRecord.date.desc()).all()
+        return jsonify([_member_record_dict(r) for r in records])
+    data = request.get_json(silent=True) or {}
+    details = _clean_details(data)
+    title = (details.get(title_field) if title_field else None) or \
+        {'blood-gas': 'قراءة غازات دم', 'ecg': 'رسم قلب'}.get(section, 'سجل طبي')
+    rec_date = _to_date(details.get(date_field)) if date_field else None
+    record = FamilyMemberHealthRecord(
+        member_id=member_id, record_type=record_type, title=str(title)[:200],
+        date=rec_date or date.today(),
+        doctor_name=(details.get('treating_doctor')
+                     or details.get('ordering_doctor')
+                     or details.get('surgeon')),
+        hospital_name=(details.get('hospital') or details.get('facility')
+                       or details.get('lab_name')),
+        next_due_date=_to_date(details.get('next_due_date')
+                               or details.get('follow_up_date')),
+        details=json.dumps(details, ensure_ascii=False))
+    db.session.add(record)
+    db.session.commit()
+    return jsonify(_member_record_dict(record)), 201
+
+
+@family_bp.route('/members/<int:member_id>/record/<section>/<int:record_id>',
+                 methods=['PUT', 'DELETE'])
+@token_required
+def member_record_section_item(current_user, member_id, section, record_id):
+    from src.services.family_sync import SECTIONS, _clean_details, _to_date
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    if section not in SECTIONS:
+        return jsonify({'success': False, 'error': 'القسم غير موجود'}), 404
+    _, record_type, title_field, date_field = SECTIONS[section]
+    record = FamilyMemberHealthRecord.query.filter_by(
+        id=record_id, member_id=member_id, record_type=record_type).first()
+    if not record:
+        return jsonify({'success': False, 'error': 'السجل غير موجود'}), 404
+    if request.method == 'DELETE':
+        db.session.delete(record)
+        db.session.commit()
+        return jsonify({'success': True, 'message': 'تم حذف السجل'})
+    data = request.get_json(silent=True) or {}
+    details = _clean_details(data)
+    ensure_family_record_details_column()
+    record.details = json.dumps(details, ensure_ascii=False)
+    if title_field and details.get(title_field):
+        record.title = str(details[title_field])[:200]
+    if date_field and details.get(date_field):
+        parsed = _to_date(details[date_field])
+        if parsed:
+            record.date = parsed
+    record.doctor_name = (details.get('treating_doctor')
+                          or details.get('ordering_doctor')
+                          or details.get('surgeon'))
+    record.hospital_name = (details.get('hospital') or details.get('facility')
+                            or details.get('lab_name'))
+    record.next_due_date = _to_date(details.get('next_due_date')
+                                    or details.get('follow_up_date'))
+    db.session.commit()
+    return jsonify(_member_record_dict(record))
+
+
+# ─────────────────────────────────────────
+# مزامنة ملف الفرد مع حساب المريض بالرقم القومي
+# بموافقة صاحب الحساب على جهازه أو بمسح QR قصير العمر
+# ─────────────────────────────────────────
+@family_bp.route('/members/<int:member_id>/sync-request', methods=['POST'])
+@token_required
+def create_member_sync_request(current_user, member_id):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    from src.services.family_sync import create_sync_request
+    data = request.get_json(silent=True) or {}
+    req, error = create_sync_request(
+        member, current_user.id, data.get('national_id'),
+        data.get('direction', 'both'))
+    if error:
+        return jsonify({'success': False, 'error': error}), 400
+    # رد عام لا يكشف وجود حساب بالرقم القومي وحده
+    return jsonify({
+        'success': True,
+        'message': 'إن وُجد حساب مسجل بهذا الرقم القومي فسيصل صاحبه '
+                   'طلب مزامنة، ولن تتم المزامنة إلا بموافقته على جهازه '
+                   'أو بمسح رمز QR الذي تعرضه له.',
+        'request': req.to_dict(current_user.id) if req else None,
+    }), 202
+
+
+@family_bp.route('/sync-requests', methods=['GET'])
+@token_required
+def list_sync_requests(current_user):
+    """طلبات واردة لي للموافقة + روابط مقبولة أنا طرف فيها."""
+    from src.services.family_sync import (FamilySyncRequest,
+                                          ensure_family_sync_tables)
+    ensure_family_sync_tables()
+    incoming = FamilySyncRequest.query.filter_by(
+        target_user_id=current_user.id, status='pending').order_by(
+        FamilySyncRequest.created_at.desc()).all()
+    linked = FamilySyncRequest.query.filter_by(status='accepted').filter(
+        db.or_(FamilySyncRequest.owner_user_id == current_user.id,
+               FamilySyncRequest.target_user_id == current_user.id)).all()
+    return jsonify({
+        'success': True,
+        'incoming': [r.to_dict(current_user.id) for r in incoming],
+        'linked': [r.to_dict(current_user.id) for r in linked],
+    })
+
+
+@family_bp.route('/members/<int:member_id>/sync-status', methods=['GET'])
+@token_required
+def member_sync_status(current_user, member_id):
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    from src.services.family_sync import (FamilySyncRequest,
+                                          ensure_family_sync_tables)
+    ensure_family_sync_tables()
+    req = FamilySyncRequest.query.filter_by(member_id=member_id).filter(
+        FamilySyncRequest.status.in_(('pending', 'accepted'))).order_by(
+        FamilySyncRequest.created_at.desc()).first()
+    return jsonify({'success': True,
+                    'request': req.to_dict(current_user.id) if req else None})
+
+
+def _sync_request_or_404(req_id):
+    from src.services.family_sync import (FamilySyncRequest,
+                                          ensure_family_sync_tables)
+    ensure_family_sync_tables()
+    return FamilySyncRequest.query.get(req_id)
+
+
+@family_bp.route('/sync-requests/<int:req_id>/qr', methods=['POST'])
+@token_required
+def sync_request_qr(current_user, req_id):
+    req = _sync_request_or_404(req_id)
+    if not req or req.owner_user_id != current_user.id or req.status != 'pending':
+        return jsonify({'success': False, 'error': 'الطلب غير موجود'}), 404
+    from src.services.family_sync import make_qr
+    base = request.host_url
+    return jsonify({'success': True, **make_qr(req, current_user.id, base)})
+
+
+@family_bp.route('/sync-requests/<int:req_id>/<action>', methods=['POST'])
+@token_required
+def sync_request_action(current_user, req_id, action):
+    from src.services.family_sync import (decide_sync_request, run_sync,
+                                          unlink_sync)
+    req = _sync_request_or_404(req_id)
+    if not req:
+        return jsonify({'success': False, 'error': 'الطلب غير موجود'}), 404
+    if action in ('accept', 'reject'):
+        # الموافقة لصاحب الحساب وحده على جهازه
+        if req.target_user_id != current_user.id or req.status != 'pending':
+            return jsonify({'success': False, 'error': 'الطلب غير موجود'}), 404
+        result = decide_sync_request(req, current_user, action == 'accept')
+        return jsonify({'success': True, 'request': req.to_dict(current_user.id),
+                        'result': result,
+                        'message': ('تمت الموافقة والمزامنة' if action == 'accept'
+                                    else 'تم رفض طلب المزامنة')})
+    if action == 'cancel':
+        if req.owner_user_id != current_user.id or req.status != 'pending':
+            return jsonify({'success': False, 'error': 'الطلب غير موجود'}), 404
+        req.status = 'cancelled'
+        req.qr_token_hash = None
+        req.qr_expires_at = None
+        db.session.commit()
+        return jsonify({'success': True, 'message': 'تم إلغاء طلب المزامنة'})
+    if action == 'sync-now':
+        if current_user.id not in (req.owner_user_id, req.target_user_id) \
+                or req.status != 'accepted':
+            return jsonify({'success': False, 'error': 'الطلب غير موجود'}), 404
+        result = run_sync(req, current_user.id)
+        return jsonify({'success': True, 'result': result,
+                        'request': req.to_dict(current_user.id),
+                        'message': 'تمت المزامنة: أُضيف الناقص فقط بلا حذف'})
+    if action == 'unlink':
+        if current_user.id not in (req.owner_user_id, req.target_user_id) \
+                or req.status != 'accepted':
+            return jsonify({'success': False, 'error': 'الطلب غير موجود'}), 404
+        unlink_sync(req, current_user.id)
+        return jsonify({'success': True,
+                        'message': 'تم فك الربط وتوقفت المزامنة. ما نُسخ '
+                                   'قبلًا يبقى كما هو في كل ملف.'})
+    return jsonify({'success': False, 'error': 'إجراء غير صالح'}), 400
+
+
+@family_bp.route('/sync-requests/by-token', methods=['POST'])
+@token_required
+def sync_request_by_token(current_user):
+    """مسح QR: يظهر الطلب لصاحب الحساب وحده ليقبل أو يرفض على جهازه."""
+    from src.services.family_sync import (decide_sync_request,
+                                          request_by_qr_token)
+    data = request.get_json(silent=True) or {}
+    req = request_by_qr_token(data.get('token'))
+    if not req or req.target_user_id != current_user.id:
+        return jsonify({'success': False,
+                        'error': 'رمز QR غير صالح أو انتهت مدته أو ليس '
+                                 'لحسابك. اطلب رمزًا جديدًا.'}), 404
+    action = data.get('action', 'view')
+    if action == 'view':
+        return jsonify({'success': True, 'request': req.to_dict(current_user.id)})
+    if action in ('accept', 'reject'):
+        result = decide_sync_request(req, current_user, action == 'accept',
+                                     via_qr=True)
+        return jsonify({'success': True, 'request': req.to_dict(current_user.id),
+                        'result': result,
+                        'message': ('تمت الموافقة والمزامنة' if action == 'accept'
+                                    else 'تم رفض طلب المزامنة')})
+    return jsonify({'success': False, 'error': 'إجراء غير صالح'}), 400

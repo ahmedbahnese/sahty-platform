@@ -20,7 +20,10 @@ export default function FloatingWindow({ title, icon: Icon, onClose, children, f
     const w = Math.min(width, window.innerWidth - 16)
     setPosition({
       x: Math.max(8, Math.round((window.innerWidth - w) / 2)),
-      y: 80,
+      // منتصف الشاشة على سطح المكتب، وتحت الشريط العلوي على الهاتف
+      y: window.innerWidth >= 768
+        ? Math.max(72, Math.round((window.innerHeight - Math.min(window.innerHeight * 0.8, 640)) / 2))
+        : 80,
     })
   }, [width])
 

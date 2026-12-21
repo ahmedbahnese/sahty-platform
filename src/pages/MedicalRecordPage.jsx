@@ -26,14 +26,16 @@ import {
 
 const API = '/api/medical-record'
 
-function useApi(token) {
+export function useMedicalRecordApi(token, base = API) {
   const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
-  const get = (path) => fetch(`${API}${path}`, { headers }).then(r => r.json())
-  const post = (path, body) => fetch(`${API}${path}`, { method: 'POST', headers, body: JSON.stringify(body) }).then(r => r.json())
-  const put = (path, body) => fetch(`${API}${path}`, { method: 'PUT', headers, body: JSON.stringify(body) }).then(r => r.json())
-  const del = (path) => fetch(`${API}${path}`, { method: 'DELETE', headers }).then(r => r.json())
+  const get = (path) => fetch(`${base}${path}`, { headers }).then(r => r.json())
+  const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify(body) }).then(r => r.json())
+  const put = (path, body) => fetch(`${base}${path}`, { method: 'PUT', headers, body: JSON.stringify(body) }).then(r => r.json())
+  const del = (path) => fetch(`${base}${path}`, { method: 'DELETE', headers }).then(r => r.json())
   return { get, post, put, del }
 }
+
+const useApi = useMedicalRecordApi
 
 function FieldRow({ label, value, children }) {
   return (
@@ -1773,13 +1775,10 @@ function ECGTab({ api }) {
 // ══════════════════════════════════════════════
 // الصفحة الرئيسية
 // ══════════════════════════════════════════════
-export default function MedicalRecordPage() {
-  const { token } = useAuth()
+// تبويبات الملف الطبي نفسها للمريض ولفرد الأسرة: نفس الفتح والعرض
+// والإدخال بالضبط، والفرق فقط في قاعدة الـAPI (ملفي أو ملف الفرد).
+export function MedicalRecordTabs({ api, vitalSignsEndpoint, visitLogEndpoint }) {
   const { t } = useLanguage()
-  const [searchParams] = useSearchParams()
-  const [reportOpen, setReportOpen] = useState(searchParams.get('report') === '1')
-  const api = useApi(token)
-
   const tabs = [
     { id: 'diseases',    label: t('الأمراض'),       icon: <Activity className="w-4 h-4" />,      component: <DiseasesTab api={api} /> },
     { id: 'surgeries',   label: t('العمليات'),       icon: <Stethoscope className="w-4 h-4" />,   component: <SurgeriesTab api={api} /> },
@@ -1787,42 +1786,15 @@ export default function MedicalRecordPage() {
     { id: 'medications', label: t('الأدوية'),        icon: <Pill className="w-4 h-4" />,          component: <MedicationsTab api={api} /> },
     { id: 'vaccinations',label: t('التطعيمات'),      icon: <Syringe className="w-4 h-4" />,       component: <VaccinationsTab api={api} /> },
     { id: 'lab_tests',   label: t('التحاليل'),       icon: <FlaskConical className="w-4 h-4" />,  component: <LabTestsTab api={api} /> },
-    { id: 'vital_signs', label: t('العلامات الحيوية'), icon: <Heart className="w-4 h-4" />, component: <VitalSignsSection endpoint="/api/medical-record/vital-signs" /> },
+    { id: 'vital_signs', label: t('العلامات الحيوية'), icon: <Heart className="w-4 h-4" />, component: <VitalSignsSection endpoint={vitalSignsEndpoint} /> },
     { id: 'blood_gas',   label: t('غازات الدم'),     icon: <Activity className="w-4 h-4" />,      component: <BloodGasTab api={api} /> },
     { id: 'ecg',         label: t('رسم القلب'),      icon: <Zap className="w-4 h-4" />,           component: <ECGTab api={api} /> },
     { id: 'radiology',   label: t('الأشعة'),         icon: <RadioTower className="w-4 h-4" />,    component: <RadiologyTab api={api} /> },
     { id: 'history',     label: t('التاريخ المرضي'), icon: <History className="w-4 h-4" />,       component: <MedicalHistoryTab api={api} /> },
-    { id: 'visit_log',   label: t('سجل الزيارات'),  icon: <CalendarDays className="w-4 h-4" />,  component: <VisitLogSection endpoint="/api/medical-record/visit-log" /> },
+    { id: 'visit_log',   label: t('سجل الزيارات'),  icon: <CalendarDays className="w-4 h-4" />,  component: <VisitLogSection endpoint={visitLogEndpoint} /> },
   ]
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-6xl mx-auto px-4">
-        {/* رأس الصفحة */}
-        <div className="flex items-center justify-between gap-4 mb-6">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-blue-700 rounded-2xl flex items-center justify-center shadow-lg">
-              <ClipboardList className="w-7 h-7 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">{t('الملف الطبي الإلكتروني')}</h1>
-              <p className="text-gray-500 text-sm mt-0.5">{t('سجلك الصحي الشامل في مكان واحد')}</p>
-            </div>
-          </div>
-          <Button
-            onClick={() => setReportOpen(true)}
-            variant="outline"
-            className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
-          >
-            <FileDown className="w-4 h-4" /> {t('تقرير طبي شامل')}
-          </Button>
-        </div>
-
-        {/* المقاييس الحيوية */}
-        <PatientVitalsCard api={api} />
-        <MedicalReportModal api={api} open={reportOpen} onClose={() => setReportOpen(false)} />
-
-        {/* التبويبات */}
         <Tabs defaultValue="diseases">
           <TabsList className="flex flex-wrap h-auto gap-1 bg-white border rounded-xl p-2 mb-6 shadow-sm">
             {tabs.map(tab => (
@@ -1852,6 +1824,47 @@ export default function MedicalRecordPage() {
             </TabsContent>
           ))}
         </Tabs>
+  )
+}
+
+export default function MedicalRecordPage() {
+  const { token } = useAuth()
+  const { t } = useLanguage()
+  const [searchParams] = useSearchParams()
+  const [reportOpen, setReportOpen] = useState(searchParams.get('report') === '1')
+  const api = useApi(token)
+
+  return (
+    <div className="min-h-screen bg-gray-50 py-8">
+      <div className="max-w-6xl mx-auto px-4">
+        {/* رأس الصفحة */}
+        <div className="flex items-center justify-between gap-4 mb-6">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-blue-700 rounded-2xl flex items-center justify-center shadow-lg">
+              <ClipboardList className="w-7 h-7 text-white" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900">{t('الملف الطبي الإلكتروني')}</h1>
+              <p className="text-gray-500 text-sm mt-0.5">{t('سجلك الصحي الشامل في مكان واحد')}</p>
+            </div>
+          </div>
+          <Button
+            onClick={() => setReportOpen(true)}
+            variant="outline"
+            className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
+          >
+            <FileDown className="w-4 h-4" /> {t('تقرير طبي شامل')}
+          </Button>
+        </div>
+
+        {/* المقاييس الحيوية */}
+        <PatientVitalsCard api={api} />
+        <MedicalReportModal api={api} open={reportOpen} onClose={() => setReportOpen(false)} />
+
+        {/* التبويبات */}
+        <MedicalRecordTabs api={api}
+          vitalSignsEndpoint="/api/medical-record/vital-signs"
+          visitLogEndpoint="/api/medical-record/visit-log" />
       </div>
     </div>
   )

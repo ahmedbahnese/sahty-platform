@@ -11,7 +11,7 @@ import { useLanguage } from '../../contexts/LanguageContext'
 
 /**
  * لوحة تفاصيل عائمة:
- * - ديسكتوب (md+): side drawer من الشمال بعرض 480px.
+ * - ديسكتوب (md+): نافذة في منتصف الشاشة بعرض مناسب وتمرير داخلي.
  * - موبايل: bottom sheet بارتفاع 90% من الشاشة.
  * الصفحة تحتها تحافظ على موضع التمرير: القفل بـ overflow:hidden فقط
  * (لا position:fixed على الجسم) فيبقى scrollY كما هو عند الفتح والإغلاق.
@@ -43,10 +43,8 @@ export function DetailDrawer({ open, onClose, title, subtitle, children }) {
         onClick={onClose}
       />
       <div
-        className="absolute inset-x-0 bottom-0 flex h-[90dvh] flex-col rounded-t-3xl bg-surface shadow-2xl
-          animate-in slide-in-from-bottom duration-300
-          md:inset-x-auto md:left-0 md:top-0 md:h-full md:w-[480px] md:max-w-[92vw]
-          md:rounded-none md:rounded-r-3xl md:slide-in-from-left"
+        className="sehaty-centered-dialog absolute inset-x-0 bottom-0 flex h-[90dvh] flex-col rounded-t-3xl bg-surface shadow-2xl
+          animate-in slide-in-from-bottom duration-300"
       >
         {/* مقبض السحب — موبايل فقط */}
         <div className="flex justify-center pt-2.5 md:hidden" aria-hidden="true">

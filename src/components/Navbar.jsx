@@ -42,6 +42,8 @@ export default function Navbar() {
   const [accountSheetOpen, setAccountSheetOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [servicesSheetOpen, setServicesSheetOpen] = useState(false)
+  const [desktopServicesOpen, setDesktopServicesOpen] = useState(false)
+  const desktopServicesRef = useRef(null)
   const sidebarButtonRef = useRef(null)
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
@@ -108,6 +110,23 @@ export default function Navbar() {
       document.removeEventListener('keydown', onKey)
     }
   }, [userMenuOpen, accountSheetOpen])
+
+  useEffect(() => { setDesktopServicesOpen(false); setServicesSheetOpen(false) }, [location.pathname])
+  useEffect(() => {
+    if (!desktopServicesOpen) return undefined
+    const onDown = (e) => {
+      if (desktopServicesRef.current && !desktopServicesRef.current.contains(e.target)) {
+        setDesktopServicesOpen(false)
+      }
+    }
+    const onKey = (e) => { if (e.key === 'Escape') setDesktopServicesOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [desktopServicesOpen])
 
   const submitRoleApplication = async (event) => {
     event.preventDefault()
@@ -221,7 +240,39 @@ export default function Navbar() {
               && !(['hospital', 'lab', 'pharmacy', 'radiology_center', 'blood_bank']
                 .includes(user?.user_type)
                 && ['/doctors', '/medical-record'].includes(l.link)))
-              .slice(0, 6).map((l) => (
+              .slice(0, 6).map((l) => l.link === '/services' ? (
+              // «الخدمات» في الشريط العلوي مكتبيًا تفتح قائمة اختيار
+              <div key={l.link + l.label} ref={desktopServicesRef} className="relative">
+                <button type="button" data-desktop-services-toggle
+                  onClick={() => setDesktopServicesOpen(v => !v)}
+                  aria-haspopup="menu" aria-expanded={desktopServicesOpen}
+                  className="flex items-center gap-1 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)"
+                  style={{ color: patientServiceLinks.some(x => location.pathname.startsWith(x.path)) ? 'var(--brand)' : 'var(--text)' }}>
+                  {t(l.label)}
+                  <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${desktopServicesOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {desktopServicesOpen && (
+                  <div role="menu" aria-label={t('الخدمات')}
+                    className="sehaty-menu-pop absolute top-[calc(100%+8px)] z-50 w-64 rounded-3xl p-2"
+                    style={{ insetInlineStart: 0, background: 'var(--surface)', color: 'var(--text)' }}>
+                    {patientServiceLinks.map((link) => {
+                      const LinkIcon = link.icon
+                      return (
+                        <Link key={link.path} to={link.path} role="menuitem"
+                          onClick={() => setDesktopServicesOpen(false)}
+                          className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold transition hover:bg-(--surface-2) active:scale-[0.98]">
+                          <span className="flex h-9 w-9 items-center justify-center rounded-xl"
+                            style={{ background: 'var(--info-surface)', color: 'var(--brand)' }}>
+                            <LinkIcon className="h-5 w-5" />
+                          </span>
+                          {t(link.label)}
+                        </Link>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
               <Link key={l.link + l.label} to={l.link}
                 className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)"
                 style={{ color: location.pathname === l.link ? 'var(--brand)' : 'var(--text)' }}>
@@ -391,7 +442,7 @@ export default function Navbar() {
                       <button type="button" aria-label={t('إغلاق')} className="fixed inset-0 z-0 cursor-default"
                         onClick={() => setServicesSheetOpen(false)} />
                       <div role="menu" aria-label={t('الخدمات')}
-                        className="fixed inset-x-4 bottom-24 z-10 mx-auto w-auto max-w-sm rounded-3xl border p-2 shadow-2xl"
+                        className="sehaty-menu-pop fixed inset-x-4 bottom-24 z-10 mx-auto w-auto max-w-sm rounded-3xl p-2"
                         style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
                         {patientServiceLinks.map((link) => {
                           const LinkIcon = link.icon
