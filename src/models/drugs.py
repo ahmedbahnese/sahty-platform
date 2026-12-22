@@ -16,7 +16,7 @@ class Drug(db.Model):
     dosage_form = db.Column(db.String(80))
     strength = db.Column(db.String(80))
     manufacturer = db.Column(db.String(300))
-    drug_class = db.Column(db.String(300))
+    drug_class = db.Column(db.Text)  # تصنيفات المصدر تتجاوز 300 حرف
     route = db.Column(db.String(80))
     # سعر مرجعي من المصدر فقط — لا تحديث تلقائي، وسعر الصيدلية معتمد
     reference_price_egp = db.Column(db.Float)
@@ -77,6 +77,21 @@ def ensure_drug_tables():
         model.__table__.create(db.engine, checkfirst=True)
     if db.engine.dialect.name == 'postgresql':
         from sqlalchemy import text
+        # توسيع آمن قابل لإعادة التشغيل: سجل مصدر واحد بتصنيف 315
+        # حرفًا كان يرفض دفعة الاستيراد كاملة في VARCHAR(300)
+        try:
+            with db.engine.begin() as conn:
+                col_type = conn.execute(text(
+                    "SELECT data_type FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() "
+                    "AND table_name = 'drugs' "
+                    "AND column_name = 'drug_class'")).scalar()
+                if col_type and col_type != 'text':
+                    conn.execute(text(
+                        'ALTER TABLE drugs ALTER COLUMN drug_class '
+                        'TYPE TEXT'))
+        except Exception:
+            pass
         statements = [
             'CREATE EXTENSION IF NOT EXISTS pg_trgm',
             'CREATE INDEX IF NOT EXISTS ix_drugs_name_ar_trgm '

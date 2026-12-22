@@ -1,7 +1,7 @@
 """بحث قاموس أدوية وبدائل وأسعار صيدليات — RLS خادمي."""
 import difflib
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import or_
 
 from src.models.user import db
@@ -49,14 +49,18 @@ def search_drugs():
     if len(q) < 2:
         return jsonify({'drugs': [], 'query': q})
     from src.services.drug_dictionary import EXPECTED_DRUGS
+    import_error = None
     if Drug.query.count() < EXPECTED_DRUGS:
         # استيراد/استكمال دفعات 500 — قابل إعادة وبلا استبدال قائم
         # (انقطاع أول استيراد بمهلة دالة يُستكمل في بحث لاحق)
         try:
             from src.services.drug_dictionary import fetch_and_import
             fetch_and_import(max_inserted=4000)
-        except Exception:
+        except Exception as exc:  # لا فشل صامت: سجل وحالة آمنة
             db.session.rollback()
+            import_error = type(exc).__name__
+            current_app.logger.exception(
+                'drug dictionary import resume failed')
     like = f'%{q}%'
     query = Drug.query.filter(or_(
         Drug.name_ar.ilike(like), Drug.name_en.ilike(like),
@@ -113,8 +117,15 @@ def search_drugs():
     candidates.sort(key=score)
     top = candidates[:20]
     offers = _offers([d.id for d in top])
+    total = Drug.query.count()
+    import_status = {'total_in_table': total,
+                     'expected': EXPECTED_DRUGS,
+                     'complete': total >= EXPECTED_DRUGS}
+    if import_error:
+        import_status['error_type'] = import_error
     return jsonify({'query': q,
                     'drugs': [_serialize(d, offers) for d in top],
+                    'import_status': import_status,
                     'source': 'karem505/egyptian-drug-database CC0'})
 
 
@@ -194,7 +205,9 @@ def import_drugs_endpoint(current_user):
     from src.services.drug_dictionary import fetch_and_import
     try:
         result = fetch_and_import()
-    except Exception:
+    except Exception as exc:
         db.session.rollback()
-        return jsonify({'message': 'تعذر جلب قاعدة الأدوية الآن'}), 502
+        current_app.logger.exception('drug dictionary import failed')
+        return jsonify({'message': 'تعذر جلب قاعدة الأدوية الآن',
+                        'error_type': type(exc).__name__}), 502
     return jsonify({'message': 'اكتمل استيراد قاموس الأدوية', **result})

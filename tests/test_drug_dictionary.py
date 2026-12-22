@@ -116,3 +116,32 @@ def test_import_resume_chunks(client):
     assert second['inserted'] == 2
     third = import_drugs(rows)
     assert third['inserted'] == 0
+
+
+def test_long_drug_class_and_resume_no_duplicates(client, monkeypatch):
+    def _fail(max_inserted=None):
+        raise RuntimeError('offline test')
+    monkeypatch.setattr(
+        'src.services.drug_dictionary.fetch_and_import', _fail)
+    long_class = 'X' * 315  # سجل المصدر الذي أوقف الاستيراد عند 6500
+    rows = [dict(r, commercial_name_en='LONGCLASS ' + r['commercial_name_en'],
+                 commercial_name_ar='بانادول طويل ' + r['commercial_name_ar'])
+            for r in ROWS]
+    rows[0]['drug_class'] = long_class
+    first = import_drugs(rows, batch_size=2, max_inserted=2)
+    assert first['inserted'] == 2
+    second = import_drugs(rows, batch_size=2, max_inserted=4000)
+    assert second['inserted'] == 2
+    third = import_drugs(rows)
+    assert third['inserted'] == 0 and third['skipped'] == 4
+    panadol = Drug.query.filter(
+        Drug.name_en.like('LONGCLASS PANADOL EXTRA%')).first()
+    assert panadol.drug_class == long_class
+    total_before = Drug.query.count()
+    for query in ('panadol', 'بانادول'):
+        body = client.get(f'/api/drugs/search?q={query}').get_json()
+        assert body['drugs'] and 'PANADOL' in body['drugs'][0]['name_en'] or \
+            'بانادول' in (body['drugs'][0]['name_ar'] or '')
+        assert body['import_status']['total_in_table'] == total_before
+        assert body['import_status']['expected'] == 25066
+        assert body['import_status']['error_type'] == 'RuntimeError'
