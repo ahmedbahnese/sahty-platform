@@ -48,8 +48,9 @@ def search_drugs():
     q = (request.args.get('q') or '').strip()
     if len(q) < 2:
         return jsonify({'drugs': [], 'query': q})
-    if Drug.query.count() == 0:
-        # استيراد أول مرة دفعات 500 — قابل إعادة وبلا استبدال قائم
+    if Drug.query.count() < 20000:
+        # استيراد/استكمال دفعات 500 — قابل إعادة وبلا استبدال قائم
+        # (انقطاع أول استيراد بمهلة دالة يُستكمل في بحث لاحق)
         try:
             from src.services.drug_dictionary import fetch_and_import
             fetch_and_import()
