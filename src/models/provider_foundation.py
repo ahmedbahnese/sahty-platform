@@ -249,6 +249,9 @@ class ProviderRequestEvent(db.Model):
     from_status = db.Column(db.String(40))
     to_status = db.Column(db.String(40), nullable=False)
     unified_status = db.Column(db.String(30), nullable=False)
+    unified_from_status = db.Column(db.String(30))
+    reason = db.Column(db.Text)
+    metadata_json = db.Column(db.Text)
     changed_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
     changed_by_name = db.Column(db.String(200), default='')
     note = db.Column(db.Text, default='')
@@ -262,6 +265,8 @@ class ProviderRequestEvent(db.Model):
             'from_status': self.from_status,
             'to_status': self.to_status,
             'unified_status': self.unified_status,
+            'unified_from_status': getattr(self, 'unified_from_status', None),
+            'reason': getattr(self, 'reason', None),
             'changed_by_user_id': self.changed_by_user_id,
             'changed_by_name': self.changed_by_name or '',
             'note': self.note or '',
@@ -716,7 +721,9 @@ def ensure_provider_foundation_tables():
 
 def record_request_event(entity_type, entity_id, to_status, changed_by=None,
                          from_status=None, provider_user_id=None,
-                         provider_role=None, note=None):
+                         provider_role=None, note=None,
+                         unified_from_status=None, unified_to_status=None,
+                         reason=None, metadata_json=None):
     """تسجيل تغيير حالة في السجل الموحّد دون commit (المستدعي يلتزم).
 
     فشل التسجيل لا يكسر العملية الأصلية أبدًا: يُبتلع الخطأ بعد
@@ -736,7 +743,11 @@ def record_request_event(entity_type, entity_id, to_status, changed_by=None,
                 provider_role=provider_role,
                 from_status=from_status,
                 to_status=to_status,
-                unified_status=unified_status(entity_type, to_status),
+                unified_status=(unified_to_status
+                                or unified_status(entity_type, to_status)),
+                unified_from_status=unified_from_status,
+                reason=(reason or '')[:1000] or None,
+                metadata_json=metadata_json,
                 changed_by_user_id=getattr(changed_by, 'id', None),
                 changed_by_name=name,
                 note=(note or '')[:1000],

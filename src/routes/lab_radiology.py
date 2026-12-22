@@ -470,6 +470,13 @@ def create_lab_request(current_user):
     if not test_name:
         return jsonify({'message': 'اسم التحليل مطلوب'}), 400
 
+    _reg = None
+    if data.get('provider_registration_id'):
+        from src.services.order_flow import eligible_provider
+        _reg = eligible_provider('lab', data.get('provider_registration_id'))
+        if _reg is None:
+            return jsonify({'code': 'ORDER_NO_PROVIDER', 'message': 'الخدمة غير متاحة للطلب حاليًا: لا توجد جهة مسجلة معتمدة تستقبل هذا الطلب.'}), 409
+        data['lab_center_name'] = _reg.legal_name
     if not (data.get('lab_center_name') or '').strip():
         return jsonify({'message': 'اختر مركز تحاليل من الدليل الطبي أولًا عشان الطلب يوصل لجهة محددة'}), 400
     if data.get('lab_center_name'):
@@ -553,6 +560,8 @@ def create_lab_request(current_user):
         collection_time=data.get('collection_time'),
         collection_staff_name=data.get('collection_staff_name'),
         catalog_test_id=catalog_ids[0] if catalog_ids else None,
+        provider_registration_id=(_reg.id if _reg else None),
+        flow_status='submitted', submitted_at=datetime.utcnow(),
         status='requested',
     )
     db.session.add(lab_req)
@@ -918,6 +927,13 @@ def create_radiology_request(current_user):
     if not data.get('scan_type') or not data.get('body_part'):
         return jsonify({'message': 'نوع الأشعة والجزء المصوَّر مطلوبان'}), 400
 
+    _reg = None
+    if data.get('provider_registration_id'):
+        from src.services.order_flow import eligible_provider
+        _reg = eligible_provider('radiology', data.get('provider_registration_id'))
+        if _reg is None:
+            return jsonify({'code': 'ORDER_NO_PROVIDER', 'message': 'الخدمة غير متاحة للطلب حاليًا: لا توجد جهة مسجلة معتمدة تستقبل هذا الطلب.'}), 409
+        data['radiology_center_name'] = _reg.legal_name
     if not (data.get('radiology_center_name') or '').strip():
         return jsonify({'message': 'اختر مركز أشعة من الدليل الطبي أولًا عشان الطلب يوصل لجهة محددة'}), 400
     if data.get('radiology_center_name'):
@@ -980,6 +996,8 @@ def create_radiology_request(current_user):
         preparation_required=_parse_bool(data.get('preparation_required')),
         preparation_checklist_json=json.dumps(checklist, ensure_ascii=False),
         exam_id=catalog_exam.id if catalog_exam else None,
+        provider_registration_id=(_reg.id if _reg else None),
+        flow_status='submitted', submitted_at=datetime.utcnow(),
         status='requested',
     )
     if catalog_exam is not None and catalog_exam.uses_contrast:

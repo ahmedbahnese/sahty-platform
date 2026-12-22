@@ -327,6 +327,7 @@ def create_pharmacy_order(current_user):
         fulfillment_method=fulfillment_method,
         delivery_address=data.get('delivery_address'),
         notes=data.get('notes'),
+        flow_status='submitted', submitted_at=datetime.utcnow(),
         status='pending',
     )
     db.session.add(order)

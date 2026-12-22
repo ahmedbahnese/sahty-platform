@@ -87,6 +87,22 @@ class LabRequest(db.Model):
     created_at          = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at          = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
+    # OrderFlow (إضافات آمنة فوق الجدول القائم)
+    provider_registration_id = db.Column(db.Integer, index=True)
+    flow_status = db.Column(db.String(30))
+    price_state = db.Column(db.String(30), default='estimated')
+    price_breakdown_json = db.Column(db.Text)
+    service_fee_egp = db.Column(db.Float)
+    delivery_fee_egp = db.Column(db.Float)
+    total_egp = db.Column(db.Float)
+    appointment_state = db.Column(db.String(20), default='none')
+    proposed_datetime = db.Column(db.DateTime)
+    address_snapshot_json = db.Column(db.Text)
+    manual_review = db.Column(db.Boolean, default=False)
+    expires_at = db.Column(db.DateTime)
+    idempotency_key = db.Column(db.String(120))
+    submitted_at = db.Column(db.DateTime)
+
     @property
     def tests(self):
         try:
@@ -218,6 +234,22 @@ class RadiologyRequest(db.Model):
 
     created_at          = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at          = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # OrderFlow (إضافات آمنة فوق الجدول القائم)
+    provider_registration_id = db.Column(db.Integer, index=True)
+    flow_status = db.Column(db.String(30))
+    price_state = db.Column(db.String(30), default='estimated')
+    price_breakdown_json = db.Column(db.Text)
+    service_fee_egp = db.Column(db.Float)
+    delivery_fee_egp = db.Column(db.Float)
+    total_egp = db.Column(db.Float)
+    appointment_state = db.Column(db.String(20), default='none')
+    proposed_datetime = db.Column(db.DateTime)
+    address_snapshot_json = db.Column(db.Text)
+    manual_review = db.Column(db.Boolean, default=False)
+    expires_at = db.Column(db.DateTime)
+    idempotency_key = db.Column(db.String(120))
+    submitted_at = db.Column(db.DateTime)
 
     @property
     def image_paths(self):

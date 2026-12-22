@@ -479,6 +479,10 @@ from src.routes.drugs import drugs_bp
 app.register_blueprint(drugs_bp, url_prefix='/api')
 from src.routes.lab_imaging import lab_imaging_bp
 app.register_blueprint(lab_imaging_bp, url_prefix='/api')
+from src.routes.order_flow import order_flow_bp
+app.register_blueprint(order_flow_bp, url_prefix='/api')
+# طلبات موحدة: حد أضيق للإرسال/الإجراءات الحساسة
+limiter.limit('120 per minute; 2000 per hour')(order_flow_bp)
 
 # ── Database ──────────────────────────────────────────────────────────────────
 db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src', 'database', 'app.db')

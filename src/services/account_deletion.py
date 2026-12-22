@@ -155,6 +155,28 @@ def anonymize_account(user):
         role_request.credentials = {}
         role_request.documents = {}
 
+    # OrderFlow: مسودة/موقع/مفاتيح تكرار شخصية تُحذف، ولقطات عناوين
+    # طلبات المريض تُفرَّغ؛ سجلات سعر/إشعار/تدقيق بلا بيانات شخصية تبقى
+    try:
+        from src.models.order_flow import (
+            OrderDraft, OrderIdempotencyKey, UserSavedLocation,
+            ensure_order_flow_tables)
+        ensure_order_flow_tables()
+        OrderDraft.query.filter_by(user_id=user_id).delete()
+        UserSavedLocation.query.filter_by(user_id=user_id).delete()
+        OrderIdempotencyKey.query.filter_by(user_id=user_id).delete()
+        if patient:
+            from src.models.lab_radiology import (
+                LabRequest, RadiologyRequest)
+            from src.models.medication import PharmacyOrder
+            for _model in (LabRequest, RadiologyRequest, PharmacyOrder):
+                _model.query.filter_by(patient_id=patient.id).update(
+                    {'address_snapshot_json': None},
+                    synchronize_session=False)
+    except Exception:
+        db.session.rollback()
+        raise
+
     user.email = f'deleted-{user_id}@deleted.sahty.invalid'
     user.username = f'deleted-{user_id}'
     user.password_hash = generate_password_hash(secrets.token_urlsafe(32))

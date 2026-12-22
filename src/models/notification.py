@@ -42,16 +42,16 @@ class Notification(db.Model):
             return f'/consultations/{rid}' if rid else '/consultations'
         if ref == 'lab_request':
             if role in ('lab', 'hospital'):
-                return f'/provider?tab=inbox&request=lab:{rid}'
-            return f'/lab-requests{q}'
+                return f'/provider/orders?kind=lab&order={rid}'
+            return f'/orders/lab/{rid}' if rid else '/orders'
         if ref == 'radiology_request':
             if role in ('radiology_center', 'hospital'):
-                return f'/provider?tab=inbox&request=radiology:{rid}'
-            return f'/radiology{q}'
+                return f'/provider/orders?kind=radiology&order={rid}'
+            return f'/orders/radiology/{rid}' if rid else '/orders'
         if ref == 'pharmacy_order':
             if role == 'pharmacy':
-                return f'/provider?tab=inbox&order={rid}'
-            return f'/medication-orders?order={rid}' if rid else '/medication-orders'
+                return f'/provider/orders?kind=pharmacy&order={rid}'
+            return f'/orders/pharmacy/{rid}' if rid else '/orders'
         if ref == 'prescription':
             return f'/prescriptions?prescription={rid}' if rid else '/prescriptions'
         if ref == 'nursing_request':

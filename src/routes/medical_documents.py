@@ -31,11 +31,15 @@ def _provider_owns_order(user, order_type, order):
     if provider is None:
         return False
     if order_type == 'lab':
+        if getattr(order, 'provider_registration_id', None):
+            return order.provider_registration_id == provider.id
         return (order.approved_by_user_id == user.id
                 or order.result_uploaded_by == user.id
                 or (order.lab_center_name
                     and order.lab_center_name.strip() == provider.legal_name.strip()))
     if order_type == 'radiology':
+        if getattr(order, 'provider_registration_id', None):
+            return order.provider_registration_id == provider.id
         return (order.approved_by_user_id == user.id
                 or order.images_uploaded_by == user.id
                 or order.report_uploaded_by == user.id
@@ -124,6 +128,14 @@ def upload_document(current_user):
         return jsonify({'message': 'نوع الملف غير مدعوم — PDF أو JPG أو PNG أو WebP فقط'}), 400
     content_type, ext = detected
 
+    # تصنيف المستند يطابق نوع الطلب: صيدلية لا نتائج معمل/أشعة
+    _cat_order = {'lab': 'lab', 'radiology': 'radiology',
+                  'prescription': None, 'pharmacy_receipt': 'pharmacy'}
+    if order_type in ('lab', 'radiology', 'pharmacy') and \
+            _cat_order.get(category) not in (None, order_type):
+        return jsonify({'message': 'تصنيف المستند لا يطابق نوع الطلب'}), 400
+    if category in ('lab', 'radiology') and order_type == 'pharmacy':
+        return jsonify({'message': 'الصيدلية لا تصل لنتائج معمل أو أشعة'}), 403
     order = _load_order(order_type, order_id) if order_type != 'none' else None
     if order_type != 'none' and order is None:
         return jsonify({'message': 'الطلب المرتبط غير موجود'}), 404

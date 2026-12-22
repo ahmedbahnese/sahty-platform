@@ -1,0 +1,870 @@
+"""OrderFlow Core: طبقة موحدة فوق lab_requests وradiology_requests
+وpharmacy_orders — قواعد كل خدمة منفصلة (lab/radiology/pharmacy
+config) وصلاحيات لا تتداخل، بلا جدول orders وبلا حذف/استبدال.
+
+حالات موحدة تترجم الحالات القائمة ولا تستبدلها فجأة: flow_status
+يُخزَّن عند انتقالات OrderFlow، وإن غاب يُشتق من الحالة الأصلية.
+قبول الجهة ≠ موعد/سعر نهائي: appointment_state وprice_state منفصلان.
+لا أسعار/تحضير/مدد مخترعة: الفارغ يبقى «يحدد عند الطلب» ويحتاج
+تأكيد الجهة ثم موافقة المريض الصريحة قبل التنفيذ بسعر جديد.
+"""
+import json
+import math
+import os
+from datetime import datetime, timedelta
+
+from flask import g
+
+from src.models.user import db
+
+# ── قاموس الحالات الموحد الواحد ──────────────────────────────
+FLOW_STATUSES = (
+    'draft', 'submitted', 'under_review', 'needs_action', 'accepted',
+    'scheduled', 'in_progress', 'ready', 'completed', 'rejected',
+    'cancelled', 'expired',
+)
+STATUS_LABELS_AR = {
+    'draft': 'مسودة', 'submitted': 'تم الإرسال',
+    'under_review': 'قيد المراجعة', 'needs_action': 'يحتاج إجراء منك',
+    'accepted': 'قبلته الجهة', 'scheduled': 'الموعد مؤكد',
+    'in_progress': 'قيد التنفيذ', 'ready': 'جاهز للاستلام',
+    'completed': 'مكتمل', 'rejected': 'مرفوض',
+    'cancelled': 'ملغي', 'expired': 'منتهي',
+}
+PRICE_STATES = ('estimated', 'provider_confirmed',
+                'patient_accepted', 'locked')
+PRICE_LABELS_AR = {
+    'estimated': 'سعر تقديري من أسعار الجهة المعلنة',
+    'provider_confirmed': 'سعر أكدته الجهة — يحتاج موافقتك',
+    'patient_accepted': 'وافقت على السعر',
+    'locked': 'سعر نهائي مقفل',
+}
+
+# ترجمة الحالة الأصلية لكل نوع → موحدة (لا تُغيَّر القيم الأصلية)
+LEGACY_TO_FLOW = {
+    'lab': {
+        'requested': 'submitted', 'approved': 'accepted',
+        'sample_collected': 'in_progress',
+        'results_uploaded': 'ready', 'completed': 'completed',
+        'rejected': 'rejected', 'cancelled': 'cancelled',
+    },
+    'radiology': {
+        'requested': 'submitted', 'approved': 'accepted',
+        'images_uploaded': 'in_progress',
+        'report_uploaded': 'ready', 'shared': 'completed',
+        'rejected': 'rejected', 'cancelled': 'cancelled',
+    },
+    'pharmacy': {
+        'pending': 'submitted', 'confirmed': 'accepted',
+        'dispensed': 'ready', 'out_for_delivery': 'in_progress',
+        'delivered': 'completed', 'cancelled': 'cancelled',
+        'rejected': 'rejected',
+    },
+}
+# الحالة الأصلية المقابلة عند انتقال موحد (لتوافق الصفحات القديمة)
+FLOW_TO_LEGACY = {
+    'lab': {
+        'submitted': 'requested', 'under_review': 'requested',
+        'needs_action': 'requested', 'accepted': 'approved',
+        'scheduled': 'approved', 'in_progress': 'approved',
+        'ready': 'results_uploaded', 'completed': 'completed',
+        'rejected': 'rejected', 'cancelled': 'cancelled',
+        'expired': 'cancelled',
+    },
+    'radiology': {
+        'submitted': 'requested', 'under_review': 'requested',
+        'needs_action': 'requested', 'accepted': 'approved',
+        'scheduled': 'approved', 'in_progress': 'approved',
+        'ready': 'report_uploaded', 'completed': 'shared',
+        'rejected': 'rejected', 'cancelled': 'cancelled',
+        'expired': 'cancelled',
+    },
+    'pharmacy': {
+        'submitted': 'pending', 'under_review': 'pending',
+        'needs_action': 'pending', 'accepted': 'confirmed',
+        'scheduled': 'confirmed', 'in_progress': 'confirmed',
+        'ready': 'dispensed', 'completed': 'delivered',
+        'rejected': 'rejected', 'cancelled': 'cancelled',
+        'expired': 'cancelled',
+    },
+}
+
+# انتقالات مسموحة لكل نوع — منع الانتقال العشوائي خادميًا
+_COMMON = {
+    'draft': {'submitted', 'cancelled'},
+    'submitted': {'under_review', 'needs_action', 'accepted',
+                  'rejected', 'cancelled', 'expired'},
+    'under_review': {'needs_action', 'accepted', 'rejected',
+                     'cancelled', 'expired'},
+    'needs_action': {'submitted', 'under_review', 'accepted',
+                     'rejected', 'cancelled', 'expired'},
+    'accepted': {'scheduled', 'in_progress', 'needs_action',
+                 'cancelled', 'expired'},
+    'scheduled': {'in_progress', 'needs_action', 'cancelled',
+                  'expired'},
+    'in_progress': {'ready', 'completed', 'needs_action',
+                    'cancelled'},
+    'ready': {'completed', 'cancelled'},
+    'completed': set(), 'rejected': set(), 'cancelled': set(),
+    'expired': set(),
+}
+ALLOWED_TRANSITIONS = {kind: dict(_COMMON)
+                       for kind in ('lab', 'radiology', 'pharmacy')}
+# الصيدلية: لا موعد فحص؛ الاستلام/التوصيل عبر ready/in_progress
+ALLOWED_TRANSITIONS['pharmacy']['accepted'] = {
+    'in_progress', 'ready', 'needs_action', 'cancelled', 'expired'}
+
+# ── إعدادات كل خدمة (منفصلة، لا تتداخل الصلاحيات) ───────────
+LAB_CONFIG = {
+    'kind': 'lab', 'label_ar': 'تحاليل معملية',
+    'provider_type': 'lab', 'provider_roles': ('lab', 'laboratory'),
+    'entity_type': 'lab_request', 'supports_home': True,
+    'supports_appointment': True,
+}
+RADIOLOGY_CONFIG = {
+    'kind': 'radiology', 'label_ar': 'أشعة',
+    'provider_type': 'radiology_center',
+    'provider_roles': ('radiology_center', 'radiology'),
+    'entity_type': 'radiology_request', 'supports_home': True,
+    'supports_appointment': True,
+}
+PHARMACY_CONFIG = {
+    'kind': 'pharmacy', 'label_ar': 'صيدلية',
+    'provider_type': 'pharmacy', 'provider_roles': ('pharmacy',),
+    'entity_type': 'pharmacy_order', 'supports_home': True,
+    'supports_appointment': False,
+}
+CONFIGS = {'lab': LAB_CONFIG, 'radiology': RADIOLOGY_CONFIG,
+           'pharmacy': PHARMACY_CONFIG}
+
+ERRORS = {
+    'no_provider': ('ORDER_NO_PROVIDER',
+                    'الخدمة غير متاحة للطلب حاليًا: لا توجد جهة '
+                    'مسجلة معتمدة تستقبل هذا الطلب. يمكنك استخدام '
+                    'الدليل للتواصل المباشر.'),
+    'no_item': ('ORDER_NO_ITEM', 'اختر عنصرًا واحدًا على الأقل أولًا.'),
+    'bad_location': ('ORDER_BAD_LOCATION',
+                     'الموقع غير صالح — أدخل العنوان يدويًا أو '
+                     'اسمح بالموقع من متصفحك.'),
+    'upload_failed': ('ORDER_UPLOAD_FAILED',
+                      'فشل رفع الملف — لم يُحفظ ولم يكتمل الطلب. '
+                      'أعد المحاولة.'),
+    'save_failed': ('ORDER_SAVE_FAILED',
+                    'تعذر حفظ الطلب — لم يُرسل شيء. أعد المحاولة.'),
+    'notify_failed': ('ORDER_NOTIFY_FAILED',
+                      'حُفظ الطلب لكن تعذر إرسال الإشعار الآن — '
+                      'تابع حالة الطلب من «طلباتي».'),
+    'rejected': ('ORDER_REJECTED', 'رفضت الجهة الطلب.'),
+    'needs_info': ('ORDER_NEEDS_INFO',
+                   'الجهة تحتاج معلومات إضافية لاستكمال الطلب.'),
+    'price_changed': ('ORDER_PRICE_CHANGED',
+                      'غيّرت الجهة السعر — لن يُنفَّذ الطلب بالسعر '
+                      'الجديد إلا بموافقتك الصريحة.'),
+    'appointment_unconfirmed': (
+        'ORDER_APPOINTMENT_UNCONFIRMED',
+        'الموعد مقترح وغير مؤكد بعد من الجهة.'),
+    'expired': ('ORDER_EXPIRED', 'انتهت صلاحية هذا الطلب.'),
+    'cancelled': ('ORDER_CANCELLED', 'هذا الطلب ملغي.'),
+    'invalid_transition': ('ORDER_INVALID_TRANSITION',
+                           'لا يمكن نقل الطلب لهذه الحالة من حالته '
+                           'الحالية.'),
+    'forbidden': ('ORDER_FORBIDDEN',
+                  'غير مصرح — هذا الطلب ليس من طلباتك أو طلبات جهتك.'),
+    'not_confirmed_by_patient': (
+        'ORDER_NOT_CONFIRMED',
+        'راجع السعر والبيانات واضغط تأكيد الإرسال أولًا — '
+        'لا يُرسل طلب قبل تأكيدك.'),
+}
+
+
+def error_payload(key, message=None):
+    code, default = ERRORS[key]
+    return {'code': code, 'message': message or default}
+
+
+def current_role(user):
+    return getattr(g, 'current_role', None) or user.user_type
+
+
+def is_admin(user):
+    return current_role(user) in ('admin', 'super_admin') and not getattr(
+        g, 'role_switched', False)
+
+
+def flow_status_of(kind, item):
+    stored = getattr(item, 'flow_status', None)
+    if stored in FLOW_STATUSES:
+        return stored
+    return LEGACY_TO_FLOW.get(kind, {}).get(
+        getattr(item, 'status', None), 'under_review')
+
+
+def order_model(kind):
+    if kind == 'lab':
+        from src.models.lab_radiology import LabRequest
+        return LabRequest
+    if kind == 'radiology':
+        from src.models.lab_radiology import RadiologyRequest
+        return RadiologyRequest
+    from src.models.medication import PharmacyOrder
+    return PharmacyOrder
+
+
+def provider_registration_of(kind, item):
+    from src.models.provider import ProviderRegistration
+    reg_id = (getattr(item, 'preferred_pharmacy_id', None)
+              if kind == 'pharmacy'
+              else getattr(item, 'provider_registration_id', None))
+    if reg_id:
+        return db.session.get(ProviderRegistration, reg_id)
+    return None
+
+
+def provider_name_of(kind, item):
+    reg = provider_registration_of(kind, item)
+    if reg:
+        return reg.legal_name
+    return (getattr(item, 'lab_center_name', None)
+            or getattr(item, 'radiology_center_name', None)
+            or getattr(item, 'preferred_pharmacy_name', None))
+
+
+def is_demo_or_unpublished(reg):
+    from src.models.user import User
+    details = reg.details if isinstance(reg.details, dict) else {}
+    if details.get('admin_role_account') and not details.get('published'):
+        return True
+    owner = db.session.get(User, reg.user_id)
+    email = (owner.email or '').strip().lower() if owner else ''
+    name = reg.legal_name or ''
+    return (email.endswith(('@sahty.app', '@sehaty.com',
+                            '@example.com'))
+            or 'تجريبي' in name or 'demo' in name.lower())
+
+
+def eligible_provider(kind, reg_id):
+    """جهة مسجلة معتمدة نشطة تستقبل فعلًا — أو None (لا طلب في الفراغ)."""
+    from src.models.provider import ProviderRegistration
+    from src.models.user import User
+    if not reg_id:
+        return None
+    try:
+        reg_id = int(reg_id)
+    except (TypeError, ValueError):
+        return None
+    reg = db.session.get(ProviderRegistration, reg_id)
+    if (reg is None or reg.status != 'approved'
+            or reg.provider_type != CONFIGS[kind]['provider_type']
+            or is_demo_or_unpublished(reg)):
+        return None
+    owner = db.session.get(User, reg.user_id)
+    if owner is None or not owner.is_active:
+        return None
+    details = reg.details if isinstance(reg.details, dict) else {}
+    if details.get('accepting_orders') is False:
+        return None
+    return reg
+
+
+def patient_of(user):
+    from src.models.patient import Patient
+    return Patient.query.filter_by(user_id=user.id).first()
+
+
+def can_access_order(user, kind, item):
+    """مريض ملفه، جهة مسندة بمعرف ثابت (أو اسم قديم مطابق تمامًا
+    للتوافق)، أدمن. لا وصول عبر الأنواع ولا ملف طبي كامل."""
+    if is_admin(user):
+        return True
+    role = current_role(user)
+    patient = patient_of(user)
+    if patient and item.patient_id == patient.id:
+        return True
+    if getattr(item, 'requesting_user_id', None) == user.id:
+        return True
+    if role in CONFIGS[kind]['provider_roles']:
+        from src.models.provider import ProviderRegistration
+        reg = ProviderRegistration.query.filter_by(
+            user_id=user.id,
+            provider_type=CONFIGS[kind]['provider_type'],
+            status='approved').first()
+        if reg is None:
+            return False
+        assigned = (getattr(item, 'preferred_pharmacy_id', None)
+                    if kind == 'pharmacy'
+                    else getattr(item, 'provider_registration_id', None))
+        if assigned:
+            return assigned == reg.id
+        # توافق قديم: اسم مطابق تمامًا فقط (لا مطابقة جزئية)
+        name = provider_name_of(kind, item)
+        return bool(name and reg.legal_name
+                    and name.strip() == reg.legal_name.strip())
+    return False
+
+
+def is_assigned_provider(user, kind, item):
+    role = current_role(user)
+    if role not in CONFIGS[kind]['provider_roles']:
+        return False
+    return can_access_order(user, kind, item) and not (
+        patient_of(user) and item.patient_id == patient_of(user).id
+        and role == 'patient')
+
+
+def distance_km(lat1, lng1, lat2, lng2):
+    if None in (lat1, lng1, lat2, lng2):
+        return None
+    rad = math.radians
+    a = (math.sin(rad(lat2 - lat1) / 2) ** 2
+         + math.cos(rad(lat1)) * math.cos(rad(lat2))
+         * math.sin(rad(lng2 - lng1) / 2) ** 2)
+    return round(6371 * 2 * math.asin(min(1, math.sqrt(a))), 2)
+
+
+def valid_coords(lat, lng):
+    try:
+        lat, lng = float(lat), float(lng)
+    except (TypeError, ValueError):
+        return None
+    if not (22.0 <= lat <= 31.75 and 24.6 <= lng <= 37.0):
+        return None
+    return lat, lng
+
+
+def record_event(kind, item, from_flow, to_flow, actor, reason=None,
+                 note=None):
+    """سجل سابق/جديد/من/وقت/سبب فوق provider_request_events الموسع."""
+    from src.models.provider_foundation import record_request_event
+    reg = provider_registration_of(kind, item)
+    record_request_event(
+        CONFIGS[kind]['entity_type'], item.id,
+        getattr(item, 'status', None) or to_flow,
+        changed_by=actor, from_status=None,
+        provider_user_id=reg.user_id if reg else None,
+        provider_role=CONFIGS[kind]['provider_type'],
+        note=note, unified_from_status=from_flow,
+        unified_to_status=to_flow, reason=reason)
+
+
+def transition(kind, item, to_flow, actor, reason=None, note=None,
+               force=False):
+    """انتقال موحد ممنوع عشوائيًا؛ يحدّث الحالة الأصلية للتوافق."""
+    from_flow = flow_status_of(kind, item)
+    if to_flow not in FLOW_STATUSES:
+        return error_payload('invalid_transition')
+    if not force and to_flow != from_flow and to_flow not in \
+            ALLOWED_TRANSITIONS[kind].get(from_flow, set()):
+        return error_payload(
+            'invalid_transition',
+            f'لا يمكن نقل الطلب من «{STATUS_LABELS_AR[from_flow]}» '
+            f'إلى «{STATUS_LABELS_AR[to_flow]}».')
+    item.flow_status = to_flow
+    legacy = FLOW_TO_LEGACY[kind].get(to_flow)
+    # لا نرجع بحالة أصلية متقدمة (نتائج/تقرير) للخلف عند needs_action
+    if legacy and not (to_flow in ('needs_action', 'under_review')
+                       and getattr(item, 'status', None) in (
+                           'results_uploaded', 'report_uploaded',
+                           'images_uploaded', 'dispensed',
+                           'out_for_delivery')):
+        item.status = legacy
+    if to_flow == 'rejected':
+        item.rejection_reason = reason or getattr(
+            item, 'rejection_reason', None)
+    if to_flow == 'cancelled' and kind == 'pharmacy':
+        item.cancelled_reason = reason
+    record_event(kind, item, from_flow, to_flow, actor,
+                 reason=reason, note=note)
+    return None
+
+
+def queue_notification(kind, item, event_type, recipient_user_id,
+                       title, message, dedupe_suffix=''):
+    """مهمة إشعار منفصلة عن الحدث؛ تنفيذها يسجل محاولة ونتيجة.
+    Idempotency: نفس dedupe_key لا يكرر المهمة."""
+    from src.models.order_flow import OrderNotificationJob
+    if not recipient_user_id:
+        return None
+    jobs = []
+    for channel in ('in_app', 'push'):
+        key = (f'{kind}:{item.id}:{event_type}:{recipient_user_id}:'
+               f'{channel}:{dedupe_suffix}')
+        existing = OrderNotificationJob.query.filter_by(
+            dedupe_key=key).first()
+        if existing:
+            jobs.append(existing)
+            continue
+        job = OrderNotificationJob(
+            kind=kind, order_id=item.id, event_type=event_type,
+            recipient_user_id=recipient_user_id, channel=channel,
+            title=title[:200], message=message, status='queued',
+            dedupe_key=key, next_attempt_at=datetime.utcnow())
+        db.session.add(job)
+        jobs.append(job)
+    db.session.flush()
+    return jobs
+
+
+def _attempt(job, result, provider_message_id=None, error=None):
+    from src.models.order_flow import OrderNotificationAttempt
+    job.attempts_count = (job.attempts_count or 0) + 1
+    db.session.add(OrderNotificationAttempt(
+        job_id=job.id, channel=job.channel, result=result,
+        provider_message_id=provider_message_id,
+        error=(str(error)[:500] if error else None)))
+    if result == 'success':
+        job.status = 'sent'
+        job.next_attempt_at = None
+    elif (job.attempts_count or 0) >= 5:
+        job.status = 'failed'
+        job.next_attempt_at = None
+    else:
+        job.status = 'queued'
+        job.next_attempt_at = datetime.utcnow() + timedelta(
+            minutes=2 ** job.attempts_count)
+
+
+def run_notification_job(job):
+    """تنفيذ مهمة واحدة: نجاح فقط بتأكيد قناة فعلية."""
+    from src.models.notification import Notification
+    if job.status == 'sent':
+        return job
+    job.status = 'sending'
+    try:
+        if job.channel == 'in_app':
+            note = Notification(
+                user_id=job.recipient_user_id, title=job.title,
+                message=job.message,
+                type=CONFIGS[job.kind]['entity_type'],
+                reference_id=job.order_id,
+                reference_type=CONFIGS[job.kind]['entity_type'])
+            db.session.add(note)
+            db.session.flush()
+            _attempt(job, 'success',
+                     provider_message_id=f'notification:{note.id}')
+        elif job.channel == 'push':
+            sent = _send_push(job)
+            if sent:
+                _attempt(job, 'success',
+                         provider_message_id=f'push:{sent}')
+            else:
+                _attempt(job, 'failed',
+                         error='no_push_subscription_or_unconfigured')
+        else:
+            _attempt(job, 'failed', error='unknown_channel')
+    except Exception as exc:  # لا نجاح كاذب أبدًا
+        db.session.rollback()
+        job = db.session.get(type(job), job.id)
+        if job:
+            _attempt(job, 'failed', error=exc)
+    return job
+
+
+def _send_push(job):
+    private_key = os.environ.get('VAPID_PRIVATE_KEY', '').strip()
+    if not private_key:
+        return 0
+    try:
+        from pywebpush import webpush, WebPushException
+    except ImportError:
+        return 0
+    from src.models.push_subscription import PushSubscription
+    sent = 0
+    for sub in PushSubscription.query.filter_by(
+            user_id=job.recipient_user_id).all():
+        try:
+            webpush(
+                subscription_info={
+                    'endpoint': sub.endpoint,
+                    'keys': {'p256dh': sub.p256dh, 'auth': sub.auth}},
+                data=json.dumps(
+                    {'title': job.title, 'body': job.message,
+                     'url': f'/orders/{job.kind}/{job.order_id}',
+                     'tag': f'sahty-order-{job.kind}-{job.order_id}'},
+                    ensure_ascii=False),
+                vapid_private_key=private_key,
+                vapid_claims={'sub': 'mailto:saheaty@gmail.com'})
+            sent += 1
+        except WebPushException as exc:
+            if exc.response is not None and \
+                    exc.response.status_code in (404, 410):
+                db.session.delete(sub)
+        except Exception:
+            pass
+    return sent
+
+
+def notify_order(kind, item, event_type, recipients, title, message,
+                 dedupe_suffix=''):
+    """إنشاء مهام + تنفيذ فوري؛ يرجع حالة قناة صادقة للعرض."""
+    jobs = []
+    for user_id in {r for r in recipients if r}:
+        jobs.extend(queue_notification(
+            kind, item, event_type, user_id, title, message,
+            dedupe_suffix) or [])
+    db.session.commit()
+    for job in jobs:
+        if job.status != 'sent':
+            run_notification_job(job)
+            db.session.commit()
+    sent = [j for j in jobs if j.status == 'sent']
+    return {
+        'jobs': len(jobs), 'sent': len(sent),
+        'channels_sent': sorted({j.channel for j in sent}),
+        # لا «تم إخطار» إلا بقناة فعلية ناجحة مسجلة
+        'notified': bool(sent),
+        'manual_followup': not bool(sent),
+    }
+
+
+def price_breakdown_of(item):
+    try:
+        data = json.loads(getattr(item, 'price_breakdown_json', None)
+                          or '{}')
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def compute_breakdown(items, service_fee=None, delivery_fee=None):
+    """حساب خادمي: عناصر/كميات/سعر كل/فرعي/خدمة/توصيل/إجمالي.
+    سعر فارغ = غير مؤكد (لا اختراع) والإجمالي غير نهائي."""
+    lines, subtotal, all_priced = [], 0.0, True
+    for entry in items:
+        qty = entry.get('quantity') or 1
+        try:
+            qty = max(1, int(qty))
+        except (TypeError, ValueError):
+            qty = 1
+        unit = entry.get('unit_price_egp')
+        if unit is None:
+            all_priced = False
+            line_total = None
+        else:
+            unit = round(float(unit), 2)
+            line_total = round(unit * qty, 2)
+            subtotal += line_total
+        lines.append({
+            'name': entry.get('name'), 'item_id': entry.get('item_id'),
+            'quantity': qty, 'unit_price_egp': unit,
+            'line_total_egp': line_total,
+            'manual': bool(entry.get('manual')),
+            'price_source': entry.get('price_source'),
+        })
+    service = round(float(service_fee), 2) \
+        if service_fee is not None else None
+    delivery = round(float(delivery_fee), 2) \
+        if delivery_fee is not None else None
+    total = None
+    if all_priced and lines:
+        total = round(subtotal + (service or 0) + (delivery or 0), 2)
+    return {
+        'items': lines, 'subtotal_egp': round(subtotal, 2) if lines
+        else None,
+        'service_fee_egp': service, 'delivery_fee_egp': delivery,
+        'total_egp': total, 'all_priced': all_priced and bool(lines),
+        'currency': 'EGP',
+    }
+
+
+def set_price(kind, item, breakdown, price_state, actor, reason=None,
+              approved_by=None):
+    from src.models.order_flow import OrderPriceHistory
+    old_total = getattr(item, 'total_egp', None)
+    old_breakdown = getattr(item, 'price_breakdown_json', None)
+    item.price_breakdown_json = json.dumps(breakdown, ensure_ascii=False)
+    item.service_fee_egp = breakdown.get('service_fee_egp')
+    item.delivery_fee_egp = breakdown.get('delivery_fee_egp')
+    item.total_egp = breakdown.get('total_egp')
+    item.price_state = price_state
+    if kind in ('lab', 'radiology'):
+        item.confirmed_price_egp = breakdown.get('total_egp')
+    db.session.add(OrderPriceHistory(
+        kind=kind, order_id=item.id, old_total_egp=old_total,
+        new_total_egp=breakdown.get('total_egp'),
+        old_breakdown_json=old_breakdown,
+        new_breakdown_json=item.price_breakdown_json,
+        reason=reason, price_state=price_state,
+        changed_by_user_id=getattr(actor, 'id', None),
+        approved_by_user_id=getattr(approved_by, 'id', None),
+        approved_at=datetime.utcnow() if approved_by else None))
+
+
+def timeline_of(kind, item):
+    from src.models.provider_foundation import ProviderRequestEvent
+    rows = ProviderRequestEvent.query.filter_by(
+        entity_type=CONFIGS[kind]['entity_type'],
+        entity_id=item.id).order_by(
+            ProviderRequestEvent.created_at.asc(),
+            ProviderRequestEvent.id.asc()).all()
+    out = []
+    for row in rows:
+        to_flow = row.unified_status if row.unified_status in \
+            FLOW_STATUSES else LEGACY_TO_FLOW.get(kind, {}).get(
+                row.to_status, row.unified_status)
+        out.append({
+            'from_status': getattr(row, 'unified_from_status', None),
+            'to_status': to_flow,
+            'to_status_label_ar': STATUS_LABELS_AR.get(to_flow, to_flow),
+            'actor_name': row.changed_by_name or None,
+            'actor_role': row.provider_role,
+            'reason': getattr(row, 'reason', None) or row.note or None,
+            'created_at': (row.created_at.isoformat() + 'Z'
+                           if row.created_at else None),
+        })
+    return out
+
+
+def items_of(kind, item):
+    if kind == 'lab':
+        return [{'name': t.get('name'), 'item_id': t.get('test_id'),
+                 'quantity': t.get('quantity') or 1,
+                 'manual': not t.get('test_id')}
+                for t in item.tests if isinstance(t, dict)]
+    if kind == 'radiology':
+        return [{'name': f'{item.scan_type} — {item.body_part}',
+                 'item_id': item.exam_id, 'quantity': 1,
+                 'manual': not item.exam_id}]
+    return [{'name': m.get('name'), 'item_id': m.get('drug_id'),
+             'quantity': m.get('quantity') or 1,
+             'manual': not m.get('drug_id')}
+            for m in item.medications if isinstance(m, dict)]
+
+
+def preparation_of(kind, item):
+    """تحضير بمصدر: جهة (تعليمات نهائية) ثم كتالوج مراجع، وإلا
+    «تأكيد الجهة» — لا صيام/إيقاف دواء آلي ولا AI مصدر نهائي."""
+    if kind == 'pharmacy':
+        return {'source': None, 'text': None,
+                'note': 'لا تحضير مطلوب عادة — الصيدلية تؤكد أي '
+                        'تعليمات عند المراجعة.'}
+    try:
+        from src.models.lab_imaging import RequestInstruction
+        latest = RequestInstruction.query.filter_by(
+            request_kind=kind, request_id=item.id).order_by(
+                RequestInstruction.id.desc()).first()
+        if latest and latest.text:
+            return {'source': 'provider', 'text': latest.text,
+                    'note': 'تعليمات نهائية من الجهة.'}
+    except Exception:
+        db.session.rollback()
+    catalog_text = catalog_source = None
+    try:
+        if kind == 'lab' and item.catalog_test_id:
+            from src.models.lab_imaging import LabTestCatalog
+            row = db.session.get(LabTestCatalog, item.catalog_test_id)
+            if row and row.preparation and row.preparation_source:
+                catalog_text, catalog_source = (
+                    row.preparation, row.preparation_source)
+        if kind == 'radiology' and item.exam_id:
+            from src.models.lab_imaging import ImagingExam
+            row = db.session.get(ImagingExam, item.exam_id)
+            if row and row.preparation and row.preparation_source:
+                catalog_text, catalog_source = (
+                    row.preparation, row.preparation_source)
+    except Exception:
+        db.session.rollback()
+    if catalog_text:
+        return {'source': 'catalog_reviewed', 'text': catalog_text,
+                'source_ref': catalog_source,
+                'note': 'تعليمات مبدئية من مصدر مراجع — النهائية '
+                        'من الجهة.'}
+    return {'source': None, 'text': None,
+            'note': 'تعليمات التحضير النهائية تؤكدها الجهة قبل '
+                    'الموعد — لا تعتمد صيامًا أو إيقاف دواء دونها.'}
+
+
+def fasting_calculator(preparation, appointment_iso):
+    """حاسبة صيام فقط بساعات موثقة وموعد ومصدر — وإلا لا حساب."""
+    if not preparation or not preparation.get('source') \
+            or not appointment_iso:
+        return None
+    hours = preparation.get('fasting_hours')
+    if not hours:
+        return None
+    try:
+        when = datetime.fromisoformat(
+            str(appointment_iso).replace('Z', '+00:00'))
+        start = when - timedelta(hours=float(hours))
+    except (TypeError, ValueError):
+        return None
+    return {'fasting_hours': float(hours),
+            'fast_from': start.isoformat(),
+            'source': preparation.get('source')}
+
+
+def serialize_order(kind, item, viewer=None, detail=False):
+    reg = provider_registration_of(kind, item)
+    flow = flow_status_of(kind, item)
+    breakdown = price_breakdown_of(item)
+    if not breakdown:
+        breakdown = compute_breakdown(items_of(kind, item))
+    address = None
+    try:
+        address = json.loads(
+            getattr(item, 'address_snapshot_json', None) or 'null')
+    except Exception:
+        address = None
+    scheduled = getattr(item, 'scheduled_datetime', None)
+    proposed = getattr(item, 'proposed_datetime', None)
+    data = {
+        'kind': kind, 'id': item.id,
+        'order_number': f'{kind.upper()}-{item.id}',
+        'status': flow, 'status_label_ar': STATUS_LABELS_AR[flow],
+        'legacy_status': getattr(item, 'status', None),
+        'provider': {
+            'registration_id': reg.id if reg else None,
+            'name': provider_name_of(kind, item),
+            'city': reg.city if reg else None,
+            'address': reg.address if reg else None,
+            'phone': reg.phone if reg else None,
+        },
+        'items': breakdown.get('items') or items_of(kind, item),
+        'price': {
+            'state': getattr(item, 'price_state', None) or 'estimated',
+            'state_label_ar': PRICE_LABELS_AR.get(
+                getattr(item, 'price_state', None) or 'estimated'),
+            'breakdown': breakdown,
+            'total_egp': getattr(item, 'total_egp', None),
+            'total_label': (
+                f"{item.total_egp:g} جنيه"
+                if getattr(item, 'total_egp', None) is not None
+                else 'السعر يحدد عند الطلب — تؤكده الجهة'),
+        },
+        'appointment': {
+            'state': getattr(item, 'appointment_state', None) or 'none',
+            'confirmed_datetime': (
+                scheduled.isoformat() + 'Z' if scheduled and
+                getattr(item, 'appointment_state', None) == 'confirmed'
+                else None),
+            'proposed_datetime': (
+                proposed.isoformat() + 'Z' if proposed else None),
+            'note': ('الموعد مؤكد من الجهة.'
+                     if getattr(item, 'appointment_state', None)
+                     == 'confirmed' and scheduled else
+                     'الموعد غير مؤكد بعد — لا تعتبره حجزًا نهائيًا.'
+                     if proposed or scheduled else
+                     'لم يُحدد موعد بعد.'),
+        },
+        'manual_review': bool(getattr(item, 'manual_review', False)),
+        'review_state': getattr(item, 'review_state', None),
+        'preparation': preparation_of(kind, item),
+        'address_snapshot': address,
+        'created_at': (item.created_at.isoformat() + 'Z'
+                       if item.created_at else None),
+        'submitted_at': (
+            item.submitted_at.isoformat() + 'Z'
+            if getattr(item, 'submitted_at', None) else None),
+        'expires_at': (item.expires_at.isoformat() + 'Z'
+                       if getattr(item, 'expires_at', None) else None),
+        'detail_url': f'/orders/{kind}/{item.id}',
+        'next_step_ar': _next_step(kind, item, flow),
+    }
+    if kind == 'lab':
+        data.update({
+            'home_collection': bool(item.home_collection),
+            'collection_date': (item.collection_date.isoformat()
+                                if item.collection_date else None),
+            'collection_time': item.collection_time,
+            'result_ready': flow in ('ready', 'completed'),
+        })
+    elif kind == 'radiology':
+        data.update({
+            'scan_type': item.scan_type, 'body_part': item.body_part,
+            'home_service': bool(getattr(item, 'home_service', False)),
+            'result_ready': flow in ('ready', 'completed'),
+        })
+    else:
+        data.update({
+            'fulfillment_method': item.fulfillment_method,
+            'delivery_address': item.delivery_address,
+            'return_status': getattr(item, 'return_status', None),
+        })
+    if detail:
+        data['timeline'] = timeline_of(kind, item)
+        data['documents'] = documents_of(kind, item)
+        data['price_history'] = price_history_of(kind, item)
+        data['exam_answers'] = _exam_answers(kind, item)
+        data['kidney_results'] = _kidney(kind, item)
+        data['contact'] = _contact(reg)
+    return data
+
+
+def _next_step(kind, item, flow):
+    return {
+        'draft': 'أكمل المسودة ثم راجع السعر وأكّد الإرسال.',
+        'submitted': 'الجهة تراجع الطلب — تابع الحالة هنا.',
+        'under_review': 'الجهة تراجع الطلب — تابع الحالة هنا.',
+        'needs_action': 'الجهة تحتاج إجراء/معلومات منك — افتح '
+                        'التفاصيل واستكمل.',
+        'accepted': 'قبلت الجهة الطلب — الموعد/السعر النهائي '
+                    'يؤكدان منفصلين.',
+        'scheduled': 'الموعد مؤكد — راجع تعليمات التحضير.',
+        'in_progress': 'الطلب قيد التنفيذ لدى الجهة.',
+        'ready': 'النتيجة/الطلب جاهز — راجع التفاصيل للاستلام.',
+        'completed': 'اكتمل الطلب.',
+        'rejected': 'رفضت الجهة الطلب — يمكنك اختيار جهة أخرى.',
+        'cancelled': 'الطلب ملغي.',
+        'expired': 'انتهى الطلب — أنشئ طلبًا جديدًا إن لزم.',
+    }[flow]
+
+
+def _contact(reg):
+    if not reg or not reg.phone:
+        return {'phone': None, 'whatsapp_url': None}
+    digits = ''.join(ch for ch in reg.phone if ch.isdigit())
+    if digits.startswith('0'):
+        digits = '20' + digits[1:]
+    return {'phone': reg.phone,
+            # wa.me يدوي فقط — لا WhatsApp Business API
+            'whatsapp_url': f'https://wa.me/{digits}' if digits else None}
+
+
+def documents_of(kind, item):
+    try:
+        from src.models.protection import MedicalDocument
+        rows = MedicalDocument.query.filter_by(
+            order_type=kind, order_id=item.id).order_by(
+                MedicalDocument.created_at.desc()).all()
+        return [r.to_dict() for r in rows]
+    except Exception:
+        db.session.rollback()
+        return []
+
+
+def price_history_of(kind, item):
+    from src.models.order_flow import OrderPriceHistory
+    rows = OrderPriceHistory.query.filter_by(
+        kind=kind, order_id=item.id).order_by(
+            OrderPriceHistory.id.asc()).all()
+    return [{
+        'old_total_egp': r.old_total_egp,
+        'new_total_egp': r.new_total_egp, 'reason': r.reason,
+        'price_state': r.price_state,
+        'approved': bool(r.approved_by_user_id),
+        'created_at': (r.created_at.isoformat() + 'Z'
+                       if r.created_at else None),
+    } for r in rows]
+
+
+def _exam_answers(kind, item):
+    if kind == 'pharmacy':
+        return []
+    try:
+        from src.models.lab_imaging import ExamAnswer
+        return [a.to_dict() for a in ExamAnswer.query.filter_by(
+            request_kind=kind, request_id=item.id).all()]
+    except Exception:
+        db.session.rollback()
+        return []
+
+
+def _kidney(kind, item):
+    if kind != 'radiology':
+        return []
+    try:
+        from src.models.lab_imaging import KidneyFunctionResult
+        return [k.to_dict() for k in KidneyFunctionResult.query.filter_by(
+            request_kind='radiology', request_id=item.id).all()]
+    except Exception:
+        db.session.rollback()
+        return []
