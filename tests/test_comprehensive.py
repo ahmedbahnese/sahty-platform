@@ -287,9 +287,15 @@ class TestMedications:
         token = self._get_token(client)
         if not token:
             pytest.skip('No token')
+        # الاسم وحده يكفي: لا جرعة/تكرار مخترع يُفرض على المريض
         r = client.post('/api/medications/', json={'name': 'باراسيتامول'},
                         headers=auth_header(token))
-        assert r.status_code in (400, 404)
+        assert r.status_code == 201
+        assert r.get_json()['medication']['dosage'] is None
+        # وبلا اسم أصلًا: خطأ واضح
+        r = client.post('/api/medications/', json={},
+                        headers=auth_header(token))
+        assert r.status_code == 400
 
     def test_today_summary(self, client):
         """ملخص أدوية اليوم"""

@@ -724,7 +724,7 @@ def _execute_record_items(current_user, items):
                            getattr(current_user, 'first_name', '') or 'مستخدم')[:100],
             last_name=str(fields.get('last_name') or
                           getattr(current_user, 'last_name', '') or 'صحتي')[:100],
-            date_of_birth=datetime.utcnow().date(),
+            date_of_birth=None, dob_needs_confirmation=True,
             gender=str(fields.get('gender') or ''),
             national_id=str(current_user.id),
             phone=str(fields.get('phone') or ''),
@@ -851,6 +851,8 @@ def _execute_record_items(current_user, items):
                     else:
                         value = str(value).strip()
                     setattr(patient, field, value)
+                    if field == 'date_of_birth':
+                        patient.dob_needs_confirmation = False
                     if field in ('first_name', 'last_name') and hasattr(current_user, field):
                         setattr(current_user, field, value)
                     if field == 'last_name':

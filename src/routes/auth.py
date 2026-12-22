@@ -410,6 +410,10 @@ def register():
             for field in ('legal_name', 'license_number', 'address', 'city'):
                 if user_type != 'nurse' and not data.get(field):
                     return jsonify({'message': f'حقل {field} مطلوب للحساب المهني'}), 400
+        from src.services.age import parse_dob
+        dob_value, dob_error = parse_dob(data.get('date_of_birth'))
+        if dob_error:
+            return jsonify({'message': dob_error}), 400
         facility_coords, facility_accuracy, coords_error = _facility_coords_from(data)
         if coords_error:
             return jsonify({'message': coords_error}), 400
@@ -450,7 +454,8 @@ def register():
             last_name=data['last_name'],
             email=email,
             phone=data.get('phone', ''),
-            date_of_birth=datetime.datetime.strptime(data['date_of_birth'], '%Y-%m-%d').date() if data.get('date_of_birth') else datetime.date.today(),
+            date_of_birth=dob_value,
+            dob_needs_confirmation=dob_value is None,
             gender=data.get('gender', ''),
             national_id=data.get('national_id', str(new_user.id))
         )
@@ -815,7 +820,7 @@ def supabase_login():
                 last_name=last_name,
                 email=email,
                 phone='',
-                date_of_birth=datetime.date.today(),
+                date_of_birth=None, dob_needs_confirmation=True,
                 gender='',
                 national_id=str(user.id),
             ))
@@ -926,12 +931,10 @@ def get_profile(current_user):
                         if not value:
                             return jsonify({'message': 'الاسم لا يمكن أن يكون فارغاً'}), 400
                     if field == 'date_of_birth':
-                        try:
-                            value = datetime.datetime.strptime(str(value), '%Y-%m-%d').date()
-                        except (TypeError, ValueError):
-                            return jsonify({'message': 'تاريخ الميلاد غير صالح'}), 400
-                        if value > datetime.date.today():
-                            return jsonify({'message': 'تاريخ الميلاد غير صالح'}), 400
+                        from src.services.age import parse_dob
+                        value, dob_error = parse_dob(value)
+                        if dob_error or value is None:
+                            return jsonify({'message': dob_error or 'اكتب تاريخ ميلادك لتصحيحه'}), 400
                     if field in ('phone', 'emergency_contact_phone') and value not in (None, ''):
                         if not _valid_phone(value):
                             return jsonify({'message': 'رقم الهاتف غير صالح — اكتبه أرقاماً (8 إلى 15 رقماً)'}), 400
@@ -945,6 +948,8 @@ def get_profile(current_user):
                         if err:
                             return jsonify({'message': err}), 400
                     setattr(patient, field, value)
+                    if field == 'date_of_birth':
+                        patient.dob_needs_confirmation = False
                     if field in ('first_name', 'last_name') and hasattr(current_user, field):
                         setattr(current_user, field, value)
             db.session.commit()
@@ -1048,7 +1053,7 @@ def _ensure_admin_role_profile(user, role):
             # production only (SQLite does not enforce the length).
             db.session.add(Patient(
                 user_id=user.id, first_name=first, last_name=last or first,
-                date_of_birth=datetime.date(1990, 1, 1), gender='other',
+                date_of_birth=None, dob_needs_confirmation=True, gender='other',
                 national_id=f'ADMIN-{user.id}', phone='', email=user.email,
             ))
     elif role == 'doctor':

@@ -17,7 +17,9 @@ class Patient(db.Model):
     # معلومات شخصية
     first_name = db.Column(db.String(100), nullable=False)
     last_name = db.Column(db.String(100), nullable=False)
-    date_of_birth = db.Column(db.Date, nullable=False)
+    # منفصل عن تاريخ التسجيل؛ فارغ = غير مسجل (لا عمر صفر)
+    date_of_birth = db.Column(db.Date)
+    dob_needs_confirmation = db.Column(db.Boolean, default=False)
     gender = db.Column(db.String(10), nullable=False)  # male, female
     national_id = db.Column(db.String(20), unique=True, nullable=False)
     phone = db.Column(db.String(20), nullable=False)
@@ -59,6 +61,8 @@ class Patient(db.Model):
             'first_name': self.first_name,
             'last_name': self.last_name,
             'date_of_birth': self.date_of_birth.isoformat() if self.date_of_birth else None,
+            'dob_needs_confirmation': bool(self.dob_needs_confirmation) or not self.date_of_birth,
+            'age': __import__('src.services.age', fromlist=['calc_age']).calc_age(self.date_of_birth),
             'gender': self.gender,
             'national_id': self.national_id,
             'phone': self.phone,

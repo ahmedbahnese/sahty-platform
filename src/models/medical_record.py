@@ -4,6 +4,7 @@
 الحساسية والأدوية موجودة في patient.py و medication.py.
 """
 from datetime import datetime
+import json
 from src.models.user import db
 
 
@@ -147,12 +148,25 @@ class LabTest(db.Model):
     result_value = db.Column(db.String(200))
     unit = db.Column(db.String(50))
     reference_range = db.Column(db.String(200))
-    status = db.Column(db.String(20), default='normal')       # normal / abnormal / critical
+    status = db.Column(db.String(20), default='normal')       # تقييم النتيجة: normal / abnormal / critical
+    # سير العمل منفصل عن تقييم النتيجة
+    workflow_status = db.Column(db.String(20), default='pending')  # pending/in_progress/completed/cancelled
+    requested_date = db.Column(db.Date)   # تاريخ الطلب
+    sample_date = db.Column(db.Date)      # تاريخ أخذ العينة
+    result_date = db.Column(db.Date)      # تاريخ النتيجة
+    status_history = db.Column(db.Text, default='[]')  # سجل تغيير JSON
     interpretation = db.Column(db.Text)
     notes = db.Column(db.Text)
     attachment_data = db.Column(db.Text)                      # base64 صورة نتيجة التحليل
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def _history(self):
+        try:
+            rows = json.loads(self.status_history or '[]')
+            return rows if isinstance(rows, list) else []
+        except (TypeError, ValueError):
+            return []
 
     def to_dict(self):
         return {
@@ -167,6 +181,11 @@ class LabTest(db.Model):
             'unit': self.unit,
             'reference_range': self.reference_range,
             'status': self.status,
+            'workflow_status': self.workflow_status or 'pending',
+            'requested_date': self.requested_date.isoformat() if self.requested_date else None,
+            'sample_date': self.sample_date.isoformat() if self.sample_date else None,
+            'result_date': self.result_date.isoformat() if self.result_date else None,
+            'status_history': self._history(),
             'interpretation': self.interpretation,
             'notes': self.notes,
             'attachment_data': self.attachment_data,

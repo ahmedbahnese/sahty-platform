@@ -85,6 +85,7 @@ export default function FamilyHealthPage() {
 
   const [groupForm, setGroupForm] = useState({ name: '', description: '' })
   const [saving, setSaving] = useState(false)
+  const [memberError, setMemberError] = useState('')
   const [memberForm, setMemberForm] = useState({
     group_id: '', first_name: '', last_name: '', relationship: '', date_of_birth: '',
     gender: '', blood_type: '', phone: '', height: '', weight: '', chronic_diseases: [], allergies: [], current_medications: [], notes: ''
@@ -118,8 +119,9 @@ export default function FamilyHealthPage() {
     try {
       const res = await fetch(API(`/link-requests/${id}/${action}`),
         { method: 'POST', headers: authHeader() })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (data.success) {
+        setMemberError('')
         setLinkRequests(list => list.filter(r => r.id !== id))
         setMsg({ type: 'success', text: data.message })
       }
@@ -269,9 +271,27 @@ export default function FamilyHealthPage() {
   const addMember = async (e) => {
     e.preventDefault()
     if (saving) return
+    setMemberError('')
+    const fail = (text) => { setMemberError(text); setMsg({ type: 'error', text }) }
+    if (!memberForm.first_name.trim()) return fail(t('الاسم الأول مطلوب'))
+    if (!memberForm.last_name.trim()) return fail(t('الاسم الأخير مطلوب'))
+    if (!memberForm.relationship) return fail(t('اختر صلة القرابة من القائمة'))
+    if (memberForm.date_of_birth && memberForm.date_of_birth > new Date().toISOString().slice(0, 10)) {
+      return fail(t('تاريخ الميلاد لا يمكن أن يكون في المستقبل'))
+    }
+    if (memberForm.height !== '' && !(Number(memberForm.height) >= 30 && Number(memberForm.height) <= 250)) {
+      return fail(t('الطول يجب أن يكون بين 30 و250 سم'))
+    }
+    if (memberForm.weight !== '' && !(Number(memberForm.weight) >= 0.5 && Number(memberForm.weight) <= 500)) {
+      return fail(t('الوزن يجب أن يكون بين 0.5 و500 كجم'))
+    }
+    const phoneDigits = String(memberForm.phone || '').replace(/\D/g, '')
+    if (memberForm.phone && !(phoneDigits.length >= 8 && phoneDigits.length <= 15)) {
+      return fail(t('رقم الهاتف غير صالح — اكتبه أرقامًا (8 إلى 15 رقمًا) أو اتركه فارغًا'))
+    }
     const targetGroupId = memberForm.group_id || activeGroup?.id
     if (!editingMemberId && !targetGroupId) {
-      setMsg({ type: 'error', text: t('أنشئ أسرة أولًا ثم أضف الفرد إليها') })
+      fail(t('أنشئ أسرة أولًا ثم أضف الفرد إليها'))
       return
     }
     setSaving(true)
@@ -306,9 +326,14 @@ export default function FamilyHealthPage() {
           } catch { /* ignore — emergency contact is bonus, not critical */ }
         }
       } else {
-        setMsg({ type: 'error', text: data.error || t('خطأ في الإضافة') })
+        // الخطأ داخل النموذج نفسه ومدخلاتك باقية كما كتبتها
+        const text = data.error || t('تعذر حفظ الفرد — راجع البيانات وحاول مرة أخرى')
+        setMemberError(text); setMsg({ type: 'error', text })
       }
-    } catch { setMsg({ type: 'error', text: t('خطأ في الإضافة') }) }
+    } catch {
+      const text = t('تعذر الاتصال — مدخلاتك باقية، حاول مرة أخرى')
+      setMemberError(text); setMsg({ type: 'error', text })
+    }
     setSaving(false)
   }
 
@@ -518,12 +543,12 @@ export default function FamilyHealthPage() {
                   </div>
                   <div>
                     <Label>{t('الطول (سم)')}</Label>
-                    <Input type="number" min="50" max="250" step="0.1" placeholder="170" value={memberForm.height}
+                    <Input type="number" min="30" max="250" step="0.1" placeholder="170" value={memberForm.height}
                       onChange={e => setMemberForm(p => ({ ...p, height: e.target.value }))} />
                   </div>
                   <div>
                     <Label>{t('الوزن (كجم)')}</Label>
-                    <Input type="number" min="2" max="500" step="0.1" placeholder="70" value={memberForm.weight}
+                    <Input type="number" min="0.5" max="500" step="0.1" placeholder="70" value={memberForm.weight}
                       onChange={e => setMemberForm(p => ({ ...p, weight: e.target.value }))} />
                   </div>
                 </div>
@@ -548,6 +573,11 @@ export default function FamilyHealthPage() {
                   <Input value={memberForm.notes} onChange={e => setMemberForm(p => ({ ...p, notes: e.target.value }))}
                     placeholder={t('أمراض مزمنة، حساسية، ملاحظات...')} />
                 </div>
+                {memberError && (
+                  <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
+                    {t(memberError)}<span className="block text-xs font-normal">{t('بياناتك كما كتبتها لم تُمسح — صحّح وحاول مرة أخرى.')}</span>
+                  </p>
+                )}
                 <div className="flex gap-2">
                   <Button type="submit" disabled={saving} className="bg-green-600 hover:bg-green-700">{saving ? t('جارٍ الحفظ…') : editingMemberId ? t('حفظ التعديل') : t('إضافة')}</Button>
                   <Button type="button" variant="outline" onClick={() => { setShowMemberForm(false); setEditingMemberId(null) }}>{t('إلغاء')}</Button>

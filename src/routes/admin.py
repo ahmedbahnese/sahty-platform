@@ -423,7 +423,7 @@ def create_user_by_super_admin(current_user):
             last_name=last_name,
             email=email,
             phone=phone,
-            date_of_birth=datetime.utcnow().date(),
+            date_of_birth=None, dob_needs_confirmation=True,
             gender='',
             national_id=f'admin-created-{user.id}',
         ))

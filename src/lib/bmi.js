@@ -6,7 +6,7 @@ export const BMI_CHILD_NOTE = 'للأطفال يُفسَّر BMI بمنحنيا�
 export function bmiInfo(heightCm, weightKg, age = null) {
   const height = Number(heightCm)
   const weight = Number(weightKg)
-  if (!height || !weight || height < 50 || height > 250 || weight < 2 || weight > 500) {
+  if (!height || !weight || height < 30 || height > 250 || weight < 0.5 || weight > 500) {
     return { bmi: null, category: null, note: BMI_NOTE }
   }
   const bmi = Math.round((weight / Math.pow(height / 100, 2)) * 10) / 10

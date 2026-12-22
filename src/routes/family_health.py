@@ -15,6 +15,7 @@ from src.models.medical_record import (VitalSignsReading, ensure_vital_signs_tab
 from src.services.ai_service import AIService
 from src.routes.ai import _require_quota, _consume_quota
 from src.services.bmi import parse_body_measure
+from src.services.age import parse_dob
 
 family_bp = Blueprint('family', __name__, url_prefix='/api/family')
 
@@ -145,6 +146,68 @@ def _find_duplicate_member(group_id, first_name, last_name, phone, dob):
     return None
 
 
+
+_RELATIONSHIPS = {'أب', 'أم', 'أخ', 'أخت', 'ابن', 'بنت', 'زوج', 'زوجة',
+                  'جد', 'جدة', 'عم', 'خال', 'آخر'}
+_BLOOD_TYPES = {'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'}
+
+
+def _validate_member(data, partial=False):
+    """(fields, error) — رسالة عربية واضحة لكل خطأ، بلا فشل صامت."""
+    fields = {}
+    for field, label in (('first_name', 'الاسم الأول'),
+                         ('last_name', 'الاسم الأخير'),
+                         ('relationship', 'صلة القرابة')):
+        if field in data or not partial:
+            value = str(data.get(field) or '').strip()
+            if not value:
+                return None, f'{label} مطلوب'
+            fields[field] = value
+    if fields.get('relationship') and fields['relationship'] not in _RELATIONSHIPS:
+        return None, 'اختر صلة القرابة من القائمة'
+    if 'date_of_birth' in data or not partial:
+        dob, err = parse_dob(data.get('date_of_birth'))
+        if err:
+            return None, err
+        fields['date_of_birth'] = dob
+    if 'gender' in data or not partial:
+        gender = str(data.get('gender') or '').strip() or None
+        if gender and gender not in ('male', 'female'):
+            return None, 'اختر الجنس من القائمة أو اتركه فارغًا'
+        fields['gender'] = gender
+    if 'blood_type' in data or not partial:
+        blood = str(data.get('blood_type') or '').strip() or None
+        if blood and blood not in _BLOOD_TYPES:
+            return None, 'فصيلة الدم غير صالحة — اخترها من القائمة'
+        fields['blood_type'] = blood
+    if 'phone' in data or not partial:
+        phone = str(data.get('phone') or '').strip()
+        digits = ''.join(ch for ch in phone if ch.isdigit())
+        if phone and not (8 <= len(digits) <= 15):
+            return None, 'رقم الهاتف غير صالح — اكتبه أرقامًا (8 إلى 15 رقمًا) أو اتركه فارغًا'
+        fields['phone'] = phone or None
+    for kind in ('height', 'weight'):
+        if kind in data or not partial:
+            value, err = parse_body_measure(data.get(kind), kind)
+            if err:
+                return None, err
+            fields[kind] = value
+    for field in ('chronic_diseases', 'allergies', 'current_medications'):
+        if field in data or not partial:
+            value = data.get(field) or []
+            if isinstance(value, str):
+                value = [v.strip() for v in value.replace('،', ',').split(',')
+                         if v.strip()]
+            if not isinstance(value, list):
+                return None, 'القوائم الصحية يجب أن تكون نصوصًا مفصولة بفاصلة'
+            fields[field] = json.dumps(
+                [str(v).strip() for v in value if str(v).strip()],
+                ensure_ascii=False)
+    if 'notes' in data or not partial:
+        fields['notes'] = str(data.get('notes') or '').strip()
+    return fields, None
+
+
 @family_bp.route('/groups/<int:group_id>/members', methods=['POST'])
 @token_required
 def add_member(current_user, group_id):
@@ -155,27 +218,12 @@ def add_member(current_user, group_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({'success': False, 'error': 'بيانات العضو يجب أن تكون JSON صحيحة'}), 400
-    required = ['first_name', 'last_name', 'relationship']
-    for field in required:
-        if not data.get(field):
-            return jsonify({'success': False, 'error': f'الحقل {field} مطلوب'}), 400
-
-    dob = None
-    if data.get('date_of_birth'):
-        try:
-            dob = date.fromisoformat(data['date_of_birth'])
-        except (TypeError, ValueError):
-            return jsonify({'success': False, 'error': 'تاريخ الميلاد غير صالح'}), 400
-
-    height, err = parse_body_measure(data.get('height'), 'height')
+    fields, err = _validate_member(data)
     if err:
         return jsonify({'success': False, 'error': err}), 400
-    weight, err = parse_body_measure(data.get('weight'), 'weight')
-    if err:
-        return jsonify({'success': False, 'error': err}), 400
-
     existing = _find_duplicate_member(
-        group_id, data['first_name'], data['last_name'], data.get('phone'), dob)
+        group_id, fields['first_name'], fields['last_name'],
+        fields.get('phone'), fields.get('date_of_birth'))
     if existing:
         return jsonify({
             'success': True,
@@ -183,23 +231,7 @@ def add_member(current_user, group_id):
             'member': existing.to_dict(),
             'message': 'الفرد موجود بالفعل في هذه الأسرة، فلم تتم إضافته مرة ثانية',
         }), 200
-
-    member = FamilyMember(
-        group_id=group_id,
-        first_name=data['first_name'],
-        last_name=data['last_name'],
-        relationship=data['relationship'],
-        date_of_birth=dob,
-        gender=data.get('gender'),
-        blood_type=data.get('blood_type'),
-        phone=data.get('phone'),
-        height=height,
-        weight=weight,
-        chronic_diseases=json.dumps(data.get('chronic_diseases', []), ensure_ascii=False),
-        allergies=json.dumps(data.get('allergies', []), ensure_ascii=False),
-        current_medications=json.dumps(data.get('current_medications', []), ensure_ascii=False),
-        notes=data.get('notes', '')
-    )
+    member = FamilyMember(group_id=group_id, **fields)
     db.session.add(member)
     db.session.commit()
     # رقم الفرد يطابق حسابًا موجودًا؟ طلب ربط لصاحب الرقم بموافقته.
@@ -229,35 +261,27 @@ def update_member(current_user, member_id):
     if isinstance(member, tuple):
         return member
 
-    data = request.get_json() or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'بيانات العضو يجب أن تكون JSON صحيحة'}), 400
+    fields, err = _validate_member(data, partial=True)
+    if err:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': err}), 400
     # نقل الفرد لأسرة أخرى يملكها المستخدم نفسه
-    if data.get('group_id') and int(data['group_id']) != member.group_id:
-        target = FamilyGroup.query.filter_by(
-            id=int(data['group_id']), owner_user_id=current_user.id).first()
-        if not target:
-            return jsonify({'success': False, 'error': 'المجموعة غير موجودة'}), 404
-        member.group_id = target.id
-    for field in ['first_name', 'last_name', 'relationship', 'gender', 'blood_type', 'phone', 'notes']:
-        if field in data:
-            setattr(member, field, data[field])
-
-    if 'date_of_birth' in data and data['date_of_birth']:
+    if data.get('group_id'):
         try:
-            member.date_of_birth = date.fromisoformat(data['date_of_birth'])
-        except ValueError:
-            pass
-
-    for kind in ('height', 'weight'):
-        if kind in data:
-            value, err = parse_body_measure(data.get(kind), kind)
-            if err:
-                return jsonify({'success': False, 'error': err}), 400
-            setattr(member, kind, value)
-
-    for json_field in ['chronic_diseases', 'allergies', 'current_medications']:
-        if json_field in data:
-            setattr(member, json_field, json.dumps(data[json_field], ensure_ascii=False))
-
+            target_id = int(data['group_id'])
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'اختر الأسرة من القائمة'}), 400
+        if target_id != member.group_id:
+            target = FamilyGroup.query.filter_by(
+                id=target_id, owner_user_id=current_user.id).first()
+            if not target:
+                return jsonify({'success': False, 'error': 'المجموعة غير موجودة'}), 404
+            member.group_id = target.id
+    for field, value in fields.items():
+        setattr(member, field, value)
     member.updated_at = datetime.utcnow()
     db.session.commit()
     if 'phone' in data and not member.linked_user_id:

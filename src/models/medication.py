@@ -14,16 +14,20 @@ class Medication(db.Model):
     # معلومات الدواء
     name = db.Column(db.String(200), nullable=False)
     generic_name = db.Column(db.String(200))
-    dosage = db.Column(db.String(100), nullable=False)
+    dosage = db.Column(db.String(100))  # جرعة الطبيب كما كُتبت، لا تُخترع
+    strength = db.Column(db.String(100))  # التركيز
+    route = db.Column(db.String(50))  # طريقة التناول: بالفم/حقن/موضعي...
+    prescriber_name = db.Column(db.String(200))
     form = db.Column(db.String(50))  # tablet, capsule, syrup, injection, etc.
     
     # تعليمات الاستخدام
-    frequency = db.Column(db.String(100), nullable=False)  # once daily, twice daily, etc.
+    frequency = db.Column(db.String(100))  # مرات التناول كما وُصفت
     duration = db.Column(db.String(100))  # 7 days, 2 weeks, etc.
     instructions = db.Column(db.Text)
     
     # مواعيد التناول
-    start_date = db.Column(db.Date, nullable=False)
+    start_date = db.Column(db.Date)
+    reminder_enabled = db.Column(db.Boolean, default=False)
     end_date = db.Column(db.Date)
     
     # حالة الدواء
@@ -59,6 +63,10 @@ class Medication(db.Model):
             'name': self.name,
             'generic_name': self.generic_name,
             'dosage': self.dosage,
+            'strength': self.strength,
+            'route': self.route,
+            'prescriber_name': self.prescriber_name,
+            'reminder_enabled': bool(self.reminder_enabled),
             'form': self.form,
             'frequency': self.frequency,
             'duration': self.duration,
@@ -75,7 +83,21 @@ class Medication(db.Model):
             'notify_doctor_on_missed': self.notify_doctor_on_missed,
             'missed_dose_threshold': self.missed_dose_threshold,
             'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            **self._reminder_fields(),
+        }
+
+    def _reminder_fields(self):
+        try:
+            schedules = [s for s in (self.schedules or []) if s.is_active]
+        except Exception:
+            schedules = []
+        from src.services.record_batch2 import medication_status
+        return {
+            'schedule_times': sorted(
+                s.time_of_day.strftime('%H:%M') for s in schedules if s.time_of_day),
+            'schedules': [s.to_dict() for s in schedules],
+            'status': medication_status(self),
         }
 
 class MedicationSchedule(db.Model):

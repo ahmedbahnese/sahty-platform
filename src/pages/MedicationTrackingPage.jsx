@@ -36,20 +36,26 @@ export default function MedicationTrackingPage() {
   const [importOptions, setImportOptions] = useState({ notify_family: false, notify_doctor_on_missed: false })
 
   const [form, setForm] = useState({
-    name: '', dosage: '', frequency: '', start_date: '', end_date: '',
+    name: '', generic_name: '', strength: '', route: '', prescriber_name: '',
+    dosage: '', frequency: '', start_date: '', end_date: '',
     form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'],
+    reminder_enabled: true,
     notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3,
   })
+  const [dueReminders, setDueReminders] = useState([])
 
   useEffect(() => { fetchData() }, [])
 
   const fetchData = async () => {
     setLoading(true)
     try {
-      const [medsRes, todayRes] = await Promise.all([
-        fetch(API('/'), { headers: authHeader() }),
-        fetch(API('/today-summary'), { headers: authHeader() })
+      const [medsRes, todayRes, dueRes] = await Promise.all([
+        fetch(API('/?status=all'), { headers: authHeader() }),
+        fetch(API('/today-summary'), { headers: authHeader() }),
+        fetch(API('/due-reminders'), { headers: authHeader() })
       ])
+      const dueData = await safeJson(dueRes)
+      if (dueData.success) setDueReminders(dueData.due || [])
       const medsData = await safeJson(medsRes)
       const todayData = await safeJson(todayRes)
       if (medsData.success) setMedications(medsData.medications)
@@ -86,7 +92,7 @@ export default function MedicationTrackingPage() {
       if (data.success) {
         setMsg({ type: 'success', text: t('تم إضافة الدواء بنجاح') })
         setShowAddForm(false)
-        setForm({ name: '', dosage: '', frequency: '', start_date: '', end_date: '', form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'], notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3 })
+        setForm({ name: '', generic_name: '', strength: '', route: '', prescriber_name: '', dosage: '', frequency: '', start_date: '', end_date: '', form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'], reminder_enabled: true, notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3 })
         fetchData()
       } else setMsg({ type: 'error', text: data.error || t('حدث خطأ') })
     } catch { setMsg({ type: 'error', text: t('تعذّر الوصول للخادم — تأكد من الإنترنت وحاول مرة أخرى') }) }
@@ -378,6 +384,19 @@ export default function MedicationTrackingPage() {
           {!aiAnalysis && <p className="text-gray-400 text-sm">{t('اضغط على "حلل التزامي" للحصول على تقرير مخصص')}</p>}
         </div>
 
+        {dueReminders.length > 0 && (
+          <div role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
+            <p className="font-bold text-amber-900">{t('جرعات مستحقة الآن')}</p>
+            {dueReminders.map(d => (
+              <div key={`${d.medication_id}-${d.time}`} className="mt-2 flex flex-wrap items-center gap-2 text-sm text-amber-900">
+                <span>{d.name}{d.dosage ? ` — ${d.dosage}` : ''} · {d.time}</span>
+                <Button size="sm" onClick={() => logMedication(d.medication_id, 'taken')} className="bg-green-600 hover:bg-green-700">{t('تناولت الجرعة')}</Button>
+                <Button size="sm" variant="outline" onClick={() => logMedication(d.medication_id, 'missed')}>{t('فوّت الجرعة')}</Button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Add Medication Form — صفحة عائمة فوق نفس الصفحة:
             درج جانبي ديسكتوب وbottom sheet موبايل، والتمرير محفوظ. */}
         <DetailDrawer open={showAddForm} onClose={() => setShowAddForm(false)}
@@ -390,8 +409,28 @@ export default function MedicationTrackingPage() {
                   <Input required value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} placeholder={t('اسم الدواء')} className="mt-1" />
                 </div>
                 <div>
-                  <Label>{t('الجرعة *')}</Label>
-                  <Input required value={form.dosage} onChange={e => setForm(f => ({...f, dosage: e.target.value}))} placeholder={t('مثال: 500mg')} className="mt-1" />
+                  <Label>{t('المادة الفعالة')}</Label>
+                  <Input value={form.generic_name} onChange={e => setForm(f => ({...f, generic_name: e.target.value}))} className="mt-1" />
+                </div>
+                <div>
+                  <Label>{t('التركيز')}</Label>
+                  <Input value={form.strength} onChange={e => setForm(f => ({...f, strength: e.target.value}))} placeholder={t('مثال: 500mg')} className="mt-1" />
+                </div>
+                <div>
+                  <Label>{t('جرعة الطبيب كما وصفها')}</Label>
+                  <Input value={form.dosage} onChange={e => setForm(f => ({...f, dosage: e.target.value}))} placeholder={t('مثال: قرص واحد')} className="mt-1" />
+                </div>
+                <div>
+                  <Label>{t('طريقة التناول')}</Label>
+                  <select value={form.route} onChange={e => setForm(f => ({...f, route: e.target.value}))}
+                    className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="">{t('-- اختر --')}</option>
+                    {['بالفم', 'حقن', 'موضعي', 'استنشاق', 'قطرة عين', 'أخرى'].map(o => <option key={o} value={o}>{t(o)}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <Label>{t('الطبيب الواصف')}</Label>
+                  <Input value={form.prescriber_name} onChange={e => setForm(f => ({...f, prescriber_name: e.target.value}))} className="mt-1" />
                 </div>
                 <div>
                   <Label>{t('الشكل الدوائي')}</Label>
@@ -401,16 +440,16 @@ export default function MedicationTrackingPage() {
                   </select>
                 </div>
                 <div>
-                  <Label>{t('التكرار *')}</Label>
-                  <select required value={form.frequency} onChange={e => setForm(f => ({...f, frequency: e.target.value}))}
+                  <Label>{t('مرات التناول')}</Label>
+                  <select value={form.frequency} onChange={e => setForm(f => ({...f, frequency: e.target.value}))}
                     className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <option value="">{t('-- اختر --')}</option>
                     {frequencyOptions.map(o => <option key={o} value={o}>{t(o)}</option>)}
                   </select>
                 </div>
                 <div>
-                  <Label>{t('تاريخ البدء *')}</Label>
-                  <Input required type="date" value={form.start_date} onChange={e => setForm(f => ({...f, start_date: e.target.value}))} className="mt-1" />
+                  <Label>{t('تاريخ البدء')}</Label>
+                  <Input type="date" value={form.start_date} onChange={e => setForm(f => ({...f, start_date: e.target.value}))} className="mt-1" />
                 </div>
                 <div>
                   <Label>{t('تاريخ الانتهاء')}</Label>
@@ -418,6 +457,13 @@ export default function MedicationTrackingPage() {
                 </div>
               </div>
 
+              <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
+                <input type="checkbox" checked={form.reminder_enabled}
+                  onChange={e => setForm(f => ({...f, reminder_enabled: e.target.checked}))}
+                  className="w-4 h-4 rounded text-blue-600" />
+                {t('تذكيرني بمواعيد الجرعات (يتوقف تلقائيًا بعد تاريخ الانتهاء)')}
+              </label>
+              {form.reminder_enabled && (
               <div>
                 <Label>{t('أوقات التذكير')}</Label>
                 <div className="flex flex-wrap gap-2 mt-1">
@@ -438,6 +484,7 @@ export default function MedicationTrackingPage() {
                   </button>
                 </div>
               </div>
+              )}
 
               <div>
                 <Label>{t('تعليمات خاصة')}</Label>

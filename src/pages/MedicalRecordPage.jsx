@@ -52,6 +52,9 @@ const statusLabels = { active: 'نشط', chronic: 'مزمن', resolved: 'شُف�
 const severityLabels = { mild: 'خفيف', moderate: 'متوسط', severe: 'شديد' }
 const scanTypeLabels = { xray: 'أشعة X', mri: 'رنين مغناطيسي', ct: 'أشعة مقطعية', ultrasound: 'موجات صوتية', pet: 'PET Scan', mammo: 'ماموجرام' }
 const outcomeLabels = { successful: 'ناجحة', complicated: 'مع مضاعفات', failed: 'فاشلة' }
+const labWorkflowLabels = { pending: 'قيد الانتظار', in_progress: 'جارٍ التنفيذ', completed: 'مكتمل', cancelled: 'ملغي' }
+const labWorkflowColors = { pending: 'bg-amber-100 text-amber-800', in_progress: 'bg-blue-100 text-blue-800', completed: 'bg-green-100 text-green-800', cancelled: 'bg-gray-100 text-gray-600' }
+const medStatusLabels = { active: 'جارٍ', scheduled: 'لم يبدأ بعد', stopped: 'موقوف', completed: 'منتهٍ' }
 
 // ── مكوّن رفع/تصوير صورة ──
 function ImageUpload({ label, value, onChange }) {
@@ -159,13 +162,15 @@ function PatientVitalsCard({ api }) {
 
   useEffect(() => { load() }, [load])
 
+  const [saveError, setSaveError] = useState('')
   const save = async () => {
-    setLoading(true)
-    await api.put('/patient-vitals', form)
-    refreshUser()
+    setLoading(true); setSaveError('')
+    const res = await api.put('/patient-vitals', form)
     setLoading(false)
-    setEditing(false)
-    load()
+    if (res?.message && !res?.date_of_birth && !res?.height && !res?.weight) {
+      setSaveError(res.message); return
+    }
+    refreshUser(); setEditing(false); load()
   }
 
   if (!profile) return null
@@ -244,6 +249,13 @@ function PatientVitalsCard({ api }) {
         {bmi.bmi !== null && (
           <p className="mt-2 text-xs text-gray-500">{t(bmi.note)}</p>
         )}
+        {!profile.date_of_birth && (
+          <button type="button" onClick={() => setEditing(true)}
+            className="mt-3 flex w-full items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-right text-sm font-semibold text-amber-900">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {t('تاريخ ميلادك غير مسجل، فلا يظهر عمر. اضغط هنا لكتابة تاريخ ميلادك الصحيح — تاريخ التسجيل ليس تاريخ ميلادك.')}
+          </button>
+        )}
       </CardContent>
 
       <Dialog open={editing} onOpenChange={setEditing}>
@@ -283,6 +295,7 @@ function PatientVitalsCard({ api }) {
               </Select>
             </div>
           </div>
+          {saveError && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{t(saveError)}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditing(false)}>{t('إلغاء')}</Button>
             <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">
@@ -327,6 +340,7 @@ function DiseasesTab({ api }) {
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState({})
   const [loading, setLoading] = useState(false)
+  const [saveError, setSaveError] = useState('')
 
   const load = useCallback(() => api.get('/diseases').then(d => Array.isArray(d) && setItems(d)), [api])
   useEffect(() => { load() }, [load])
@@ -334,10 +348,12 @@ function DiseasesTab({ api }) {
   const openAdd = () => { setEditing(null); setForm({ status: 'active' }); setOpen(true) }
   const openEdit = (item) => { setEditing(item); setForm({ ...item }); setOpen(true) }
   const save = async () => {
-    setLoading(true)
+    if (!String(form.name || '').trim()) { setSaveError(t('اسم المرض مطلوب')); return }
+    setLoading(true); setSaveError('')
     const res = editing ? await api.put(`/diseases/${editing.id}`, form) : await api.post('/diseases', form)
     setLoading(false)
-    if (res.id) { load(); setOpen(false) }
+    if (res.id) { await load(); setOpen(false) }
+    else setSaveError(res.message || t('تعذر الحفظ — بياناتك كما كتبتها، حاول مرة أخرى'))
   }
   const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/diseases/${id}`); load() } }
 
@@ -354,6 +370,9 @@ function DiseasesTab({ api }) {
                 <FieldRow label={t('الشدة')}>{d.severity && <Badge className={severityColors[d.severity]}>{t(severityLabels[d.severity])}</Badge>}</FieldRow>
                 <FieldRow label={t('تاريخ التشخيص')} value={d.diagnosis_date} />
                 <FieldRow label={t('الطبيب المعالج')} value={d.treating_doctor} />
+                <FieldRow label={t('المستشفى / العيادة')} value={d.hospital} />
+                <FieldRow label={t('تاريخ الشفاء')} value={d.resolution_date} />
+                {d.treatment_summary && <div className="col-span-full"><FieldRow label={t('ملخص العلاج')} value={d.treatment_summary} /></div>}
                 {d.notes && <div className="col-span-full"><FieldRow label={t('ملاحظات')} value={d.notes} /></div>}
                 {d.attachment_data && (
                   <div className="col-span-full">
@@ -393,6 +412,7 @@ function DiseasesTab({ api }) {
             <div className="col-span-2"><Input placeholder={t('ملاحظات')} value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} /></div>
             <ImageUpload label={t('📋 صورة الروشتة (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
           </div>
+          {saveError && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{saveError}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
             <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
@@ -558,17 +578,36 @@ function MedicationsTab({ api }) {
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState({})
   const [loading, setLoading] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [logMsg, setLogMsg] = useState('')
 
   const load = useCallback(() => api.get('/medications').then(d => Array.isArray(d) && setItems(d)), [api])
   useEffect(() => { load() }, [load])
 
-  const openAdd = () => { setEditing(null); setForm({ is_active: true, start_date: new Date().toISOString().split('T')[0] }); setOpen(true) }
-  const openEdit = (item) => { setEditing(item); setForm({ ...item }); setOpen(true) }
+  const openAdd = () => { setEditing(null); setSaveError(''); setForm({ is_active: true, reminder_enabled: false, schedule_times: [], start_date: new Date().toISOString().split('T')[0] }); setOpen(true) }
+  const openEdit = (item) => { setEditing(item); setSaveError(''); setForm({ ...item, schedule_times: item.schedule_times || [] }); setOpen(true) }
   const save = async () => {
-    setLoading(true)
-    const res = editing ? await api.put(`/medications/${editing.id}`, form) : await api.post('/medications', form)
+    if (!String(form.name || '').trim()) { setSaveError(t('اسم الدواء مطلوب')); return }
+    if (form.reminder_enabled && !(form.schedule_times || []).filter(Boolean).length) {
+      setSaveError(t('فعّلت التذكير — اكتب موعدًا واحدًا على الأقل مثل 08:00')); return
+    }
+    setLoading(true); setSaveError('')
+    const payload = { ...form, schedule_times: (form.schedule_times || []).filter(Boolean) }
+    const res = editing ? await api.put(`/medications/${editing.id}`, payload) : await api.post('/medications', payload)
     setLoading(false)
-    if (res.id) { load(); setOpen(false) }
+    if (res.id) { await load(); setOpen(false) }
+    else setSaveError(res.message || t('تعذر الحفظ — بياناتك كما كتبتها، حاول مرة أخرى'))
+  }
+  const logDose = async (med, status) => {
+    const token = localStorage.getItem('token')
+    const res = await fetch(`/api/medications/${med.id}/log`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    }).then(r => r.json()).catch(() => ({}))
+    setLogMsg(res.success
+      ? (status === 'taken' ? t('تم تسجيل تناول {name} ✓', { name: med.name }) : t('تم تسجيل تفويت {name}', { name: med.name }))
+      : (res.error || t('تعذر تسجيل الجرعة')))
   }
   const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/medications/${id}`); load() } }
 
@@ -581,12 +620,23 @@ function MedicationsTab({ api }) {
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-4">
             <FieldRow label={t('اسم الدواء')} value={m.name} />
-            <FieldRow label={t('الجرعة')} value={m.dosage} />
-            <FieldRow label={t('التكرار')} value={m.frequency} />
+            <FieldRow label={t('المادة الفعالة')} value={m.generic_name} />
+            <FieldRow label={t('التركيز')} value={m.strength} />
             <FieldRow label={t('الشكل')} value={m.form} />
+            <FieldRow label={t('جرعة الطبيب')} value={m.dosage} />
+            <FieldRow label={t('طريقة التناول')} value={m.route} />
+            <FieldRow label={t('مرات التناول')} value={m.frequency} />
+            <FieldRow label={t('الطبيب الواصف')} value={m.prescriber_name} />
+            <FieldRow label={t('مواعيد التذكير')} value={m.reminder_enabled && m.schedule_times?.length ? m.schedule_times.join('، ') : t('بدون تذكير')} />
             <FieldRow label={t('من')} value={m.start_date} />
             <FieldRow label={t('إلى')} value={m.end_date} />
-            <FieldRow label={t('الحالة')}><Badge className={m.is_active ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}>{m.is_active ? t('جارٍ') : t('منتهٍ')}</Badge></FieldRow>
+            <FieldRow label={t('الحالة')}><Badge className={m.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}>{t(medStatusLabels[m.status] || (m.is_active ? 'جارٍ' : 'منتهٍ'))}</Badge></FieldRow>
+            {m.status === 'active' && (
+              <div className="col-span-full flex gap-2">
+                <Button size="sm" onClick={() => logDose(m, 'taken')} className="bg-green-600 hover:bg-green-700">{t('تناولت الجرعة')}</Button>
+                <Button size="sm" variant="outline" onClick={() => logDose(m, 'missed')}>{t('فوّت الجرعة')}</Button>
+              </div>
+            )}
             {m.instructions && <FieldRow label={t('التعليمات')} value={m.instructions} />}
             {m.attachment_data && (
               <div className="col-span-full">
@@ -606,6 +656,7 @@ function MedicationsTab({ api }) {
 
   return (
     <>
+      {logMsg && <p role="status" className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900">{logMsg}</p>}
       <div className="flex justify-end mb-4">
         <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> {t('إضافة دواء')}</Button>
       </div>
@@ -623,8 +674,15 @@ function MedicationsTab({ api }) {
           <DialogHeader><DialogTitle>{editing ? t('تعديل دواء') : t('إضافة دواء')}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
             <div className="col-span-2"><Input placeholder={t('اسم الدواء *')} value={form.name || ''} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
-            <Input placeholder={t('الجرعة *')} value={form.dosage || ''} onChange={e => setForm({ ...form, dosage: e.target.value })} />
-            <Input placeholder={t('التكرار *')} value={form.frequency || ''} onChange={e => setForm({ ...form, frequency: e.target.value })} />
+            <Input placeholder={t('المادة الفعالة')} value={form.generic_name || ''} onChange={e => setForm({ ...form, generic_name: e.target.value })} />
+            <Input placeholder={t('التركيز (مثال: 500mg)')} value={form.strength || ''} onChange={e => setForm({ ...form, strength: e.target.value })} />
+            <Input placeholder={t('جرعة الطبيب كما وصفها')} value={form.dosage || ''} onChange={e => setForm({ ...form, dosage: e.target.value })} />
+            <Input placeholder={t('مرات التناول (مثال: مرتين يوميًا)')} value={form.frequency || ''} onChange={e => setForm({ ...form, frequency: e.target.value })} />
+            <Select value={form.route || ''} onValueChange={v => setForm({ ...form, route: v })}>
+              <SelectTrigger><SelectValue placeholder={t('طريقة التناول')} /></SelectTrigger>
+              <SelectContent><SelectItem value="بالفم">{t('بالفم')}</SelectItem><SelectItem value="حقن">{t('حقن')}</SelectItem><SelectItem value="موضعي">{t('موضعي')}</SelectItem><SelectItem value="استنشاق">{t('استنشاق')}</SelectItem><SelectItem value="قطرة عين">{t('قطرة عين')}</SelectItem><SelectItem value="أخرى">{t('أخرى')}</SelectItem></SelectContent>
+            </Select>
+            <Input placeholder={t('الطبيب الواصف')} value={form.prescriber_name || ''} onChange={e => setForm({ ...form, prescriber_name: e.target.value })} />
             <Select value={form.form || ''} onValueChange={v => setForm({ ...form, form: v })}>
               <SelectTrigger><SelectValue placeholder={t('الشكل')} /></SelectTrigger>
               <SelectContent><SelectItem value="tablet">{t('قرص')}</SelectItem><SelectItem value="capsule">{t('كبسولة')}</SelectItem><SelectItem value="syrup">{t('شراب')}</SelectItem><SelectItem value="injection">{t('حقنة')}</SelectItem><SelectItem value="drops">{t('قطرة')}</SelectItem><SelectItem value="cream">{t('مرهم')}</SelectItem></SelectContent>
@@ -633,8 +691,29 @@ function MedicationsTab({ api }) {
             <div><label className="text-xs text-gray-500 mb-1 block">{t('تاريخ البداية')}</label><Input type="date" value={form.start_date || ''} onChange={e => setForm({ ...form, start_date: e.target.value })} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">{t('تاريخ الانتهاء')}</label><Input type="date" value={form.end_date || ''} onChange={e => setForm({ ...form, end_date: e.target.value })} /></div>
             <div className="col-span-2"><Input placeholder={t('تعليمات خاصة')} value={form.instructions || ''} onChange={e => setForm({ ...form, instructions: e.target.value })} /></div>
+            <label className="col-span-2 flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={Boolean(form.reminder_enabled)}
+                onChange={e => setForm({ ...form, reminder_enabled: e.target.checked, schedule_times: e.target.checked && !(form.schedule_times || []).length ? ['08:00'] : form.schedule_times })} />
+              {t('تذكيرني بمواعيد الجرعات')}
+            </label>
+            {form.reminder_enabled && (
+              <div className="col-span-2 space-y-2">
+                {(form.schedule_times || []).map((time, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <Input type="time" value={time} className="w-36"
+                      onChange={e => setForm({ ...form, schedule_times: form.schedule_times.map((v, j) => j === i ? e.target.value : v) })} />
+                    <Button type="button" size="sm" variant="outline"
+                      onClick={() => setForm({ ...form, schedule_times: form.schedule_times.filter((_, j) => j !== i) })}>{t('حذف الموعد')}</Button>
+                  </div>
+                ))}
+                <Button type="button" size="sm" variant="outline"
+                  onClick={() => setForm({ ...form, schedule_times: [...(form.schedule_times || []), '20:00'] })}>{t('إضافة موعد')}</Button>
+                <p className="text-xs text-gray-500">{t('يتوقف التذكير تلقائيًا بعد تاريخ الانتهاء.')}</p>
+              </div>
+            )}
             <ImageUpload label={t('📋 صورة الروشتة (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
           </div>
+          {saveError && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{saveError}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
             <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
@@ -987,12 +1066,13 @@ function LabTestsTab({ api }) {
   const [loading, setLoading] = useState(false)
   const [bloodTypeDetected, setBloodTypeDetected] = useState(null)
   const [lightbox, setLightbox] = useState(null)
+  const [saveError, setSaveError] = useState('')
 
   const load = useCallback(() => api.get('/lab-tests').then(d => Array.isArray(d) && setItems(d)), [api])
   useEffect(() => { load() }, [load])
 
-  const openAdd = () => { setEditing(null); setForm({ status: 'normal' }); setBloodTypeDetected(null); setOpen(true) }
-  const openEdit = (item) => { setEditing(item); setForm({ ...item }); setBloodTypeDetected(null); setOpen(true) }
+  const openAdd = () => { setEditing(null); setSaveError(''); setForm({ status: 'normal', workflow_status: 'pending' }); setBloodTypeDetected(null); setOpen(true) }
+  const openEdit = (item) => { setEditing(item); setSaveError(''); setForm({ ...item, workflow_status: item.workflow_status || 'pending' }); setBloodTypeDetected(null); setOpen(true) }
 
   const handleTestNameChange = (val) => {
     setForm(f => ({ ...f, test_name: val }))
@@ -1003,10 +1083,12 @@ function LabTestsTab({ api }) {
   }
 
   const save = async () => {
-    setLoading(true)
+    if (!String(form.test_name || '').trim()) { setSaveError(t('اسم التحليل مطلوب')); return }
+    setLoading(true); setSaveError('')
     const res = editing ? await api.put(`/lab-tests/${editing.id}`, form) : await api.post('/lab-tests', form)
     setLoading(false)
-    if (res.id) { load(); setOpen(false) }
+    if (res.id) { await load(); setOpen(false) }
+    else setSaveError(res.message || t('تعذر الحفظ — بياناتك كما كتبتها، حاول مرة أخرى'))
   }
   const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/lab-tests/${id}`); load() } }
 
@@ -1061,12 +1143,13 @@ function LabTestsTab({ api }) {
 
                 {/* جدول المقارنة */}
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table className="w-full min-w-[640px] text-sm">
                     <thead>
                       <tr className="text-xs text-gray-500 bg-gray-50 border-b border-gray-100">
-                        <th className="text-right px-4 py-2">{t('التاريخ')}</th>
+                        <th className="text-right px-4 py-2">{t('الطلب / العينة / النتيجة')}</th>
                         <th className="text-center px-3 py-2">{t('النتيجة')}</th>
-                        <th className="text-center px-3 py-2">{t('الحالة')}</th>
+                        <th className="text-center px-3 py-2">{t('حالة التحليل')}</th>
+                        <th className="text-center px-3 py-2">{t('تقييم النتيجة')}</th>
                         <th className="text-right px-3 py-2">{t('المعمل')}</th>
                         <th className="text-center px-3 py-2">{t('صورة')}</th>
                         <th className="text-center px-3 py-2">{t('إجراء')}</th>
@@ -1075,13 +1158,24 @@ function LabTestsTab({ api }) {
                     <tbody className="divide-y divide-gray-50">
                       {sorted.map(row => (
                         <tr key={row.id} className={`hover:bg-gray-50/50 ${row.status === 'critical' ? 'bg-red-50/40' : row.status === 'abnormal' ? 'bg-orange-50/40' : ''}`}>
-                          <td className="px-4 py-2.5 font-medium text-gray-800 whitespace-nowrap">{row.test_date || '—'}</td>
+                          <td className="px-4 py-2.5 font-medium text-gray-800 whitespace-nowrap text-xs leading-5">
+                            {row.requested_date && <div>{t('طلب: {date}', { date: row.requested_date })}</div>}
+                            {row.sample_date && <div>{t('عينة: {date}', { date: row.sample_date })}</div>}
+                            {(row.result_date || row.test_date) && <div>{t('نتيجة: {date}', { date: row.result_date || row.test_date })}</div>}
+                            {!row.requested_date && !row.sample_date && !row.result_date && !row.test_date && '—'}
+                            {row.status_history?.length > 0 && <div className="text-gray-400">{t('سجل التغيير: {count}', { count: row.status_history.length })}</div>}
+                          </td>
                           <td className="px-3 py-2.5 text-center">
                             <span className="font-mono font-semibold text-gray-900">{row.result_value || '—'}</span>
                             {row.unit && <span className="text-xs text-gray-400 mr-1">{row.unit}</span>}
                           </td>
                           <td className="px-3 py-2.5 text-center">
-                            <Badge className={`text-xs ${statusColors[row.status] || 'bg-gray-100'}`}>{t(statusLabels[row.status] || row.status)}</Badge>
+                            <Badge className={`text-xs ${labWorkflowColors[row.workflow_status] || 'bg-gray-100'}`}>{t(labWorkflowLabels[row.workflow_status] || 'قيد الانتظار')}</Badge>
+                          </td>
+                          <td className="px-3 py-2.5 text-center">
+                            {row.result_value
+                              ? <Badge className={`text-xs ${statusColors[row.status] || 'bg-gray-100'}`}>{t(statusLabels[row.status] || row.status)}</Badge>
+                              : <span className="text-gray-300">—</span>}
                           </td>
                           <td className="px-3 py-2.5 text-gray-500 text-xs">{row.lab_name || '—'}</td>
                           <td className="px-3 py-2.5 text-center">
@@ -1128,19 +1222,39 @@ function LabTestsTab({ api }) {
                 <SelectItem value="other">{t('أخرى')}</SelectItem>
               </SelectContent>
             </Select>
-            <Input type="date" value={form.test_date || ''} onChange={e => setForm({ ...form, test_date: e.target.value })} />
+            <Select value={form.workflow_status || 'pending'} onValueChange={v => setForm({ ...form, workflow_status: v })}>
+              <SelectTrigger><SelectValue placeholder={t('حالة التحليل')} /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pending">{t('قيد الانتظار')}</SelectItem>
+                <SelectItem value="in_progress">{t('جارٍ التنفيذ')}</SelectItem>
+                <SelectItem value="completed">{t('مكتمل')}</SelectItem>
+                <SelectItem value="cancelled">{t('ملغي')}</SelectItem>
+              </SelectContent>
+            </Select>
+            <div><label className="text-xs text-gray-500 mb-1 block">{t('تاريخ الطلب')}</label><Input type="date" value={form.requested_date || ''} onChange={e => setForm({ ...form, requested_date: e.target.value })} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">{t('تاريخ أخذ العينة')}</label><Input type="date" value={form.sample_date || ''} onChange={e => setForm({ ...form, sample_date: e.target.value })} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">{t('تاريخ النتيجة')}</label><Input type="date" value={form.result_date || form.test_date || ''} onChange={e => setForm({ ...form, result_date: e.target.value, test_date: e.target.value })} /></div>
             <Input placeholder={t('اسم المعمل')} value={form.lab_name || ''} onChange={e => setForm({ ...form, lab_name: e.target.value })} />
             <Input placeholder={t('الطبيب الطالب')} value={form.ordering_doctor || ''} onChange={e => setForm({ ...form, ordering_doctor: e.target.value })} />
             <Input placeholder={t('قيمة النتيجة')} value={form.result_value || ''} onChange={e => setForm({ ...form, result_value: e.target.value })} />
             <Input placeholder={t('الوحدة')} value={form.unit || ''} onChange={e => setForm({ ...form, unit: e.target.value })} />
             <Input placeholder={t('المجال الطبيعي')} value={form.reference_range || ''} onChange={e => setForm({ ...form, reference_range: e.target.value })} />
             <Select value={form.status || 'normal'} onValueChange={v => setForm({ ...form, status: v })}>
-              <SelectTrigger><SelectValue placeholder={t('الحالة')} /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder={t('تقييم النتيجة')} /></SelectTrigger>
               <SelectContent><SelectItem value="normal">{t('طبيعي')}</SelectItem><SelectItem value="abnormal">{t('غير طبيعي')}</SelectItem><SelectItem value="critical">{t('حرج')}</SelectItem></SelectContent>
             </Select>
             <div className="col-span-2"><Input placeholder={t('التفسير')} value={form.interpretation || ''} onChange={e => setForm({ ...form, interpretation: e.target.value })} /></div>
             <ImageUpload label={t('🔬 صورة نتيجة التحليل (اختياري)')} value={form.attachment_data || null} onChange={v => setForm({ ...form, attachment_data: v })} />
+            {editing?.status_history?.length > 0 && (
+              <div className="col-span-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
+                <p className="mb-1 font-bold">{t('سجل تغيير الحالة والتواريخ')}</p>
+                {editing.status_history.map((entry, i) => (
+                  <p key={i}>{String(entry.at || '').slice(0, 16).replace('T', ' ')} — {Object.entries(entry.changes || {}).map(([k, v]) => `${t(k)}: ${v?.[0] ?? '—'} ← ${v?.[1] ?? '—'}`).join('، ')}</p>
+                ))}
+              </div>
+            )}
           </div>
+          {saveError && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{saveError}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t('إلغاء')}</Button>
             <Button onClick={save} disabled={loading} className="bg-blue-600 hover:bg-blue-700">{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('حفظ')}</Button>
@@ -1425,7 +1539,7 @@ function MedicalReportModal({ api, open, onClose }) {
 
   const sections = summary ? [
     { title: t('التاريخ المرضي'), emptyText: t('لا توجد أمراض مسجلة'),
-      items: (summary.diseases || []).map(d => ({ title: d.name, meta: fmt(d.diagnosis_date), body: [t(statusLabels[d.status] || d.status || ''), d.treating_doctor, d.notes].filter(Boolean).join(' · ') })) },
+      items: (summary.diseases || []).map(d => ({ title: d.name, meta: fmt(d.diagnosis_date), body: [t(statusLabels[d.status] || d.status || ''), d.treating_doctor, d.hospital, d.treatment_summary, d.notes].filter(Boolean).join(' · ') })) },
     { title: t('العمليات الجراحية'), emptyText: t('لا توجد عمليات جراحية مسجلة'),
       items: (summary.surgeries || []).map(s => ({ title: s.name, meta: fmt(s.surgery_date), body: [s.hospital, s.surgeon, s.outcome].filter(Boolean).join(' · ') })) },
     { title: t('⚠ الحساسية'), emptyText: t('لا توجد حساسية مسجلة'),
@@ -1435,7 +1549,7 @@ function MedicalReportModal({ api, open, onClose }) {
     { title: t('التطعيمات'), emptyText: t('لا توجد تطعيمات مسجلة'),
       items: (report?.vaccinations || []).map(v => ({ title: v.vaccine_name || v.name || '—', meta: fmt(v.date_given || v.vaccination_date), body: v.notes || '' })) },
     { title: t('التحاليل المخبرية'), emptyText: t('لا توجد تحاليل مكتملة مسجلة'),
-      table: { headers: [t('التحليل'), t('التاريخ'), t('النتيجة'), t('الحالة')], rows: (summary.lab_tests || []).map(l => [l.test_name, fmt(l.test_date), [l.result_value, l.unit].filter(Boolean).join(' '), t(statusLabels[l.status] || l.status || '')]) } },
+      table: { headers: [t('التحليل'), t('تاريخ الطلب'), t('تاريخ العينة'), t('تاريخ النتيجة'), t('النتيجة'), t('الحالة')], rows: (summary.lab_tests || []).map(l => [l.test_name, fmt(l.requested_date), fmt(l.sample_date), fmt(l.result_date || l.test_date), [l.result_value, l.unit].filter(Boolean).join(' '), t(labWorkflowLabels[l.workflow_status] || statusLabels[l.status] || l.status || '')]) } },
     { title: t('الأشعة والتصوير الطبي'), emptyText: t('لا توجد أشعة مكتملة مسجلة'),
       items: (summary.radiology || []).map(r => ({ title: [t(scanTypeLabels[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '), meta: fmt(r.scan_date), body: [r.findings, r.impression].filter(Boolean).join(' · ') })) },
     { title: t('العلامات الحيوية'), emptyText: t('لا توجد قراءات علامات حيوية مسجلة'),

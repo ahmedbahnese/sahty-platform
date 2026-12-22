@@ -298,6 +298,8 @@ def _ensure_provider_location_columns():
         ensure_user_security_columns()
         ensure_provider_location_columns()
         ensure_family_member_body_columns()
+        from src.services.record_batch2 import ensure_batch2_columns
+        ensure_batch2_columns()
 
 
 @app.before_request

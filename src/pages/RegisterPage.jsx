@@ -161,6 +161,7 @@ function PatientBasicFields({ data, onChange }) {
             <AgeDobField id="date_of_birth" value={data.date_of_birth}
               onChange={(v) => onChange({ target: { name: 'date_of_birth', value: v } })} />
           </div>
+          <p className="mt-1 text-xs text-gray-500">{t('اختياري ومنفصل عن تاريخ التسجيل — لو تركته فارغًا لن يظهر عمر، وتقدر تكتبه لاحقًا من ملفك.')}</p>
         </div>
         <div>
           <Label htmlFor="gender">{t('النوع')}</Label>

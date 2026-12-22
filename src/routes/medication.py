@@ -13,6 +13,9 @@ from src.models.user import db
 from src.models.medication import Medication, MedicationSchedule, MedicationLog
 from src.models.patient import Patient
 from src.models.notification import Notification
+from src.services.record_batch2 import (
+    expire_medications, parse_schedule_times, sync_medication_schedules,
+    validate_medication_dates)
 
 medication_bp = Blueprint('medication', __name__, url_prefix='/api/medications')
 
@@ -115,6 +118,7 @@ def get_medications(current_user):
     if not patient:
         return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
 
+    expire_medications(patient.id)
     status = request.args.get('status', 'active')  # active, all, completed
     query = Medication.query.filter_by(patient_id=patient.id)
     if status == 'active':
@@ -149,24 +153,34 @@ def add_medication(current_user):
         return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
 
     data = request.get_json(silent=True) or {}
-    required = ['name', 'dosage', 'frequency', 'start_date']
-    for field in required:
-        if not data.get(field):
-            return jsonify({'success': False, 'error': f'الحقل {field} مطلوب'}), 400
-
+    if not str(data.get('name') or '').strip():
+        return jsonify({'success': False, 'error': 'اسم الدواء مطلوب'}), 400
     try:
-        start = date.fromisoformat(data['start_date'])
-        end = date.fromisoformat(data['end_date']) if data.get('end_date') else None
+        start = date.fromisoformat(str(data['start_date'])[:10]) if data.get('start_date') else None
+        end = date.fromisoformat(str(data['end_date'])[:10]) if data.get('end_date') else None
     except ValueError:
         return jsonify({'success': False, 'error': 'تنسيق التاريخ غير صحيح'}), 400
+    date_error = validate_medication_dates(start, end)
+    if date_error:
+        return jsonify({'success': False, 'error': date_error}), 400
+    times, time_error = parse_schedule_times(data.get('schedule_times'))
+    if time_error:
+        return jsonify({'success': False, 'error': time_error}), 400
+    reminder = data.get('reminder_enabled')
+    reminder = bool(times) if reminder is None else bool(reminder)
+    if reminder and not times:
+        return jsonify({'success': False, 'error': 'فعّلت التذكير — اكتب موعدًا واحدًا على الأقل مثل 08:00'}), 400
 
     med = Medication(
         patient_id=patient.id,
-        name=data['name'],
+        name=str(data['name']).strip(),
         generic_name=data.get('generic_name'),
-        dosage=data['dosage'],
-        form=data.get('form', 'tablet'),
-        frequency=data['frequency'],
+        dosage=data.get('dosage') or None,
+        strength=data.get('strength'),
+        route=data.get('route'),
+        prescriber_name=data.get('prescriber_name'),
+        form=data.get('form'),
+        frequency=data.get('frequency') or None,
         duration=data.get('duration'),
         instructions=data.get('instructions'),
         start_date=start,
@@ -180,22 +194,11 @@ def add_medication(current_user):
         source=data.get('source', 'manual'),
         prescription_id=data.get('prescription_id'),
     )
+    if end and end < date.today():
+        med.is_active, med.is_completed, reminder = False, True, False
     db.session.add(med)
     db.session.flush()
-
-    # إضافة جداول التذكير
-    if data.get('schedule_times'):
-        for t_str in data['schedule_times']:
-            try:
-                h, m = map(int, t_str.split(':'))
-                schedule = MedicationSchedule(
-                    medication_id=med.id,
-                    time_of_day=time(h, m),
-                    reminder_enabled=True
-                )
-                db.session.add(schedule)
-            except Exception:
-                pass
+    sync_medication_schedules(med, times, reminder)
 
     try:
         db.session.commit()
@@ -249,9 +252,9 @@ def import_from_prescription(current_user, prescription_id):
             prescription_id=rx.id,
             source='prescription',
             name=item.drug_name,
-            dosage=item.dosage or '',
-            form=item.form or 'tablet',
-            frequency=item.frequency or 'مرة يومياً',
+            dosage=item.dosage or None,
+            form=item.form or None,
+            frequency=item.frequency or None,
             duration=item.duration or None,
             instructions=item.instructions,
             start_date=today,
@@ -263,13 +266,7 @@ def import_from_prescription(current_user, prescription_id):
         db.session.add(med)
         db.session.flush()
 
-        # جدول افتراضي: مرة صباحاً
-        schedule = MedicationSchedule(
-            medication_id=med.id,
-            time_of_day=time(8, 0),
-            reminder_enabled=True,
-        )
-        db.session.add(schedule)
+        # لا موعد تذكير مخترع: يضبطه المريض بنفسه من صفحة الأدوية
         created.append(med.to_dict())
 
     db.session.commit()
@@ -347,19 +344,45 @@ def update_medication(current_user, med_id):
     if isinstance(med, tuple):
         return med
 
-    data = request.get_json()
-    updatable = ['name', 'generic_name', 'dosage', 'form', 'frequency', 'duration',
+    data = request.get_json(silent=True) or {}
+    updatable = ['name', 'generic_name', 'dosage', 'strength', 'route',
+                 'prescriber_name', 'form', 'frequency', 'duration',
                  'instructions', 'side_effects', 'warnings', 'is_active', 'is_completed',
                  'notify_family', 'notify_doctor_on_missed', 'missed_dose_threshold']
     for field in updatable:
         if field in data:
-            setattr(med, field, data[field])
-
-    if 'end_date' in data and data['end_date']:
-        try:
-            med.end_date = date.fromisoformat(data['end_date'])
-        except ValueError:
-            pass
+            setattr(med, field, data[field] or None if isinstance(data[field], str) else data[field])
+    for field in ('start_date', 'end_date'):
+        if field in data:
+            try:
+                setattr(med, field, date.fromisoformat(str(data[field])[:10])
+                        if data[field] else None)
+            except ValueError:
+                db.session.rollback()
+                return jsonify({'success': False, 'error': 'تنسيق التاريخ غير صحيح'}), 400
+    date_error = validate_medication_dates(med.start_date, med.end_date)
+    if date_error:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': date_error}), 400
+    times = None
+    if 'schedule_times' in data:
+        times, time_error = parse_schedule_times(data.get('schedule_times'))
+        if time_error:
+            db.session.rollback()
+            return jsonify({'success': False, 'error': time_error}), 400
+    reminder = data.get('reminder_enabled')
+    reminder = (bool(times) if times is not None else bool(med.reminder_enabled)) \
+        if reminder is None else bool(reminder)
+    if reminder and times is not None and not times:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': 'فعّلت التذكير — اكتب موعدًا واحدًا على الأقل مثل 08:00'}), 400
+    if med.end_date and med.end_date < date.today():
+        med.is_active, med.is_completed, reminder = False, True, False
+    if times is not None or 'reminder_enabled' in data:
+        existing = times if times is not None else [
+            row.time_of_day for row in MedicationSchedule.query.filter_by(
+                medication_id=med.id, is_active=True).all()]
+        sync_medication_schedules(med, existing, reminder)
 
     med.updated_at = datetime.utcnow()
     db.session.commit()
@@ -373,6 +396,9 @@ def delete_medication(current_user, med_id):
     if isinstance(med, tuple):
         return med
     med.is_active = False
+    med.reminder_enabled = False
+    MedicationSchedule.query.filter_by(medication_id=med.id).update(
+        {'is_active': False, 'reminder_enabled': False}, synchronize_session=False)
     db.session.commit()
     return jsonify({'success': True, 'message': 'تم إلغاء تفعيل الدواء'})
 
@@ -389,7 +415,10 @@ def log_medication(current_user, med_id):
         return med
 
     patient = Patient.query.filter_by(user_id=current_user.id).first()
-    data = request.get_json()
+    expire_medications(patient.id)
+    data = request.get_json(silent=True) or {}
+    if not med.is_active or med.is_completed:
+        return jsonify({'success': False, 'error': 'هذا الدواء منتهٍ أو موقوف — لا تُسجَّل له جرعات جديدة'}), 400
 
     if not data.get('status') or data['status'] not in ('taken', 'missed', 'skipped', 'delayed'):
         return jsonify({'success': False, 'error': 'الحالة يجب أن تكون: taken, missed, skipped, delayed'}), 400
@@ -399,7 +428,7 @@ def log_medication(current_user, med_id):
         try:
             scheduled_time = datetime.fromisoformat(data['scheduled_time'])
         except ValueError:
-            pass
+            return jsonify({'success': False, 'error': 'موعد الجرعة غير صالح'}), 400
 
     actual_time = None
     if data['status'] == 'taken':
@@ -465,6 +494,7 @@ def today_summary(current_user):
     if not patient:
         return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
 
+    expire_medications(patient.id)
     active_meds = Medication.query.filter_by(patient_id=patient.id, is_active=True, is_completed=False).all()
 
     today = date.today()
@@ -492,6 +522,53 @@ def today_summary(current_user):
         })
 
     return jsonify({'success': True, 'summary': summary, 'date': today.isoformat()})
+
+
+@medication_bp.route('/due-reminders', methods=['GET'])
+@token_required
+def due_reminders(current_user):
+    """تذكيرات مستحقة الآن: إشعار داخل التطبيق مرة واحدة لكل موعد/يوم،
+    ولا تذكير لدواء منتهٍ أو موقوف أو لم يبدأ."""
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
+    expire_medications(patient.id)
+    now = datetime.now()
+    today = now.date()
+    due = []
+    meds = Medication.query.filter_by(
+        patient_id=patient.id, is_active=True, is_completed=False,
+        reminder_enabled=True).all()
+    for med in meds:
+        if (med.start_date and med.start_date > today) or \
+                (med.end_date and med.end_date < today):
+            continue
+        for schedule in MedicationSchedule.query.filter_by(
+                medication_id=med.id, is_active=True,
+                reminder_enabled=True).all():
+            if not schedule.time_of_day or schedule.time_of_day > now.time():
+                continue
+            marker = f"med-reminder:{med.id}:{today.isoformat()}:{schedule.time_of_day.strftime('%H:%M')}"
+            already = Notification.query.filter_by(
+                user_id=current_user.id, reference_type=marker).first()
+            logged = MedicationLog.query.filter(
+                MedicationLog.medication_id == med.id,
+                MedicationLog.scheduled_time >= datetime.combine(today, time.min),
+                MedicationLog.scheduled_time <= datetime.combine(today, time.max),
+            ).count()
+            due.append({'medication_id': med.id, 'name': med.name,
+                        'dosage': med.dosage, 'strength': med.strength,
+                        'route': med.route,
+                        'time': schedule.time_of_day.strftime('%H:%M'),
+                        'date': today.isoformat(),
+                        'already_notified': bool(already)})
+            if not already and not logged:
+                _notify_user(
+                    current_user.id, f'تذكير بجرعة {med.name}',
+                    'حان موعد جرعتك كما سجلته في ملفك. سجّل التناول أو التفويت من صفحة الأدوية.',
+                    marker, med.id)
+    db.session.commit()
+    return jsonify({'success': True, 'due': due})
 
 
 # ─────────────────────────────────────────

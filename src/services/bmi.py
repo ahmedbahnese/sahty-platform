@@ -17,10 +17,11 @@ def parse_body_measure(value, kind):
         number = float(value)
     except (TypeError, ValueError):
         return None, 'الطول أو الوزن غير صالح'
-    low, high = (50, 250) if kind == 'height' else (2, 500)
+    # مدى يقبل الطفل والرضيع أيضًا، لا البالغ فقط
+    low, high = (30, 250) if kind == 'height' else (0.5, 500)
     if not (low <= number <= high):
-        return None, ('الطول يجب أن يكون بين 50 و250 سم' if kind == 'height'
-                      else 'الوزن يجب أن يكون بين 2 و500 كجم')
+        return None, ('الطول يجب أن يكون بين 30 و250 سم' if kind == 'height'
+                      else 'الوزن يجب أن يكون بين 0.5 و500 كجم')
     return number, None
 
 
@@ -31,7 +32,7 @@ def bmi_info(height_cm, weight_kg, age=None):
         weight = float(weight_kg) if weight_kg not in (None, '') else None
     except (TypeError, ValueError):
         height = weight = None
-    if not height or not weight or not (50 <= height <= 250) or not (2 <= weight <= 500):
+    if not height or not weight or not (30 <= height <= 250) or not (0.5 <= weight <= 500):
         return {'bmi': None, 'bmi_category': None, 'bmi_note': BMI_NOTE}
     bmi = round(weight / ((height / 100) ** 2), 1)
     if age is not None and age < 18:

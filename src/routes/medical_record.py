@@ -14,7 +14,11 @@ from src.models.medical_record import (
 )
 from src.routes.auth import token_required
 from src.services.bmi import bmi_info, parse_body_measure
-from src.services.age import calc_age
+from src.services.age import calc_age, parse_dob
+from src.services.record_batch2 import (
+    LAB_TRANSITIONS, LAB_WORKFLOW, append_lab_history, ensure_batch2_columns,
+    expire_medications, parse_schedule_times, sync_medication_schedules,
+    validate_lab_dates, validate_medication_dates)
 
 medical_record_bp = Blueprint('medical_record', __name__)
 
@@ -41,9 +45,63 @@ def _parse_date(value):
     if not value:
         return None
     try:
-        return datetime.strptime(value, '%Y-%m-%d').date()
+        return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
     except ValueError:
         return None
+
+
+def _date_field(data, field):
+    """(date|None, error|None): قيمة موجودة غير صالحة خطأ واضح لا صمت."""
+    if field not in data or data.get(field) in (None, ''):
+        return None, None
+    parsed = _parse_date(data[field])
+    if parsed is None:
+        return None, f'التاريخ في حقل {field} غير صالح'
+    return parsed, None
+
+
+def _medication_payload(patient, data, med=None):
+    """تحقق مشترك لأدوية الملف: لا جرعة/تكرار/موعد مخترع."""
+    name = str(data.get('name') or (med.name if med else '')).strip()
+    if not name:
+        return None, 'اسم الدواء مطلوب'
+    start, err = _date_field(data, 'start_date')
+    if err:
+        return None, err
+    end, err = _date_field(data, 'end_date')
+    if err:
+        return None, err
+    if med is not None:
+        if 'start_date' not in data:
+            start = med.start_date
+        if 'end_date' not in data:
+            end = med.end_date
+    err = validate_medication_dates(start, end)
+    if err:
+        return None, err
+    times = None
+    if 'schedule_times' in data:
+        times, err = parse_schedule_times(data.get('schedule_times'))
+        if err:
+            return None, err
+    reminder = data.get('reminder_enabled')
+    if reminder is None:
+        reminder = bool(times) if times is not None else bool(
+            med.reminder_enabled if med else False)
+    if reminder and not times and med is None:
+        return None, 'فعّلت التذكير — اكتب موعدًا واحدًا على الأقل مثل 08:00'
+    if reminder and times is not None and not times:
+        return None, 'فعّلت التذكير — اكتب موعدًا واحدًا على الأقل مثل 08:00'
+    fields = {'name': name, 'start_date': start, 'end_date': end}
+    for field in ('generic_name', 'dosage', 'strength', 'form', 'route',
+                  'frequency', 'duration', 'instructions', 'prescriber_name',
+                  'side_effects', 'warnings'):
+        if field in data:
+            value = data[field]
+            fields[field] = str(value).strip() or None if isinstance(value, str) else value
+        elif med is None:
+            fields[field] = None
+    return (fields, times, bool(reminder)), None
 
 
 # ──────────────────────────────────────────────
@@ -69,6 +127,7 @@ def get_full_summary(current_user):
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
 
+    expire_medications(patient.id)
     history = MedicalHistory.query.filter_by(patient_id=patient.id).first()
 
     return jsonify({
@@ -310,6 +369,7 @@ def get_medications(current_user):
     patient = Patient.query.filter_by(user_id=current_user.id).first()
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    expire_medications(patient.id)
     meds = Medication.query.filter_by(patient_id=patient.id).order_by(Medication.start_date.desc()).all()
     return jsonify([m.to_dict() for m in meds]), 200
 
@@ -321,25 +381,20 @@ def add_medication(current_user):
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
     data = request.get_json(silent=True) or {}
-    if not data.get('name') or not data.get('dosage') or not data.get('frequency'):
-        return jsonify({'message': 'اسم الدواء والجرعة والتكرار مطلوبة'}), 400
+    parsed, err = _medication_payload(patient, data)
+    if err:
+        return jsonify({'message': err}), 400
+    fields, times, reminder = parsed
     med = Medication(
-        patient_id=patient.id,
-        name=data['name'],
-        generic_name=data.get('generic_name'),
-        dosage=data['dosage'],
-        form=data.get('form'),
-        frequency=data['frequency'],
-        duration=data.get('duration'),
-        instructions=data.get('instructions'),
-        start_date=_parse_date(data.get('start_date')) or date.today(),
-        end_date=_parse_date(data.get('end_date')),
-        is_active=data.get('is_active', True),
-        side_effects=data.get('side_effects'),
-        warnings=data.get('warnings'),
+        patient_id=patient.id, is_active=data.get('is_active', True),
+        is_completed=False,
         attachment_data=_compressed_attachment(data.get('attachment_data')),
-    )
+        **fields)
+    if med.end_date and med.end_date < date.today():
+        med.is_active, med.is_completed, reminder = False, True, False
     db.session.add(med)
+    db.session.flush()
+    sync_medication_schedules(med, times or [], reminder)
     db.session.commit()
     return jsonify(med.to_dict()), 201
 
@@ -354,13 +409,26 @@ def update_medication(current_user, med_id):
     if not med:
         return jsonify({'message': 'لم يتم العثور على الدواء'}), 404
     data = request.get_json(silent=True) or {}
-    for field in ('name', 'generic_name', 'dosage', 'form', 'frequency', 'duration',
-                  'instructions', 'is_active', 'is_completed', 'side_effects', 'warnings', 'attachment_data'):
+    parsed, err = _medication_payload(patient, data, med)
+    if err:
+        return jsonify({'message': err}), 400
+    fields, times, reminder = parsed
+    for field, value in fields.items():
+        setattr(med, field, value)
+    for field in ('is_active', 'is_completed'):
         if field in data:
-            setattr(med, field, data[field])
-    for date_field in ('start_date', 'end_date'):
-        if date_field in data:
-            setattr(med, date_field, _parse_date(data[date_field]))
+            setattr(med, field, bool(data[field]))
+    if 'attachment_data' in data:
+        med.attachment_data = _compressed_attachment(data['attachment_data'])
+    if med.end_date and med.end_date < date.today():
+        med.is_active, med.is_completed, reminder = False, True, False
+    if times is not None or 'reminder_enabled' in data:
+        existing = times
+        if existing is None:
+            from src.models.medication import MedicationSchedule
+            existing = [row.time_of_day for row in MedicationSchedule.query.filter_by(
+                medication_id=med.id, is_active=True).all()]
+        sync_medication_schedules(med, existing, reminder)
     db.session.commit()
     return jsonify(med.to_dict()), 200
 
@@ -473,6 +541,55 @@ def get_lab_tests(current_user):
     return jsonify([t.to_dict() for t in tests]), 200
 
 
+def _lab_payload(data, test=None):
+    name = str(data.get('test_name') or (test.test_name if test else '')).strip()
+    if not name:
+        return None, 'اسم التحليل مطلوب'
+    dates = {}
+    for field in ('test_date', 'requested_date', 'sample_date', 'result_date'):
+        value, err = _date_field(data, field)
+        if err:
+            return None, err
+        dates[field] = value if field in data else (
+            getattr(test, field) if test else None)
+    # test_date القديم = تاريخ النتيجة إن وُجدت نتيجة ولم يُكتب تاريخها
+    if dates['result_date'] is None and dates['test_date'] and (
+            data.get('result_value') or (test and test.result_value)):
+        dates['result_date'] = dates['test_date']
+    err = validate_lab_dates(dates['requested_date'], dates['sample_date'],
+                             dates['result_date'])
+    if err:
+        return None, err
+    workflow = data.get('workflow_status') or (
+        test.workflow_status if test else None) or (
+        'completed' if (data.get('result_value') or dates['result_date'])
+        else 'pending')
+    if workflow not in LAB_WORKFLOW:
+        return None, 'حالة التحليل يجب أن تكون: قيد الانتظار أو جارٍ التنفيذ أو مكتمل أو ملغي'
+    if test is not None and workflow != (test.workflow_status or 'pending'):
+        allowed = LAB_TRANSITIONS.get(test.workflow_status or 'pending', set())
+        if workflow not in allowed:
+            return None, 'لا يمكن نقل التحليل من حالته الحالية إلى هذه الحالة مباشرة'
+    if workflow == 'completed' and not (
+            data.get('result_value') or (test and test.result_value)
+            or dates['result_date']):
+        return None, 'التحليل المكتمل يحتاج نتيجة أو تاريخ نتيجة — أو اختر «قيد الانتظار»'
+    result_status = data.get('status') or (test.status if test else 'normal')
+    if result_status not in ('normal', 'abnormal', 'critical'):
+        return None, 'تقييم النتيجة يجب أن يكون: طبيعي أو غير طبيعي أو حرج'
+    fields = {'test_name': name, 'workflow_status': workflow,
+              'status': result_status, **dates}
+    for field in ('test_category', 'lab_name', 'ordering_doctor',
+                  'result_value', 'unit', 'reference_range',
+                  'interpretation', 'notes'):
+        if field in data:
+            value = data[field]
+            fields[field] = str(value).strip() or None if isinstance(value, str) else value
+        elif test is None:
+            fields[field] = None
+    return fields, None
+
+
 @medical_record_bp.route('/lab-tests', methods=['POST'])
 @token_required
 def add_lab_test(current_user):
@@ -480,30 +597,24 @@ def add_lab_test(current_user):
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
     data = request.get_json(silent=True) or {}
-    if not data.get('test_name'):
-        return jsonify({'message': 'اسم التحليل مطلوب'}), 400
-    test = LabTest(
-        patient_id=patient.id,
-        test_name=data['test_name'],
-        test_category=data.get('test_category'),
-        test_date=_parse_date(data.get('test_date')),
-        lab_name=data.get('lab_name'),
-        ordering_doctor=data.get('ordering_doctor'),
-        result_value=data.get('result_value'),
-        unit=data.get('unit'),
-        reference_range=data.get('reference_range'),
-        status=data.get('status', 'normal'),
-        interpretation=data.get('interpretation'),
-        notes=data.get('notes'),
-        attachment_data=_compressed_attachment(data.get('attachment_data')),
-    )
+    fields, err = _lab_payload(data)
+    if err:
+        return jsonify({'message': err}), 400
+    test = LabTest(patient_id=patient.id,
+                   attachment_data=_compressed_attachment(data.get('attachment_data')),
+                   status_history='[]', **fields)
     db.session.add(test)
+    db.session.flush()
+    append_lab_history(test, current_user.id, {
+        'workflow_status': [None, test.workflow_status],
+        'requested_date': [None, fields['requested_date'].isoformat() if fields['requested_date'] else None],
+        'sample_date': [None, fields['sample_date'].isoformat() if fields['sample_date'] else None],
+        'result_date': [None, fields['result_date'].isoformat() if fields['result_date'] else None],
+    })
     db.session.commit()
-    # Auto-detect blood type from lab test name/result
-    blood_type_val = data.get('result_value', '')
+    blood_type_val = data.get('result_value', '') or ''
     if blood_type_val and any(k in data.get('test_name', '').lower() for k in ('blood type', 'فصيلة', 'blood group', 'abo')):
-        valid_types = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
-        for bt in valid_types:
+        for bt in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']:
             if bt.lower() in blood_type_val.lower() or bt in blood_type_val:
                 patient.blood_type = bt
                 db.session.commit()
@@ -521,12 +632,20 @@ def update_lab_test(current_user, test_id):
     if not test:
         return jsonify({'message': 'لم يتم العثور على التحليل'}), 404
     data = request.get_json(silent=True) or {}
-    for field in ('test_name', 'test_category', 'lab_name', 'ordering_doctor',
-                  'result_value', 'unit', 'reference_range', 'status', 'interpretation', 'notes', 'attachment_data'):
-        if field in data:
-            setattr(test, field, data[field])
-    if 'test_date' in data:
-        test.test_date = _parse_date(data['test_date'])
+    fields, err = _lab_payload(data, test)
+    if err:
+        return jsonify({'message': err}), 400
+    changes = {}
+    for field, value in fields.items():
+        old = getattr(test, field)
+        if old != value:
+            changes[field] = [
+                old.isoformat() if hasattr(old, 'isoformat') else old,
+                value.isoformat() if hasattr(value, 'isoformat') else value]
+            setattr(test, field, value)
+    if 'attachment_data' in data:
+        test.attachment_data = _compressed_attachment(data['attachment_data'])
+    append_lab_history(test, current_user.id, changes)
     db.session.commit()
     return jsonify(test.to_dict()), 200
 
@@ -673,6 +792,8 @@ def get_patient_profile(current_user):
         'first_name': patient.first_name,
         'last_name': patient.last_name,
         'date_of_birth': patient.date_of_birth.isoformat() if patient.date_of_birth else None,
+        'dob_needs_confirmation': bool(patient.dob_needs_confirmation) or not patient.date_of_birth,
+        'age': calc_age(patient.date_of_birth),
         'gender': patient.gender,
         'blood_type': patient.blood_type,
         'height': patient.height,
@@ -700,10 +821,11 @@ def update_patient_vitals(current_user):
     if 'blood_type' in data and data['blood_type']:
         patient.blood_type = data['blood_type']
     if 'date_of_birth' in data and data['date_of_birth']:
-        dob = _parse_date(data['date_of_birth'])
-        if not dob or dob > date.today():
-            return jsonify({'message': 'تاريخ الميلاد غير صالح'}), 400
+        dob, dob_error = parse_dob(data['date_of_birth'])
+        if dob_error or dob is None:
+            return jsonify({'message': dob_error or 'اكتب تاريخ ميلادك لتصحيحه'}), 400
         patient.date_of_birth = dob
+        patient.dob_needs_confirmation = False
     if 'phone' in data and data['phone']:
         phone = str(data['phone']).replace(' ', '').replace('-', '')
         if not (phone.lstrip('+').isdigit() and 8 <= len(phone.lstrip('+')) <= 15):
@@ -745,6 +867,7 @@ def get_medical_report(current_user):
     patient = Patient.query.filter_by(user_id=current_user.id).first()
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    expire_medications(patient.id)
     allergies = [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()]
     diseases = [d.to_dict() for d in Disease.query.filter_by(patient_id=patient.id).all()]
     medications = [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id, is_active=True).all()]
@@ -853,6 +976,7 @@ def get_clinical_summary(current_user):
         } if doc else None
         visits_data.append(d)
 
+    expire_medications(patient.id)
     # ── الأدوية الحالية (نشطة) ──
     current_meds = Medication.query.filter_by(
         patient_id=patient.id,
