@@ -260,7 +260,7 @@ def test_guest_analyze_image_allowed(client, monkeypatch):
         content_type='multipart/form-data')
     assert r.status_code == 200, r.get_json()
     assert r.get_json()['success'] is True
-    assert fake.calls[0][:2] == ('image', 'image/png')
+    assert fake.calls[0][:2] == ('image', 'image/webp')
 
 
 def test_heic_specific_arabic_message(client, monkeypatch):
@@ -317,7 +317,7 @@ def test_analyze_document_image_compressed_with_real_mime(client, monkeypatch):
         data={'file': (io.BytesIO(_png_bytes()), 'lab.png', 'image/png')},
         content_type='multipart/form-data')
     assert r.status_code == 200, r.get_json()
-    assert fake.calls[0][1] == 'image/png'
+    assert fake.calls[0][1] == 'image/webp'
     assert 'compression' in r.get_json()
 
 
@@ -386,6 +386,12 @@ class FakeS3Client:
     def put_object(self, **kwargs):
         self.put_calls.append(kwargs)
         return {}
+
+    def head_object(self, Bucket, Key):
+        call = self.put_calls[-1]
+        return {'ContentLength': len(call['Body']),
+                'ContentType': call['ContentType'],
+                'Metadata': call.get('Metadata') or {}}
 
     def generate_presigned_url(self, operation, Params, ExpiresIn):
         return f"https://example.invalid/{Params['Key']}?exp={ExpiresIn}"
@@ -461,8 +467,10 @@ def test_extract_record_stores_to_b2_only_when_configured(client, monkeypatch):
     assert r.status_code == 200, r.get_json()
     stored = r.get_json()['stored_file']
     assert stored['provider'] == 'b2'
-    assert stored['key'].startswith('medical-documents/user-')
-    assert stored['download_url'] and stored['key'] in stored['download_url']
+    assert stored['key'].startswith('medical-documents/')
+    assert 'user-' not in stored['key']  # لا معرف مريض بالمسار
+    assert 'download_url' not in stored  # رابط بعد صلاحية فقط
+    assert stored['sha256']
     assert len(fake_s3.put_calls) == 1
 
 

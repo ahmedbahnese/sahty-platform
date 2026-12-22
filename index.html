@@ -18,6 +18,7 @@
     <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2)" href="/icons/v2/splash-1668x2388.png" />
     <link rel="apple-touch-startup-image" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2)" href="/icons/v2/splash-1536x2048.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href="/fonts/cairo-arabic.woff2" as="font" type="font/woff2" crossorigin />
     <script>
       // التقاط مبكر لحدث التثبيت قبل تحميل حزمة التطبيق — المتصفح يطلقه
       // مرة واحدة، ولو فات قبل ما يشتغل كود الواجهة ضاع زر التثبيت المباشر.
@@ -55,12 +56,15 @@
     <meta property="og:title" content="صحتي - منصة طبية شاملة للرعاية الصحية" />
     <meta property="og:description" content="ابحث عن الأطباء والمستشفيات والصيدليات ومعامل التحاليل ومراكز الأشعة، واحفظ ملفك الطبي، واستخدم المساعد الذكي وفحص الأعراض" />
     <meta property="og:url" content="https://sahty-platform.vercel.app/" />
-    <meta property="og:image" content="https://sahty-platform.vercel.app/icons/v2/icon-512.png" />
+    <meta property="og:image" content="https://sahty-platform.vercel.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="صحتي - منصة طبية شاملة للرعاية الصحية" />
     <meta property="og:locale" content="ar_EG" />
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="صحتي - منصة طبية شاملة للرعاية الصحية" />
     <meta name="twitter:description" content="ابحث عن الأطباء والمستشفيات والصيدليات ومعامل التحاليل ومراكز الأشعة في القاهرة والإسكندرية والبحيرة" />
-    <meta name="twitter:image" content="https://sahty-platform.vercel.app/icons/v2/icon-512.png" />
+    <meta name="twitter:image" content="https://sahty-platform.vercel.app/og-image.png" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",

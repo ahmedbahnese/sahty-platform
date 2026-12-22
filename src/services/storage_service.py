@@ -23,6 +23,7 @@ cache قصير) ويُرفض الرفع برسالة عربية لو كان سي
 المفتاح من الواجهة عند الحفظ — لم يُغيَّر مخطط قاعدة البيانات هنا.
 """
 
+import hashlib
 import os
 import re
 import time
@@ -31,7 +32,7 @@ import uuid
 # سقف الاستخدام الآمن: 9GB داخل حد B2 المجاني (10GB).
 MAX_BUCKET_BYTES = 9 * 1024 * 1024 * 1024
 _USAGE_CACHE_TTL_SECONDS = 60
-_DEFAULT_PRESIGN_TTL_SECONDS = 3600
+_DEFAULT_PRESIGN_TTL_SECONDS = 600  # 10 دقائق كحد أقصى
 
 _REQUIRED_ENV = (
     'B2_ENDPOINT_URL',
@@ -143,13 +144,24 @@ class B2Storage:
             key = f"{key}.{ext}"
         mime = (content_type or 'application/octet-stream').strip() \
             or 'application/octet-stream'
+        sha256 = hashlib.sha256(data).hexdigest()
         try:
             self._get_client().put_object(
                 Bucket=self.bucket_name,
                 Key=key,
                 Body=data,
                 ContentType=mime,
+                Metadata={'sha256': sha256},
             )
+            # تحقق قراءة بعد الرفع: الحجم وchecksum قبل اعتبار النجاح
+            head = self._get_client().head_object(
+                Bucket=self.bucket_name, Key=key)
+            if (int(head.get('ContentLength') or -1) != len(data)
+                    or (head.get('Metadata') or {}).get('sha256') != sha256):
+                raise StorageError(
+                    'تعذر التحقق من سلامة الملف بعد رفعه — لم يُعتمد الرفع.')
+        except StorageError:
+            raise
         except StorageError:
             raise
         except Exception as exc:
@@ -160,23 +172,48 @@ class B2Storage:
         if self._usage_cache is not None:
             stamp, cached = self._usage_cache
             self._usage_cache = (stamp, cached + len(data))
-        return {'key': key, 'size': len(data), 'content_type': mime}
+        return {'key': key, 'size': len(data), 'content_type': mime,
+                'sha256': sha256}
 
     # ── رابط مؤقت للتنزيل ────────────────────────────
     def presigned_download_url(self, key,
                                expires_in=_DEFAULT_PRESIGN_TTL_SECONDS):
-        """رابط موقّع مؤقت لتنزيل ملف، أو None لو غير مهيأ/بدون مفتاح."""
+        """رابط موقّع 5-10 دقائق فقط — يُصدر خادميًا بعد صلاحية فقط."""
         if not self.is_configured or not key:
             return None
+        expires_in = max(300, min(int(expires_in), 600))
         try:
             return self._get_client().generate_presigned_url(
                 'get_object',
                 Params={'Bucket': self.bucket_name, 'Key': key},
-                ExpiresIn=int(expires_in),
+                ExpiresIn=expires_in,
             )
         except Exception as exc:
             raise StorageError(
                 'تعذر إنشاء رابط تنزيل الملف حالياً.') from exc
+
+    def usage_status(self):
+        """مراقبة حدود مجانية: حجم ومتبقٍ ونسبة وتحذير قبل الحد."""
+        usage = self.bucket_usage_bytes()
+        if usage is None:
+            return {'configured': False}
+        ratio = usage / MAX_BUCKET_BYTES if MAX_BUCKET_BYTES else 0
+        return {
+            'configured': True, 'used_bytes': usage,
+            'limit_bytes': MAX_BUCKET_BYTES,
+            'remaining_bytes': max(0, MAX_BUCKET_BYTES - usage),
+            'used_ratio': round(ratio, 4),
+            'warning': ratio >= 0.85, 'notice': ratio >= 0.70,
+        }
+
+    def head_file(self, key):
+        if not self.is_configured or not key:
+            return None
+        head = self._get_client().head_object(
+            Bucket=self.bucket_name, Key=key)
+        return {'size': int(head.get('ContentLength') or 0),
+                'sha256': (head.get('Metadata') or {}).get('sha256'),
+                'content_type': head.get('ContentType')}
 
     # ── الحذف ────────────────────────────────────────
     def delete_file(self, key):

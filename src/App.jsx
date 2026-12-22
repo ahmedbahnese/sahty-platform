@@ -153,7 +153,7 @@ function AppContent() {
         ? t('ابحث عن الأطباء والمستشفيات والصيدليات ومعامل التحاليل ومراكز الأشعة، واحفظ ملفك الطبي، واستخدم المساعد الذكي وفحص الأعراض')
         : '')
     setMeta('meta[property="og:image"]', 'content', page?.og_image
-      || (isHome ? `${window.location.origin}/icons/v2/icon-512.png` : ''))
+      || (isHome ? `${window.location.origin}/og-image.png` : ''))
     let canonical = document.head.querySelector('link[rel="canonical"]')
     const canonicalPath = page?.canonical || (isHome ? '/' : '')
     if (canonicalPath) {

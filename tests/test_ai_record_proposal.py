@@ -243,11 +243,13 @@ def _png_bytes(width, height):
 
 
 def test_medical_image_compressed_with_readability_floor():
+    # سياسة lossless: لا تصغير أبعاد ولا lossy كنسخة وحيدة
     raw = _png_bytes(2600, 2000)
     out, ext, info = compress_image_bytes(raw, kind='medical')
-    assert info['compressed'] and ext == 'webp'
-    assert max(info['dimensions']) == 2048  # حد الوضوح للتحاليل/الأشعة
-    assert len(out) < len(raw)
+    assert info['lossless'] is True
+    assert info['dimensions'] == [2600, 2000]
+    if info['compressed']:
+        assert ext == 'webp' and len(out) < len(raw)
 
 
 def test_profile_image_compressed_small():
@@ -259,9 +261,12 @@ def test_profile_image_compressed_small():
 
 
 def test_small_image_left_untouched():
+    # صغيرة: إما أصل كما هو أو lossless أصغر بنفس الأبعاد والبكسل
     raw = _png_bytes(200, 150)
     out, ext, info = compress_image_bytes(raw, kind='medical')
-    assert out == raw and not info['compressed']
+    assert info['dimensions'] == [200, 150] and info['lossless'] is True
+    if not info['compressed']:
+        assert out == raw
 
 
 def test_profile_photo_upload_compresses_and_persists(client):

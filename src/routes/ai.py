@@ -2310,7 +2310,7 @@ def extract_record(current_user):
                     file_data,
                     filename=f"document.{_ext or _file_extension(file.filename) or 'jpg'}",
                     content_type=mime_type,
-                    prefix=f'medical-documents/user-{current_user.id}',
+                    prefix='medical-documents',  # مفتاح عشوائي بلا معرف مريض بالمسار
                 )
                 if stored:
                     result['stored_file'] = {
@@ -2318,9 +2318,9 @@ def extract_record(current_user):
                         'key': stored['key'],
                         'size': stored['size'],
                         'content_type': stored['content_type'],
-                        'download_url': storage.presigned_download_url(
-                            stored['key']),
-                        'download_url_expires_in_seconds': 3600,
+                        'sha256': stored.get('sha256'),
+                        # لا رابط مباشر هنا: رابط موقّع 5-10 دقائق
+                        # يُصدر لاحقًا خادميًا بعد تحقق صلاحية فقط.
                     }
             except StorageError as exc:
                 result['stored_file'] = None

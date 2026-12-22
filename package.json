@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/materialize-assets.mjs && vite build",
     "lint": "eslint .",
     "test:backend": "python3 -m pytest -q",
     "test:ui": "playwright test",

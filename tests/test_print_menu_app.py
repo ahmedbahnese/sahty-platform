@@ -46,7 +46,7 @@ def test_whole_site_installable_app():
     assert {'/emergency', '/directory', '/doctors', '/appointments',
             '/medical-record', '/ai-assistant'} <= urls
     vite = (ROOT / 'vite.config.js').read_text()
-    assert 'AdminDashboard|enDictionary' not in vite  # كل الصفحات في الكاش
+    assert 'index|react-vendor' in vite  # precache أساسي فقط، الباقي عند الحاجة
     sw = (ROOT / 'public/sw.js').read_text()
-    assert 'sahty-shell-v8' in sw
+    assert 'sahty-shell-v9' in sw
     assert 'never cached' in sw  # بيانات المرضى لا تُخزن أبدًا

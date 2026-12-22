@@ -395,7 +395,7 @@ function DoctorCard({ doctor }) {
       <div className="p-5">
         <div className="flex items-start gap-4 mb-4">
           {doctor.profile_image_url ? (
-            <img src={doctor.profile_image_url} alt="" className="w-14 h-14 rounded-2xl object-cover flex-shrink-0" loading="lazy" />
+            <img src={doctor.profile_image_url} alt="" width="56" height="56" className="w-14 h-14 rounded-2xl object-cover flex-shrink-0" loading="lazy" decoding="async" />
           ) : (
             <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold flex-shrink-0"
               style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>

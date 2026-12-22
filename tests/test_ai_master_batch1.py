@@ -449,7 +449,7 @@ def test_symptom_v2_real_mime_reaches_service(client, monkeypatch):
     }, content_type='multipart/form-data')
     assert r.status_code == 200, r.get_json()
     assert fake.calls[0][1] is True
-    assert fake.calls[0][2] == 'image/png'
+    assert fake.calls[0][2] == 'image/webp'  # lossless WebP بنفس الأبعاد
 
 
 def test_symptom_v2_bad_image_type_explicit_error(client, monkeypatch):

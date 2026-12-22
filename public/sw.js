@@ -1,8 +1,11 @@
 /* Sahty service worker: instant installed-app opening + emergency push.
  *
- * v8 (2026-12-21): the WHOLE site (every page chunk, admin and English
- * dictionary included) is precached so the installed app on desktop or
- * phone opens any page instantly/offline; v7: doctors cache purged;
+ * v9 (2026-12-22): precache is the CORE SHELL only (entry, react
+ * vendor, CSS, icons, Arabic font) — admin, rare pages and the
+ * English dictionary no longer download on a first visit; each page
+ * chunk loads on demand and is runtime-cached when actually opened,
+ * so visited pages still open instantly/offline in the installed
+ * app. v8 precached the whole site; v7: doctors cache purged;
  * v6 (2026-12-20): the app shell and every public page chunk are precached
  * at install/first open, so reopening the installed app renders instantly
  * from cache and public pages work with no connection. Navigation is
@@ -17,8 +20,8 @@
  * call is network-only; offline it fails fast with a clear Arabic message
  * instead of serving anything stored.
  */
-const SHELL_CACHE = 'sahty-shell-v8'
-const DATA_CACHE = 'sahty-public-data-v8'
+const SHELL_CACHE = 'sahty-shell-v9'
+const DATA_CACHE = 'sahty-public-data-v9'
 const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
 const APP_SHELL = [
   '/',
@@ -29,6 +32,7 @@ const APP_SHELL = [
   '/icons/emergency.svg?v=2',
   '/icons/v2/icon-192.png',
   '/icons/v2/icon-512.png',
+  '/fonts/cairo-arabic.woff2',
 ]
 
 // Public directory lists that may be cached for offline use. Anything else
@@ -46,7 +50,7 @@ async function precache() {
   const cache = await caches.open(SHELL_CACHE)
   let files = [...APP_SHELL]
   try {
-    // Generated at build time: every page chunk of the whole site.
+    // Generated at build time: core shell chunks only (see vite.config).
     const response = await fetch('/precache-manifest.json', { cache: 'no-store' })
     if (response.ok) {
       const manifest = await response.json()
@@ -66,7 +70,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      // Deleting every non-v8 cache also purges API responses the old
+      // Deleting every non-v9 cache also purges API responses the old
       // worker may have stored, including any patient data.
       .then(keys => Promise.all(keys.filter(key => !KEEP_CACHES.includes(key)).map(key => caches.delete(key))))
       .then(() => self.clients.claim())

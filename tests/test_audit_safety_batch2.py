@@ -152,7 +152,7 @@ def test_robots_and_security_headers_and_home_meta():
     assert "frame-ancestors 'self'" in csp
     assert 'https://*.supabase.co' in csp
     assert 'https://www.openstreetmap.org' in csp
-    assert 'fonts.googleapis.com' in csp
+    assert 'fonts.googleapis.com' not in csp  # خط Cairo محلي
     assert headers['X-Content-Type-Options'] == 'nosniff'
     assert headers['X-Frame-Options'] == 'SAMEORIGIN'
     assert 'microphone=(self)' in headers['Permissions-Policy']

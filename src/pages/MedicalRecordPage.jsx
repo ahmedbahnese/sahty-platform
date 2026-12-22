@@ -67,41 +67,20 @@ function ImageUpload({ label, value, onChange }) {
   const { t } = useLanguage()
   const inputRef = useRef()
 
-  // ضغط تلقائي: أبعاد قصوى 2048px وجودة عالية عشان نصوص التحاليل
-  // والأشعة تفضل مقروءة بوضوح، والصورة الصغيرة أصلاً بتفضل كما هي.
+  // صورة طبية بلا فقد: الأصل كما هو (الخادم يضغط lossless فقط).
+  // لا تصغير أبعاد ولا WebP lossy كنسخة وحيدة لأشعة/تقرير.
   const handleChange = async (e) => {
     const file = e.target.files[0]
+    e.target.value = ''
     if (!file) return
-    try {
-      const bitmap = await createImageBitmap(file)
-      const maxDim = 2048
-      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height))
-      if (scale === 1 && file.size <= 300 * 1024) {
-        const reader = new FileReader()
-        reader.onload = () => onChange(reader.result)
-        reader.readAsDataURL(file)
-
-        return
-      }
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(bitmap.width * scale)
-      canvas.height = Math.round(bitmap.height * scale)
-      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      const dataUrl = canvas.toDataURL('image/webp', 0.88)
-      const compressedSize = Math.round((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4)
-      if (compressedSize < file.size) {
-        onChange(dataUrl)
-
-      } else {
-        const reader = new FileReader()
-        reader.onload = () => onChange(reader.result)
-        reader.readAsDataURL(file)
-      }
-    } catch {
-      const reader = new FileReader()
-      reader.onload = () => onChange(reader.result)
-      reader.readAsDataURL(file)
+    if (file.size > 4 * 1024 * 1024) {
+      const { showActionToast } = await import('../components/RecordActionButtons')
+      showActionToast('حجم الصورة أكبر من 4 ميجابايت — ارفع أصلًا أصغر أو PDF، ولن نصغّرها بفقد حفاظًا على دقتها الطبية', 'error')
+      return
     }
+    const reader = new FileReader()
+    reader.onload = () => onChange(reader.result)
+    reader.readAsDataURL(file)
   }
 
   const handleCamera = () => {

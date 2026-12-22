@@ -189,6 +189,36 @@ def audit_role_switch_actions(response):
     return response
 
 
+# ── HTTP cache: عام فقط لقائمتين عامتين، وخاص بلا كاش لغيرهما ─────────
+# /api/doctors و/api/facilities/metadata بيانات عامة بلا مريض: كاش
+# CDN قصير (60 ثانية + إعادة تحقق) فيتحدث عند أي تعديل خلال دقيقة.
+# أي Authorization أو إحداثيات موقع أو خطأ أو مسار آخر: no-store.
+_PUBLIC_CACHE_PATHS = {'/api/doctors', '/api/facilities/metadata'}
+
+
+@app.after_request
+def public_http_cache(response):
+    path = flask_request.path
+    if not path.startswith('/api/'):
+        return response
+    cacheable = (
+        flask_request.method == 'GET'
+        and path in _PUBLIC_CACHE_PATHS
+        and response.status_code == 200
+        and not flask_request.headers.get('Authorization')
+        and 'lat' not in flask_request.args
+        and 'lng' not in flask_request.args
+    )
+    if cacheable:
+        response.headers['Cache-Control'] = (
+            'public, s-maxage=60, stale-while-revalidate=120')
+    elif response.headers.get('Cache-Control', '').startswith('public'):
+        pass  # كاش عام صريح قائم لمسار عام (bootstrap) — لا نوسّعه
+    else:
+        response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
 # ── Security headers ──────────────────────────────────────────────────────────
 @app.after_request
 def add_security_headers(response):

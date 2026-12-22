@@ -1,14 +1,15 @@
-"""Automatic image compression on upload.
+"""ضغط صور الرفع — طبي lossless فقط، وغير طبي مصغر.
 
-Every user image (profile photo, lab report, radiology scan, document)
-is downscaled to a sensible maximum dimension and re-encoded as WebP at
-high quality so it takes the smallest reasonable space without visible
-loss. Medical images keep a high readability floor (2048px, quality 88)
-so text/numbers stay clear for doctors and AI extraction. Images that
-are already small are returned untouched, and if re-encoding would not
-shrink the file the original bytes are kept.
+سياسة الملفات الطبية (أشعة/تقارير): نسخة واحدة بعد تحقق، lossless
+أولًا، ولا WebP/AVIF/JPEG lossy كنسخة وحيدة، ولا تقليل أبعاد أو
+عمق أو تفاصيل. يُعاد الترميز WebP lossless بنفس الأبعاد والوضع،
+ثم يُفك ويُقارن البكسل ببكسل (SHA-256 للبكسل الخام)؛ إن اختلف أي
+شيء أو لم يصغر الحجم يُحتفظ بالأصل كما هو. DICOM وPDF لا يُمسان
+أبدًا (بيانات وصفية وتوافق محفوظة). الصور الشخصية/العامة فقط
+تُصغّر lossy لأنها ليست نسخة تشخيصية.
 """
 
+import hashlib
 import io
 
 try:
@@ -17,10 +18,9 @@ except Exception:  # pragma: no cover - Pillow is a declared dependency
     Image = None
     ImageOps = None
 
-# kind -> (max dimension px, WebP quality)
+# kind -> (max dimension px, WebP quality) لغير الطبي فقط
 _PROFILES = {
     'profile': (512, 82),
-    'medical': (2048, 88),
     'general': (1600, 85),
 }
 
@@ -30,24 +30,81 @@ _MIME_BY_EXT = {
 }
 
 
-def compress_image_bytes(data, kind='general'):
-    """Compress raw image bytes.
+def is_dicom(data):
+    """DICOM: بادئة 128 بايت ثم DICM — لا يُعاد ترميزه أبدًا."""
+    return bool(data) and len(data) > 132 and data[128:132] == b'DICM'
 
-    Returns (out_bytes, extension, info) where info has original_size,
-    compressed_size, original_dimensions, dimensions and compressed flag.
-    On any failure (not an image, Pillow missing) the original bytes are
-    returned unchanged with extension None.
-    """
+
+def is_pdf(data):
+    return bool(data) and data[:5] == b'%PDF-'
+
+
+def _pixel_hash(img):
+    return hashlib.sha256(
+        f'{img.mode}:{img.size[0]}x{img.size[1]}:'.encode()
+        + img.tobytes()).hexdigest()
+
+
+def _compress_medical_lossless(data, img, info):
+    """WebP lossless بنفس الأبعاد/الوضع مع تحقق فك واسترجاع بلا فقد."""
+    # أوضاع لا يحفظها WebP lossless بلا تحويل (16-bit/CMYK/لوحة):
+    # الاحتفاظ بالأصل آمن، لا تحويل يفقد عمقًا أو تفاصيل.
+    if img.mode not in ('RGB', 'RGBA', 'L', 'LA'):
+        info['kept_original_reason'] = 'unsupported_mode'
+        return data, None, info
+    # إطارات متعددة (GIF/TIFF طبي): الأصل كما هو
+    if getattr(img, 'n_frames', 1) not in (None, 1):
+        info['kept_original_reason'] = 'multi_frame'
+        return data, None, info
+    try:
+        buf = io.BytesIO()
+        save_kwargs = {'format': 'WEBP', 'lossless': True, 'method': 6}
+        # بيانات وصفية محفوظة قدر ما يدعمه الحاوي
+        if img.info.get('exif'):
+            save_kwargs['exif'] = img.info['exif']
+        if img.info.get('icc_profile'):
+            save_kwargs['icc_profile'] = img.info['icc_profile']
+        img.save(buf, **save_kwargs)
+        out = buf.getvalue()
+        # تحقق فك واسترجاع: أبعاد ووضع وبكسل مطابق تمامًا
+        check = Image.open(io.BytesIO(out))
+        check.load()
+        if (check.size != img.size or check.mode != img.mode
+                or _pixel_hash(check) != _pixel_hash(img)):
+            info['kept_original_reason'] = 'lossless_verify_failed'
+            return data, None, info
+    except Exception:
+        info['kept_original_reason'] = 'lossless_failed'
+        return data, None, info
+    if len(out) >= len(data):
+        info['kept_original_reason'] = 'not_smaller'
+        return data, None, info
+    info.update({
+        'compressed_size': len(out),
+        'dimensions': list(img.size),
+        'compressed': True,
+        'lossless': True,
+        'pixel_sha256': _pixel_hash(img),
+    })
+    return out, 'webp', info
+
+
+def compress_image_bytes(data, kind='general'):
+    """يرجع (bytes, extension, info). الطبي lossless فقط بلا تصغير."""
     info = {
         'original_size': len(data) if data else 0,
         'compressed_size': len(data) if data else 0,
         'original_dimensions': None,
         'dimensions': None,
         'compressed': False,
+        'lossless': kind == 'medical',
+        'sha256': hashlib.sha256(data).hexdigest() if data else None,
     }
     if not data or Image is None:
         return data, None, info
-    max_dim, quality = _PROFILES.get(kind, _PROFILES['general'])
+    if is_dicom(data) or is_pdf(data):
+        info['kept_original_reason'] = 'dicom' if is_dicom(data) else 'pdf'
+        return data, None, info
     try:
         img = Image.open(io.BytesIO(data))
         img.load()
@@ -55,7 +112,9 @@ def compress_image_bytes(data, kind='general'):
         return data, None, info
     info['original_dimensions'] = list(img.size)
     info['dimensions'] = list(img.size)
-    # Already small enough: keep untouched (never degrade a small image).
+    if kind == 'medical':
+        return _compress_medical_lossless(data, img, info)
+    max_dim, quality = _PROFILES.get(kind, _PROFILES['general'])
     if max(img.size) <= max_dim and len(data) <= 300_000:
         return data, None, info
     try:
@@ -70,12 +129,12 @@ def compress_image_bytes(data, kind='general'):
     except Exception:
         return data, None, info
     if len(out) >= len(data):
-        # Re-encoding did not help — keep the original.
         return data, None, info
     info.update({
         'compressed_size': len(out),
         'dimensions': list(img.size),
         'compressed': True,
+        'lossless': False,
     })
     return out, 'webp', info
 

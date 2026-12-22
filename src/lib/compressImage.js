@@ -1,22 +1,12 @@
-// ضغط الصور في المتصفح قبل الرفع — نفس قاعدة الملف الطبي:
-// أبعاد قصوى 2048px وجودة 0.88 حتى تفضل نصوص التحاليل والأشعة مقروءة،
-// والصورة الصغيرة أصلاً تمر كما هي. الهدف الأساسي: صورة موبايل كبيرة
-// (5MB+) كانت بتترفض 413 من Vercel قبل ما توصل الخادم أصلاً.
-//
-// الإخراج WebP، ولو المتصفح لا يدعم إخراج WebP من canvas (سفاري)
-// نرجع JPEG تلقائياً. صور HEIC/HEIF (آيفون): نحاول فكّها بالمتصفح
-// (سفاري بيفكّها) وتحويلها JPEG/WebP، ولو فشل الفك نرمي خطأ عربياً
-// واضحاً يطلب JPG/PNG بدل فشل صامت أو رفض من الخادم.
-// ملفات PDF تمر كما هي مع فحص حجم ~4MB (حد جسم الطلب) ورسالة عربية.
-//
-// الإرجاع: { file, previewUrl, originalSize, finalSize, isPdf }
-// previewUrl رابط object URL للمعاينة (null للـPDF) — على المستدعي
-// إلغاؤه بـ URL.revokeObjectURL عند الحذف/الاستبدال.
-
-export const MAX_IMAGE_DIM = 2048
-export const IMAGE_QUALITY = 0.88
+// تجهيز صورة طبية للرفع بلا فقد: الأصل كما هو إن كان ضمن حد الرفع،
+// أو إعادة ترميز PNG lossless بنفس الأبعاد تمامًا إن صغّرت الحجم
+// (لقطات تقارير). لا تصغير أبعاد ولا WebP/JPEG lossy كنسخة وحيدة
+// لأشعة/تقرير. إن تجاوز الأصل حد جسم الطلب ولم ينفع lossless،
+// خطأ عربي واضح يطلب أصلًا أصغر/PDF بدل تدهور تشخيصي صامت.
+// HEIC: فك بالمتصفح ثم PNG lossless بنفس الأبعاد (بكسل بلا فقد).
+// PDF يمر كما هو بفحص حجم ~4MB. الإرجاع كما كان.
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 export const MAX_PDF_BYTES = 4 * 1024 * 1024
-const SMALL_IMAGE_BYTES = 300 * 1024
 
 export function formatFileSize(bytes) {
   if (!Number.isFinite(bytes)) return ''
@@ -124,58 +114,42 @@ export async function compressImage(file) {
     if (!width || !height) {
       throw new Error('تعذر قراءة أبعاد الصورة — جرّب صورة أخرى بصيغة JPG أو PNG.')
     }
-    const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(width, height))
-
-    // صورة صغيرة أصلاً: تمر كما هي بدون إعادة ترميز (HEIC مستثناة
-    // لأن الخادم لا يقبلها، لازم تتحول حتى لو صغيرة).
-    if (!heic && scale === 1 && file.size <= SMALL_IMAGE_BYTES) {
+    // أصل ضمن حد الرفع: يمر كما هو حرفيًا (HEIC مستثناة لعدم قبول الخادم)
+    if (!heic && file.size <= MAX_UPLOAD_BYTES) {
       return {
         file,
         previewUrl: URL.createObjectURL(file),
         originalSize,
         finalSize: file.size,
         isPdf: false,
+        lossless: true,
       }
     }
-
+    // إعادة ترميز PNG lossless بنفس الأبعاد تمامًا — بلا تصغير
     const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(width * scale))
-    canvas.height = Math.max(1, Math.round(height * scale))
+    canvas.width = width
+    canvas.height = height
     const ctx = canvas.getContext('2d')
-    // خلفية بيضاء: JPEG لا يدعم الشفافية، والنصوص على خلفية بيضاء أوضح للتحليل
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
-
-    let blob = await canvasToBlob(canvas, 'image/webp', IMAGE_QUALITY)
-    let ext = 'webp'
-    // سفاري قد يرجع PNG أو null عند طلب WebP — نتحقق من النوع الفعلي
-    if (!blob || blob.type !== 'image/webp') {
-      blob = await canvasToBlob(canvas, 'image/jpeg', IMAGE_QUALITY)
-      ext = 'jpg'
-    }
+    ctx.drawImage(source, 0, 0, width, height)
+    const blob = await canvasToBlob(canvas, 'image/png')
     if (!blob) {
-      throw new Error('تعذر تجهيز الصورة للرفع — جرّب صورة أخرى بصيغة JPG أو PNG.')
+      throw new Error('تعذر تجهيز الصورة للرفع بلا فقد — جرّب ملف PDF أو صورة أصغر أصلًا.')
     }
-
-    // لو الضغط لم يفد والصورة أصلاً ضمن الأبعاد، الأصل أفضل (إلا HEIC)
-    if (!heic && scale === 1 && blob.size >= file.size) {
-      return {
-        file,
-        previewUrl: URL.createObjectURL(file),
-        originalSize,
-        finalSize: file.size,
-        isPdf: false,
-      }
+    if (blob.size > MAX_UPLOAD_BYTES) {
+      throw new Error(
+        `حجم الصورة كبير (${formatFileSize(file.size)}) ولا يمكن ضغطها بلا فقد ` +
+        'للحفاظ على دقة الأشعة/التقرير. ارفع أصلًا أصغر من 4 ميجابايت أو ملف PDF، ' +
+        'ولن نصغّر الأبعاد أو نضغط بفقد كنسخة وحيدة.'
+      )
     }
-
-    const outFile = renamedFile(file, blob, ext)
+    const outFile = renamedFile(file, blob, 'png')
     return {
       file: outFile,
       previewUrl: URL.createObjectURL(outFile),
       originalSize,
       finalSize: outFile.size,
       isPdf: false,
+      lossless: true,
     }
   } finally {
     decoded.cleanup()

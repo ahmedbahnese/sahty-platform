@@ -43,3 +43,6 @@ test-results/
 
 # Local SQLite database — never tracked
 src/database/app.db
+public/fonts/cairo-arabic.woff2
+public/fonts/cairo-latin.woff2
+public/og-image.png
