@@ -84,6 +84,32 @@ def list_doctors():
     }), 200
 
 
+@doctor_bp.route('/filters', methods=['GET'])
+def doctor_filters():
+    """فلاتر فعلية فقط: تخصصات ومناطق الأطباء الظاهرين للعامة كما هي
+    مسجلة — لا مدينة/تخصص ثابت بلا طبيب، ولا «عيادة افتراضية» مدينة
+    (هي خيار استشارة عن بُعد منفصل)."""
+    doctors = public_doctors_query().all()
+    specialties = sorted({(d.specialization or '').strip()
+                          for d in doctors if (d.specialization or '').strip()})
+    from src.services.assistant_booking import _AREA_WORDS
+    haystacks = [' '.join(filter(None, [
+        d.clinic_address, d.hospital_affiliation, d.clinic_name]))
+        for d in doctors]
+    areas = [area for area in _AREA_WORDS
+             if any(area in text for text in haystacks)]
+    # إزالة الأعم عند وجود الأخص (التجمع داخل التجمع الخامس مثلًا)
+    areas = [a for a in areas
+             if not any(a != other and a in other for other in areas)]
+    return jsonify({
+        'specialties': specialties,
+        'areas': areas,
+        'telemedicine_count': sum(
+            1 for d in doctors if d.available_for_telemedicine),
+        'total': len(doctors),
+    }), 200
+
+
 def _doctor_summary(doctor):
     """ملخص بيانات الطبيب لقوائم البحث"""
     d = doctor.to_public_dict()

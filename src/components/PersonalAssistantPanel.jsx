@@ -52,15 +52,18 @@ export default function PersonalAssistantPanel({ onAsk }) {
 
   const openBooking = async () => {
     setAction('book'); setMessage(''); scrollToAction()
-    const res = await fetch('/api/doctors?per_page=50')
+    // أداة بحث المساعد الحقيقية: القابلون للحجز فقط (معتمد + جدول + رسوم)
+    const res = await fetch('/api/ai/booking/search', {
+      method: 'POST', headers, body: JSON.stringify({}),
+    })
     const data = res.ok ? await res.json() : { doctors: [] }
-    setDoctors((data.doctors || []).filter(d => d.availability_days?.length > 0))
+    setDoctors((data.doctors || []).filter(d => d.bookable))
   }
 
   const pickDoctor = async (id) => {
     setDoctorId(id); setSlot(''); setSlots([])
     if (!id) return
-    const res = await fetch(`/api/doctors/${id}/available-slots?days=14`)
+    const res = await fetch(`/api/ai/booking/doctors/${id}/availability?days=14`)
     const data = res.ok ? await res.json() : { slots: [] }
     setSlots((data.slots || []).filter(s => s.available).slice(0, 20))
   }
@@ -71,12 +74,12 @@ export default function PersonalAssistantPanel({ onAsk }) {
     if (!window.confirm(t('تأكيد حجز موعد مع د. {name} في {date}؟', { name: `${doctor.first_name} ${doctor.last_name}`, date: new Date(slot).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }))) return
     setBusy(true)
     try {
-      const res = await fetch('/api/appointments', {
+      const res = await fetch('/api/ai/booking/appointments', {
         method: 'POST', headers,
-        body: JSON.stringify({ doctor_id: doctor.id, appointment_date: slot, appointment_type: 'in_person', reason: 'حجز عبر المساعد الشخصي' }),
+        body: JSON.stringify({ doctor_id: doctor.id, appointment_date: slot, appointment_type: 'in_person', confirmed: true, reason: 'حجز عبر المساعد الشخصي' }),
       })
       const data = await res.json().catch(() => ({}))
-      setMessage(res.ok ? t('تم حجز الموعد — ستجده في صفحة مواعيدي بانتظار تأكيد الطبيب') : (data.message || t('تعذر الحجز')))
+      setMessage(res.ok ? (data.message || t('تم حجز الموعد — ستجده في صفحة مواعيدي بانتظار تأكيد الطبيب')) : (data.error || data.message || t('تعذر الحجز')))
       if (res.ok) setAction(null)
     } finally { setBusy(false) }
   }
@@ -161,7 +164,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
           <p className="text-sm font-bold text-gray-800">{t('حجز موعد — لن يتم أي حجز إلا بعد تأكيدك الصريح')}</p>
           {doctors.length === 0 ? (
             <p className="text-sm text-gray-600">
-              {t('لا أطباء بأيام توفر منشورة حاليًا — تصفح')} <Link to="/doctors" className="font-bold text-blue-700 hover:underline">{t('صفحة الأطباء')}</Link> {t('للتواصل مع العيادات.')}
+              {t('لا يوجد طبيب قابل للحجز الإلكتروني حاليًا — تصفح')} <Link to="/doctors" className="font-bold text-blue-700 hover:underline">{t('صفحة الأطباء')}</Link> {t('للتواصل مع العيادات.')}
             </p>
           ) : (
             <>

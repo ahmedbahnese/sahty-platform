@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import VoiceRecorder from './VoiceRecorder'
 import RecordBadge from './RecordBadge'
+import AssistantBooking, { SuggestedSpecialtyChip, searchSpecialtyIntoMessage } from './AssistantBooking'
 import VoicePlayer from './VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useSerialQueue } from '../lib/chatQueue'
@@ -283,6 +284,8 @@ export default function FloatingAIChat() {
         recordSections: Array.isArray(data.record_sections) ? data.record_sections : [],
         urgency: data.urgency_level ?? data.urgency,
         actions: Array.isArray(data.actions) ? data.actions : [],
+        booking: data.booking || null,
+        suggestedSpecialty: data.suggested_specialty || null,
         time: nowTime()
       })
     } catch (err) {
@@ -300,6 +303,8 @@ export default function FloatingAIChat() {
     const userInput = input.trim()
     if (!userInput) return
     const msgId = nextId()
+    // سؤال جديد يمسح شريحة التخصص القديمة — الشريحة لرسالتها فقط
+    replaceMessages(messagesRef.current.map(m => ({ ...m, suggestedSpecialty: null })))
     appendMessage({
       id: msgId, type: 'user', content: userInput,
       queueStatus: queue.running ? 'queued' : 'sending',
@@ -343,6 +348,8 @@ export default function FloatingAIChat() {
         recordSections: Array.isArray(data.record_sections) ? data.record_sections : [],
         urgency: data.urgency ?? data.urgency_level,
         actions: Array.isArray(data.actions) ? data.actions : [],
+        booking: data.booking || null,
+        suggestedSpecialty: data.suggested_specialty || null,
         time: nowTime()
       })
     } catch (err) {
@@ -426,6 +433,8 @@ export default function FloatingAIChat() {
         contextLabel: docTypeLabel,
         urgency: data.urgency_level ?? data.urgency,
         actions: Array.isArray(data.actions) ? data.actions : [],
+        booking: data.booking || null,
+        suggestedSpecialty: data.suggested_specialty || null,
         time: nowTime()
       })
     } catch (err) {
@@ -610,6 +619,25 @@ export default function FloatingAIChat() {
                           {t(action.label)}
                         </Link>
                       ))}
+                      {msg.type === 'bot' && msg.suggestedSpecialty && (
+                        <div>
+                          <SuggestedSpecialtyChip
+                            suggestion={msg.suggestedSpecialty}
+                            onRemove={() => updateMessage(msg.id, { suggestedSpecialty: null })}
+                            onSearch={async (specialty) => {
+                              try {
+                                await searchSpecialtyIntoMessage(specialty,
+                                  patch => updateMessage(msg.id, patch), t)
+                              } catch {
+                                updateMessage(msg.id, { content: t('تعذر البحث عن الأطباء حاليًا — حاول مرة أخرى.') })
+                              }
+                            }} />
+                        </div>
+                      )}
+                      {msg.type === 'bot' && msg.booking && (
+                        <AssistantBooking booking={msg.booking}
+                          onUpdate={patch => updateMessage(msg.id, patch)} />
+                      )}
                     </div>
                     <p className={`text-xs text-gray-400 mt-1 ${msg.type === 'user' ? 'text-right' : 'text-left'}`}>
                       {msg.time}

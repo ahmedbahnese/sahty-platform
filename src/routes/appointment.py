@@ -520,14 +520,17 @@ def cancel_appointment(current_user, appt_id):
 
     _record_history(appt, 'cancelled', reason, current_user.id)
 
-    # إشعار الطرف الآخر
-    if is_patient_owner and doctor:
-        _notify(doctor.user_id, 'تم إلغاء موعد',
+    # إشعار الطرف الآخر — طبيب/مريض الموعد نفسه لا ملف الملغي
+    # (المريض الملغي ليس له ملف طبيب فكان الإشعار لا يصل أبدًا).
+    appt_doctor = Doctor.query.get(appt.doctor_id)
+    appt_patient = Patient.query.get(appt.patient_id)
+    if is_patient_owner and appt_doctor:
+        _notify(appt_doctor.user_id, 'تم إلغاء موعد',
                 f'ألغى المريض {patient.first_name} {patient.last_name} الموعد بتاريخ {appt.appointment_date.strftime("%Y-%m-%d %H:%M")}',
                 ref_id=appt.id)
-    elif is_doctor_owner and patient:
-        _notify(patient.user_id, 'تم إلغاء موعدك',
-                f'ألغى الطبيب د. {doctor.first_name} {doctor.last_name} الموعد بتاريخ {appt.appointment_date.strftime("%Y-%m-%d %H:%M")}',
+    elif (is_doctor_owner or is_admin) and appt_patient:
+        _notify(appt_patient.user_id, 'تم إلغاء موعدك',
+                f'أُلغي موعدك بتاريخ {appt.appointment_date.strftime("%Y-%m-%d %H:%M")}',
                 ref_id=appt.id)
 
     db.session.commit()

@@ -4,37 +4,43 @@ import { usePwaInstall, promptInstall } from '../lib/pwaInstall'
 import { enableNotifications, notificationPermission } from '../lib/push'
 import { useLanguage } from '../contexts/LanguageContext'
 
-// "Install Sahty as an app" banner: a first-visit nudge only. Dismissing it
-// hides the banner for the session — the header install button stays
-// available, so the user can retry any time. Install state comes from the
-// shared hook in lib/pwaInstall (single beforeinstallprompt capture).
+// بانر تثبيت لا يظهر كل زيارة: الإغلاق/«لاحقاً» يؤجل 14 يومًا ورفض
+// نافذة المتصفح 30 يومًا (localStorage)، وزر التثبيت العلوي متاح
+// دائمًا. ألوان الثيم (فاتح/داكن) ومكان فوق الشريط السفلي بهامش آمن.
+const DAY = 24 * 60 * 60 * 1000
+const SNOOZE_KEY = 'sahty-install-snooze-until'
+const NOTIF_SNOOZE_KEY = 'sahty-notif-snooze-until'
+const snoozed = (key) => { try { return Number(localStorage.getItem(key) || 0) > Date.now() } catch { return false } }
+const snooze = (key, days) => { try { localStorage.setItem(key, String(Date.now() + days * DAY)) } catch { /* ignore */ } }
+const shellClass = 'fixed inset-x-4 z-50 mx-auto max-h-[45dvh] overflow-y-auto rounded-2xl border p-4 shadow-2xl sm:max-w-md'
+const shellStyle = { bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))', background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--border)' }
 export default function InstallPrompt() {
   const { lang, t } = useLanguage()
   const { installed, canPrompt, isIOS } = usePwaInstall()
   const [dismissed, setDismissed] = useState(
-    () => sessionStorage.getItem('sahty-install-dismissed') === '1'
+    () => snoozed(SNOOZE_KEY)
   )
   const [declined, setDeclined] = useState(false)
   const [notifMessage, setNotifMessage] = useState('')
   const [notifDone, setNotifDone] = useState(
-    () => sessionStorage.getItem('sahty-notif-dismissed') === '1'
+    () => snoozed(NOTIF_SNOOZE_KEY)
   )
 
   // أول تشغيل من الأيقونة بعد التثبيت: عرض تفعيل الإشعارات بضغطة مستخدم
   // (شرط المتصفحات، وعلى آيفون لا تعمل إلا من التطبيق المثبّت).
   if (installed && !notifDone && notificationPermission() === 'default') {
     const closeNotif = () => {
-      sessionStorage.setItem('sahty-notif-dismissed', '1')
+      snooze(NOTIF_SNOOZE_KEY, 14)
       setNotifDone(true)
     }
     return (
-      <div className="fixed bottom-24 lg:bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
+      <div className={shellClass} style={shellStyle} dir={lang === 'en' ? 'ltr' : 'rtl'}>
         <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><Bell className="h-5 w-5" /></div>
+          <div className="rounded-xl p-2" style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}><Bell className="h-5 w-5" /></div>
           <div className="flex-1 text-sm">
-            <p className="font-bold text-gray-900">{t('فعّل إشعارات صحتي')}</p>
-            <p className="mt-1 text-gray-600">{t('تنبيهات الطوارئ وتأكيدات الحجز وتذكيرات الأدوية على جهازك.')}</p>
-            {notifMessage && <p className="mt-2 text-xs text-gray-600">{t(notifMessage)}</p>}
+            <p className="font-bold">{t('فعّل إشعارات صحتي')}</p>
+            <p className="mt-1" style={{ color: 'var(--text-muted)' }}>{t('تنبيهات الطوارئ وتأكيدات الحجز وتذكيرات الأدوية على جهازك.')}</p>
+            {notifMessage && <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>{t(notifMessage)}</p>}
             <div className="mt-3 flex gap-2">
               <button
                 onClick={async () => {
@@ -42,14 +48,14 @@ export default function InstallPrompt() {
                   if (result.ok) closeNotif()
                   else setNotifMessage(result.reason)
                 }}
-                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                className="min-h-10 rounded-xl px-4 py-2 text-xs font-bold" style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}
               >
                 {t('تفعيل الإشعارات')}
               </button>
-              <button onClick={closeNotif} className="rounded-xl border border-gray-200 px-4 py-2 text-xs text-gray-600 hover:bg-gray-50">{t('لاحقاً')}</button>
+              <button onClick={closeNotif} className="min-h-10 rounded-xl border px-4 py-2 text-xs font-bold" style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>{t('لاحقاً')}</button>
             </div>
           </div>
-          <button onClick={closeNotif} aria-label={t('إغلاق')}><X className="h-4 w-4 text-gray-400" /></button>
+          <button type="button" onClick={closeNotif} aria-label={t('إغلاق')} title={t('إغلاق')} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-surface-2"><X className="h-5 w-5" /></button>
         </div>
       </div>
     )
@@ -57,8 +63,8 @@ export default function InstallPrompt() {
 
   if (installed || dismissed) return null
 
-  const dismiss = () => {
-    sessionStorage.setItem('sahty-install-dismissed', '1')
+  const dismiss = (days = 14) => {
+    snooze(SNOOZE_KEY, days)
     setDismissed(true)
   }
 
@@ -69,21 +75,21 @@ export default function InstallPrompt() {
       if (notificationPermission() === 'default') await enableNotifications()
       return // installed=true hides the banner
     }
-    if (outcome === 'dismissed') setDeclined(true)
+    if (outcome === 'dismissed') { snooze(SNOOZE_KEY, 30); setDeclined(true) }
   }
 
   // The user declined from this banner: the native prompt is gone, so show
   // the retry note (the header button stays available for a later retry).
   if (declined && !canPrompt) {
     return (
-      <div className="fixed bottom-24 lg:bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-amber-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
+      <div className={shellClass} style={shellStyle} dir={lang === 'en' ? 'ltr' : 'rtl'}>
         <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-amber-50 p-2 text-amber-600"><Download className="h-5 w-5" /></div>
+          <div className="rounded-xl p-2" style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}><Download className="h-5 w-5" /></div>
           <div className="flex-1 text-sm">
-            <p className="font-bold text-gray-900">{t('رفضت التثبيت — لا مشكلة')}</p>
-            <p className="mt-1 text-gray-600">{t('يمكنك إعادة المحاولة في أي وقت من زر التثبيت في الأعلى.')}</p>
+            <p className="font-bold">{t('رفضت التثبيت — لا مشكلة')}</p>
+            <p className="mt-1" style={{ color: 'var(--text-muted)' }}>{t('يمكنك إعادة المحاولة في أي وقت من زر التثبيت في الأعلى.')}</p>
           </div>
-          <button onClick={dismiss} aria-label={t('إغلاق')}><X className="h-4 w-4 text-gray-400" /></button>
+          <button type="button" onClick={() => dismiss(14)} aria-label={t('إغلاق')} title={t('إغلاق')} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-surface-2"><X className="h-5 w-5" /></button>
         </div>
       </div>
     )
@@ -92,14 +98,14 @@ export default function InstallPrompt() {
   // iOS Safari has no beforeinstallprompt: show manual instructions.
   if (!canPrompt && isIOS) {
     return (
-      <div className="fixed bottom-24 lg:bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
+      <div className={shellClass} style={shellStyle} dir={lang === 'en' ? 'ltr' : 'rtl'}>
         <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><Download className="h-5 w-5" /></div>
+          <div className="rounded-xl p-2" style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}><Download className="h-5 w-5" /></div>
           <div className="flex-1 text-sm">
-            <p className="font-bold text-gray-900">{t('ثبّت تطبيق صحتي على جهازك')}</p>
-            <p className="mt-1 text-gray-600">{t('من زر المشاركة')} <Share className="inline h-4 w-4" /> {t('اختر «إضافة إلى الشاشة الرئيسية» ليظهر التطبيق على شاشتك ويعمل بدون إنترنت.')}</p>
+            <p className="font-bold">{t('ثبّت تطبيق صحتي على جهازك')}</p>
+            <p className="mt-1" style={{ color: 'var(--text-muted)' }}>{t('من زر المشاركة')} <Share className="inline h-4 w-4" /> {t('اختر «إضافة إلى الشاشة الرئيسية» ليظهر التطبيق على شاشتك ويعمل بدون إنترنت.')}</p>
           </div>
-          <button onClick={dismiss} aria-label={t('إغلاق')}><X className="h-4 w-4 text-gray-400" /></button>
+          <button type="button" onClick={() => dismiss(14)} aria-label={t('إغلاق')} title={t('إغلاق')} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-surface-2"><X className="h-5 w-5" /></button>
         </div>
       </div>
     )
@@ -108,18 +114,18 @@ export default function InstallPrompt() {
   if (!canPrompt) return null
 
   return (
-    <div className="fixed bottom-24 lg:bottom-4 right-4 left-4 z-50 mx-auto max-w-md rounded-2xl border border-blue-100 bg-white p-4 shadow-xl" dir={lang === 'en' ? 'ltr' : 'rtl'}>
+    <div className={shellClass} style={shellStyle} dir={lang === 'en' ? 'ltr' : 'rtl'}>
       <div className="flex items-start gap-3">
-        <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><Download className="h-5 w-5" /></div>
+        <div className="rounded-xl p-2" style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}><Download className="h-5 w-5" /></div>
         <div className="flex-1 text-sm">
-          <p className="font-bold text-gray-900">{t('ثبّت تطبيق صحتي على جهازك')}</p>
-          <p className="mt-1 text-gray-600">{t('يظهر على شاشتك الرئيسية ويعمل بدون إنترنت، ومع التثبيت سنطلب تفعيل الإشعارات لتصلك تنبيهات الطوارئ والحجز والأدوية.')}</p>
+          <p className="font-bold">{t('ثبّت تطبيق صحتي على جهازك')}</p>
+          <p className="mt-1" style={{ color: 'var(--text-muted)' }}>{t('يظهر على شاشتك الرئيسية ويعمل بدون إنترنت، ومع التثبيت سنطلب تفعيل الإشعارات لتصلك تنبيهات الطوارئ والحجز والأدوية.')}</p>
           <div className="mt-3 flex gap-2">
-            <button onClick={install} className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">{t('تثبيت التطبيق')}</button>
-            <button onClick={dismiss} className="rounded-xl border border-gray-200 px-4 py-2 text-xs text-gray-600 hover:bg-gray-50">{t('لاحقاً')}</button>
+            <button onClick={install} className="min-h-10 rounded-xl px-4 py-2 text-xs font-bold" style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>{t('تثبيت التطبيق')}</button>
+            <button onClick={() => dismiss(14)} className="min-h-10 rounded-xl border px-4 py-2 text-xs font-bold" style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>{t('لاحقاً')}</button>
           </div>
         </div>
-        <button onClick={dismiss} aria-label={t('إغلاق')}><X className="h-4 w-4 text-gray-400" /></button>
+        <button type="button" onClick={() => dismiss(14)} aria-label={t('إغلاق')} title={t('إغلاق')} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-surface-2"><X className="h-5 w-5" /></button>
       </div>
     </div>
   )

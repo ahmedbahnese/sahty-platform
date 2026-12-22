@@ -40,25 +40,6 @@ function detectSpecialty(text) {
   return Object.entries(scores).sort((a, b) => b[1] - a[1])[0][0]
 }
 
-const SPECIALIZATIONS = [
-  { name: 'طب القلب', icon: Heart },
-  { name: 'طب الأطفال', icon: Baby },
-  { name: 'طب العظام', icon: Bone },
-  { name: 'طب النساء والتوليد', icon: Stethoscope },
-  { name: 'طب العيون', icon: Eye },
-  { name: 'طب الأعصاب', icon: Brain },
-  { name: 'طب الصدر والجهاز التنفسي', icon: Stethoscope },
-  { name: 'طب الجهاز الهضمي', icon: Stethoscope },
-  { name: 'الأمراض الجلدية', icon: Stethoscope },
-  { name: 'طب المسالك البولية', icon: Stethoscope },
-  { name: 'الغدد الصماء والسكري', icon: Stethoscope },
-  { name: 'طب نفسي', icon: Brain },
-  { name: 'طب الأسنان', icon: Stethoscope },
-  { name: 'أنف وأذن وحنجرة', icon: Stethoscope },
-  { name: 'طب عام', icon: Stethoscope },
-]
-
-const CITIES = ['القاهرة', 'الإسكندرية', 'الجيزة', 'الشرقية', 'البحيرة', 'المنوفية']
 
 export default function DoctorsPage() {
   const { t } = useLanguage()
@@ -76,6 +57,16 @@ export default function DoctorsPage() {
   const [showSymptomBox, setShowSymptomBox]   = useState(false)
   const [apiError, setApiError]               = useState(false)
   const [nearestMsg, setNearestMsg]           = useState('')
+  // فلاتر فعلية من الخادم: تخصصات ومناطق الأطباء المسجلين فقط
+  const [actualSpecs, setActualSpecs]         = useState([])
+  const [actualAreas, setActualAreas]         = useState([])
+  useEffect(() => {
+    fetch('/api/doctors/filters').then(r => (r.ok ? r.json() : null)).then(d => {
+      if (!d) return
+      setActualSpecs(Array.isArray(d.specialties) ? d.specialties : [])
+      setActualAreas(Array.isArray(d.areas) ? d.areas : [])
+    }).catch(() => {})
+  }, [])
 
   // «الأقرب لي»: الأطباء بلا إحداثيات دقيقة، فلا ندّعي مدينة المستخدم.
   // بدقة جيدة فقط نصفّي بمدينة أقرب منشأة محددة موقعها مع تسميتها كذلك،
@@ -131,7 +122,11 @@ export default function DoctorsPage() {
   useEffect(() => { setPage(1) }, [searchTerm, selectedSpec, selectedCity, telemedicine])
 
   const handleSymptomAnalyze = (text = symptoms) => {
-    const result = detectSpecialty(text)
+    const canonical = detectSpecialty(text)
+    const token = (canonical || '').replace('طب ', '').split(' ')[0]
+    const result = canonical
+      ? (actualSpecs.find(spec => spec.includes(token)) || null)
+      : null
     setDetectedSpec(result)
     setSymptomNoMatch(!result && !!text.trim())
     if (result) setSelectedSpec(result)
@@ -254,13 +249,13 @@ export default function DoctorsPage() {
               className="border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400 bg-white"
               style={{ direction: 'rtl' }}>
               <option value="">{t('جميع التخصصات')}</option>
-              {SPECIALIZATIONS.map((s, i) => <option key={i} value={s.name}>{t(s.name)}</option>)}
+              {actualSpecs.map(name => <option key={name} value={name}>{t(name)}</option>)}
             </select>
             <select value={selectedCity} onChange={e => setSelectedCity(e.target.value)}
               className="border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400 bg-white"
               style={{ direction: 'rtl' }}>
-              <option value="">{t('جميع المدن')}</option>
-              {CITIES.map((c, i) => <option key={i} value={c}>{t(c)}</option>)}
+              <option value="">{t('جميع المناطق')}</option>
+              {actualAreas.map(area => <option key={area} value={area}>{t(area)}</option>)}
             </select>
             <button
               onClick={() => setTelemedicine(t => !t)}
@@ -271,7 +266,7 @@ export default function DoctorsPage() {
               }`}
               style={telemedicine ? { background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' } : {}}>
               <Video className="h-4 w-4" />
-              {t('عيادة افتراضية')}
+              {t('استشارة عن بُعد')}
             </button>
           </div>
           {hasFilters && (
@@ -279,12 +274,12 @@ export default function DoctorsPage() {
               <span className="text-xs text-gray-500">{t('الفلاتر:')}</span>
               {selectedSpec && (
                 <span className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1 rounded-full">
-                  {t(selectedSpec)}<button onClick={() => { setSelectedSpec(''); setDetectedSpec(null) }}><X className="h-3 w-3" /></button>
+                  {t(selectedSpec)}<button type="button" aria-label={t('إزالة فلتر التخصص')} title={t('إزالة فلتر التخصص')} onClick={() => { setSelectedSpec(''); setDetectedSpec(null) }}><X className="h-3.5 w-3.5" /></button>
                 </span>
               )}
               {selectedCity && (
                 <span className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1 rounded-full">
-                  {t(selectedCity)}<button onClick={() => setSelectedCity('')}><X className="h-3 w-3" /></button>
+                  {t(selectedCity)}<button type="button" aria-label={t('إزالة فلتر المنطقة')} title={t('إزالة فلتر المنطقة')} onClick={() => setSelectedCity('')}><X className="h-3.5 w-3.5" /></button>
                 </span>
               )}
               {searchTerm && (
@@ -297,27 +292,28 @@ export default function DoctorsPage() {
           )}
         </div>
 
-        {/* Specialization chips */}
+        {/* Specialization chips — التخصصات الفعلية المسجلة فقط */}
+        {actualSpecs.length > 0 && (
         <div className="mb-6">
-          <h3 className="text-sm font-semibold text-gray-700 mb-3">{t('التخصصات الشائعة')}</h3>
-          <div className="grid grid-cols-4 md:grid-cols-8 gap-2">
-            {SPECIALIZATIONS.map((spec, i) => {
-              const Icon = spec.icon
-              return (
-                <button key={i}
-                  onClick={() => { setSelectedSpec(selectedSpec === spec.name ? '' : spec.name); setDetectedSpec(null) }}
-                  className={`flex flex-col items-center p-3 rounded-xl border transition-all text-center ${
-                    selectedSpec === spec.name
-                      ? 'border-blue-500 bg-blue-50 text-blue-700'
-                      : 'border-gray-200 bg-white hover:border-blue-200 hover:bg-blue-50/50 text-gray-600'
-                  }`}>
-                  <Icon className="h-5 w-5 mb-1.5" />
-                  <span className="text-xs font-medium leading-tight">{t(spec.name)}</span>
-                </button>
-              )
-            })}
+          <h3 className="text-sm font-semibold text-gray-700 mb-3">{t('التخصصات المتاحة')}</h3>
+          <div className="flex flex-wrap gap-2">
+            {actualSpecs.map(name => (
+              <button key={name} type="button"
+                onClick={() => { setSelectedSpec(selectedSpec === name ? '' : name); setDetectedSpec(null) }}
+                aria-pressed={selectedSpec === name}
+                title={t(name)}
+                className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition-all ${
+                  selectedSpec === name
+                    ? 'border-blue-500 bg-blue-50 text-blue-700'
+                    : 'border-gray-200 bg-white hover:border-blue-200 text-gray-600'
+                }`}>
+                <Stethoscope className="h-4 w-4" aria-hidden="true" />
+                {t(name)}
+              </button>
+            ))}
           </div>
         </div>
+        )}
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <LocationBar onCoords={onPreciseCoords} showManual
@@ -462,7 +458,7 @@ function DoctorCard({ doctor }) {
           {doctor.available_for_telemedicine && (
             <div className="flex items-center gap-1.5 text-xs text-blue-600">
               <Video className="h-3.5 w-3.5" />
-              <span>{t('عيادة افتراضية متاحة')}</span>
+              <span>{t('استشارة عن بُعد متاحة')}</span>
             </div>
           )}
         </div>

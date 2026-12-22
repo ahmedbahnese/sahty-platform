@@ -248,7 +248,7 @@ export default function DoctorProfilePage() {
                     )}
                     {doctor.available_for_telemedicine && (
                       <span className="flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-700 text-xs rounded-full">
-                        <Video className="h-3 w-3" /> {t('عيادة افتراضية')}
+                        <Video className="h-3 w-3" /> {t('استشارة عن بُعد')}
                       </span>
                     )}
                   </div>

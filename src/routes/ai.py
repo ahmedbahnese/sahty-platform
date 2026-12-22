@@ -221,6 +221,9 @@ def require_clinical_ai_review():
     if request.path in ('/api/ai/usage', '/api/ai/drug-info',
                         '/api/ai/knowledge-sources'):
         return None
+    # أدوات حجز الأطباء بيانات/حجز حقيقي لا AI سريري — لا تُحجب بالبوابة.
+    if request.path.startswith('/api/ai/booking'):
+        return None
     if (
         current_app.config.get('SAHTY_PRODUCTION_LIKE', False)
         and not current_app.config.get('SAHTY_CLINICAL_AI_ENABLED', False)
@@ -237,6 +240,101 @@ def require_clinical_ai_review():
 def ai_usage(current_user):
     """الحصة اليومية المجانية المتبقية — تتجدد في منتصف الليل بتوقيت القاهرة."""
     return jsonify({'success': True, 'usage': _usage_payload(current_user)})
+
+
+# ── أدوات حجز الأطباء داخل المساعد (backend حقيقي) ────────────────────
+# search_doctors / get_doctor_details / get_doctor_availability /
+# get_clinic_locations / create_appointment / get_appointment_status /
+# cancel_appointment — انظر src/services/assistant_booking.py.
+# الإنشاء والإلغاء يتطلبان confirmed=true صراحة من المريض.
+
+def _booking_call(fn, *args, **kwargs):
+    from src.services.assistant_booking import BookingError
+    try:
+        return jsonify({'success': True, **fn(*args, **kwargs)})
+    except BookingError as exc:
+        db.session.rollback()
+        payload = {'success': False, 'error': exc.message,
+                   'message': exc.message}
+        if exc.code:
+            payload['code'] = exc.code
+        return jsonify(payload), exc.status
+
+
+@ai_bp.route('/booking/search', methods=['POST'])
+@optional_token
+def booking_search(current_user):
+    from src.services.assistant_booking import search_doctors
+    data = request.get_json(silent=True) or {}
+    return _booking_call(
+        search_doctors,
+        specialty=str(data.get('specialty') or '').strip(),
+        area=str(data.get('area') or '').strip())
+
+
+@ai_bp.route('/booking/doctors/<int:doctor_id>', methods=['GET'])
+@optional_token
+def booking_doctor_details(current_user, doctor_id):
+    from src.services.assistant_booking import get_doctor_details
+    return _booking_call(get_doctor_details, doctor_id)
+
+
+@ai_bp.route('/booking/doctors/<int:doctor_id>/availability',
+             methods=['GET'])
+@optional_token
+def booking_doctor_availability(current_user, doctor_id):
+    from src.services.assistant_booking import get_doctor_availability
+    return _booking_call(get_doctor_availability, doctor_id,
+                         days=request.args.get('days', 14, type=int))
+
+
+@ai_bp.route('/booking/doctors/<int:doctor_id>/clinics', methods=['GET'])
+@optional_token
+def booking_doctor_clinics(current_user, doctor_id):
+    from src.services.assistant_booking import get_clinic_locations
+    return _booking_call(get_clinic_locations, doctor_id)
+
+
+@ai_bp.route('/booking/appointments', methods=['POST'])
+@token_required
+def booking_create_appointment(current_user):
+    from src.services.assistant_booking import create_appointment
+    data = request.get_json(silent=True) or {}
+    return _booking_call(
+        create_appointment, current_user,
+        doctor_id=data.get('doctor_id'),
+        appointment_date=data.get('appointment_date'),
+        appointment_type=data.get('appointment_type') or 'in_person',
+        confirmed=data.get('confirmed') is True,
+        clinic_id=data.get('clinic_id'),
+        reason=data.get('reason'))
+
+
+@ai_bp.route('/booking/appointments', methods=['GET'])
+@token_required
+def booking_my_appointments(current_user):
+    from src.services.assistant_booking import list_my_appointments
+    return _booking_call(list_my_appointments, current_user)
+
+
+@ai_bp.route('/booking/appointments/<int:appointment_id>', methods=['GET'])
+@token_required
+def booking_appointment_status(current_user, appointment_id):
+    from src.services.assistant_booking import get_appointment_status
+    return _booking_call(get_appointment_status, current_user,
+                         appointment_id)
+
+
+@ai_bp.route('/booking/appointments/<int:appointment_id>/cancel',
+             methods=['POST'])
+@token_required
+def booking_cancel_appointment(current_user, appointment_id):
+    from src.services.assistant_booking import cancel_appointment
+    data = request.get_json(silent=True) or {}
+    return _booking_call(
+        cancel_appointment, current_user, appointment_id,
+        confirmed=data.get('confirmed') is True,
+        reason=data.get('reason'))
 
 
 # ────────────────────────────────────────────────────
@@ -1572,6 +1670,12 @@ def _chat_message_response(current_user, message, history):
     pending = _resolve_pending_clarification(message, history)
     if pending:
         return _execute_record_request(current_user, pending, message)
+    # حجز/حالة/إلغاء أطباء بأدوات backend حقيقية — حتمي قبل النموذج
+    # والحصة، والإنشاء/الإلغاء لا يحدثان إلا بتأكيد صريح في الواجهة.
+    from src.services.assistant_booking import booking_chat_reply
+    booking_reply = booking_chat_reply(current_user, message)
+    if booking_reply:
+        return booking_reply
     proposal = _detect_record_proposal(message)
     if proposal:
         return _execute_record_request(current_user, proposal, message)
@@ -1597,6 +1701,12 @@ def _chat_message_response(current_user, message, history):
             _consume_quota(current_user, 'chat')
         # زر القسم حسب طلب المستخدم بس — مش في كل رسالة
         result['actions'] = _detect_actions(message)
+        # شريحة تخصص مقترح من الرسالة الحالية وبتخصص فعلي مسجل فقط
+        if result.get('success'):
+            from src.services.assistant_booking import suggest_specialty
+            suggestion = suggest_specialty(message)
+            if suggestion:
+                result['suggested_specialty'] = suggestion
         result['open_record'] = any(
             a['key'] == 'record' for a in result['actions'])
         _ensure_error(result)

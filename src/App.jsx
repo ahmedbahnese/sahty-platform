@@ -48,6 +48,7 @@ const DoctorPatientsPage = lazy(() => import('./pages/DoctorPatientsPage'))
 const ProviderWorkspacePage = lazy(() => import('./pages/ProviderWorkspacePage'))
 import ScrollToTop from './components/ScrollToTop'
 import InstallPrompt from './components/InstallPrompt'
+import { ActionToastHost } from './components/RecordActionButtons'
 import FloatingAIChat from './components/FloatingAIChat'
 import ConnectivityBanner from './components/ConnectivityBanner'
 import SplashScreen from './components/SplashScreen'
@@ -196,6 +197,7 @@ function AppContent() {
       <ConnectivityBanner />
       <Navbar />
       <InstallPrompt />
+      <ActionToastHost />
       <main className="min-w-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0">
         <Suspense fallback={<Spinner />}>
           <Routes>

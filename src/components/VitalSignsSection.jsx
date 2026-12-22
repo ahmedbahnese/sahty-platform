@@ -1,5 +1,6 @@
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
+import { EditDeleteButtons, optimisticDelete } from './RecordActionButtons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -116,11 +117,14 @@ export default function VitalSignsSection({ endpoint }) {
       if (res.id) { load(); setOpen(false) }
     } finally { setLoading(false) }
   }
-  const remove = async (id) => {
-    if (!confirm(t('حذف هذه القراءة؟'))) return
-    await fetch(`${endpoint}/${id}`, { method: 'DELETE', headers })
-    load()
-  }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'حذف هذه القراءة؟', successText: 'تم حذف القراءة بنجاح',
+    failureText: 'تعذر الحذف — لم يُحذف شيء، حاول مرة أخرى',
+    request: async () => {
+      const res = await fetch(`${endpoint}/${id}`, { method: 'DELETE', headers })
+      if (!res.ok) throw new Error('تعذر الحذف — لم يُحذف شيء، حاول مرة أخرى')
+      return res.json().catch(() => ({}))
+    } })
   const pickImage = (e) => {
     const file = e.target.files[0]
     if (!file) return
@@ -154,15 +158,10 @@ export default function VitalSignsSection({ endpoint }) {
         <VitalSignsTable items={items} t={t} renderActions={r => (
           <span className="flex items-center justify-center gap-1">
             {r.attachment_data && (
-              <button onClick={() => setLightbox(r.attachment_data)} aria-label={t('عرض الصورة')}
+              <button onClick={() => setLightbox(r.attachment_data)} aria-label={t('عرض الصورة')} title={t('عرض الصورة')}
                 className="text-blue-500 hover:text-blue-700"><ZoomIn className="w-4 h-4" /></button>
             )}
-            <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(r)} aria-label={t('تعديل')}>
-              <Pencil className="w-3.5 h-3.5" />
-            </Button>
-            <Button size="icon" variant="ghost" className="w-7 h-7 text-red-500" onClick={() => remove(r.id)} aria-label={t('حذف')}>
-              <Trash2 className="w-3.5 h-3.5" />
-            </Button>
+            <EditDeleteButtons compact onEdit={() => openEdit(r)} onDelete={() => remove(r.id)} />
           </span>
         )} />
       )}

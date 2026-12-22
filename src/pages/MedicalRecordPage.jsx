@@ -4,6 +4,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 import { printMedicalDocument } from '../lib/printDocument'
 import AgeDobField from '../components/AgeDobField'
 import VitalSignsSection, { VITAL_FIELDS, groupVitalSigns } from '../components/VitalSignsSection'
+import { EditDeleteButtons, optimisticDelete } from '../components/RecordActionButtons'
 import VisitLogSection, { visitLine } from '../components/VisitLogSection'
 import { calcAge, formatDob } from '../lib/age'
 import { bmiInfo } from '../lib/bmi'
@@ -31,7 +32,12 @@ export function useMedicalRecordApi(token, base = API) {
   const get = (path) => fetch(`${base}${path}`, { headers }).then(r => r.json())
   const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify(body) }).then(r => r.json())
   const put = (path, body) => fetch(`${base}${path}`, { method: 'PUT', headers, body: JSON.stringify(body) }).then(r => r.json())
-  const del = (path) => fetch(`${base}${path}`, { method: 'DELETE', headers }).then(r => r.json())
+  const del = async (path) => {
+    const res = await fetch(`${base}${path}`, { method: 'DELETE', headers })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.message || data.error || 'تعذر الحذف — لم يُحذف شيء، حاول مرة أخرى')
+    return data
+  }
   return { get, post, put, del }
 }
 
@@ -355,7 +361,10 @@ function DiseasesTab({ api }) {
     if (res.id) { await load(); setOpen(false) }
     else setSaveError(res.message || t('تعذر الحفظ — بياناتك كما كتبتها، حاول مرة أخرى'))
   }
-  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/diseases/${id}`); load() } }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'هل تريد حذف هذا السجل؟', successText: 'تم حذف السجل بنجاح',
+    failureText: 'تعذر حذف السجل — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/diseases/${id}`) })
 
   return (
     <>
@@ -382,8 +391,7 @@ function DiseasesTab({ api }) {
                 )}
               </div>
               <div className="flex gap-2 shrink-0">
-                <Button size="icon" variant="ghost" onClick={() => openEdit(d)}><Pencil className="w-4 h-4" /></Button>
-                <Button size="icon" variant="ghost" className="text-red-500" onClick={() => remove(d.id)}><Trash2 className="w-4 h-4" /></Button>
+                <EditDeleteButtons compact itemName={d.name || d.allergen || d.test_name || d.vaccine_name || d.scan_type || ''} onEdit={() => openEdit(d)} onDelete={() => remove(d.id)} />
               </div>
             </div>
           </CardContent>
@@ -445,7 +453,10 @@ function SurgeriesTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/surgeries/${id}`); load() } }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'هل تريد حذف هذا السجل؟', successText: 'تم حذف السجل بنجاح',
+    failureText: 'تعذر حذف السجل — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/surgeries/${id}`) })
 
   return (
     <>
@@ -463,8 +474,7 @@ function SurgeriesTab({ api }) {
                 {s.complications && <div className="col-span-full"><FieldRow label={t('مضاعفات')} value={s.complications} /></div>}
               </div>
               <div className="flex gap-2 shrink-0">
-                <Button size="icon" variant="ghost" onClick={() => openEdit(s)}><Pencil className="w-4 h-4" /></Button>
-                <Button size="icon" variant="ghost" className="text-red-500" onClick={() => remove(s.id)}><Trash2 className="w-4 h-4" /></Button>
+                <EditDeleteButtons compact itemName={s.name || s.allergen || s.test_name || s.vaccine_name || s.scan_type || ''} onEdit={() => openEdit(s)} onDelete={() => remove(s.id)} />
               </div>
             </div>
           </CardContent>
@@ -523,7 +533,10 @@ function AllergiesTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/allergies/${id}`); load() } }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'هل تريد حذف هذا السجل؟', successText: 'تم حذف السجل بنجاح',
+    failureText: 'تعذر حذف السجل — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/allergies/${id}`) })
 
   return (
     <>
@@ -538,8 +551,7 @@ function AllergiesTab({ api }) {
                 {a.notes && <FieldRow label={t('ملاحظات')} value={a.notes} />}
               </div>
               <div className="flex gap-2 shrink-0">
-                <Button size="icon" variant="ghost" onClick={() => openEdit(a)}><Pencil className="w-4 h-4" /></Button>
-                <Button size="icon" variant="ghost" className="text-red-500" onClick={() => remove(a.id)}><Trash2 className="w-4 h-4" /></Button>
+                <EditDeleteButtons compact itemName={a.name || a.allergen || a.test_name || a.vaccine_name || a.scan_type || ''} onEdit={() => openEdit(a)} onDelete={() => remove(a.id)} />
               </div>
             </div>
           </CardContent>
@@ -609,7 +621,10 @@ function MedicationsTab({ api }) {
       ? (status === 'taken' ? t('تم تسجيل تناول {name} ✓', { name: med.name }) : t('تم تسجيل تفويت {name}', { name: med.name }))
       : (res.error || t('تعذر تسجيل الجرعة')))
   }
-  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/medications/${id}`); load() } }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'هل تريد حذف هذا السجل؟', successText: 'تم حذف السجل بنجاح',
+    failureText: 'تعذر حذف السجل — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/medications/${id}`) })
 
   const active = items.filter(m => m.is_active)
   const inactive = items.filter(m => !m.is_active)
@@ -646,8 +661,7 @@ function MedicationsTab({ api }) {
             )}
           </div>
           <div className="flex gap-2 shrink-0">
-            <Button size="icon" variant="ghost" onClick={() => openEdit(m)}><Pencil className="w-4 h-4" /></Button>
-            <Button size="icon" variant="ghost" className="text-red-500" onClick={() => remove(m.id)}><Trash2 className="w-4 h-4" /></Button>
+            <EditDeleteButtons compact itemName={m.name || m.allergen || m.test_name || m.vaccine_name || m.scan_type || ''} onEdit={() => openEdit(m)} onDelete={() => remove(m.id)} />
           </div>
         </div>
       </CardContent>
@@ -858,7 +872,10 @@ function VaccinationsTab({ api }) {
       setConfirmError(t('تعذر الاتصال بالخادم، لم يُسجَّل التطعيم — حاول مرة أخرى'))
     } finally { setConfirming(false) }
   }
-  const remove = async (id) => { if (confirm(t('حذف هذا التطعيم؟'))) { await api.del(`/vaccinations/${id}`); loadGiven() } }
+  const remove = (id) => optimisticDelete({ items: given, setItems: setGiven, id, t,
+    confirmText: 'حذف هذا التطعيم؟', successText: 'تم حذف التطعيم بنجاح',
+    failureText: 'تعذر حذف التطعيم — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/vaccinations/${id}`) })
 
   const VaccineRow = ({ v }) => {
     const given_ = isGiven(v)
@@ -982,8 +999,7 @@ function VaccinationsTab({ api }) {
                       )}
                     </div>
                     <div className="flex gap-2 shrink-0">
-                      <Button size="icon" variant="ghost" onClick={() => openEdit(g)}><Pencil className="w-4 h-4" /></Button>
-                      <Button size="icon" variant="ghost" className="text-red-500" onClick={() => remove(g.id)}><Trash2 className="w-4 h-4" /></Button>
+                      <EditDeleteButtons compact itemName={g.name || g.allergen || g.test_name || g.vaccine_name || g.scan_type || ''} onEdit={() => openEdit(g)} onDelete={() => remove(g.id)} />
                     </div>
                   </div>
                 </CardContent>
@@ -1090,7 +1106,10 @@ function LabTestsTab({ api }) {
     if (res.id) { await load(); setOpen(false) }
     else setSaveError(res.message || t('تعذر الحفظ — بياناتك كما كتبتها، حاول مرة أخرى'))
   }
-  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/lab-tests/${id}`); load() } }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'هل تريد حذف هذا السجل؟', successText: 'تم حذف السجل بنجاح',
+    failureText: 'تعذر حذف السجل — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/lab-tests/${id}`) })
 
   // Group by test_name for comparison table
   const grouped = items.reduce((acc, item) => {
@@ -1186,8 +1205,7 @@ function LabTestsTab({ api }) {
                           </td>
                           <td className="px-3 py-2.5">
                             <div className="flex items-center justify-center gap-1">
-                              <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(row)}><Pencil className="w-3.5 h-3.5" /></Button>
-                              <Button size="icon" variant="ghost" className="w-7 h-7 text-red-500" onClick={() => remove(row.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
+                              <EditDeleteButtons compact itemName={row.name || row.allergen || row.test_name || row.vaccine_name || row.scan_type || ''} onEdit={() => openEdit(row)} onDelete={() => remove(row.id)} />
                             </div>
                           </td>
                         </tr>
@@ -1287,7 +1305,10 @@ function RadiologyTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm(t('هل تريد حذف هذا السجل؟'))) { await api.del(`/radiology/${id}`); load() } }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'هل تريد حذف هذا السجل؟', successText: 'تم حذف السجل بنجاح',
+    failureText: 'تعذر حذف السجل — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/radiology/${id}`) })
 
   const [lightboxRad, setLightboxRad] = useState(null)
 
@@ -1330,8 +1351,7 @@ function RadiologyTab({ api }) {
                 )}
               </div>
               <div className="flex gap-2 shrink-0">
-                <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="w-4 h-4" /></Button>
-                <Button size="icon" variant="ghost" className="text-red-500" onClick={() => remove(r.id)}><Trash2 className="w-4 h-4" /></Button>
+                <EditDeleteButtons compact itemName={r.name || r.allergen || r.test_name || r.vaccine_name || r.scan_type || ''} onEdit={() => openEdit(r)} onDelete={() => remove(r.id)} />
               </div>
             </div>
           </CardContent>
@@ -1477,7 +1497,7 @@ function MedicalHistoryTab({ api }) {
           {(form.family_history || []).map((f, i) => (
             <div key={i} className="flex items-center gap-2 bg-gray-50 p-2 rounded-lg text-sm">
               <span className="flex-1">{f.disease} · {f.relation}</span>
-              <Button size="icon" variant="ghost" className="w-6 h-6 text-red-400" onClick={() => removeFamily(i)}><X className="w-3 h-3" /></Button>
+              <button type="button" title={t('حذف من التاريخ العائلي')} aria-label={t('حذف من التاريخ العائلي')} className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-bold text-rose-700 hover:bg-rose-50" onClick={() => removeFamily(i)}><X className="w-3.5 h-3.5" />{t('حذف')}</button>
             </div>
           ))}
           <div className="grid grid-cols-3 gap-2">
@@ -1740,7 +1760,10 @@ function BloodGasTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm(t('حذف هذه القراءة؟'))) { await api.del(`/blood-gas/${id}`); load() } }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'حذف هذه القراءة؟', successText: 'تم حذف السجل بنجاح',
+    failureText: 'تعذر حذف السجل — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/blood-gas/${id}`) })
 
   return (
     <>
@@ -1800,8 +1823,7 @@ function BloodGasTab({ api }) {
                           <ZoomIn className="w-4 h-4" />
                         </button>
                       )}
-                      <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(r)}><Pencil className="w-3.5 h-3.5" /></Button>
-                      <Button size="icon" variant="ghost" className="w-7 h-7 text-red-500" onClick={() => remove(r.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
+                      <EditDeleteButtons compact itemName={r.name || r.allergen || r.test_name || r.vaccine_name || r.scan_type || ''} onEdit={() => openEdit(r)} onDelete={() => remove(r.id)} />
                     </div>
                   </td>
                 </tr>
@@ -1881,7 +1903,10 @@ function ECGTab({ api }) {
     setLoading(false)
     if (res.id) { load(); setOpen(false) }
   }
-  const remove = async (id) => { if (confirm(t('حذف هذا السجل؟'))) { await api.del(`/ecg/${id}`); load() } }
+  const remove = (id) => optimisticDelete({ items, setItems, id, t,
+    confirmText: 'حذف هذا السجل؟', successText: 'تم حذف السجل بنجاح',
+    failureText: 'تعذر حذف السجل — لم يُحذف شيء، حاول مرة أخرى',
+    request: () => api.del(`/ecg/${id}`) })
 
   return (
     <>
@@ -1926,8 +1951,7 @@ function ECGTab({ api }) {
                     </div>
                   </div>
                   <div className="flex gap-2 shrink-0">
-                    <Button size="icon" variant="ghost" onClick={() => openEdit(r)}><Pencil className="w-4 h-4" /></Button>
-                    <Button size="icon" variant="ghost" className="text-red-500" onClick={() => remove(r.id)}><Trash2 className="w-4 h-4" /></Button>
+                    <EditDeleteButtons compact itemName={r.name || r.allergen || r.test_name || r.vaccine_name || r.scan_type || ''} onEdit={() => openEdit(r)} onDelete={() => remove(r.id)} />
                   </div>
                 </div>
               </CardContent>
