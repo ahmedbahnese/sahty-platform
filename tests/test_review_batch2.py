@@ -62,6 +62,8 @@ def test_delete_own_account(client):
     ok = client.delete('/api/auth/account', headers=headers,
                        json={'password': 'password123'})
     assert ok.status_code == 200
+    # مهلة 30 يومًا: دخول مسموح لشاشة الاستعادة فقط
     login = client.post('/api/auth/login', json={
         'identifier': email, 'password': 'password123'})
-    assert login.status_code == 401
+    assert login.status_code == 200
+    assert login.get_json()['user']['deletion_pending']['status'] == 'pending'

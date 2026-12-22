@@ -202,7 +202,7 @@ def public_http_cache(response):
     if not path.startswith('/api/'):
         return response
     cacheable = (
-        flask_request.method == 'GET'
+        flask_request.method in ('GET', 'HEAD')
         and path in _PUBLIC_CACHE_PATHS
         and response.status_code == 200
         and not flask_request.headers.get('Authorization')
@@ -473,6 +473,8 @@ app.register_blueprint(pharmacy_order_bp, url_prefix='/api')
 app.register_blueprint(nursing_bp)
 app.register_blueprint(consultation_bp)
 app.register_blueprint(provider_foundation_bp)
+from src.routes.medical_documents import medical_documents_bp
+app.register_blueprint(medical_documents_bp, url_prefix='/api')
 
 # ── Database ──────────────────────────────────────────────────────────────────
 db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src', 'database', 'app.db')

@@ -161,3 +161,87 @@ def anonymize_account(user):
     user.is_active = False
     if hasattr(user, 'must_change_password'):
         user.must_change_password = False
+
+
+# ── حذف بمهلة 30 يومًا (سياسة أحمد) ─────────────────────────────
+DELETION_GRACE_DAYS = 30
+
+
+def pending_deletion(user_id):
+    """طلب حذف معلق/جارٍ إن وجد — الداشبورد والخدمات تقف فورًا."""
+    try:
+        from src.models.protection import (
+            AccountDeletionRequest, ensure_protection_tables)
+        ensure_protection_tables()
+        return AccountDeletionRequest.query.filter(
+            AccountDeletionRequest.user_id == user_id,
+            AccountDeletionRequest.status.in_(
+                ('pending', 'purging'))).first()
+    except Exception:
+        db.session.rollback()
+        return None
+
+
+def request_account_deletion(user):
+    """تسجيل pending وإيقاف فوري مع سماح دخول للاستعادة فقط."""
+    from datetime import timedelta
+    from src.models.protection import (
+        AccountDeletionRequest, ensure_protection_tables)
+    ensure_protection_tables()
+    row = AccountDeletionRequest.query.filter_by(user_id=user.id).first()
+    now = datetime.utcnow()
+    if row is None:
+        row = AccountDeletionRequest(user_id=user.id)
+        db.session.add(row)
+    row.status = 'pending'
+    row.requested_at = now
+    row.purge_after = now + timedelta(days=DELETION_GRACE_DAYS)
+    row.restored_at = None
+    row.purged_at = None
+    row.deletion_attempts = 0
+    row.last_error = None
+    row.purging_step = None
+    # إيقاف فوري قابل للعكس: QR مؤقتًا وPush تُحذف (تُعاد بالاشتراك)
+    try:
+        from src.models.patient import Patient
+        from src.models.push_subscription import PushSubscription
+        PushSubscription.query.filter_by(user_id=user.id).delete()
+        patient = Patient.query.filter_by(user_id=user.id).first()
+        if patient:
+            from src.models.emergency import EmergencyShareToken
+            from src.services.emergency_share import ensure_share_table
+            ensure_share_table()
+            token_row = EmergencyShareToken.query.filter_by(
+                patient_id=patient.id).first()
+            if token_row is not None and token_row.revoked_at is None:
+                token_row.revoked_at = now
+    except Exception:
+        db.session.rollback()
+        raise
+    return row
+
+
+def restore_account(user):
+    """إلغاء الطلب وإعادة كل شيء كما كان — لم يُحذف شيء بعد."""
+    row = pending_deletion(user.id)
+    if row is None or row.status != 'pending':
+        return None
+    row.status = 'restored'
+    row.restored_at = datetime.utcnow()
+    row.purging_step = None
+    row.last_error = None
+    # QR يعود كما كان (نفس الرمز المطبوع) ما لم يُلغَ لسبب آخر قبل الطلب
+    try:
+        from src.models.emergency import EmergencyShareToken
+        from src.models.patient import Patient
+        patient = Patient.query.filter_by(user_id=user.id).first()
+        if patient:
+            token_row = EmergencyShareToken.query.filter_by(
+                patient_id=patient.id).first()
+            if token_row is not None and row.requested_at and \
+                    token_row.revoked_at and \
+                    token_row.revoked_at >= row.requested_at:
+                token_row.revoked_at = None
+    except Exception:
+        db.session.rollback()
+    return row

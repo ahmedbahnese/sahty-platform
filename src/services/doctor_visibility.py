@@ -46,6 +46,12 @@ def is_public_doctor(doctor):
         return False
     if is_demo_doctor(doctor) or is_unpublished_admin_role(doctor):
         return False
+    try:
+        from src.services.account_deletion import pending_deletion
+        if doctor.user_id and pending_deletion(doctor.user_id):
+            return False
+    except Exception:
+        pass
     return bool(doctor.is_verified) or is_directory_doctor(doctor)
 
 
@@ -58,6 +64,18 @@ def public_doctors_query():
         query = query.filter(~Doctor.email.ilike(f'%{domain}'))
     # معتمد من الإدارة، أو طبيب دليل مزروع (DIR-* + بريد الدليل معًا
     # حتى لا ينتحل مسجّل ذاتي صفة الدليل بأحدهما وحده).
+    # حساب في انتظار الحذف: مخفي من النشر فورًا حتى الاستعادة
+    try:
+        from src.models.protection import (
+            AccountDeletionRequest, ensure_protection_tables)
+        ensure_protection_tables()
+        pending_ids = [r.user_id for r in AccountDeletionRequest.query.filter(
+            AccountDeletionRequest.status.in_(('pending', 'purging'))).all()]
+        if pending_ids:
+            query = query.filter(~Doctor.user_id.in_(pending_ids))
+    except Exception:
+        from src.models.user import db
+        db.session.rollback()
     query = query.filter(or_(
         Doctor.is_verified.is_(True),
         (Doctor.license_number.like('DIR-%'))

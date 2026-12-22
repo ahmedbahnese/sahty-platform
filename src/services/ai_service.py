@@ -360,6 +360,37 @@ def _run_error_code(exc) -> str:
     return 'provider_error'
 
 
+
+def _redact_identifiers(messages):
+    """تقليل بيانات Gemini/Groq: إزالة بريد/هاتف/رقم قومي من النص.
+
+    الصور تبقى عند وظيفة التحليل وصلاحية صاحبها فقط؛ الاسم على
+    المستند يلزم مطابقة الملف فلا يُحذف من الصورة.
+    """
+    import copy
+    import re
+    patterns = [
+        (re.compile(r'[\w.+-]+@[\w-]+\.[\w.]+'), '[بريد محذوف]'),
+        (re.compile(r'\b01[0125]\d{8}\b'), '[هاتف محذوف]'),
+        (re.compile(r'\b[23]\d{13}\b'), '[رقم قومي محذوف]'),
+    ]
+    out = copy.deepcopy(messages)
+    for message in out:
+        content = message.get('content')
+        if isinstance(content, str):
+            for pattern, replacement in patterns:
+                content = pattern.sub(replacement, content)
+            message['content'] = content
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and isinstance(part.get('text'), str):
+                    text = part['text']
+                    for pattern, replacement in patterns:
+                        text = pattern.sub(replacement, text)
+                    part['text'] = text
+    return out
+
+
 class AIService:
     def __init__(self):
         """تهيئة خدمة الذكاء الاصطناعي (lazy — client created on first use)"""
@@ -434,6 +465,7 @@ class AIService:
         توكنز) بلا أي نص — التسجيل best-effort ولا يُسقط الطلب.
         """
         task = task or kind
+        messages = _redact_identifiers(messages)
         if providers is not None:
             model_key = _MODEL_KEY[kind]
             chain = [name for name in providers

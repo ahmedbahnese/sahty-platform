@@ -97,6 +97,15 @@ def _profile_data(user, role=None):
     return {}
 
 
+def _deletion_pending_payload(user):
+    try:
+        from src.services.account_deletion import pending_deletion
+        row = pending_deletion(user.id)
+        return row.to_dict() if row else None
+    except Exception:
+        return None
+
+
 def _user_payload(user, current_role=None, switched_role=None, profile_data=None):
     return {
         'id': user.id,
@@ -113,6 +122,7 @@ def _user_payload(user, current_role=None, switched_role=None, profile_data=None
         'switchable_roles': switchable_roles(user),
         'is_active': user.is_active,
         'must_change_password': bool(getattr(user, 'must_change_password', False)),
+        'deletion_pending': _deletion_pending_payload(user),
         'last_login': user.last_login.isoformat() if user.last_login else None,
         'profile': _profile_data(user, current_role) if profile_data is None else profile_data,
     }
@@ -206,6 +216,20 @@ def token_required(f):
                     return jsonify({
                         'message': 'غيّر كلمة السر المؤقتة أولًا قبل استخدام الحساب',
                         'must_change_password': True,
+                    }), 403
+            # حذف بمهلة: داشبورد وخدمات واقفة فورًا، دخول للاستعادة فقط
+            _pending = _deletion_pending_payload(current_user)
+            if _pending:
+                _allowed = {
+                    '/api/auth/profile', '/api/auth/logout',
+                    '/api/auth/account/restore',
+                    '/api/auth/account/deletion-status',
+                }
+                if request.path not in _allowed:
+                    return jsonify({
+                        'message': 'حسابك في انتظار الحذف — استعد حسابك لمتابعة الاستخدام',
+                        'account_pending_deletion': True,
+                        'deletion': _pending,
                     }), 403
             current_session.last_seen_at = datetime.datetime.utcnow()
             g.current_session = current_session
@@ -609,23 +633,51 @@ def resend_confirmation():
 @auth_bp.route('/account', methods=['DELETE'])
 @token_required
 def delete_own_account(current_user):
-    """Self-service account deletion with password confirmation."""
+    """طلب حذف بمهلة 30 يومًا: إيقاف فوري واستعادة ممكنة قبل النهائي."""
     if current_user.user_type in ('admin', 'super_admin'):
         return jsonify({'message': 'حساب الإدارة لا يُحذف من هنا'}), 403
     data = request.get_json(silent=True) or {}
-    password = data.get('password') or ''
+    password = data.get('password')
     if not password or not check_password_hash(current_user.password_hash, password):
         return jsonify({'message': 'كلمة المرور غير صحيحة'}), 401
     try:
-        from src.services.account_deletion import (
-            DELETION_LIMIT_NOTE, anonymize_account)
-        anonymize_account(current_user)
+        from src.services.account_deletion import request_account_deletion
+        row = request_account_deletion(current_user)
         db.session.commit()
     except Exception:
         db.session.rollback()
-        current_app.logger.exception('Account deletion failed')
-        return jsonify({'message': 'تعذر حذف الحساب الآن. تواصل معنا على saheaty@gmail.com'}), 500
-    return jsonify({'message': DELETION_LIMIT_NOTE}), 200
+        current_app.logger.exception('Account deletion request failed')
+        return jsonify({'message': 'تعذر تسجيل طلب الحذف الآن. تواصل معنا على saheaty@gmail.com'}), 500
+    return jsonify({
+        'message': ('سُجل طلب حذف حسابك. توقفت الخدمات فورًا، ويمكنك الدخول '
+                    'واستعادة حسابك خلال 30 يومًا؛ بعدها يُحذف نهائيًا.'),
+        'deletion': row.to_dict(),
+    }), 200
+
+
+@auth_bp.route('/account/deletion-status', methods=['GET'])
+@token_required
+def account_deletion_status(current_user):
+    return jsonify({'deletion': _deletion_pending_payload(current_user)})
+
+
+@auth_bp.route('/account/restore', methods=['POST'])
+@token_required
+def restore_own_account(current_user):
+    """استعادة بعد تحقق كلمة المرور وموافقة صريحة."""
+    data = request.get_json(silent=True) or {}
+    password = data.get('password')
+    if data.get('confirm') is not True:
+        return jsonify({'message': 'وافق على استعادة الحساب أولًا'}), 400
+    if not password or not check_password_hash(current_user.password_hash, password):
+        return jsonify({'message': 'كلمة المرور غير صحيحة'}), 401
+    from src.services.account_deletion import restore_account
+    row = restore_account(current_user)
+    if row is None:
+        return jsonify({'message': 'لا يوجد طلب حذف معلق لاستعادته'}), 404
+    db.session.commit()
+    return jsonify({'message': 'استُعيد حسابك وأُلغي طلب الحذف — كل شيء كما كان',
+                    'user': _user_payload(current_user)}), 200
 
 
 @auth_bp.route('/login', methods=['POST'])

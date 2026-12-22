@@ -91,39 +91,22 @@ def test_self_delete_revokes_qr_push_and_professional_identity(client):
     res = client.delete('/api/auth/account', headers=headers,
                         json={'password': 'Secure123!'})
     assert res.status_code == 200, res.get_json()
-    assert 'طرف آخر' in res.get_json()['message']
-
-    # QR المطبوع بطل فورًا وPush اتمسحت
+    # مهلة 30 يومًا: pending وإيقاف فوري قابل للاستعادة، لا إخفاء نهائي بعد
+    assert res.get_json()['deletion']['status'] == 'pending'
+    assert '30 يومًا' in res.get_json()['message']
     assert client.get(
         f'/api/medical-record/public/{old_token}').status_code == 404
     assert PushSubscription.query.filter_by(user_id=user.id).count() == 0
-
+    assert client.get(f'/api/doctors/{doctor.id}').status_code == 404
     db.session.expire_all()
     doctor = Doctor.query.filter_by(user_id=user.id).first()
-    assert (doctor.first_name, doctor.last_name) == ('حساب', 'محذوف')
-    assert doctor.is_active is False and doctor.is_verified is False
-    assert doctor.clinic_name is None and doctor.consultation_fee is None
-    assert 'LIC-' not in doctor.license_number
-    nurse = NurseProfile.query.filter_by(user_id=user.id).first()
-    assert nurse.full_name == 'حساب محذوف' and nurse.is_active is False
-    assert nurse.credentials == {}
-    provider = ProviderRegistration.query.filter_by(
-        user_id=user.id).first()
-    assert provider.legal_name == 'حساب محذوف'
-    assert provider.status == 'rejected' and provider.details == {}
-    profile = ProviderProfile.query.filter_by(user_id=user.id).first()
-    assert profile.display_name == 'حساب محذوف' and profile.phones == []
-    service = ProviderService.query.filter_by(user_id=user.id).first()
-    assert service.is_active is False
-    # سجل المريض نفسه باقٍ بلا هوية (لا حذف لسجلات الطرف الآخر)
-    patient = Patient.query.filter_by(user_id=user.id).first()
-    assert patient is not None
-    assert patient.first_name == 'حساب' and patient.phone == ''
-    assert patient.emergency_contact_phone == ''
-    # لا ظهور عام بعد الحذف
-    assert client.get(f'/api/doctors/{doctor.id}').status_code == 404
+    assert doctor.first_name == 'طبيب'  # لم يُحذف بعد — استعادة ممكنة
+    restored = client.post('/api/auth/account/restore', headers=headers,
+                           json={'password': 'Secure123!',
+                                 'confirm': True})
+    assert restored.status_code == 200, restored.get_json()
     assert client.get(
-        f'/api/provider/public/doctor/{user.id}').status_code == 404
+        f'/api/medical-record/public/{old_token}').status_code == 200
 
 
 def test_sitemap_includes_public_sections(client):

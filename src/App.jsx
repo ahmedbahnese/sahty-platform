@@ -113,6 +113,68 @@ function getDashboardPath(user) {
   return '/dashboard'
 }
 
+
+// ── حساب في انتظار الحذف: لا داشبورد ولا خدمات، استعادة فقط ──
+function DeletionPendingPage({ user }) {
+  const { t, lang } = useLanguage()
+  const { logout } = useAuth()
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const purgeAfter = user.deletion_pending?.purge_after
+  const restore = async (event) => {
+    event.preventDefault()
+    if (!window.confirm(t('استعادة حسابك وإلغاء طلب الحذف؟'))) return
+    setBusy(true); setError('')
+    try {
+      const res = await fetch('/api/auth/account/restore', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password, confirm: true }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.message || t('تعذرت الاستعادة'))
+      window.location.href = '/dashboard'
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+  return (
+    <main className="mx-auto flex min-h-screen max-w-lg items-center px-4">
+      <section className="w-full rounded-3xl border border-line bg-surface p-6 shadow-sm">
+        <h1 className="text-2xl font-black text-ink">{t('حسابك في انتظار الحذف')}</h1>
+        <p className="mt-3 leading-7 text-ink-muted">
+          {t('توقفت لوحة التحكم والخدمات فور تسجيل طلب الحذف. يمكنك استعادة حسابك وكل بياناتك كما كانت خلال مهلة 30 يومًا، وبعدها يُحذف الحساب وملفاته نهائيًا ولا يمكن الرجوع.')}
+        </p>
+        {purgeAfter && (
+          <p className="mt-2 font-bold text-ink">
+            {t('الحذف النهائي بعد:')}{' '}
+            {new Date(purgeAfter).toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar-EG')}
+          </p>
+        )}
+        <form onSubmit={restore} className="mt-5 grid gap-3">
+          <label className="text-sm font-bold text-ink">
+            {t('كلمة المرور للتحقق')}
+            <input type="password" required value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-ink outline-none focus:border-brand" />
+          </label>
+          {error && <p role="alert" className="text-sm font-bold text-red-600">{error}</p>}
+          <button type="submit" disabled={busy}
+            className="rounded-xl bg-brand px-4 py-3 font-black text-brand-contrast disabled:opacity-50">
+            {busy ? t('جارٍ الاستعادة...') : t('استعادة حسابي')}
+          </button>
+          <button type="button" onClick={logout}
+            className="rounded-xl border border-line px-4 py-2.5 font-bold text-ink">
+            {t('تسجيل الخروج')}
+          </button>
+        </form>
+      </section>
+    </main>
+  )
+}
+
 function AppContent() {
   const { t } = useLanguage()
   const [splash, setSplash] = useState(() => { try { return sessionStorage.getItem('sahty-splash-seen') !== '1' } catch { return true } })
@@ -172,6 +234,9 @@ function AppContent() {
   const isAdminUser = user && ADMIN_ROLES.includes(user.real_role || user.user_type)
   if (!settingsLoading && !authLoading && settings.maintenance_mode && !isAdminUser) {
     return <MaintenancePage />
+  }
+  if (!authLoading && user?.deletion_pending) {
+    return <DeletionPendingPage user={user} />
   }
 
   return (

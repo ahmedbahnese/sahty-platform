@@ -15,3 +15,4 @@ Pillow
 qrcode
 pywebpush
 boto3
+cryptography>=42

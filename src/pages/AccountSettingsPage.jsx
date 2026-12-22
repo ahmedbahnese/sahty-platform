@@ -193,13 +193,13 @@ export default function AccountSettingsPage() {
   const submitDelete = async (event) => {
     event.preventDefault()
     if (!deleteWordOk) return
-    if (!window.confirm(t('متأكد؟ حذف الحساب نهائي ومفيش رجوع.'))) return
+    if (!window.confirm(t('متأكد؟ ستتوقف الخدمات فورًا، ويمكنك استعادة حسابك خلال 30 يومًا، وبعدها حذف نهائي لا رجوع فيه.'))) return
     setBusy(true)
     try {
       const response = await fetch('/api/auth/account', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ password: deletePassword }) })
       const data = await response.json()
       if (!response.ok) { setMessage({ ok: false, text: data.message || 'تعذر حذف الحساب' }); return }
-      await logout(); navigate('/', { replace: true })
+      window.location.href = '/dashboard' // شاشة «حسابك في انتظار الحذف» والاستعادة
     } catch { setMessage({ ok: false, text: 'تعذر الاتصال بالخادم' }) } finally { setBusy(false) }
   }
 
@@ -453,10 +453,10 @@ export default function AccountSettingsPage() {
             {/* منطقة خطر منفصلة حمراء — آخر تبويبها، تأكيد خطوتين */}
             <div className="rounded-2xl border-2 p-5" style={{ borderColor: 'var(--danger)', background: 'var(--danger-surface)' }}>
               <h2 className="flex items-center gap-2 font-bold" style={{ color: 'var(--danger)' }}>
-                <Trash2 className="h-5 w-5" /> {t('منطقة الخطر')} — {t('حذف الحساب نهائيًا')}
+                <Trash2 className="h-5 w-5" /> {t('منطقة الخطر')} — {t('حذف الحساب بمهلة 30 يومًا')}
               </h2>
               <p className="mt-1 text-sm leading-relaxed" style={{ color: 'var(--danger)' }}>
-                {t('هيتمسح حسابك وبياناتك الشخصية ومش هتقدر ترجع له، وهيتلغي رمز QR الطبي واشتراكات الإشعارات وهتختفي هويتك المهنية من النشر. السجلات الطبية والطلبات المرتبطة بطرف آخر هتفضل موجودة من غير بياناتك التعريفية حفاظًا على بيانات الطرف الآخر. اكتب كلمة المرور للتأكيد.')}
+                {t('عند طلب الحذف تتوقف لوحة التحكم والخدمات فورًا، ويمكنك الدخول واستعادة حسابك وكل بياناتك كما كانت خلال 30 يومًا. بعد المهلة يُحذف الحساب وملفاته نهائيًا ولا يمكن الرجوع. اكتب كلمة المرور للتأكيد.')}
               </p>
               <form className="mt-4 grid gap-4" onSubmit={submitDelete}>
                 <label className="block text-sm font-semibold" style={{ color: 'var(--danger)' }}>
@@ -491,7 +491,7 @@ export default function AccountSettingsPage() {
                   className="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
                   style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}
                 >
-                  <Trash2 className="h-4 w-4" /> {t('حذف حسابي نهائيًا')}
+                  <Trash2 className="h-4 w-4" /> {t('طلب حذف حسابي')}
                 </button>
               </form>
             </div>

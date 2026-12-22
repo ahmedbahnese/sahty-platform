@@ -6,6 +6,7 @@ import AgeDobField from '../components/AgeDobField'
 import VitalSignsSection, { VITAL_FIELDS, groupVitalSigns } from '../components/VitalSignsSection'
 import { EditDeleteButtons, optimisticDelete } from '../components/RecordActionButtons'
 import VisitLogSection, { visitLine } from '../components/VisitLogSection'
+import MedicalDocumentsSection from '../components/MedicalDocumentsSection'
 import { calcAge, formatDob } from '../lib/age'
 import { bmiInfo } from '../lib/bmi'
 import { useSearchParams } from 'react-router-dom'
@@ -1970,7 +1971,7 @@ function ECGTab({ api }) {
 // ══════════════════════════════════════════════
 // تبويبات الملف الطبي نفسها للمريض ولفرد الأسرة: نفس الفتح والعرض
 // والإدخال بالضبط، والفرق فقط في قاعدة الـAPI (ملفي أو ملف الفرد).
-export function MedicalRecordTabs({ api, vitalSignsEndpoint, visitLogEndpoint }) {
+export function MedicalRecordTabs({ api, vitalSignsEndpoint, visitLogEndpoint, showDocuments = false }) {
   const { t } = useLanguage()
   const tabs = [
     { id: 'diseases',    label: t('الأمراض'),       icon: <Activity className="w-4 h-4" />,      component: <DiseasesTab api={api} /> },
@@ -1985,6 +1986,7 @@ export function MedicalRecordTabs({ api, vitalSignsEndpoint, visitLogEndpoint })
     { id: 'radiology',   label: t('الأشعة'),         icon: <RadioTower className="w-4 h-4" />,    component: <RadiologyTab api={api} /> },
     { id: 'history',     label: t('التاريخ المرضي'), icon: <History className="w-4 h-4" />,       component: <MedicalHistoryTab api={api} /> },
     { id: 'visit_log',   label: t('سجل الزيارات'),  icon: <CalendarDays className="w-4 h-4" />,  component: <VisitLogSection endpoint={visitLogEndpoint} /> },
+    ...(showDocuments ? [{ id: 'documents', label: t('المستندات الطبية'), icon: <FileText className="w-4 h-4" />, component: <MedicalDocumentsSection /> }] : []),
   ]
 
   return (
@@ -2057,7 +2059,7 @@ export default function MedicalRecordPage() {
         {/* التبويبات */}
         <MedicalRecordTabs api={api}
           vitalSignsEndpoint="/api/medical-record/vital-signs"
-          visitLogEndpoint="/api/medical-record/visit-log" />
+          visitLogEndpoint="/api/medical-record/visit-log" showDocuments />
       </div>
     </div>
   )
