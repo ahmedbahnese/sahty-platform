@@ -48,12 +48,13 @@ def search_drugs():
     q = (request.args.get('q') or '').strip()
     if len(q) < 2:
         return jsonify({'drugs': [], 'query': q})
-    if Drug.query.count() < 20000:
+    from src.services.drug_dictionary import EXPECTED_DRUGS
+    if Drug.query.count() < EXPECTED_DRUGS:
         # استيراد/استكمال دفعات 500 — قابل إعادة وبلا استبدال قائم
         # (انقطاع أول استيراد بمهلة دالة يُستكمل في بحث لاحق)
         try:
             from src.services.drug_dictionary import fetch_and_import
-            fetch_and_import()
+            fetch_and_import(max_inserted=4000)
         except Exception:
             db.session.rollback()
     like = f'%{q}%'

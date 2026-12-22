@@ -105,3 +105,14 @@ def test_pharmacy_price_permissions(client):
     assert offers[0]['stock_quantity'] == 7
     # السعر المرجعي لم يتغير بسعر الصيدلية
     assert ok.get_json()['drug']['reference_price_egp'] == 50
+
+
+def test_import_resume_chunks(client):
+    rows = [dict(r, commercial_name_en='RESUME ' + r['commercial_name_en'])
+            for r in ROWS]
+    first = import_drugs(rows, batch_size=2, max_inserted=2)
+    assert first['inserted'] == 2 and first['complete'] is False
+    second = import_drugs(rows, batch_size=2, max_inserted=2)
+    assert second['inserted'] == 2
+    third = import_drugs(rows)
+    assert third['inserted'] == 0

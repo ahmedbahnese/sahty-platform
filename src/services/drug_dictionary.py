@@ -11,6 +11,8 @@ import urllib.request
 
 CSV_URL = ('https://raw.githubusercontent.com/karem505/'
            'egyptian-drug-database/main/data/egyptian-drugs.csv')
+# سجلات فريدة في المصدر الحالي — الاستكمال لا يتوقف قبلها
+EXPECTED_DRUGS = 25066
 
 _FORM_PATTERNS = [
     (r'\bF\.?C\.?\s*TABS?\b|\bTABLETS?\b|\bTABS?\b', 'أقراص'),
@@ -108,7 +110,7 @@ def map_row(row):
     }
 
 
-def import_drugs(rows, batch_size=500):
+def import_drugs(rows, batch_size=500, max_inserted=None):
     """دفعات 500، منع تكرار، قابل إعادة، بلا استبدال قائم/محلي."""
     from src.models.drugs import Drug, ensure_drug_tables
     from src.models.user import db
@@ -121,6 +123,8 @@ def import_drugs(rows, batch_size=500):
         if mapped is None or mapped['dedupe_key'] in existing:
             skipped += 1
             continue
+        if max_inserted is not None and inserted + len(batch) >= max_inserted:
+            break
         existing.add(mapped['dedupe_key'])
         batch.append(Drug(**mapped))
         if len(batch) >= batch_size:
@@ -132,15 +136,18 @@ def import_drugs(rows, batch_size=500):
         db.session.add_all(batch)
         db.session.commit()
         inserted += len(batch)
+    total = Drug.query.count()
     return {'inserted': inserted, 'skipped': skipped,
-            'total_in_table': Drug.query.count()}
+            'total_in_table': total,
+            'complete': total >= EXPECTED_DRUGS}
 
 
-def fetch_and_import():
+def fetch_and_import(max_inserted=None):
     req = urllib.request.Request(CSV_URL, headers={'User-Agent': 'Sahty/1.0'})
     with urllib.request.urlopen(req, timeout=60) as resp:
         text = resp.read().decode('utf-8', 'replace')
-    return import_drugs(csv.DictReader(io.StringIO(text)))
+    return import_drugs(csv.DictReader(io.StringIO(text)),
+                        max_inserted=max_inserted)
 
 
 def sensitive_warning(drug):
