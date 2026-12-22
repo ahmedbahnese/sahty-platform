@@ -59,7 +59,22 @@ def search_drugs():
     query = Drug.query.filter(or_(
         Drug.name_ar.ilike(like), Drug.name_en.ilike(like),
         Drug.active_ingredient.ilike(like)))
+    # يبدأ بالاسم أولًا حتى لا تضيع المطابقة الدقيقة خارج حد 300
+    from sqlalchemy import case, func
+    query = query.order_by(case(
+        (or_(Drug.name_en.ilike(f'{q}%'), Drug.name_ar.ilike(f'{q}%')), 0),
+        else_=1), func.length(Drug.name_en))
     candidates = query.limit(300).all()
+    if not candidates and ' ' in q:
+        # كلمات متعددة: كل كلمة في أي حقل
+        word_query = Drug.query
+        for word in q.split():
+            word_like = f'%{word}%'
+            word_query = word_query.filter(or_(
+                Drug.name_ar.ilike(word_like),
+                Drug.name_en.ilike(word_like),
+                Drug.active_ingredient.ilike(word_like)))
+        candidates = word_query.limit(300).all()
     if len(candidates) < 20:
         # أخطاء إملائية: pg_trgm في Postgres أو تشابه Python بديلًا
         if db.engine.dialect.name == 'postgresql':
