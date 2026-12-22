@@ -33,6 +33,12 @@ class LabRequest(db.Model):
 
     # مركز التحاليل
     lab_center_name     = db.Column(db.String(200))
+    # قاموس التحاليل: أول تحليل مختار (وكل عنصر في tests يحمل test_id)
+    catalog_test_id     = db.Column(db.Integer)
+    confirmed_price_egp = db.Column(db.Float)
+    availability_note   = db.Column(db.Text)
+    # none | needs_center_review | needs_info
+    review_state        = db.Column(db.String(30), default='none')
 
     # تعليمات التحضير
     preparation_instructions = db.Column(db.Text)   # JSON list of strings
@@ -100,6 +106,10 @@ class LabRequest(db.Model):
             'clinical_notes':        self.clinical_notes,
             'ordering_doctor':       self.ordering_doctor,
             'lab_center_name':       self.lab_center_name,
+            'catalog_test_id':       getattr(self, 'catalog_test_id', None),
+            'confirmed_price_egp':   getattr(self, 'confirmed_price_egp', None),
+            'availability_note':     getattr(self, 'availability_note', None),
+            'review_state':          getattr(self, 'review_state', None) or 'none',
             'preparation_instructions': self.preparation_instructions,
             'preparation_notes':       self.preparation_notes,
             'request_doc_path':      self.request_doc_path,
@@ -160,6 +170,11 @@ class RadiologyRequest(db.Model):
 
     # مركز الأشعة
     radiology_center_name = db.Column(db.String(200))
+    # قاموس الأشعة: فحص مختار أو نص حر عند غيابه
+    exam_id             = db.Column(db.Integer)
+    confirmed_price_egp = db.Column(db.Float)
+    availability_note   = db.Column(db.Text)
+    review_state        = db.Column(db.String(30), default='none')
 
     # وثيقة الطلب الأصلي (PDF/صورة)
     request_doc_path    = db.Column(db.String(500))
@@ -236,6 +251,10 @@ class RadiologyRequest(db.Model):
             'preparation_checklist': self.preparation_checklist,
             'preparation_instructions': self.preparation_instructions,
             'radiology_center_name':  self.radiology_center_name,
+            'exam_id':                getattr(self, 'exam_id', None),
+            'confirmed_price_egp':    getattr(self, 'confirmed_price_egp', None),
+            'availability_note':      getattr(self, 'availability_note', None),
+            'review_state':           getattr(self, 'review_state', None) or 'none',
             'request_doc_path':       self.request_doc_path,
             'request_doc_name':       self.request_doc_name,
             'scheduled_datetime':     self.scheduled_datetime.isoformat() if self.scheduled_datetime else None,

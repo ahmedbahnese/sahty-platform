@@ -477,6 +477,8 @@ from src.routes.medical_documents import medical_documents_bp
 app.register_blueprint(medical_documents_bp, url_prefix='/api')
 from src.routes.drugs import drugs_bp
 app.register_blueprint(drugs_bp, url_prefix='/api')
+from src.routes.lab_imaging import lab_imaging_bp
+app.register_blueprint(lab_imaging_bp, url_prefix='/api')
 
 # ── Database ──────────────────────────────────────────────────────────────────
 db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src', 'database', 'app.db')

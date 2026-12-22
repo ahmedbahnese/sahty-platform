@@ -4,6 +4,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
 import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
+import { DictionarySearch, ExamQuestionsForm, RequestInstructionsView, answersPayload } from '../components/LabImagingDictionary'
 import { formatDistance } from '../lib/location'
 import {
   Scan, Plus, Upload, Share2, XCircle, ChevronLeft,
@@ -141,6 +142,10 @@ export default function RadiologyRequestsPage() {
     preparation_required: false,
   })
   const [requestDoc, setRequestDoc] = useState(null)
+  const [catalogExamId, setCatalogExamId] = useState(null)
+  const [examAnswers, setExamAnswers] = useState({})
+  const [kidneyFile, setKidneyFile] = useState(null)
+  const [kidneyDate, setKidneyDate] = useState('')
   const [preparationChecklist, setPreparationChecklist] = useState([])
   const [preparationNotes, setPreparationNotes] = useState('')
 
@@ -158,6 +163,8 @@ export default function RadiologyRequestsPage() {
       if (isPatient) fd.delete('patient_id')
       if (requestDoc) fd.append('request_doc', requestDoc)
       fd.append('preparation_checklist', JSON.stringify(preparationChecklist))
+      if (catalogExamId) fd.append('exam_id', catalogExamId)
+      fd.append('answers_json', JSON.stringify(answersPayload(examAnswers)))
       if (preparationNotes) fd.append('clinical_reason', `${form.clinical_reason || ''}\n${preparationNotes}`.trim())
 
       const res = editingRequest
@@ -294,6 +301,8 @@ export default function RadiologyRequestsPage() {
   const [approvePrepText, setApprovePrepText] = useState('')
   const [approveChecklist, setApproveChecklist] = useState([])
   const [approveAppt, setApproveAppt] = useState('')
+  const [approvePrice, setApprovePrice] = useState('')
+  const [instructionFile, setInstructionFile] = useState(null)
   const openApprove = (req) => {
     setActionModal({ type: 'approve', request: req })
     setApproveNotes('')
@@ -310,10 +319,21 @@ export default function RadiologyRequestsPage() {
           preparation_instructions: approvePrepText.split('\n').map(s => s.trim()).filter(Boolean),
           preparation_checklist: approveChecklist,
           scheduled_datetime: approveAppt || null,
+          price_egp: approvePrice === '' ? null : Number(approvePrice),
         }),
       })
       const data = await res.json()
-      if (res.ok) { showToast(t('تم الاعتماد بنجاح')); setActionModal(null); load() }
+      if (res.ok) {
+        if (approvePrepText.trim() || instructionFile) {
+          const fd = new FormData()
+          if (approvePrepText.trim()) fd.append('text', approvePrepText)
+          if (instructionFile) fd.append('file', instructionFile)
+          await fetch(`${API}/radiology-requests/${actionModal.request.id}/instructions`, {
+            method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd,
+          })
+        }
+        showToast(t('تم الاعتماد بنجاح')); setActionModal(null); load()
+      }
       else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
@@ -371,6 +391,25 @@ export default function RadiologyRequestsPage() {
         title={editingRequest ? t('تعديل طلب الأشعة') : t('طلب أشعة جديد')}
       >
           <form onSubmit={submitRequest} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <DictionarySearch kind="imaging"
+                onChoose={row => {
+                  setCatalogExamId(row.id)
+                  setForm(f => ({ ...f,
+                    scan_type: row.modality === 'mammography' ? 'mammo'
+                      : ['xray','mri','ct','ultrasound'].includes(row.modality) ? row.modality : 'other',
+                    body_part: row.body_part || f.body_part,
+                    uses_contrast: !!row.uses_contrast }))
+                }}
+                onFreeText={text => { setCatalogExamId(null); if (text) setForm(f => ({ ...f, body_part: text })) }} />
+              <ExamQuestionsForm kind="imaging" examId={catalogExamId}
+                answers={examAnswers} setAnswers={setExamAnswers} />
+              {form.uses_contrast && (
+                <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-800">
+                  {t('فحص بالصبغة: بعد إرسال الطلب ارفع نتيجة وظائف الكلى من تفاصيل الطلب، ولن يؤكد المركز الموعد قبل مراجعتها واعتمادها')}
+                </p>
+              )}
+            </div>
 
             {/* نوع الأشعة */}
             <div>
@@ -590,7 +629,7 @@ export default function RadiologyRequestsPage() {
           {selected.requires_sedation && <div className="text-warning">{t('يتطلب تخديراً')}</div>}
           {selected.uses_contrast && <div className="text-warning">{t('بصبغة')}</div>}
           {selected.preparation_checklist?.length > 0 && <div className="col-span-2 text-amber-700">{t('التحضير: {items}', { items: selected.preparation_checklist.map(x => t(x)).join(t('، ')) })}</div>}
-          {selected.preparation_instructions && (() => {
+          {!selected.final_instruction && selected.preparation_instructions && (() => {
             try {
               const instr = JSON.parse(selected.preparation_instructions)
               const list = Array.isArray(instr) ? instr : [String(instr)]
@@ -603,6 +642,85 @@ export default function RadiologyRequestsPage() {
           })()}
           {selected.rejection_reason && <div className="col-span-2 text-red-600"><span className="font-medium">{t('سبب الرفض:')}{' '}</span>{selected.rejection_reason}</div>}
         </div>
+
+        <RequestInstructionsView request={selected} token={token} />
+        {selected.confirmed_price_egp != null && (
+          <p className="mb-3 text-sm font-bold text-brand">
+            {t('السعر المؤكد من المركز')}: {selected.confirmed_price_egp} {t('جنيه')}
+            {selected.availability_note ? ` · ${selected.availability_note}` : ''}
+          </p>
+        )}
+        {selected.review_state === 'needs_center_review' && (
+          <p className="mb-3 text-sm font-bold text-amber-700">{t('الطلب بانتظار مراجعة المركز قبل التأكيد')}</p>
+        )}
+        {selected.review_state === 'needs_info' && (
+          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <p className="text-sm font-bold text-amber-800">{t('المركز يحتاج استكمال بيانات')}{selected.availability_note ? `: ${selected.availability_note}` : ''}</p>
+            {isPatient && (
+              <button type="button" className="mt-2 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-brand-contrast"
+                onClick={async () => {
+                  const res = await fetch(`${API}/radiology-requests/${selected.id}/complete-info`, { method: 'POST', headers })
+                  if (res.ok) { showToast(t('أُرسل الاستكمال لمراجعة المركز')); load() }
+                }}>{t('استكملت البيانات — أرسل للمراجعة')}</button>
+            )}
+          </div>
+        )}
+        {selected.uses_contrast && (
+          <div className="mb-3 rounded-xl border border-line bg-surface-2 p-3">
+            <h4 className="mb-1.5 text-sm font-black text-ink">{t('نتيجة وظائف الكلى لفحص الصبغة')}</h4>
+            {(selected.kidney_results || []).map(result => (
+              <div key={result.id} className="mb-2 text-sm text-ink">
+                <p>{t('الحالة')}: {t(result.status === 'accepted' ? 'مقبولة' : result.status === 'rejected' ? 'مرفوضة' : 'بانتظار مراجعة مختص المركز')}
+                  {result.valid_until ? ` · ${t('صالحة حتى')} ${new Date(result.valid_until).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')}` : ''}
+                  {result.rejection_reason ? ` · ${result.rejection_reason}` : ''}</p>
+                {isAdmin && result.status === 'pending' && (
+                  <span className="mt-1 flex gap-2">
+                    <button type="button" className="rounded-lg bg-success-surface px-3 py-1 text-xs font-bold text-success"
+                      onClick={async () => {
+                        const validUntil = window.prompt(t('تاريخ انتهاء صلاحية النتيجة وفق بروتوكول مركزك (YYYY-MM-DD)'))
+                        if (!validUntil) return
+                        const res = await fetch(`${API}/radiology-requests/${selected.id}/kidney-result/${result.id}/review`, {
+                          method: 'PUT', headers, body: JSON.stringify({ decision: 'accepted', valid_until: validUntil }) })
+                        const data = await res.json().catch(() => ({}))
+                        if (res.ok) { showToast(t('قُبلت نتيجة وظائف الكلى')); load() }
+                        else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
+                      }}>{t('قبول النتيجة')}</button>
+                    <button type="button" className="rounded-lg bg-danger-surface px-3 py-1 text-xs font-bold text-danger"
+                      onClick={async () => {
+                        const reason = window.prompt(t('سبب رفض النتيجة'))
+                        if (!reason) return
+                        const res = await fetch(`${API}/radiology-requests/${selected.id}/kidney-result/${result.id}/review`, {
+                          method: 'PUT', headers, body: JSON.stringify({ decision: 'rejected', rejection_reason: reason }) })
+                        if (res.ok) { showToast(t('رُفضت النتيجة وأُشعر المريض')); load() }
+                      }}>{t('رفض النتيجة')}</button>
+                  </span>
+                )}
+              </div>
+            ))}
+            {isPatient && selected.status === 'requested' && (
+              <div className="grid gap-2 sm:grid-cols-3">
+                <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  onChange={e => setKidneyFile(e.target.files[0])}
+                  className="text-sm text-gray-500 file:ml-3 file:rounded-lg file:border-0 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:text-brand" />
+                <input type="date" value={kidneyDate} onChange={e => setKidneyDate(e.target.value)}
+                  aria-label={t('تاريخ تحليل وظائف الكلى')}
+                  className="rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+                <button type="button" disabled={!kidneyFile || busy}
+                  className="rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-contrast disabled:opacity-60"
+                  onClick={async () => {
+                    const fd = new FormData()
+                    fd.append('file', kidneyFile)
+                    if (kidneyDate) fd.append('test_date', kidneyDate)
+                    const res = await fetch(`${API}/radiology-requests/${selected.id}/kidney-result`, {
+                      method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd })
+                    const data = await res.json().catch(() => ({}))
+                    if (res.ok) { showToast(t('رُفعت النتيجة — بانتظار مراجعة مختص المركز')); setKidneyFile(null); load() }
+                    else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
+                  }}>{t('رفع نتيجة وظائف الكلى')}</button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ردّ المركز عند الاعتماد */}
         {selected.approval_notes && (
@@ -675,6 +793,26 @@ export default function RadiologyRequestsPage() {
                 className="flex items-center gap-1 bg-danger-surface text-danger border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
                 <XCircle size={13}/>{t('رفض')}</button>
             </>
+          )}
+          {isAdmin && selected.review_state === 'needs_center_review' && (
+            <button onClick={async () => {
+              const res = await fetch(`${API}/radiology-requests/${selected.id}/answers/review`, {
+                method: 'PUT', headers, body: JSON.stringify({ decision: 'accepted' }) })
+              const data = await res.json().catch(() => ({}))
+              if (res.ok) { showToast(t('سُجلت مراجعة الإجابات')); load() }
+              else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
+            }} className="flex items-center gap-1 bg-warning-surface text-warning border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
+              {t('مراجعة إجابات ما قبل الفحص')}</button>
+          )}
+          {isAdmin && selected.status === 'requested' && (
+            <button onClick={async () => {
+              const note = window.prompt(t('ما البيانات المطلوب استكمالها؟'))
+              if (!note) return
+              const res = await fetch(`${API}/radiology-requests/${selected.id}/request-info`, {
+                method: 'POST', headers, body: JSON.stringify({ note }) })
+              if (res.ok) { showToast(t('أُرسل طلب الاستكمال للمريض')); load() }
+            }} className="flex items-center gap-1 bg-surface-2 text-brand border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
+              {t('طلب استكمال بيانات')}</button>
           )}
           {isAdmin && ['requested', 'approved'].includes(selected.status) && (
             <button onClick={() => { setActionModal({ type:'images', request:selected }); setImageFiles([]); setFacilityInput('') }}
@@ -779,6 +917,17 @@ export default function RadiologyRequestsPage() {
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('تعليمات التجهيز (سطر لكل تعليمة)')}</label>
                   <textarea rows={3} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
                     value={approvePrepText} onChange={e => setApprovePrepText(e.target.value)} placeholder={t('مثال: صيام 8 ساعات قبل الفحص')} />
+                </div>
+                <div className="mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('السعر المؤكد بالجنيه')}</label>
+                  <input type="number" min="0" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
+                    value={approvePrice} onChange={e => setApprovePrice(e.target.value)} placeholder={t('سعر المركز المعتمد')} />
+                </div>
+                <div className="mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('صورة أو ملف تعليمات التحضير النهائية')}</label>
+                  <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp"
+                    onChange={e => setInstructionFile(e.target.files[0])}
+                    className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-surface-2 file:text-brand" />
                 </div>
                 <div className="mb-4">
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملاحظات الاعتماد (اختياري)')}</label>

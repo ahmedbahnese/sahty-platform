@@ -377,6 +377,24 @@ def _validate_directory_center(name, facility_type):
     return record.name_ar if record else None
 
 
+def _catalog_answers(data):
+    raw = data.get('answers') or data.get('answers_json') or []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            raw = []
+    return raw if isinstance(raw, list) else []
+
+
+def _enrich(kind, dicts):
+    try:
+        from src.services.lab_imaging import enrich_request
+        return [enrich_request(kind, d) for d in dicts]
+    except Exception:
+        return dicts
+
+
 # تعليمات التحضير لكل نوع تحليل
 LAB_PREPARATION = {
     'فصم الدم': 'صيام 8 ساعات قبل التحليل.',
@@ -484,6 +502,36 @@ def create_lab_request(current_user):
     if block:
         return jsonify({'message': block}), 400
 
+    # قاموس التحاليل: test_id لكل عنصر أو نص حر، وأسئلة بروتوكول
+    from src.models.lab_imaging import LabTestCatalog, ensure_lab_imaging_tables
+    from src.services.lab_imaging import save_answers, seed_catalog
+    seed_catalog()
+    ensure_lab_imaging_tables()
+    catalog_ids = []
+    for entry in tests:
+        if not isinstance(entry, dict):
+            continue
+        tid = entry.get('test_id')
+        if tid:
+            row = db.session.get(LabTestCatalog, int(tid)) \
+                if str(tid).isdigit() else None
+            if row is None:
+                return jsonify({'message': 'تحليل مختار غير موجود في القاموس'}), 400
+            entry['test_id'] = row.id
+            entry['name'] = entry.get('name') or row.name_ar
+            entry['category'] = entry.get('category') or row.category
+            catalog_ids.append(row.id)
+    if data.get('test_id') and not catalog_ids:
+        row = db.session.get(LabTestCatalog, int(data['test_id'])) \
+            if str(data['test_id']).isdigit() else None
+        if row is None:
+            return jsonify({'message': 'التحليل غير موجود في القاموس'}), 400
+        catalog_ids.append(row.id)
+        if not tests:
+            tests = [{'name': row.name_ar, 'category': row.category,
+                      'test_id': row.id}]
+            test_name = row.name_ar
+
     lab_req = LabRequest(
         patient_id=patient.id,
         requesting_user_id=current_user.id,
@@ -504,10 +552,19 @@ def create_lab_request(current_user):
         collection_date=collection_date,
         collection_time=data.get('collection_time'),
         collection_staff_name=data.get('collection_staff_name'),
+        catalog_test_id=catalog_ids[0] if catalog_ids else None,
         status='requested',
     )
     db.session.add(lab_req)
     db.session.flush()
+    error, needs_review = save_answers(
+        'lab', lab_req.id, patient.id, 'lab', catalog_ids,
+        _catalog_answers(data))
+    if error:
+        db.session.rollback()
+        return jsonify({'message': error}), 400
+    if needs_review:
+        lab_req.review_state = 'needs_center_review'
     _record('lab_request', lab_req, 'requested', current_user, None, role)
 
     # رفع وثيقة الطلب الأصلي
@@ -631,7 +688,7 @@ def list_lab_requests(current_user):
         requests_q = requests_q.filter_by(status=status_filter)
 
     items = requests_q.order_by(LabRequest.created_at.desc()).all()
-    return jsonify(_attach_patient_names([r.to_dict() for r in items])), 200
+    return jsonify(_enrich('lab', _attach_patient_names([r.to_dict() for r in items]))), 200
 
 
 @lab_radiology_bp.route('/lab-requests/<int:req_id>', methods=['GET'])
@@ -640,7 +697,7 @@ def get_lab_request(current_user, req_id):
     lab_req = LabRequest.query.get_or_404(req_id)
     if not _can_access_request(current_user, lab_req):
         return jsonify({'message': 'غير مصرح'}), 403
-    return jsonify(_attach_patient_names([lab_req.to_dict()])[0]), 200
+    return jsonify(_enrich('lab', _attach_patient_names([lab_req.to_dict()]))[0]), 200
 
 
 @lab_radiology_bp.route('/lab-requests/<int:req_id>/approve', methods=['PUT'])
@@ -654,7 +711,15 @@ def approve_lab_request(current_user, req_id):
         return denial
     if lab_req.status != 'requested':
         return jsonify({'message': f'الطلب بحالة "{lab_req.status}" ولا يمكن اعتماده'}), 400
+    from src.services.lab_imaging import confirmation_block
+    block = confirmation_block('lab', lab_req)
+    if block:
+        return jsonify({'message': block}), 409
     data = request.get_json(silent=True) or {}
+    if data.get('price_egp') is not None:
+        lab_req.confirmed_price_egp = data['price_egp']
+    if data.get('availability_note') is not None:
+        lab_req.availability_note = data['availability_note']
     lab_req.status              = 'approved'
     _record('lab_request', lab_req, 'approved', current_user, 'requested', 'lab')
     lab_req.approved_by_user_id = current_user.id
@@ -886,6 +951,18 @@ def create_radiology_request(current_user):
     if block:
         return jsonify({'message': block}), 400
 
+    # قاموس الأشعة: exam_id أو نص حر، وصبغة من الفحص المختار
+    from src.models.lab_imaging import ImagingExam, ensure_lab_imaging_tables
+    from src.services.lab_imaging import save_answers, seed_catalog
+    seed_catalog()
+    ensure_lab_imaging_tables()
+    catalog_exam = None
+    if data.get('exam_id'):
+        catalog_exam = db.session.get(ImagingExam, int(data['exam_id'])) \
+            if str(data['exam_id']).isdigit() else None
+        if catalog_exam is None:
+            return jsonify({'message': 'فحص الأشعة غير موجود في القاموس'}), 400
+
     rad_req = RadiologyRequest(
         patient_id=patient.id,
         requesting_user_id=current_user.id,
@@ -902,10 +979,22 @@ def create_radiology_request(current_user):
         uses_contrast=_parse_bool(data.get('uses_contrast')),
         preparation_required=_parse_bool(data.get('preparation_required')),
         preparation_checklist_json=json.dumps(checklist, ensure_ascii=False),
+        exam_id=catalog_exam.id if catalog_exam else None,
         status='requested',
     )
+    if catalog_exam is not None and catalog_exam.uses_contrast:
+        rad_req.uses_contrast = True
     db.session.add(rad_req)
     db.session.flush()
+    error, needs_review = save_answers(
+        'radiology', rad_req.id, patient.id, 'imaging',
+        [catalog_exam.id] if catalog_exam else [],
+        _catalog_answers(data))
+    if error:
+        db.session.rollback()
+        return jsonify({'message': error}), 400
+    if needs_review:
+        rad_req.review_state = 'needs_center_review'
     _record('radiology_request', rad_req, 'requested', current_user, None, role)
 
     # رفع وثيقة الطلب الأصلي (PDF/صورة)
@@ -997,7 +1086,7 @@ def list_radiology_requests(current_user):
         q = q.filter_by(status=status_filter)
 
     items = q.order_by(RadiologyRequest.created_at.desc()).all()
-    return jsonify(_attach_patient_names([r.to_dict() for r in items])), 200
+    return jsonify(_enrich('radiology', _attach_patient_names([r.to_dict() for r in items]))), 200
 
 
 @lab_radiology_bp.route('/radiology-requests/<int:req_id>', methods=['GET'])
@@ -1006,7 +1095,7 @@ def get_radiology_request(current_user, req_id):
     rad_req = RadiologyRequest.query.get_or_404(req_id)
     if not _can_access_request(current_user, rad_req):
         return jsonify({'message': 'غير مصرح'}), 403
-    return jsonify(_attach_patient_names([rad_req.to_dict()])[0]), 200
+    return jsonify(_enrich('radiology', _attach_patient_names([rad_req.to_dict()]))[0]), 200
 
 
 @lab_radiology_bp.route('/radiology-requests/<int:req_id>/approve', methods=['PUT'])
@@ -1021,7 +1110,15 @@ def approve_radiology_request(current_user, req_id):
         return denial
     if rad_req.status != 'requested':
         return jsonify({'message': f'الطلب بحالة "{rad_req.status}" ولا يمكن اعتماده'}), 400
+    from src.services.lab_imaging import confirmation_block
+    block = confirmation_block('radiology', rad_req)
+    if block:
+        return jsonify({'message': block}), 409
     data = request.get_json(silent=True) or {}
+    if data.get('price_egp') is not None:
+        rad_req.confirmed_price_egp = data['price_egp']
+    if data.get('availability_note') is not None:
+        rad_req.availability_note = data['availability_note']
     rad_req.status              = 'approved'
     _record('radiology_request', rad_req, 'approved', current_user, 'requested', 'radiology_center')
     rad_req.approved_by_user_id = current_user.id

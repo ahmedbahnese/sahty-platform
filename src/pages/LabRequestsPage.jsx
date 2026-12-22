@@ -4,6 +4,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
 import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
+import { DictionarySearch, ExamQuestionsForm, RequestInstructionsView, answersPayload } from '../components/LabImagingDictionary'
 import { formatDistance } from '../lib/location'
 import {
   FlaskConical, Plus, CheckCircle, XCircle, Upload, Bell,
@@ -141,6 +142,8 @@ export default function LabRequestsPage() {
     collection_address: '', collection_date: '', collection_time: '', collection_staff_name: '',
   })
   const [selectedTests, setSelectedTests] = useState([{ name: '', category: 'blood' }])
+  const [examAnswers, setExamAnswers] = useState({})
+  const catalogTestId = selectedTests.find(test => test.test_id)?.test_id || null
   const [requestDoc, setRequestDoc] = useState(null)
   const [preparationNotes, setPreparationNotes] = useState('')
 
@@ -194,6 +197,7 @@ export default function LabRequestsPage() {
       fd.append('test_name', validTests[0].name)
       fd.append('test_category', validTests[0].category)
       fd.append('tests_json', JSON.stringify(validTests))
+      fd.append('answers_json', JSON.stringify(answersPayload(examAnswers)))
       fd.append('preparation_notes', preparationNotes)
       Object.entries(form).forEach(([k, v]) => {
         if (k === 'home_collection') fd.append(k, v ? 'true' : 'false')
@@ -208,6 +212,7 @@ export default function LabRequestsPage() {
         ...(!editingRequest ? { headers: { Authorization: `Bearer ${token}` } } : {}),
         ...(editingRequest ? { body: JSON.stringify({
           tests: validTests, ...form, preparation_notes: preparationNotes,
+          answers: answersPayload(examAnswers),
         }) } : { body: fd }),
       })
       const data = await res.json()
@@ -225,6 +230,8 @@ export default function LabRequestsPage() {
   const [approvePrepText, setApprovePrepText] = useState('')
   const [approvePrepNotes, setApprovePrepNotes] = useState('')
   const [approveAppt, setApproveAppt] = useState('')
+  const [approvePrice, setApprovePrice] = useState('')
+  const [instructionFile, setInstructionFile] = useState(null)
   const openApprove = (req) => {
     setActionModal({ type: 'approve', request: req })
     setApproveNotes('')
@@ -241,10 +248,22 @@ export default function LabRequestsPage() {
           preparation_instructions: approvePrepText.split('\n').map(s => s.trim()).filter(Boolean),
           preparation_notes: approvePrepNotes,
           scheduled_datetime: approveAppt || null,
+          price_egp: approvePrice === '' ? null : Number(approvePrice),
         }),
       })
       const data = await res.json()
-      if (res.ok) { showToast(t('تم الاعتماد بنجاح')); setActionModal(null); load() }
+      if (res.ok) {
+        // تعليمات نهائية نص/ملف بعد التأكيد إن كتبها المركز
+        if (approvePrepText.trim() || instructionFile) {
+          const fd = new FormData()
+          if (approvePrepText.trim()) fd.append('text', approvePrepText)
+          if (instructionFile) fd.append('file', instructionFile)
+          await fetch(`${API}/lab-requests/${actionModal.request.id}/instructions`, {
+            method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd,
+          })
+        }
+        showToast(t('تم الاعتماد بنجاح')); setActionModal(null); load()
+      }
       else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
     } finally { setBusy(false) }
   }
@@ -349,6 +368,16 @@ export default function LabRequestsPage() {
         title={editingRequest ? t('تعديل طلب التحليل') : t('طلب تحليل جديد')}
       >
           <form onSubmit={submitRequest} className="space-y-5">
+
+            <DictionarySearch kind="lab"
+              onChoose={row => setSelectedTests(ts => {
+                const entry = { name: row.name_ar, category: row.category || 'other', test_id: row.id }
+                return ts.some(test => test.test_id === row.id)
+                  ? ts : [...ts.filter(test => test.name), entry]
+              })}
+              onFreeText={text => text && setSelectedTests(ts => [...ts.filter(test => test.name), { name: text, category: 'other' }])} />
+            <ExamQuestionsForm kind="lab" examId={catalogTestId}
+              answers={examAnswers} setAnswers={setExamAnswers} />
 
             {/* قائمة التحاليل */}
             <div>
@@ -592,13 +621,36 @@ export default function LabRequestsPage() {
           </div>
         )}
 
-        {/* تعليمات التحضير */}
-        {selected.preparation_instructions && (() => {
+        <RequestInstructionsView request={selected} token={token} />
+        {selected.confirmed_price_egp != null && (
+          <p className="mb-3 text-sm font-bold text-brand">
+            {t('السعر المؤكد من المعمل')}: {selected.confirmed_price_egp} {t('جنيه')}
+            {selected.availability_note ? ` · ${selected.availability_note}` : ''}
+          </p>
+        )}
+        {selected.review_state === 'needs_center_review' && (
+          <p className="mb-3 text-sm font-bold text-amber-700">{t('الطلب بانتظار مراجعة المركز قبل التأكيد')}</p>
+        )}
+        {selected.review_state === 'needs_info' && (
+          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <p className="text-sm font-bold text-amber-800">{t('المركز يحتاج استكمال بيانات')}{selected.availability_note ? `: ${selected.availability_note}` : ''}</p>
+            {isPatient && (
+              <button type="button" className="mt-2 rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-brand-contrast"
+                onClick={async () => {
+                  const res = await fetch(`${API}/lab-requests/${selected.id}/complete-info`, { method: 'POST', headers })
+                  if (res.ok) { showToast(t('أُرسل الاستكمال لمراجعة المركز')); load() }
+                }}>{t('استكملت البيانات — أرسل للمراجعة')}</button>
+            )}
+          </div>
+        )}
+
+        {/* تعليمات التحضير المبدئية — تختفي بعد تعليمات المركز النهائية */}
+        {!selected.final_instruction && selected.preparation_instructions && (() => {
           try {
             const instr = JSON.parse(selected.preparation_instructions)
             return instr.length > 0 ? (
               <div className="bg-amber-50 border border-amber-100 rounded-xl p-3 mb-3">
-                <h4 className="text-xs font-semibold text-amber-800 mb-1.5 flex items-center gap-1"><Info size={12}/>{' '}{t('تعليمات التحضير')}</h4>
+                <h4 className="text-xs font-semibold text-amber-800 mb-1.5 flex items-center gap-1"><Info size={12}/>{' '}{t('تعليمات مبدئية — التعليمات النهائية بتيجي من المركز')}</h4>
                 <ul className="text-xs text-amber-700 space-y-0.5">
                   {instr.map((p, i) => <li key={i}>• {t(p)}</li>)}
                 </ul>
@@ -686,6 +738,26 @@ export default function LabRequestsPage() {
                 <XCircle size={13}/>{t('رفض')}</button>
             </>
           )}
+          {isAdmin && selected.review_state === 'needs_center_review' && (
+            <button onClick={async () => {
+              const res = await fetch(`${API}/lab-requests/${selected.id}/answers/review`, {
+                method: 'PUT', headers, body: JSON.stringify({ decision: 'accepted' }) })
+              const data = await res.json().catch(() => ({}))
+              if (res.ok) { showToast(t('سُجلت مراجعة الإجابات')); load() }
+              else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
+            }} className="flex items-center gap-1 bg-warning-surface text-warning border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
+              {t('مراجعة إجابات ما قبل الفحص')}</button>
+          )}
+          {isAdmin && selected.status === 'requested' && (
+            <button onClick={async () => {
+              const note = window.prompt(t('ما البيانات المطلوب استكمالها؟'))
+              if (!note) return
+              const res = await fetch(`${API}/lab-requests/${selected.id}/request-info`, {
+                method: 'POST', headers, body: JSON.stringify({ note }) })
+              if (res.ok) { showToast(t('أُرسل طلب الاستكمال للمريض')); load() }
+            }} className="flex items-center gap-1 bg-surface-2 text-brand border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
+              {t('طلب استكمال بيانات')}</button>
+          )}
           {isAdmin && selected.status === 'approved' && (
             <button onClick={() => { setActionModal({ type:'results', request:selected }); setResultForm({lab_name:'',result_value:'',result_unit:'',reference_range:'',result_status:'normal',result_interpretation:''}); setResultFile(null) }}
               className="flex items-center gap-1 bg-surface-2 text-brand border border-line hover:opacity-80 px-3 py-1.5 rounded-lg text-xs font-medium">
@@ -723,6 +795,17 @@ export default function LabRequestsPage() {
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملاحظات تحضير إضافية')}</label>
                   <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
                     value={approvePrepNotes} onChange={e => setApprovePrepNotes(e.target.value)} placeholder={t('ملاحظات تحضير إضافية...')} />
+                </div>
+                <div className="mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('السعر المؤكد بالجنيه')}</label>
+                  <input type="number" min="0" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand"
+                    value={approvePrice} onChange={e => setApprovePrice(e.target.value)} placeholder={t('سعر المعمل المعتمد')} />
+                </div>
+                <div className="mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('صورة أو ملف تعليمات التحضير النهائية')}</label>
+                  <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp"
+                    onChange={e => setInstructionFile(e.target.files[0])}
+                    className="w-full text-sm text-gray-500 file:ml-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-surface-2 file:text-brand" />
                 </div>
                 <div className="mb-4">
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('ملاحظات الاعتماد (اختياري)')}</label>
