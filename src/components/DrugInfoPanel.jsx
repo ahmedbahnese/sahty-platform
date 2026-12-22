@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Pill, Search, ExternalLink, AlertTriangle } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
+import DrugDictionarySearch from './DrugDictionarySearch'
 
 // الأدوية وبدائلها وتفاعل الأدوية وتوزيع الأدوية ونصائح حولها:
 // بحث في نشرة FDA DailyMed/openFDA القائمة — بدائل بنفس المادة
@@ -65,6 +66,9 @@ export default function DrugInfoPanel() {
         <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
           {t('اكتب اسم الدواء بالعربي أو الإنجليزية: هنبحث عنه في أدوية مصر وبدائله بنفس المادة الفعالة، ونشرح نشرته بعربي مصري بسيط — بلا جرعات موصوفة، والبديل معلومة لا قرار استبدال: راجع الصيدلي أو الطبيب قبل أي تغيير.')}
         </p>
+        <div className="mt-4">
+          <DrugDictionarySearch onFreeText={(value) => setName(value)} />
+        </div>
         <div className="mt-4 flex gap-2">
           <input
             value={name}
