@@ -362,22 +362,32 @@ def test_drug_interaction_links_patient_record(client, monkeypatch):
 
 
 def test_drug_service_prompt_has_explicit_disclaimer(monkeypatch):
+    # فحص مصدري حتمي: المكونات من قاعدة أدوية مصر (fixture)، والنموذج
+    # يشرح النتائج الحتمية فقط بلا قرار إيقاف/تغيير وبلا حكم أمان.
     seen = {}
 
     def fake_complete(self, kind, messages, providers=None, task=None, **kw):
         seen['messages'] = messages
         seen['task'] = task
-        return 'مراجعة'
+        return 'شرح'
 
     monkeypatch.setattr(AIService, '_chat_complete', fake_complete)
+    csv_text = (
+        'commercial_name_en,commercial_name_ar,scientific_name,'
+        'manufacturer,drug_class,route\n'
+        'Aspirin,أسبرين,aspirin,X,analgesic,oral\n'
+        'Warfarin,وارفارين,warfarin,Y,anticoagulant,oral\n')
     result = AIService().check_drug_interactions(
-        ['أسبرين'], allergies=['بنسلين'], current_medications=['وارفارين'])
+        ['أسبرين'], allergies=['بنسلين'], current_medications=['وارفارين'],
+        egypt_csv_text=csv_text,
+        openfda_lookup=lambda name: {'found': False, 'query': name})
     assert result['success'] is True
-    assert 'ليست قاعدة بيانات' in result['disclaimer']
+    assert result['complete'] is True
+    assert 'ليس قاعدة تفاعلات شاملة' in result['disclaimer']
+    assert 'aspirin' in result['analysis'] and 'warfarin' in result['analysis']
     prompt = seen['messages'][0]['content'] + seen['messages'][1]['content']
-    assert 'بنسلين' in prompt and 'وارفارين' in prompt
-    assert 'لست قاعدة بيانات تفاعلات' in prompt
-
+    assert 'ممنوع اقتراح إيقاف' in prompt
+    assert 'ممنوع اختراع' in prompt
 
 # ── التفريقي بلا نسب ─────────────────────────────────────
 def test_symptom_checker_prompt_has_no_percentages(monkeypatch):

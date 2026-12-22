@@ -242,7 +242,7 @@ def record_model_run(task, provider, model, success, latency_ms=None,
         pass
 
 
-SAFETY_EVENT_TYPES = ('emergency', 'crisis', 'dosage_refusal')
+SAFETY_EVENT_TYPES = ('emergency', 'crisis', 'dosage_refusal', 'allergy_guard')
 
 
 def record_safety_event(event_type):

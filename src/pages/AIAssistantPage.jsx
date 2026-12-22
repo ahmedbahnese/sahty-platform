@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
+import RecordBadge from '../components/RecordBadge'
 import VoiceRecorder from '../components/VoiceRecorder'
 import VoicePlayer from '../components/VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
@@ -208,7 +209,8 @@ export default function AIAssistantPage() {
         contextExclude: !data.response,
         urgency: data.urgency_level ?? data.urgency,
         specialty: data.recommended_specialty,
-        recordGrounded: data.record_grounded === true,
+        recordState: data.record_state,
+        recordSections: Array.isArray(data.record_sections) ? data.record_sections : [],
         actions: Array.isArray(data.actions) ? data.actions : [],
         timestamp: new Date().toISOString()
       })
@@ -292,7 +294,8 @@ export default function AIAssistantPage() {
         contextKind: data.record_executed ? 'record_action' : undefined,
         urgency: data.urgency ?? data.urgency_level,
         specialty: data.recommended_specialty,
-        recordGrounded: data.record_grounded === true,
+        recordState: data.record_state,
+        recordSections: Array.isArray(data.record_sections) ? data.record_sections : [],
         actions: Array.isArray(data.actions) ? data.actions : [],
         timestamp: new Date().toISOString()
       })
@@ -838,7 +841,7 @@ export default function AIAssistantPage() {
       })
       const data = await readJsonSafe(response)
       if (response.ok && data.success && data.analysis) {
-        setDrugResult({ success: true, analysis: data.analysis, disclaimer: data.disclaimer })
+        setDrugResult({ success: true, analysis: data.analysis, disclaimer: data.disclaimer, complete: data.complete !== false })
       } else {
         setDrugResult({ success: false, error: serverErrorText(t, response, data, 'تعذر فحص تفاعلات الأدوية حالياً. حاول مرة أخرى.') })
       }
@@ -1057,11 +1060,7 @@ export default function AIAssistantPage() {
                               {t('التخصص المقترح: {specialty}', { specialty: t(message.specialty) })}
                             </div>
                           )}
-                          {message.recordGrounded && (
-                            <div className="mt-1 text-xs text-emerald-600 font-medium">
-                              {t('✓ الإجابات مبنية على ملفك الطبي')}
-                            </div>
-                          )}
+                          <RecordBadge state={message.recordState} sections={message.recordSections} />
                           {(message.actions || []).map(action => (
                             <Link key={action.key} to={action.path} className="mt-2 me-2 inline-block rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white">
                               {t(action.label)}
@@ -1637,10 +1636,15 @@ export default function AIAssistantPage() {
                   <div className="bg-purple-50 border border-purple-200 rounded-lg p-6">
                     <h4 className="font-semibold text-purple-800 mb-4 flex items-center">
                       <Pill className="h-5 w-5 ml-2" />
-                      {t('نتيجة المراجعة الأولية')}
+                      {t('نتيجة الفحص المصدري للمكونات')}
                     </h4>
                     {drugResult.success ? (
                       <>
+                        {!drugResult.complete && (
+                          <p className="mb-3 rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-800">
+                            {t('فحص غير مكتمل — تعذر حل بعض الأسماء إلى مكونات موثقة، فلا حكم على سلامة الجمع.')}
+                          </p>
+                        )}
                         <div className="bg-white p-4 rounded-lg">
                           <p className="text-gray-700 whitespace-pre-wrap">{drugResult.analysis}</p>
                         </div>
@@ -1656,7 +1660,7 @@ export default function AIAssistantPage() {
                 <Alert className="border-yellow-200 bg-yellow-50">
                   <AlertCircle className="h-4 w-4" />
                   <AlertDescription className="text-yellow-700">
-                    {t('مراجعة أولية بالذكاء الاصطناعي وليست قاعدة بيانات تفاعلات موثقة — لا توقف أو تغيّر أي دواء بناءً عليها، وراجع الصيدلي أو الطبيب المعالج.')}
+                    {t('فحص مصدري حتمي لمكونات الأدوية وتكرار المادة وتعارض الحساسية، وليس قاعدة تفاعلات شاملة — لا توقف أو تغيّر أي دواء بناءً عليه، وراجع الصيدلي أو الطبيب المعالج.')}
                   </AlertDescription>
                 </Alert>
               </div>

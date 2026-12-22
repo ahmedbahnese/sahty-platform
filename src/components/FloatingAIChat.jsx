@@ -3,6 +3,7 @@ import { Bot, Send, X, Minus, Maximize2, Mic, Paperclip, FileText, Image as Imag
 import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import VoiceRecorder from './VoiceRecorder'
+import RecordBadge from './RecordBadge'
 import VoicePlayer from './VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useSerialQueue } from '../lib/chatQueue'
@@ -278,6 +279,8 @@ export default function FloatingAIChat() {
         contextContent: recordExecutionContext(data),
         contextKind: data.record_executed ? 'record_action' : undefined,
         contextExclude: !data.response,
+        recordState: data.record_state,
+        recordSections: Array.isArray(data.record_sections) ? data.record_sections : [],
         urgency: data.urgency_level ?? data.urgency,
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
@@ -336,6 +339,8 @@ export default function FloatingAIChat() {
         content: reply,
         contextContent: recordExecutionContext(data),
         contextKind: data.record_executed ? 'record_action' : undefined,
+        recordState: data.record_state,
+        recordSections: Array.isArray(data.record_sections) ? data.record_sections : [],
         urgency: data.urgency ?? data.urgency_level,
         actions: Array.isArray(data.actions) ? data.actions : [],
         time: nowTime()
@@ -595,6 +600,9 @@ export default function FloatingAIChat() {
                             <RotateCcw className="h-3.5 w-3.5" /> {t('إعادة المحاولة')}
                           </button>
                         </div>
+                      )}
+                      {msg.type === 'bot' && (
+                        <RecordBadge state={msg.recordState} sections={msg.recordSections} />
                       )}
                       {msg.type === 'bot' && (msg.actions || []).map(action => (
                         <Link key={action.key} to={action.path} onClick={() => setIsOpen(false)}

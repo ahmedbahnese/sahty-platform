@@ -228,21 +228,9 @@ def _sanitize_extraction(parsed: Dict) -> Dict:
 
 
 def _lab_is_abnormal(test: Dict) -> bool:
-    """True when a lab test is flagged abnormal in the record or its numeric
-    value falls outside a parseable 'low-high' reference range."""
-    status = str(test.get('status') or '').strip().lower()
-    if status in ('abnormal', 'critical'):
-        return True
-    try:
-        value = float(str(test.get('result_value')).strip())
-        rng = str(test.get('reference_range') or '')
-        m = re.search(r'([\d.]+)\s*[-\u2013\u2014]\s*([\d.]+)', rng)
-        if m:
-            return value < float(m.group(1)) or value > float(m.group(2))
-    except Exception:
-        pass
-    return False
-
+    """True عند حالة abnormal/critical أو قيمة خارج مدى مفهوم (< > ≤ ≥ ومدى)."""
+    from src.services.medical_context import lab_status
+    return lab_status(test)[0] in ('abnormal', 'critical')
 
 _REFERRAL_KEYWORDS = (
     'طبيب نفسي', 'احجز', 'حجز موعد', 'اريد طبيب', 'اريد كشف',
@@ -726,19 +714,23 @@ class AIService:
                         "(مثال: «حسب تحليلك بتاريخ 2026-03-01»).\n"
                         "ميّز بوضوح بين ما هو من الملف وما هو معلومات عامة.\n"
                         "لا تعطِ تشخيصاً نهائياً أبداً، وذكّر دائماً بمراجعة طبيب مختص.\n"
-                        "إذا لم تكن الإجابة موجودة في الملف، قل ذلك صراحة ثم قدّم معلومات عامة.\n\n"
+                        "إذا لم تكن الإجابة موجودة في الملف، قل ذلك صراحة ثم قدّم معلومات عامة موسومة [معلومة عامة].\n"
+                        "بيانات الملف المسجلة تغلب أي معلومة متعارضة في تاريخ المحادثة، وتاريخ المحادثة غير موثق. وسم كل معلومة: [مسجل] من الملف، [استنتاج] لاستنتاج حذر، [معلومة عامة] لغيرهما.\n\n"
                         f"{record_context}"
                     ),
                 })
 
             if context:
-                ctx = (
-                    f"معلومات المستخدم: عمر={context.get('age','غير محدد')}, "
-                    f"جنس={context.get('gender','غير محدد')}, "
-                    f"تاريخ مرضي={context.get('medical_history','غير محدد')}, "
-                    f"أدوية حالية={context.get('current_medications','لا توجد')}"
-                )
-                messages.append({"role": "system", "content": ctx})
+                # فقط قيم موجودة فعلاً — لا سطور وهمية «لا أدوية/تاريخ
+                # غير محدد»؛ بيانات الملف تأتي من record_context وحده.
+                bits = []
+                if context.get('age') is not None:
+                    bits.append(f"عمر={context['age']}")
+                if context.get('gender'):
+                    bits.append(f"جنس={context['gender']}")
+                if bits:
+                    messages.append({"role": "system", "content":
+                                     "معلومات المستخدم: " + "، ".join(bits)})
 
             # سياق المحادثة كلها: الأحدث حرفياً والأقدم بملخص تدريجي،
             # شاملاً المرفقات والفويس المفرّغ وأوامر الملف المنفذة.
@@ -996,76 +988,90 @@ class AIService:
         except Exception as e:
             return _failure_dict(e)
 
-    # تحذير صريح يرافق كل نتيجة فحص أدوية — مراجعة أولية بالبرومبت،
-    # ليست قاعدة بيانات تفاعلات موثقة ولا بديلاً عن الصيدلي/الطبيب.
+    # تحذير صريح يرافق كل نتيجة فحص أدوية — فحص مصدري حتمي للمكونات
+    # وتكرارها وتعارض الحساسية، وليس قاعدة تفاعلات شاملة.
     DRUG_INTERACTION_DISCLAIMER = (
-        'تنبيه: هذه مراجعة أولية بالذكاء الاصطناعي وليست قاعدة بيانات '
-        'تفاعلات أدوية موثقة، وقد تفوتها تفاعلات أو تخطئ في أخرى. '
-        'لا توقف أو تغيّر أي دواء بناءً عليها — راجع الصيدلي أو الطبيب '
-        'المعالج قبل أي قرار.'
+        'تنبيه: هذا فحص مصدري حتمي لمكونات الأدوية وتكرار المادة '
+        'وتعارض الحساسية المسجلة، وليس قاعدة تفاعلات شاملة؛ قد توجد '
+        'تفاعلات أخرى لا يكشفها. لا توقف أو تغيّر أي دواء بناءً عليه '
+        '— راجع الصيدلي أو الطبيب المعالج قبل أي قرار.'
     )
 
     def check_drug_interactions(self, medications: List[str],
                                 allergies: List[str] = None,
-                                current_medications: List[str] = None) -> Dict:
-        """مراجعة أولية لتفاعلات الأدوية بالبرومبت — ليست قاعدة تفاعلات.
+                                current_medications: List[str] = None,
+                                egypt_csv_text: str = None,
+                                egypt_search=None,
+                                openfda_lookup=None) -> Dict:
+        """فحص تفاعلات مصدري: حل مكونات + تكرار + حساسية، حتميًا أولاً.
 
-        allergies/current_medications: من ملف المريض المسجل نفسه (إن
-        وُجد) حتى تُراجع الأدوية المطلوبة ضد حساسيته وأدويته الحالية،
-        لا بمعزل عنها.
+        كل اسم يُحل عبر قاعدة أدوية مصر (scientific_name) أو openFDA
+        (generic_name). غير المحلول = «فحص غير مكتمل» بلا حكم سلامة
+        وبلا نموذج. عند الاكتمال يشرح النموذج النتائج الحتمية ونصوص
+        النشرة فقط مع مصدر كل مكون، ولا قرار إيقاف/تغيير أبدًا؛ وفشل
+        النموذج لا يحجب النتيجة الحتمية.
         """
+        from src.services.drug_safety import (
+            check_drug_safety, deterministic_report)
+        check = check_drug_safety(
+            medications, allergies=allergies,
+            current_medications=current_medications,
+            egypt_csv_text=egypt_csv_text, egypt_search=egypt_search,
+            openfda_lookup=openfda_lookup)
+        report = deterministic_report(check)
+        result = {
+            'success': True,
+            'analysis': report,
+            'medications': medications,
+            'resolved': check['resolved'],
+            'unresolved': check['unresolved'],
+            'findings': check['findings'],
+            'complete': check['complete'],
+            'allergies_considered': check['allergies_considered'],
+            'current_medications_considered':
+                check['current_medications_considered'],
+            'disclaimer': self.DRUG_INTERACTION_DISCLAIMER,
+            'timestamp': datetime.now().isoformat(),
+        }
+        if not check['complete']:
+            # بلا مكونات موثقة لا شرح نموذج ولا أي حكم سلامة.
+            return result
+        label_texts = []
+        for drug in check['resolved']:
+            for key, text in (drug.get('label_sections') or {}).items():
+                label_texts.append(
+                    f"[{drug['input']} — {key} — المصدر: {drug['source']}] "
+                    f"{text[:900]}")
         try:
-            meds_text = "، ".join(medications)
-            context_lines = []
-            if allergies:
-                context_lines.append(
-                    "حساسية مسجلة في ملف المريض: " + "، ".join(allergies))
-            if current_medications:
-                context_lines.append(
-                    "أدوية حالية مسجلة في ملف المريض: "
-                    + "، ".join(current_medications))
-            context_text = (
-                "\n\nمن ملف المريض نفسه — راجع الأدوية المطلوبة ضدها أيضاً "
-                "ونبّه صراحة لأي تعارض مع حساسية مسجلة:\n"
-                + "\n".join(context_lines)
-            ) if context_lines else ""
-            analysis = self._chat_complete(
+            explanation = self._chat_complete(
                 'chat',
                 messages=[
                     {"role": "system", "content": (
-                        "أنت صيدلاني يقدم مراجعة أولية لتفاعلات الأدوية "
-                        "باللغة العربية. أنت لست قاعدة بيانات تفاعلات "
-                        "موثقة: لا تدّعِ اكتمال المراجعة، وقل صراحة إن "
-                        "غياب تفاعل مذكور لا يعني عدم وجوده. ممنوع "
-                        "اقتراح إيقاف دواء أو تغيير جرعته أو بديل محدد "
-                        "بجرعة — التوجيه دائماً للصيدلي/الطبيب المعالج.")},
+                        "أنت صيدلاني يشرح بالعربية نتائج فحص حتمي جاهزة. "
+                        "اشرح فقط النتائج الحتمية ونصوص النشرة المرفقة، "
+                        "واذكر مصدر كل مكون كما هو مكتوب. ممنوع اختراع "
+                        "مكونات أو تفاعلات غير مذكورة، وممنوع ادعاء أن "
+                        "الجمع آمن، وممنوع اقتراح إيقاف دواء أو تغيير "
+                        "جرعته أو بديل بجرعة — التوجيه للصيدلي/الطبيب. "
+                        "لا تذكر أي نسبة أو رقم احتمالية.")},
                     {"role": "user", "content": (
-                        f"راجع التفاعلات المحتملة بين الأدوية التالية: {meds_text}"
-                        f"{context_text}\n\n"
-                        "قدم:\n1. تفاعلات خطيرة محتملة إن وجدت، مع سببها باختصار\n"
-                        "2. تفاعلات متوسطة محتملة\n"
-                        "3. تعارض مع حساسية أو دواء حالي مسجل إن وُجد\n"
-                        "4. ما يجب سؤال الصيدلي/الطبيب عنه قبل الجمع بينها\n"
-                        "ولا تذكر أي نسبة أو رقم احتمالية."
-                    )}
+                        "نتائج الفحص الحتمي:\n" + report
+                        + ("\n\nنصوص نشرة ذات صلة:\n"
+                           + "\n".join(label_texts) if label_texts else "")
+                        + "\n\nاشرح باختصار ما تعنيه هذه النتائج وما "
+                          "يجب سؤال الصيدلي/الطبيب عنه.")},
                 ],
                 task='drug_interaction',
                 max_tokens=800,
-                temperature=0.3
+                temperature=0.3,
             )
-
-            return {
-                'success': True,
-                'analysis': analysis,
-                'medications': medications,
-                'allergies_considered': list(allergies or []),
-                'current_medications_considered': list(current_medications or []),
-                'disclaimer': self.DRUG_INTERACTION_DISCLAIMER,
-                'timestamp': datetime.now().isoformat()
-            }
-
-        except Exception as e:
-            return _failure_dict(e)
+            if explanation and str(explanation).strip():
+                result['analysis'] = (
+                    report + "\n\nشرح مبسط:\n" + str(explanation).strip())
+        except Exception:
+            # النتيجة الحتمية قائمة بذاتها — فشل الشرح لا يحجبها.
+            result['explanation_unavailable'] = True
+        return result
 
     # ──────────────────────────────────────────────
     # Family Health Manager - تحليل صحة الأسرة
@@ -1287,93 +1293,26 @@ class AIService:
     # ──────────────────────────────────────────────
     # تلخيص الملف الطبي لسياق الشات
     # ──────────────────────────────────────────────
-    def build_record_context(self, summary: Dict) -> str:
-        """ضغط ملخص الملف الطبي (/summary) في نص عربي قصير للشات.
+    def build_record_context(self, summary: Dict, message: str = None,
+                             family_members=None, appointments=None) -> str:
+        """سياق ملف مختار الأقسام حسب قصد الرسالة (Medical Context).
 
-        يستخدم فقط حقولاً مختارة — ولا يتضمن أبداً attachment_data
-        (صور الروشتات والتحاليل) ولا أي مرفقات base64.
+        بلا رسالة (مساعد الطبيب): كل الأقسام ذات الصلة بسقوف لكل قسم
+        و«يوجد N إضافيًا» بدل القصّ الأعمى. لا مرفقات base64 أبدًا،
+        والأسرة فقط عند سؤال عنهم.
         """
-        if not isinstance(summary, dict):
-            return ''
-        lines = ['الملف الطبي للمريض (للاستناد إليه في الإجابة):']
-        patient = summary.get('patient') or {}
-        if patient.get('blood_type'):
-            lines.append(f"- فصيلة الدم: {patient.get('blood_type')}")
-        diseases = [d for d in (summary.get('diseases') or [])
-                    if str(d.get('status') or 'active') in ('active', 'chronic')]
-        if diseases:
-            lines.append('الأمراض النشطة:')
-            for d in diseases[:10]:
-                bits = [d.get('name')]
-                if d.get('diagnosis_date'):
-                    bits.append(f"من {d.get('diagnosis_date')}")
-                if d.get('treating_doctor'):
-                    bits.append(f"الطبيب: {d.get('treating_doctor')}")
-                lines.append('  • ' + ' — '.join(b for b in bits if b))
-        meds = [m for m in (summary.get('medications') or [])
-                if m.get('is_active') is not False]
-        if meds:
-            lines.append('الأدوية النشطة:')
-            for m in meds[:10]:
-                bits = [m.get('name')]
-                if m.get('dosage'):
-                    bits.append(str(m.get('dosage')))
-                if m.get('frequency'):
-                    bits.append(str(m.get('frequency')))
-                lines.append('  • ' + ' — '.join(b for b in bits if b))
-        allergies = summary.get('allergies') or []
-        if allergies:
-            lines.append('الحساسية:')
-            for a in allergies[:10]:
-                bits = [a.get('allergen')]
-                if a.get('severity'):
-                    bits.append(f"الشدة: {a.get('severity')}")
-                if a.get('reaction'):
-                    bits.append(f"التفاعل: {a.get('reaction')}")
-                lines.append('  • ' + ' — '.join(b for b in bits if b))
-        labs = summary.get('lab_tests') or []
-        if labs:
-            lines.append('أحدث التحاليل:')
-            for t in labs[:5]:
-                bits = [t.get('test_name')]
-                if t.get('result_value') is not None:
-                    val = f"{t.get('result_value')}"
-                    if t.get('unit'):
-                        val += f" {t.get('unit')}"
-                    bits.append(val)
-                if t.get('reference_range'):
-                    bits.append(f"(المعدل: {t.get('reference_range')})")
-                if t.get('test_date'):
-                    bits.append(f"بتاريخ {t.get('test_date')}")
-                if _lab_is_abnormal(t):
-                    bits.append('⚠ خارج المعدل الطبيعي')
-                lines.append('  • ' + ' — '.join(b for b in bits if b))
-        scans = summary.get('radiology') or []
-        if scans:
-            lines.append('أحدث الأشعة:')
-            for r in scans[:3]:
-                bits = [f"{r.get('scan_type') or ''} {r.get('body_part') or ''}".strip()]
-                if r.get('scan_date'):
-                    bits.append(f"بتاريخ {r.get('scan_date')}")
-                if r.get('impression'):
-                    bits.append(f"الانطباع: {str(r.get('impression'))[:120]}")
-                lines.append('  • ' + ' — '.join(b for b in bits if b))
-        vaccines = summary.get('vaccinations') or []
-        if vaccines:
-            lines.append('التطعيمات:')
-            for v in vaccines[:5]:
-                bits = [v.get('vaccine_name')]
-                if v.get('date_given'):
-                    bits.append(f"بتاريخ {v.get('date_given')}")
-                lines.append('  • ' + ' — '.join(b for b in bits if b))
-        history = summary.get('medical_history') or {}
-        if history.get('chronic_conditions'):
-            lines.append(
-                'أمراض مزمنة مسجلة: ' + str(history.get('chronic_conditions'))[:200])
-        if len(lines) == 1:
-            lines.append('الملف فارغ حالياً — لا توجد أمراض أو أدوية أو تحاليل أو تطعيمات مسجلة.')
-        text = '\n'.join(lines)
-        return text if len(text) <= 2500 else text[:2500] + '…'
+        from src.services.medical_context import build_medical_context
+        return build_medical_context(
+            summary, message=message, family_members=family_members,
+            appointments=appointments)['text']
+
+    def build_medical_context(self, summary: Dict, message: str = None,
+                              family_members=None, appointments=None) -> Dict:
+        """نفس السياق مع حالة الشارة والأقسام المستخدمة فعلاً."""
+        from src.services.medical_context import build_medical_context
+        return build_medical_context(
+            summary, message=message, family_members=family_members,
+            appointments=appointments)
 
     def symptom_checker_with_followup(self, symptoms: list, patient_info: dict = None,
                                        conversation_history: list = None,

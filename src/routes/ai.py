@@ -13,7 +13,8 @@ from src.routes.auth import token_required, optional_token
 from src.models.patient import Patient, Allergy
 from src.models.medication import Medication, MedicationLog
 from src.models.medical_record import (
-    Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory)
+    Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory,
+    VitalSignsReading, VisitLog)
 from src.models.user import db
 from sqlalchemy import or_, text
 from src.models.ai_usage import AIDailyUsage
@@ -30,6 +31,9 @@ from src.services.ai_knowledge import (
     search_egypt_drugs, seed_knowledge_sources, valid_drug_name)
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.conversation_context import normalize_history
+from src.services.medical_context import (
+    build_medical_context, detect_sections, is_lab_summary_request,
+    penicillin_allergy_guard, summarize_labs)
 
 ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 
@@ -282,22 +286,51 @@ def _check_name_match(doc_name, account_name):
     return _normalize_arabic_name(doc_name) == _normalize_arabic_name(account_name)
 
 
+def _strip_attachments(rows):
+    """إزالة مرفقات base64 من صفوف الملخص — لا تدخل سياق النموذج أبدًا."""
+    clean = []
+    for row in rows:
+        row = dict(row)
+        row.pop('attachment_data', None)
+        row.pop('report_data', None)
+        clean.append(row)
+    return clean
+
+
 def _load_record_summary(patient):
-    """Load the logged-in patient's OWN record — the same queries as
-    medical_record.get_full_summary, with the models imported directly."""
+    """Load the logged-in patient's OWN record only (never another's)."""
     history = MedicalHistory.query.filter_by(patient_id=patient.id).first()
+    try:
+        vitals = VitalSignsReading.query.filter_by(
+            patient_id=patient.id).order_by(
+                VitalSignsReading.reading_date.desc()).all()
+    except Exception:
+        db.session.rollback()
+        vitals = []
+    try:
+        visits = VisitLog.query.filter_by(patient_id=patient.id).order_by(
+            VisitLog.visit_date.desc()).all()
+    except Exception:
+        db.session.rollback()
+        visits = []
     return {
         'patient': patient.to_dict(),
-        'diseases': [d.to_dict() for d in Disease.query.filter_by(patient_id=patient.id).order_by(Disease.diagnosis_date.desc()).all()],
-        'surgeries': [s.to_dict() for s in Surgery.query.filter_by(patient_id=patient.id).order_by(Surgery.surgery_date.desc()).all()],
+        'diseases': _strip_attachments(
+            [d.to_dict() for d in Disease.query.filter_by(patient_id=patient.id).order_by(Disease.diagnosis_date.desc()).all()]),
+        'surgeries': _strip_attachments(
+            [s.to_dict() for s in Surgery.query.filter_by(patient_id=patient.id).order_by(Surgery.surgery_date.desc()).all()]),
         'allergies': [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()],
         'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).order_by(Medication.start_date.desc()).all()],
-        'vaccinations': [v.to_dict() for v in Vaccination.query.filter_by(patient_id=patient.id).order_by(Vaccination.date_given.desc()).all()],
-        'lab_tests': [t.to_dict() for t in LabTest.query.filter_by(patient_id=patient.id).order_by(LabTest.test_date.desc()).all()],
-        'radiology': [r.to_dict() for r in Radiology.query.filter_by(patient_id=patient.id).order_by(Radiology.scan_date.desc()).all()],
+        'vaccinations': _strip_attachments(
+            [v.to_dict() for v in Vaccination.query.filter_by(patient_id=patient.id).order_by(Vaccination.date_given.desc()).all()]),
+        'lab_tests': _strip_attachments(
+            [t.to_dict() for t in LabTest.query.filter_by(patient_id=patient.id).order_by(LabTest.test_date.desc()).all()]),
+        'radiology': _strip_attachments(
+            [r.to_dict() for r in Radiology.query.filter_by(patient_id=patient.id).order_by(Radiology.scan_date.desc()).all()]),
+        'vitals': _strip_attachments([v.to_dict() for v in vitals]),
+        'visits': _strip_attachments([v.to_dict() for v in visits]),
         'medical_history': history.to_dict() if history else None,
     }
-
 
 # ────────────────────────────────────────────────────
 # تنفيذ طلبات الملف الطبي من المحادثة — كشف حتمي على الخادم
@@ -1079,7 +1112,8 @@ def _greeting_reply(message):
     for pattern, reply in _GREETING_REPLIES:
         if re.search(pattern, text):
             return {'success': True, 'response': reply, 'actions': [],
-                    'open_record': False, 'record_grounded': False}
+                    'open_record': False, 'record_grounded': False,
+                    'record_state': 'not_requested', 'record_sections': []}
     return None
 
 
@@ -1142,6 +1176,8 @@ def _execute_record_request(current_user, proposal, message=''):
             'open_record': False,
             'actions': [_action('login')],
             'record_grounded': False,
+            'record_state': 'none',
+            'record_sections': [],
         }
     if proposal.get('_resolved'):
         items, questions = proposal.get('items') or [], []
@@ -1188,7 +1224,9 @@ def _execute_record_request(current_user, proposal, message=''):
                    + ([_action('settings')]
                       if proposal.get('photo_guidance') else []),
         'clarification': bool(questions) and not saved,
-        'record_grounded': True,
+        'record_grounded': False,
+        'record_state': 'not_requested',
+        'record_sections': [],
     }
 
 
@@ -1252,49 +1290,136 @@ def _family_query_reply(current_user, message):
             lines.append(f"• {d['full_name']} ({d['relationship']}){extra}")
         text = '\n'.join(lines)
     return {'success': True, 'response': text, 'actions': [
-        {'key': 'family_health', 'label': 'صحة الأسرة', 'path': '/family-health'}]}
+        {'key': 'family_health', 'label': 'صحة الأسرة', 'path': '/family-health'}],
+        'record_grounded': bool(members),
+        'record_state': 'used' if members else 'empty',
+        'record_sections': ([{'key': 'family_members',
+                              'label': 'أفراد الأسرة',
+                              'count': len(members)}] if members else [])}
+
+
+def _attach_record_state(result, state, sections):
+    """شارة ديناميكية: «مبني على ملفك» فقط بمحتوى فعلي ونجاح الرد."""
+    if isinstance(result, dict):
+        success = result.get('success') is True
+        result['record_state'] = state
+        result['record_sections'] = sections if success else []
+        result['record_grounded'] = bool(
+            success and state in ('used', 'partial') and sections)
+    return result
+
+
+def _own_patient(current_user):
+    if current_user is None:
+        return None
+    return Patient.query.filter_by(user_id=current_user.id).first()
+
+
+def _deterministic_record_reply(current_user, message):
+    """حماية حساسية + تلخيص تحاليل حتميًا قبل النموذج والحصة، أو None.
+
+    ملف المسجل نفسه فقط خادميًا — عزل كامل عن أي مريض آخر.
+    """
+    patient = _own_patient(current_user)
+    if patient is None:
+        return None
+    try:
+        summary = _load_record_summary(patient)
+    except Exception:
+        db.session.rollback()
+        return None
+    guard = penicillin_allergy_guard(message, summary.get('allergies'))
+    if guard:
+        return _attach_record_state(
+            {'success': True, 'response': guard,
+             'actions': [_action('record')],
+             'open_record': True, 'allergy_guard': True},
+            'used',
+            [{'key': 'allergies', 'label': 'الحساسية',
+              'count': len(summary.get('allergies') or [])}])
+    if is_lab_summary_request(message):
+        labs = summary.get('lab_tests') or []
+        if not labs:
+            return _attach_record_state(
+                {'success': True,
+                 'response': ('لا توجد تحاليل مسجلة في ملفك الطبي حاليًا '
+                              '(قسم التحاليل فارغ) — تقدر تضيف نتيجة '
+                              'تحليل من ملفك أو ترفع صورتها هنا لتحليلها.'),
+                 'actions': [_action('record')], 'open_record': True},
+                'empty', [])
+        lines, total, shown = summarize_labs(labs)
+        body = ['ملخص تحاليلك المسجلة (أحدث قيمة لكل تحليل مع السابقة):']
+        body.extend(lines)
+        if total > shown:
+            body.append(f'يوجد {total - shown} تحليلًا إضافيًا في ملفك '
+                        'لم يُعرض هنا.')
+        body.append('القيم والمديات مقتبسة حرفيًا من ملفك؛ التفسير '
+                    'النهائي وربطها بحالتك وأدويتك عند الطبيب المعالج.')
+        state = 'partial' if total > shown else 'used'
+        return _attach_record_state(
+            {'success': True, 'response': '\n'.join(body),
+             'actions': [_action('record')], 'open_record': True,
+             'lab_summary': True},
+            state,
+            [{'key': 'labs', 'label': 'التحاليل', 'count': total}])
+    return None
 
 
 def _grounded_chat_response(current_user, message, history):
-    """Chat grounded in the caller's OWN medical record when one exists.
+    """Chat grounded in the caller's OWN record, sections by intent.
 
-    Returns the service result dict with an added 'record_grounded' flag
-    (True only when a patient row was found and its summary loaded).
-    Guests and users without a patient row get the plain assistant.
+    record_state: used/partial/empty (ملف موجود) أو none (ضيف/لا ملف)
+    أو unavailable (فشل قراءة الملف — رد عام بلا شارة).
     """
     record_context = None
-    record_grounded = False
-    if current_user is not None:
-        patient = Patient.query.filter_by(user_id=current_user.id).first()
-        if patient:
-            record_context = get_ai_service().build_record_context(
-                _load_record_summary(patient))
-            upcoming = (Appointment.query.filter_by(patient_id=patient.id)
-                        .filter(Appointment.appointment_date >= datetime.utcnow(),
-                                Appointment.status.in_(['scheduled', 'confirmed']))
-                        .order_by(Appointment.appointment_date).limit(5).all())
-            if upcoming:
-                lines = ['المواعيد القادمة:']
+    state, sections = 'none', []
+    patient = None
+    try:
+        patient = _own_patient(current_user)
+    except Exception:
+        db.session.rollback()
+        state = 'unavailable'
+    if patient is not None:
+        try:
+            summary = _load_record_summary(patient)
+            chosen = detect_sections(message)
+            family = None
+            if 'family_members' in chosen:
+                family = [m.to_dict()
+                          for m in _active_family_members(current_user)]
+            appointments = None
+            if 'appointments' in chosen:
+                upcoming = (Appointment.query.filter_by(patient_id=patient.id)
+                            .filter(Appointment.appointment_date >= datetime.utcnow(),
+                                    Appointment.status.in_(['scheduled', 'confirmed']))
+                            .order_by(Appointment.appointment_date).limit(5).all())
+                appointments = []
                 for appt in upcoming:
                     doctor = Doctor.query.get(appt.doctor_id)
-                    name = f'د. {doctor.first_name} {doctor.last_name}' if doctor else 'طبيب'
-                    lines.append(f"  • {name} — {appt.appointment_date.strftime('%Y-%m-%d %H:%M')} ({appt.status})")
-                record_context = (record_context or '') + '\n' + '\n'.join(lines)
-            record_grounded = True
-    if current_user is not None:
-        fam = _family_members_context(current_user)
-        if fam:
-            record_context = (record_context or '') + '\n' + fam
+                    appointments.append({
+                        'doctor': (f'د. {doctor.first_name} {doctor.last_name}'
+                                   if doctor else 'طبيب'),
+                        'when': appt.appointment_date.strftime('%Y-%m-%d %H:%M'),
+                        'status': appt.status,
+                    })
+            context = build_medical_context(
+                summary, message=message, family_members=family,
+                appointments=appointments)
+            record_context = context['text']
+            state = context['state']
+            sections = context['sections_used']
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('medical context load failed')
+            record_context = None
+            state, sections = 'unavailable', []
     result = get_ai_service().voice_assistant(
         message,
         _build_chat_context(current_user),
         history=history,
         record_context=record_context,
     )
-    if isinstance(result, dict):
-        result['record_grounded'] = record_grounded
-    return result
-
+    return _attach_record_state(result, state, sections)
 
 _EMERGENCY_PHRASES = (
     'الم في الصدر', 'وجع في الصدر', 'الم صدر', 'ضيق تنفس', 'صعوبه تنفس',
@@ -1385,6 +1510,8 @@ def _crisis_reply():
         'referral_suggested': True,
         'urgency_level': 'عاجل',
         'actions': [_action('emergency'), _action('mental_health')],
+        'record_grounded': False, 'record_state': 'not_requested',
+        'record_sections': [],
     }
 
 def _safety_precheck(message):
@@ -1452,6 +1579,13 @@ def _chat_message_response(current_user, message, history):
     family_reply = _family_query_reply(current_user, message)
     if family_reply:
         return family_reply
+    # حماية حساسية وتلخيص تحاليل حتميًا من ملف المسجل نفسه — قبل
+    # النموذج وقبل الحصة، فلا يحجبهما نفاد الحصة أبدًا.
+    deterministic = _deterministic_record_reply(current_user, message)
+    if deterministic:
+        if deterministic.get('allergy_guard'):
+            record_safety_event('allergy_guard')
+        return deterministic
     quota_error = _require_quota(current_user, 'chat')
     if quota_error:
         return quota_error
