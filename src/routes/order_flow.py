@@ -707,14 +707,23 @@ def transition(current_user, kind, order_id):
             and getattr(item, 'price_state', None) \
             == 'provider_confirmed':
         return _err('price_changed', 409)
+    _has_doc = False
+    if to_flow == 'ready' and kind in ('lab', 'radiology'):
+        try:
+            from src.models.protection import MedicalDocument
+            _has_doc = MedicalDocument.query.filter_by(
+                order_type=kind, order_id=item.id,
+                status='completed').first() is not None
+        except Exception:
+            db.session.rollback()
     if to_flow == 'ready' and kind == 'lab' and not (
             item.result_uploaded_at or item.result_file_path
-            or item.result_value):
+            or item.result_value or _has_doc):
         return _err('needs_info', 409,
                     'ارفع نتيجة التحليل أولًا قبل «جاهز».')
     if to_flow == 'ready' and kind == 'radiology' and not (
             item.report_uploaded_at or item.report_file_path
-            or item.impression or item.findings):
+            or item.impression or item.findings or _has_doc):
         return _err('needs_info', 409,
                     'ارفع تقرير الأشعة أولًا قبل «جاهز».')
     error = of.transition(kind, item, to_flow, current_user,

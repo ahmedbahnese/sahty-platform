@@ -313,6 +313,65 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
   )
 }
 
+function SavedLocation() {
+  const { token } = useAuth()
+  const { t } = useLanguage()
+  const [loc, setLoc] = useState(null)
+  const [address, setAddress] = useState('')
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    orderApi(token, '/orders/location')
+      .then((d) => { setLoc(d.location); setAddress(d.location?.address || '') })
+      .catch(() => {})
+  }, [token])
+  const save = async (withCoords) => {
+    try {
+      let payload = { address }
+      if (withCoords) {
+        const pos = await new Promise((resolve, reject) => {
+          if (!navigator.geolocation) reject(new Error('unsupported'))
+          else navigator.geolocation.getCurrentPosition(resolve, reject,
+            { enableHighAccuracy: true, timeout: 12000 })
+        })
+        payload = { ...payload, consent: true,
+          latitude: pos.coords.latitude, longitude: pos.coords.longitude,
+          accuracy_m: pos.coords.accuracy }
+      }
+      const data = await orderApi(token, '/orders/location', {
+        method: 'PUT', body: JSON.stringify(payload),
+      })
+      setLoc(data.location); setMsg(t('حُفظ موقعك — يستخدم للترتيب والتوصيل فقط.'))
+    } catch { setMsg(t('تعذر حفظ الموقع — العنوان اليدوي يكفي.')) }
+  }
+  return (
+    <section className="mt-5 rounded-2xl border border-line bg-surface p-4">
+      <h2 className="font-bold text-ink">{t('موقعي المحفوظ')}</h2>
+      <p className="text-sm text-ink-muted">
+        {t('اختياري وبموافقتك، للترتيب/المسافة/التوصيل فقط — لا سجل تحركات، وقابل للحذف.')}
+        {loc?.latitude ? ` ${t('إحداثيات محفوظة بدقة تقريبية')} ${Math.round(loc.accuracy_m || 0)} ${t('متر')}.` : ''}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <input value={address} onChange={(e) => setAddress(e.target.value)}
+          aria-label={t('عنواني')} placeholder={t('عنوان يدوي')}
+          className="min-h-11 flex-1 rounded-lg border border-line bg-surface px-3" />
+        <button type="button" onClick={() => save(false)}
+          className="min-h-11 rounded-lg border border-line px-4">{t('حفظ العنوان')}</button>
+        <button type="button" onClick={() => save(true)}
+          className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast">
+          {t('حفظ موقعي بموافقتي')}
+        </button>
+        {loc ? (
+          <button type="button" onClick={async () => {
+            await orderApi(token, '/orders/location', { method: 'DELETE' })
+            setLoc(null); setAddress(''); setMsg(t('حُذف موقعك المحفوظ.'))
+          }} className="min-h-11 rounded-lg border border-line px-4">{t('حذف')}</button>
+        ) : null}
+      </div>
+      {msg ? <p role="status" className="mt-2 text-sm font-bold">{msg}</p> : null}
+    </section>
+  )
+}
+
 export default function MyOrdersPage() {
   const { kind, id } = useParams()
   const { token } = useAuth()
@@ -362,6 +421,7 @@ export default function MyOrdersPage() {
           </button>
         ))}
       </div>
+      <SavedLocation />
       {error ? <p role="alert" className="mt-4 font-bold">{error}</p> : null}
       {orders === null ? (
         <div className="mt-5 space-y-3" aria-hidden="true">

@@ -61,6 +61,19 @@ export default function OrderFlowPage() {
         setStep(Math.min(saved.step || 0, STEPS.length - 1))
       }
     } catch { /* مسودة تالفة تُتجاهل */ }
+    if (!localStorage.getItem(draftKey)) {
+      orderApi(token, `/orders/drafts/${kind}`)
+        .then((data) => {
+          const saved = data.draft?.payload
+          if (!saved) return
+          setItems(saved.items || [])
+          setProvider(saved.provider || null)
+          setFulfillment(saved.fulfillment || 'pickup')
+          setAddress(saved.address || '')
+          setProposed(saved.proposed || '')
+          setNotes(saved.notes || '')
+        }).catch(() => {})
+    }
     orderApi(token, '/orders/availability')
       .then((data) => setAvailability(data.services?.[kind]))
       .catch(() => setAvailability(null))

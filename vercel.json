@@ -202,6 +202,22 @@
     {
       "source": "/providers/:role/:userId",
       "destination": "/index.html"
+    },
+    {
+      "source": "/orders",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/orders/new/:kind",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/orders/:kind/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/provider/orders",
+      "destination": "/index.html"
     }
   ],
   "functions": {

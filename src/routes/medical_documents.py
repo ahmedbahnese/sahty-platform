@@ -369,10 +369,34 @@ def daily_maintenance():
         return jsonify({'message': 'غير مصرح'}), 401
     from src.services.protection_jobs import (
         cleanup_old_read_notifications, db_size_status, run_due_purges)
+    # مهام إشعارات الطلبات المستحقة: إعادة محاولة موثوقة بلا تكرار
+    order_notifications = {'processed': 0, 'sent': 0, 'failed': 0}
+    try:
+        from datetime import datetime as _dt
+        from src.models.order_flow import (
+            OrderNotificationJob, ensure_order_flow_tables)
+        from src.services.order_flow import run_notification_job
+        ensure_order_flow_tables()
+        due = OrderNotificationJob.query.filter(
+            OrderNotificationJob.status == 'queued',
+            db.or_(OrderNotificationJob.next_attempt_at.is_(None),
+                   OrderNotificationJob.next_attempt_at <= _dt.utcnow())
+        ).limit(100).all()
+        for job in due:
+            run_notification_job(job)
+            db.session.commit()
+            order_notifications['processed'] += 1
+            if job.status == 'sent':
+                order_notifications['sent'] += 1
+            elif job.status == 'failed':
+                order_notifications['failed'] += 1
+    except Exception:
+        db.session.rollback()
     return jsonify({
         'purges': run_due_purges(),
         'db_size': db_size_status(),
         'notifications': cleanup_old_read_notifications(),
+        'order_notifications': order_notifications,
     })
 
 
