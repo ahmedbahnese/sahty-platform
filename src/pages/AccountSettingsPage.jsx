@@ -196,7 +196,7 @@ export default function AccountSettingsPage() {
     if (!window.confirm(t('متأكد؟ ستتوقف الخدمات فورًا، ويمكنك استعادة حسابك خلال 30 يومًا، وبعدها حذف نهائي لا رجوع فيه.'))) return
     setBusy(true)
     try {
-      const response = await fetch('/api/auth/account', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ password: deletePassword }) })
+      const response = await fetch('/api/auth/account', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify(user?.has_local_password === false ? { confirm_word: deleteWord } : { password: deletePassword }) })
       const data = await response.json()
       if (!response.ok) { setMessage({ ok: false, text: data.message || 'تعذر حذف الحساب' }); return }
       window.location.href = '/dashboard' // شاشة «حسابك في انتظار الحذف» والاستعادة
@@ -315,8 +315,11 @@ export default function AccountSettingsPage() {
           <div role="tabpanel" className="grid gap-5">
             <form onSubmit={changePassword} className={cardClass}>
               <h2 className={headingClass}><LockKeyhole className="h-5 w-5 text-brand" /> {t('تغيير كلمة المرور')}</h2>
+              {user?.has_local_password === false && (
+                <p className="mb-3 text-sm text-ink-muted">{t('حسابك يدخل بجوجل وليس له كلمة مرور محلية بعد. عيّن كلمة مرور هنا لتتمكن أيضًا من الدخول بالبريد وكلمة المرور.')}</p>
+              )}
               {[
-                ['current_password', 'كلمة المرور الحالية'],
+                ...(user?.has_local_password === false ? [] : [['current_password', 'كلمة المرور الحالية']]),
                 ['new_password', 'كلمة المرور الجديدة'],
                 ['confirmation', 'تأكيد كلمة المرور الجديدة'],
               ].map(([key, label]) => <label key={key} className={`${labelClass} mb-3 block`}>{t(label)}
@@ -472,6 +475,7 @@ export default function AccountSettingsPage() {
                     style={{ borderColor: deleteWordOk ? 'var(--success)' : 'var(--danger)' }}
                   />
                 </label>
+                {user?.has_local_password !== false && (
                 <label className="block text-sm font-semibold" style={{ color: 'var(--danger)' }}>
                   {t('الخطوة 2: كلمة المرور والتأكيد النهائي')}
                   <input
@@ -486,8 +490,9 @@ export default function AccountSettingsPage() {
                     style={{ borderColor: 'var(--danger)' }}
                   />
                 </label>
+                )}
                 <button
-                  disabled={busy || !deleteWordOk || !deletePassword}
+                  disabled={busy || !deleteWordOk || (user?.has_local_password !== false && !deletePassword)}
                   className="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
                   style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}
                 >

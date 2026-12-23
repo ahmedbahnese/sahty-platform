@@ -122,10 +122,58 @@ def _user_payload(user, current_role=None, switched_role=None, profile_data=None
         'switchable_roles': switchable_roles(user),
         'is_active': user.is_active,
         'must_change_password': bool(getattr(user, 'must_change_password', False)),
+        'has_local_password': _has_local_password(user),
         'deletion_pending': _deletion_pending_payload(user),
         'last_login': user.last_login.isoformat() if user.last_login else None,
         'profile': _profile_data(user, current_role) if profile_data is None else profile_data,
     }
+
+
+def _has_local_password(user):
+    """False لحساب Google/Azure فقط (كلمة محلية عشوائية مجهولة).
+
+    الحسابات القديمة قبل العمود: سجل تسجيل Supabase بمزوّد خارجي وبلا
+    تعيين كلمة محلية لاحقًا يعني أنها بلا كلمة محلية معروفة.
+    """
+    if getattr(user, 'has_local_password', True) is False:
+        return False
+    try:
+        external = AuditLog.query.filter_by(
+            user_id=user.id, action='supabase_registration').all()
+        if any('(google)' in (row.description or '')
+               or '(azure)' in (row.description or '') for row in external):
+            local_set = AuditLog.query.filter_by(
+                user_id=user.id, action='local_password_set').first()
+            return local_set is not None
+    except Exception:
+        db.session.rollback()
+    return True
+
+
+def _mark_local_password_set(user):
+    user.has_local_password = True
+    try:
+        db.session.add(AuditLog(
+            user_id=user.id, user_email=user.email,
+            user_type=user.user_type, action='local_password_set',
+            description='عيّن المستخدم كلمة مرور محلية',
+            ip_address=request.remote_addr if has_request_context() else None,
+            user_agent=(request.headers.get('User-Agent')
+                        if has_request_context() else None),
+        ))
+    except Exception:
+        pass
+
+
+def _confirm_identity(user, data):
+    """تحقق حذف/استعادة: كلمة محلية، أو كلمة تأكيد لحساب خارجي فقط."""
+    data = data or {}
+    password = data.get('password')
+    if _has_local_password(user):
+        return bool(password) and check_password_hash(
+            user.password_hash, password)
+    confirm = str(data.get('confirm_word') or '').strip().lower()
+    return confirm in ('حذف', 'delete', 'استعادة', 'restore', 'تأكيد', 'confirm')
 
 
 def _hash_token(token):
@@ -637,9 +685,8 @@ def delete_own_account(current_user):
     if current_user.user_type in ('admin', 'super_admin'):
         return jsonify({'message': 'حساب الإدارة لا يُحذف من هنا'}), 403
     data = request.get_json(silent=True) or {}
-    password = data.get('password')
-    if not password or not check_password_hash(current_user.password_hash, password):
-        return jsonify({'message': 'كلمة المرور غير صحيحة'}), 401
+    if not _confirm_identity(current_user, data):
+        return jsonify({'message': 'كلمة المرور أو كلمة التأكيد غير صحيحة'}), 401
     try:
         from src.services.account_deletion import request_account_deletion
         row = request_account_deletion(current_user)
@@ -666,11 +713,10 @@ def account_deletion_status(current_user):
 def restore_own_account(current_user):
     """استعادة بعد تحقق كلمة المرور وموافقة صريحة."""
     data = request.get_json(silent=True) or {}
-    password = data.get('password')
     if data.get('confirm') is not True:
         return jsonify({'message': 'وافق على استعادة الحساب أولًا'}), 400
-    if not password or not check_password_hash(current_user.password_hash, password):
-        return jsonify({'message': 'كلمة المرور غير صحيحة'}), 401
+    if not _confirm_identity(current_user, data):
+        return jsonify({'message': 'كلمة المرور أو كلمة التأكيد غير صحيحة'}), 401
     from src.services.account_deletion import restore_account
     row = restore_account(current_user)
     if row is None:
@@ -861,6 +907,7 @@ def supabase_login():
                 # Random unusable password: this account signs in through
                 # Supabase Auth. The column is NOT NULL, so it cannot be empty.
                 password_hash=generate_password_hash(secrets.token_urlsafe(32)),
+                has_local_password=(provider == 'email'),
                 user_type='patient',
                 is_active=True,
             )
@@ -909,6 +956,53 @@ def supabase_login():
         db.session.rollback()
         current_app.logger.exception('Supabase login failed')
         return jsonify({'message': 'تعذر إتمام تسجيل الدخول'}), 500
+
+
+@auth_bp.route('/reset-password', methods=['POST'])
+def reset_password():
+    """استعادة: كلمة Supabase والمحلية معًا، وإلغاء كل الجلسات."""
+    data = request.get_json(silent=True) or {}
+    access_token = data.get('access_token')
+    new_password = data.get('new_password')
+    if not isinstance(access_token, str) or not access_token.strip():
+        return jsonify({'message': 'رابط الاسترجاع غير صالح، اطلب رابطًا جديدًا'}), 400
+    if not isinstance(new_password, str) or len(new_password) < 8:
+        return jsonify({'message': 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل'}), 400
+    supa_user, error = _supabase_user(access_token.strip())
+    if error == 'not_configured':
+        return jsonify({'message': 'استرجاع كلمة المرور غير مفعّل بعد'}), 503
+    if error or not isinstance(supa_user, dict):
+        return jsonify({'message': 'انتهت صلاحية رابط الاسترجاع، اطلب رابطًا جديدًا'}), 401
+    email = (supa_user.get('email') or '').strip().lower()
+    if not email or not supa_user.get('email_confirmed_at'):
+        return jsonify({'message': 'انتهت صلاحية رابط الاسترجاع، اطلب رابطًا جديدًا'}), 401
+    supabase_url = (os.environ.get('SUPABASE_URL') or '').rstrip('/')
+    anon_key = os.environ.get('SUPABASE_ANON_KEY') or ''
+    payload = json.dumps({'password': new_password}).encode('utf-8')
+    req = urllib.request.Request(
+        f'{supabase_url}/auth/v1/user', data=payload, method='PUT',
+        headers={'apikey': anon_key,
+                 'Authorization': f'Bearer {access_token.strip()}',
+                 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=15):
+            pass
+    except urllib.error.HTTPError:
+        return jsonify({'message': 'تعذر تعيين كلمة المرور، قد يكون رابط الاسترجاع منتهيًا. اطلب رابطًا جديدًا'}), 400
+    except Exception:
+        current_app.logger.exception('Supabase password reset failed')
+        return jsonify({'message': 'تعذر تعيين كلمة المرور الآن، حاول مرة أخرى'}), 502
+    user = User.query.filter(func.lower(User.email) == email).first()
+    if user is not None and not _is_privileged(user):
+        user.password_hash = generate_password_hash(new_password)
+        user.must_change_password = False
+        _mark_local_password_set(user)
+        UserSession.query.filter(
+            UserSession.user_id == user.id,
+            UserSession.revoked_at.is_(None),
+        ).update({'revoked_at': datetime.datetime.utcnow()})
+        db.session.commit()
+    return jsonify({'message': 'تم تعيين كلمة المرور الجديدة، وسُجل خروج كل الجلسات القديمة'}), 200
 
 
 _PHONE_RE = re.compile(r'^\+?\d{8,15}$')
@@ -1519,13 +1613,15 @@ def list_patients(current_user):
 def change_password(current_user):
     try:
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or not isinstance(data.get('current_password'), str) or not isinstance(data.get('new_password'), str):
-            return jsonify({'message': 'كلمة المرور الحالية والجديدة مطلوبتان'}), 400
+        if not isinstance(data, dict) or not isinstance(data.get('new_password'), str):
+            return jsonify({'message': 'كلمة المرور الجديدة مطلوبة'}), 400
         if len(data['new_password']) < 8:
             return jsonify({'message': 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل'}), 400
-        if not check_password_hash(current_user.password_hash, data['current_password']):
-            return jsonify({'message': 'كلمة المرور الحالية غير صحيحة'}), 400
+        if _has_local_password(current_user):
+            if not isinstance(data.get('current_password'), str) or not check_password_hash(current_user.password_hash, data['current_password']):
+                return jsonify({'message': 'كلمة المرور الحالية غير صحيحة'}), 400
         current_user.password_hash = generate_password_hash(data['new_password'])
+        _mark_local_password_set(current_user)
         current_user.must_change_password = False
         UserSession.query.filter(
             UserSession.user_id == current_user.id,

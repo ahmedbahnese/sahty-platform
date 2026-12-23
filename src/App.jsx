@@ -137,7 +137,7 @@ function DeletionPendingPage({ user }) {
           Authorization: `Bearer ${localStorage.getItem('token')}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ password, confirm: true }),
+        body: JSON.stringify(user.has_local_password === false ? { confirm_word: 'استعادة', confirm: true } : { password, confirm: true }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.message || t('تعذرت الاستعادة'))
@@ -158,12 +158,14 @@ function DeletionPendingPage({ user }) {
           </p>
         )}
         <form onSubmit={restore} className="mt-5 grid gap-3">
+          {user.has_local_password !== false && (
           <label className="text-sm font-bold text-ink">
             {t('كلمة المرور للتحقق')}
             <input type="password" required value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-ink outline-none focus:border-brand" />
           </label>
+          )}
           {error && <p role="alert" className="text-sm font-bold text-red-600">{error}</p>}
           <button type="submit" disabled={busy}
             className="rounded-xl bg-brand px-4 py-3 font-black text-brand-contrast disabled:opacity-50">

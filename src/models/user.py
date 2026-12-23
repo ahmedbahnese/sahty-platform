@@ -18,6 +18,8 @@ class User(db.Model):
     is_active = db.Column(db.Boolean, default=True)
     # كلمة سر مؤقتة عيّنها المدير العام: يجب تغييرها عند أول دخول.
     must_change_password = db.Column(db.Boolean, default=False, nullable=False)
+    # حساب Google/Azure فقط: كلمة محلية عشوائية مجهولة لصاحبه.
+    has_local_password = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
     last_login = db.Column(db.DateTime)
     login_count = db.Column(db.Integer, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -34,6 +36,7 @@ class User(db.Model):
             'user_type': self.user_type,
             'is_active': self.is_active,
             'must_change_password': bool(self.must_change_password),
+            'has_local_password': bool(self.has_local_password),
             'last_login': self.last_login.isoformat() if self.last_login else None,
             'login_count': self.login_count,
             'created_at': self.created_at.isoformat() if self.created_at else None,
@@ -87,11 +90,15 @@ def ensure_user_security_columns():
             _user_security_columns_ready = True
             return
         existing = {c['name'] for c in inspector.get_columns('users')}
-        if 'must_change_password' not in existing:
-            is_sqlite = db.engine.dialect.name == 'sqlite'
-            ddl = ('ALTER TABLE users ADD COLUMN must_change_password '
-                   + ('BOOLEAN NOT NULL DEFAULT 0' if is_sqlite
-                      else 'BOOLEAN NOT NULL DEFAULT FALSE'))
+        is_sqlite = db.engine.dialect.name == 'sqlite'
+        for column, default in (('must_change_password', '0'),
+                                ('has_local_password', '1')):
+            if column in existing:
+                continue
+            boolean_default = default if is_sqlite else (
+                'TRUE' if default == '1' else 'FALSE')
+            ddl = (f'ALTER TABLE users ADD COLUMN {column} '
+                   f'BOOLEAN NOT NULL DEFAULT {boolean_default}')
             if not is_sqlite:
                 ddl = ddl.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS')
             with db.engine.begin() as conn:

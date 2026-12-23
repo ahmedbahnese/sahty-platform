@@ -101,8 +101,8 @@ export default function AuthCallbackPage() {
   const handleSetPassword = async (event) => {
     event.preventDefault()
     setError('')
-    if (password.length < 6) {
-      setError('كلمة المرور قصيرة، اختر 6 أحرف على الأقل')
+    if (password.length < 8) {
+      setError('كلمة المرور قصيرة، اختر 8 أحرف على الأقل')
       return
     }
     if (password !== confirmPassword) {

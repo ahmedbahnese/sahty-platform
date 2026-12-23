@@ -111,26 +111,19 @@ export async function requestPasswordReset(email) {
   return { success: ok }
 }
 
-// تعيين كلمة مرور جديدة باستخدام رمز الاسترجاع القادم في رابط الرسالة.
+// تعيين كلمة مرور جديدة برمز الاسترجاع عبر خادم صحتي: يحدّث Supabase
+// والمحلية معًا ويلغي الجلسات، فلا تبقى كلمة قديمة صالحة للدخول المباشر.
 export async function updateSupabasePassword(accessToken, password) {
-  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    method: 'PUT',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ password }),
+  const response = await fetch('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ access_token: accessToken, new_password: password }),
   })
-  if (response.ok) return { success: true }
   const data = await response.json().catch(() => ({}))
-  const raw = `${data.msg || data.message || data.error_description || ''}`.toLowerCase()
-  if (raw.includes('password')) {
-    return { success: false, message: translateText('كلمة المرور ضعيفة، اختر كلمة مرور أطول') }
-  }
+  if (response.ok) return { success: true }
   return {
     success: false,
-    message: translateText('تعذر تعيين كلمة المرور، قد يكون رابط الاسترجاع منتهيًا. اطلب رابطًا جديدًا'),
+    message: translateText(data.message || 'تعذر تعيين كلمة المرور، قد يكون رابط الاسترجاع منتهيًا. اطلب رابطًا جديدًا'),
   }
 }
 
