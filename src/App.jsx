@@ -46,6 +46,9 @@ const TermsPage = lazy(() => import('./pages/TermsPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const DoctorPatientsPage = lazy(() => import('./pages/DoctorPatientsPage'))
 const ProviderWorkspacePage = lazy(() => import('./pages/ProviderWorkspacePage'))
+const OrderFlowPage = lazy(() => import('./pages/orders/OrderFlowPage'))
+const MyOrdersPage = lazy(() => import('./pages/orders/MyOrdersPage'))
+const ProviderOrdersPage = lazy(() => import('./pages/orders/ProviderOrdersPage'))
 import ScrollToTop from './components/ScrollToTop'
 import InstallPrompt from './components/InstallPrompt'
 import { ActionToastHost } from './components/RecordActionButtons'
@@ -340,6 +343,11 @@ function AppContent() {
           <Route path="/symptom-checker" element={<SymptomCheckerPage />} />
           <Route path="/nursing" element={<RoleRoute roles={['patient', 'doctor', 'nurse']}><NursingDashboardPage /></RoleRoute>} />
           <Route path="/medication-orders" element={<RoleRoute roles={['patient', 'pharmacy']}><PharmacyServicesPage /></RoleRoute>} />
+          {/* ── منظومة الطلبات الموحدة OrderFlow ── */}
+          <Route path="/orders" element={<RoleRoute roles={['patient']}><MyOrdersPage /></RoleRoute>} />
+          <Route path="/orders/new/:kind" element={<RoleRoute roles={['patient']}><OrderFlowPage /></RoleRoute>} />
+          <Route path="/orders/:kind/:id" element={<RoleRoute roles={['patient', 'lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><MyOrdersPage /></RoleRoute>} />
+          <Route path="/provider/orders" element={<RoleRoute roles={['lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><ProviderOrdersPage /></RoleRoute>} />
           <Route path="/medications" element={<RoleRoute roles={['patient', 'doctor', 'pharmacy']}><MedicationTrackingPage /></RoleRoute>} />
 
           {/* ── صفحات مشتركة (مرضى + مزودو الخدمة) ── */}

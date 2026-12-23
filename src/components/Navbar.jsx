@@ -200,6 +200,7 @@ export default function Navbar() {
     { path: '/medication-orders', label: 'الصيدلية', icon: Pill },
     { path: '/lab-requests', label: 'المعمل', icon: FlaskConical },
     { path: '/radiology', label: 'الأشعة', icon: ScanLine },
+    { path: '/orders', label: 'طلباتي الموحدة', icon: ClipboardList },
     { path: '/nursing', label: 'الزيارات المنزلية', icon: House },
     { path: '/services', label: 'خدمات أخرى', icon: LayoutGrid },
   ]
