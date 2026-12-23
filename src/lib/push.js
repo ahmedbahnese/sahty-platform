@@ -60,11 +60,14 @@ export async function subscribeEmergencyPush() {
       })
     }
     const token = localStorage.getItem('token')
+    if (!token) {
+      return { ok: false, reason: translateText('سجّل الدخول أولًا لتفعيل إشعارات الدفع على هذا الجهاز') }
+    }
     const response = await fetch('/api/notifications/push-subscribe', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ subscription }),
     })

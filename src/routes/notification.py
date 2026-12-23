@@ -125,29 +125,49 @@ def _ensure_push_table():
         db.session.commit()
 
 
-def _optional_user_id():
-    """User id from a Bearer token when one is sent; None for guests."""
-    import jwt
-    import os
-    auth_header = request.headers.get('Authorization', '')
-    if not auth_header.startswith('Bearer '):
-        return None
-    token = auth_header[7:]
-    for secret in (os.environ.get('JWT_SECRET'), os.environ.get('SESSION_SECRET')):
-        if not secret:
-            continue
-        try:
-            payload = jwt.decode(token, secret, algorithms=['HS256'])
-            return payload.get('user_id')
-        except Exception:
-            continue
-    return None
+# مزودو Web Push المعروفون فقط: الخادم يرسل إلى endpoint لاحقًا، فلا يُقبل
+# عنوان يختاره العميل بحرية (SSRF/إعادة ربط جهاز لغير صاحبه).
+_PUSH_HOSTS = {
+    'fcm.googleapis.com',
+    'updates.push.services.mozilla.com',
+    'web.push.apple.com',
+}
+_PUSH_HOST_SUFFIXES = ('.notify.windows.com',)
+
+
+def _valid_push_endpoint(endpoint):
+    from urllib.parse import urlparse
+    if not endpoint or len(endpoint) > 2048:
+        return False
+    try:
+        parsed = urlparse(endpoint)
+        port = parsed.port
+    except ValueError:
+        return False
+    host = (parsed.hostname or '').lower()
+    if parsed.scheme != 'https' or parsed.username or parsed.password:
+        return False
+    if port not in (None, 443):
+        return False
+    return host in _PUSH_HOSTS or host.endswith(_PUSH_HOST_SUFFIXES)
+
+
+def _valid_push_key(value, max_len=200):
+    import re
+    return bool(value) and len(value) <= max_len and bool(
+        re.fullmatch(r'[A-Za-z0-9_\-=]+', value))
 
 
 @notification_bp.route('/push-subscribe', methods=['POST'])
-def push_subscribe():
-    """Store a Web Push subscription so the device receives emergency alerts.
-    Works for guests too; links to the user when a valid token is sent."""
+@token_required
+def push_subscribe(current_user):
+    """Store a Web Push subscription for the signed-in user only.
+
+    A valid server session is required (revoked/disabled/deletion-pending
+    sessions are rejected by token_required), the endpoint must belong to a
+    known push provider, and an endpoint already bound to another account
+    is never silently rebound.
+    """
     _ensure_push_table()
     data = request.get_json(silent=True) or {}
     sub = data.get('subscription') or {}
@@ -157,28 +177,38 @@ def push_subscribe():
     auth = (keys.get('auth') or '').strip()
     if not endpoint or not p256dh or not auth:
         return jsonify({'message': 'بيانات الاشتراك غير كاملة'}), 400
-    user_id = _optional_user_id()
+    if not _valid_push_endpoint(endpoint):
+        return jsonify({'message': 'عنوان اشتراك الإشعارات غير مدعوم'}), 400
+    if not _valid_push_key(p256dh) or not _valid_push_key(auth):
+        return jsonify({'message': 'مفاتيح اشتراك الإشعارات غير صالحة'}), 400
     existing = PushSubscription.query.filter_by(endpoint=endpoint).first()
     if existing:
-        existing.user_id = user_id or existing.user_id
+        if existing.user_id not in (None, current_user.id):
+            return jsonify({
+                'message': 'هذا الجهاز مرتبط بحساب آخر، سجّل الخروج منه أولًا',
+            }), 409
+        existing.user_id = current_user.id
         existing.p256dh = p256dh
         existing.auth = auth
     else:
         db.session.add(PushSubscription(
-            user_id=user_id, endpoint=endpoint, p256dh=p256dh, auth=auth,
+            user_id=current_user.id, endpoint=endpoint,
+            p256dh=p256dh, auth=auth,
         ))
     db.session.commit()
     return jsonify({'success': True}), 200
 
 
 @notification_bp.route('/push-subscribe', methods=['DELETE'])
-def push_unsubscribe():
-    """Remove a Web Push subscription (stop emergency alerts on this device)."""
+@token_required
+def push_unsubscribe(current_user):
+    """Remove only the signed-in user's own Web Push subscription."""
     _ensure_push_table()
     data = request.get_json(silent=True) or {}
     endpoint = (data.get('endpoint') or '').strip()
     if not endpoint:
         return jsonify({'message': 'الاشتراك غير محدد'}), 400
-    PushSubscription.query.filter_by(endpoint=endpoint).delete()
+    PushSubscription.query.filter_by(
+        endpoint=endpoint, user_id=current_user.id).delete()
     db.session.commit()
     return jsonify({'success': True}), 200
