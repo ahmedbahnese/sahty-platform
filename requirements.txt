@@ -1,18 +1,18 @@
 # Runtime dependencies for the Flask API on Vercel.
 # Keep this list limited to packages imported by the deployed application.
-Flask==3.0.3
+Flask==3.1.3
 Flask-Cors==4.0.1
 Flask-SQLAlchemy==3.1.1
 Flask-Migrate==4.1.0
 Flask-Limiter==4.1.1
 redis>=5.0,<6
-Werkzeug==3.0.3
-PyJWT==2.8.0
-SQLAlchemy==2.0.36
+Werkzeug==3.1.9
+PyJWT==2.15.0
+SQLAlchemy==2.0.44
 psycopg2-binary==2.9.13
-openai
-Pillow
-qrcode
-pywebpush
-boto3
-cryptography>=42
+openai==3.76.1
+Pillow==13.0.0
+qrcode==8.3.1
+pywebpush==2.5.0
+boto3==1.45.7
+cryptography==51.0.1
