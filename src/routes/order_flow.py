@@ -61,8 +61,22 @@ def _maybe_expire(kind, item, actor=None):
     flow = of.flow_status_of(kind, item)
     if kind == 'home_care':
         from src.services.home_care import (
-            close_pending_offers, expire_stale_offers)
+            advance_dispatch, close_pending_offers,
+            expire_stale_offers)
         changed = expire_stale_offers(item)
+        # مرحلة 2: توسيع دفعات المنطقة عند استحقاقه وعدم وصول عرض
+        if flow in ('submitted', 'under_review', 'needs_action'):
+            fresh = advance_dispatch(item)
+            if fresh:
+                db.session.commit()
+                of.notify_order(
+                    'home_care', item, 'submitted', fresh,
+                    'طلب رعاية منزلية جديد',
+                    f'طلب رعاية منزلية مفتوح رقم HOME_CARE-{item.id} '
+                    f'في منطقة {item.area_label} — قدّم عرضك بسعر '
+                    'ومدة وصلاحية.',
+                    dedupe_suffix=f'batch{item.dispatch_batch}')
+                changed = False
         # صلاحية home_care لاستقبال العروض قبل القبول فقط — طلب
         # مقبول/مجدول لا ينتهي بانتهاء نافذة العروض.
         if (getattr(item, 'expires_at', None)
@@ -549,8 +563,9 @@ def _submit_home_care(current_user, data, idem_key):
     from src.models.professional import (
         NursingRequestStatusHistory, NursingServiceRequest)
     from src.services.home_care import (
-        CATEGORY_LABELS_AR, eligible_covering_nurses,
-        nurse_public_dict)
+        CANCELLATION_POLICY, CATEGORY_LABELS_AR,
+        eligible_covering_nurses, nurse_public_dict,
+        sorted_covering_nurses, start_dispatch)
     quote, err = _home_care_quote(data)
     if err:
         return err
@@ -625,7 +640,10 @@ def _submit_home_care(current_user, data, idem_key):
         manual_review=False, expires_at=expires_at,
         idempotency_key=idem_key[:120] or None, submitted_at=now,
         dispatch_mode=quote['dispatch_mode'], area_label=area[:200],
-        service_category=quote['service_category'])
+        service_category=quote['service_category'],
+        # سياسة إلغاء محفوظة داخل الطلب وقت التأكيد (مرحلة 2)
+        cancellation_policy_json=json.dumps(
+            CANCELLATION_POLICY, ensure_ascii=False))
     try:
         db.session.add(item)
         db.session.flush()
@@ -655,11 +673,15 @@ def _submit_home_care(current_user, data, idem_key):
                    f'HOME_CARE-{item.id} في منطقة {area} — قدّم '
                    'عرضك بسعر وصلاحية من صفحة الطلب.')
     else:
-        recipients = [n.user_id for n in eligible_covering_nurses(
+        # مرحلة 2: دفعة أولى محدودة مرتبة، وتوسيع لاحق عند
+        # عدم وصول عرض — لا إرسال لكل المغطّين دفعة واحدة.
+        covering_ids = [n.user_id for n in sorted_covering_nurses(
             area, quote['service_category'],
             exclude_user_id=current_user.id)]
+        recipients = start_dispatch(item, covering_ids, now)
+        db.session.commit()
         message = (f'طلب رعاية منزلية مفتوح رقم HOME_CARE-{item.id} '
-                   f'في منطقة {area} — قدّم عرضك بسعر وصلاحية.')
+                   f'في منطقة {area} — قدّم عرضك بسعر ومدة وصلاحية.')
     notify = of.notify_order(
         'home_care', item, 'submitted', recipients + [current_user.id],
         'طلب رعاية منزلية جديد', message, dedupe_suffix='v1')
@@ -1017,8 +1039,10 @@ def transition(current_user, kind, order_id):
     is_patient = bool(patient and item.patient_id == patient.id) or (
         kind == 'home_care' and item.patient_id == current_user.id)
     if kind == 'home_care':
-        # القبول فقط بقبول عرض ذريًا؛ لا ready لزيارة منزلية
-        if to_flow in ('accepted', 'ready'):
+        # القبول فقط بقبول عرض ذريًا؛ مرحلة 2: وصول موثق قبل
+        # التنفيذ، وتقرير زيارة قبل ready/الإغلاق، وتأكيد مريض
+        # قبل completed.
+        if to_flow == 'accepted':
             return _err(
                 'invalid_transition', 409,
                 'قبول الرعاية المنزلية يكون بقبول عرض المقدم '
@@ -1027,17 +1051,49 @@ def transition(current_user, kind, order_id):
         if of.is_admin(current_user):
             pass
         elif is_owner:
-            if to_flow not in ('cancelled', 'submitted'):
+            if to_flow not in ('cancelled', 'submitted', 'completed'):
                 return _err('forbidden', 403,
                             'المريض لا يغيّر حالات تنفيذ الزيارة.')
+            if to_flow == 'completed' and not getattr(
+                    item, 'visit_report_json', None):
+                return _err(
+                    'needs_info', 409,
+                    'مش هينفع نقفل الطلب قبل تقرير الزيارة.')
         elif is_provider:
-            if to_flow not in ('scheduled', 'in_progress',
-                               'completed', 'needs_action',
-                               'cancelled'):
+            if to_flow not in ('scheduled', 'in_progress', 'ready',
+                               'needs_action', 'cancelled'):
                 return _err('forbidden', 403,
                             'المقدم المسند لا ينقل الطلب لهذه الحالة.')
+            if to_flow == 'in_progress' and not getattr(
+                    item, 'arrived_at', None):
+                return _err(
+                    'needs_info', 409,
+                    'سجّل وصولك الأول بزر «وصلت» قبل بدء الخدمة.')
+            if to_flow == 'ready' and not getattr(
+                    item, 'visit_report_json', None):
+                return _err(
+                    'needs_info', 409,
+                    'مش هينفع تقفل الخدمة قبل ما تكتب تقرير الزيارة.')
         else:
             return _err('forbidden', 403)
+        # إلغاء متدرج: مبلغ معلن قبل التنفيذ وتأكيد صريح عند رسوم
+        if to_flow == 'cancelled' and is_owner:
+            from src.services.home_care import cancellation_quote
+            quote = cancellation_quote(item)
+            if quote['fee_egp'] and data.get('confirm_fee') is not True:
+                return _err(
+                    'price_changed', 409,
+                    quote['label_ar'] + ' أكّد الإلغاء بالمبلغ أولًا.')
+            item.cancellation_fee_egp = quote['fee_egp']
+            item.cancellation_fee_percent = quote['percent']
+            item.cancelled_by_role = 'patient'
+        if to_flow == 'cancelled' and is_provider and \
+                of.flow_status_of(kind, item) in (
+                    'accepted', 'scheduled'):
+            # إلغاء مقدم بعد قبول: إشعار وإعادة نشر، لا إغلاق على
+            # المريض — العرض المقبول يُغلق ويُفتح التوزيع من جديد.
+            return _home_care_provider_cancel(
+                current_user, item, reason)
     elif of.is_admin(current_user):
         pass
     elif is_provider and role != 'patient':
@@ -1532,16 +1588,22 @@ def home_care_offers(current_user, order_id):
     except (TypeError, ValueError):
         return _err('price_changed', 400,
                     'اكتب سعر عرضك الصريح بالجنيه.')
-    if price < 0 or price > 1000000:
-        return _err('price_changed', 400, 'سعر العرض غير صالح.')
+    if price <= 0 or price > 1000000:
+        return _err('price_changed', 400,
+                    'السعر لازم يكون أكبر من صفر.')
     duration = data.get('duration_minutes')
-    if duration is not None:
-        try:
-            duration = int(duration)
-        except (TypeError, ValueError):
-            return _err('needs_info', 400, 'مدة غير صالحة.')
-        if duration <= 0 or duration > 60 * 24 * 30:
-            return _err('needs_info', 400, 'مدة غير صالحة.')
+    if duration is None:
+        return _err('needs_info', 400,
+                    'اكتب مدة الخدمة المتوقعة بالدقائق — '
+                    'مفيش عرض من غير مدة.')
+    try:
+        duration = int(duration)
+    except (TypeError, ValueError):
+        return _err('needs_info', 400, 'مدة غير صالحة.')
+    if duration <= 0 or duration > 60 * 24 * 30:
+        return _err('needs_info', 400, 'مدة غير صالحة.')
+    price_change_reason = (
+        data.get('price_change_reason') or '').strip()[:500] or None
     proposed = _parse_dt(data.get('proposed_datetime'))
     if data.get('proposed_datetime') and proposed is None:
         return _err('appointment_unconfirmed', 400, 'موعد غير صالح.')
@@ -1572,10 +1634,24 @@ def home_care_offers(current_user, order_id):
         provider_user_id=current_user.id).first()
     if offer is not None and offer.status == 'accepted':
         return _err('invalid_transition', 409, 'عرضك مقبول بالفعل.')
+    # سبب تعديل إلزامي عند مخالفة التقديري/سعر عرضك السابق
+    reference = (offer.price_egp if offer is not None
+                 and offer.status == 'pending'
+                 else item.patient_price_egp or item.price_snapshot)
+    if reference is not None and price != reference and \
+            not price_change_reason:
+        return _err(
+            'price_changed', 400,
+            'اكتب سبب تعديل السعر عن التقديري/السابق — '
+            'السبب إلزامي عند الاختلاف.')
     if offer is None:
         offer = OrderOffer(kind='home_care', order_id=item.id,
-                           provider_user_id=current_user.id)
+                           provider_user_id=current_user.id,
+                           version=1)
         db.session.add(offer)
+    elif offer.status == 'pending':
+        offer.version = (offer.version or 1) + 1
+    offer.price_change_reason = price_change_reason
     offer.provider_service_id = service_id or item.provider_service_id
     offer.price_egp = price
     offer.duration_minutes = duration
@@ -1808,6 +1884,479 @@ def home_care_decline(current_user, order_id):
         'home_care', item, 'declined', [item.patient_id],
         'اعتذر المقدم',
         f'اعتذر المقدم عن طلب HOME_CARE-{item.id} — {reason[:200]}',
+        dedupe_suffix='v1')
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user, detail=True),
+        'notification': notify})
+
+
+# ── home_care مرحلة 2: رفع سعر/إلغاء/تعديل/وصول/تقرير ─────────
+def _home_care_owner_item(current_user, order_id):
+    item = _home_care_item_or_404(order_id)
+    if item is None or item.patient_id != current_user.id:
+        return None
+    _maybe_expire('home_care', item, current_user)
+    return item
+
+
+@order_flow_bp.route('/orders/home_care/<int:order_id>/price-range',
+                     methods=['GET'])
+@token_required
+def home_care_price_range(current_user, order_id):
+    item = _home_care_owner_item(current_user, order_id)
+    if item is None:
+        return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
+    from src.services.home_care import area_price_range, price_raise_bounds
+    return jsonify({'range': area_price_range(item),
+                    'bounds': price_raise_bounds(item),
+                    'patient_price_egp': item.patient_price_egp,
+                    'raise_count': item.price_raise_count or 0})
+
+
+@order_flow_bp.route('/orders/home_care/<int:order_id>/price-raise',
+                     methods=['POST'])
+@token_required
+def home_care_price_raise(current_user, order_id):
+    """رفع سعر المريض لجذب مقدمين: حدود خادمية وعدد وفاصل، وتنبيه
+    «السعر اتغير» للمؤهلين في المنطقة — لا رفع بعد قبول عرض."""
+    from src.services.home_care import (
+        PRICE_RAISE_MAX_COUNT, PRICE_RAISE_MIN_GAP_MINUTES,
+        area_price_range, dispatch_recipients_of, price_raise_bounds)
+    item = _home_care_owner_item(current_user, order_id)
+    if item is None:
+        return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
+    if item.nurse_id or of.flow_status_of(
+            'home_care', item) not in (
+                'submitted', 'under_review', 'needs_action'):
+        return _err('invalid_transition', 409,
+                    'مش متاح ترفع السعر بعد قبول عرض.')
+    if (item.price_raise_count or 0) >= PRICE_RAISE_MAX_COUNT:
+        return _err('price_changed', 409,
+                    f'وصلت لحد رفع السعر ({PRICE_RAISE_MAX_COUNT} مرات).')
+    now = datetime.utcnow()
+    if item.last_price_raise_at and item.last_price_raise_at > \
+            now - timedelta(minutes=PRICE_RAISE_MIN_GAP_MINUTES):
+        return _err('price_changed', 409,
+                    f'استنى {PRICE_RAISE_MIN_GAP_MINUTES} دقائق '
+                    'بين كل رفع والتاني.')
+    data = request.get_json(silent=True) or {}
+    try:
+        price = round(float(data.get('price_egp')), 2)
+    except (TypeError, ValueError):
+        return _err('price_changed', 400, 'اكتب السعر الجديد بالجنيه.')
+    bounds = price_raise_bounds(item)
+    if price < bounds['min_egp'] or price > bounds['max_egp']:
+        return _err(
+            'price_changed', 400,
+            f"السعر لازم يكون بين {bounds['min_egp']:g} و"
+            f"{bounds['max_egp']:g} جنيه.")
+    old = item.patient_price_egp or item.price_snapshot
+    item.patient_price_egp = price
+    item.price_raise_count = (item.price_raise_count or 0) + 1
+    item.last_price_raise_at = now
+    from src.models.order_flow import OrderPriceHistory
+    db.session.add(OrderPriceHistory(
+        kind='home_care', order_id=item.id, old_total_egp=old,
+        new_total_egp=price, reason='رفع المريض السعر لجذب مقدمين',
+        price_state='estimated',
+        changed_by_user_id=current_user.id,
+        approved_by_user_id=current_user.id, approved_at=now))
+    of.record_event('home_care', item,
+                    of.flow_status_of('home_care', item),
+                    of.flow_status_of('home_care', item), current_user,
+                    reason=f'رفع المريض السعر إلى {price:g} جنيه')
+    db.session.commit()
+    recipients = dispatch_recipients_of(item)
+    if item.dispatch_mode == 'direct' and item.requested_nurse_id:
+        recipients = [item.requested_nurse_id]
+    notify = of.notify_order(
+        'home_care', item, 'price_raised', recipients,
+        'السعر اتغير',
+        f'السعر اتغير لطلب HOME_CARE-{item.id} في منطقة '
+        f'{item.area_label}: بقى {price:g} جنيه — قدّم عرضك.',
+        dedupe_suffix=f'raise{item.price_raise_count}')
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user, detail=True),
+        'range': area_price_range(item), 'notification': notify,
+        'message': 'السعر الجديد وصل لمقدمي الخدمة في منطقتك.'
+        if notify['notified'] else
+        'اتحفظ السعر الجديد، بس محتاج متابعة يدوية عشان يوصل '
+        'لمقدمي الخدمة.'})
+
+
+@order_flow_bp.route(
+    '/orders/home_care/<int:order_id>/cancellation-quote',
+    methods=['GET'])
+@token_required
+def home_care_cancellation_quote(current_user, order_id):
+    item = _home_care_item_or_404(order_id)
+    if item is None or not of.can_access_order(
+            current_user, 'home_care', item):
+        return _err('forbidden', 404, 'الطلب غير موجود أو لا صلاحية لك عليه.')
+    from src.services.home_care import cancellation_quote
+    return jsonify({'cancellation': cancellation_quote(item)})
+
+
+def _home_care_provider_cancel(current_user, item, reason):
+    """إلغاء مقدم بعد قبول: إشعار فوري وإعادة نشر الطلب بعروض
+    جديدة، وتسجيل الحدث — لا إغلاق على المريض ولا سعر مدعى."""
+    from src.models.home_care import OrderOffer
+    from src.services.home_care import (
+        sorted_covering_nurses, start_dispatch)
+    now = datetime.utcnow()
+    if item.accepted_offer_id:
+        offer = db.session.get(OrderOffer, item.accepted_offer_id)
+        if offer:
+            offer.status = 'closed'
+            offer.decided_at = now
+            offer.decision_reason = 'ألغى المقدم بعد القبول'
+    item.nurse_id = None
+    item.accepted_offer_id = None
+    item.total_egp = None
+    item.price_state = 'estimated'
+    item.appointment_state = 'none'
+    item.cancelled_by_role = 'provider'
+    item.expires_at = now + timedelta(hours=48)
+    item.flow_status = 'submitted'
+    item.status = 'PENDING'
+    covering = [n.user_id for n in sorted_covering_nurses(
+        item.area_label, item.service_category,
+        exclude_user_id=item.patient_id)]
+    covering = [uid for uid in covering if uid != current_user.id]
+    recipients = start_dispatch(item, covering, now) \
+        if item.dispatch_mode == 'open' else []
+    if item.dispatch_mode == 'direct':
+        item.dispatch_mode = 'open'
+        recipients = start_dispatch(item, covering, now)
+    of.record_event('home_care', item, 'accepted', 'submitted',
+                    current_user,
+                    reason=f'ألغى المقدم بعد القبول وأُعيد نشر '
+                           f'الطلب — {reason or ""}')
+    db.session.commit()
+    notify = of.notify_order(
+        'home_care', item, 'provider_cancelled',
+        [item.patient_id] + recipients,
+        'المقدم ألغى — أعدنا نشر طلبك',
+        f'المقدم ألغى طلب HOME_CARE-{item.id} بعد قبوله، '
+        'وأعدنا نشره لمقدمين في منطقتك.',
+        dedupe_suffix=now.strftime('%Y%m%d%H%M%S%f'))
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user, detail=True),
+        'notification': notify,
+        'message': 'أُلغي اتفاق المقدم وأُعيد نشر الطلب.'})
+
+
+@order_flow_bp.route('/orders/home_care/<int:order_id>/edit',
+                     methods=['POST'])
+@token_required
+def home_care_edit(current_user, order_id):
+    """تعديل مريض قبل القبول: وقت/منطقة/عنوان/وصف. تغيير منطقة
+    يغلق عروض غير المغطّين ويعيد التوزيع، ويُخطر أصحاب العروض."""
+    from src.models.home_care import OrderOffer
+    from src.services.home_care import (
+        covers, sorted_covering_nurses, start_dispatch)
+    item = _home_care_owner_item(current_user, order_id)
+    if item is None:
+        return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
+    if item.nurse_id or of.flow_status_of(
+            'home_care', item) not in (
+                'submitted', 'under_review', 'needs_action'):
+        return _err('invalid_transition', 409,
+                    'مش متاح تعدّل الطلب بعد القبول. ابعت طلب '
+                    'تغيير لمقدم الخدمة.')
+    data = request.get_json(silent=True) or {}
+    changed = []
+    if data.get('scheduled_at') is not None:
+        when = _parse_dt(data.get('scheduled_at'))
+        if data.get('scheduled_at') and when is None:
+            return _err('appointment_unconfirmed', 400, 'موعد غير صالح.')
+        item.scheduled_at = when
+        item.proposed_datetime = when
+        item.appointment_state = 'proposed' if when else 'none'
+        changed.append('الوقت')
+    if (data.get('description') or '').strip():
+        item.description = data['description'].strip()[:2000]
+        changed.append('الوصف')
+    address = (data.get('address') or '').strip()
+    if address:
+        item.address = address[:1000]
+        try:
+            snap = json.loads(item.address_snapshot_json or '{}')
+        except Exception:
+            snap = {}
+        snap['address'] = address
+        item.address_snapshot_json = json.dumps(
+            snap, ensure_ascii=False)
+        changed.append('العنوان')
+    area = (data.get('area_label') or '').strip()
+    recipients = []
+    if area and area != item.area_label:
+        item.area_label = area[:200]
+        changed.append('المنطقة')
+        for offer in OrderOffer.query.filter_by(
+                kind='home_care', order_id=item.id,
+                status='pending').all():
+            if not covers(offer.provider_user_id, area):
+                offer.status = 'closed'
+                offer.decided_at = datetime.utcnow()
+                offer.decision_reason = 'خرج العنوان الجديد عن نطاق تغطيتك'
+        if item.dispatch_mode == 'open':
+            covering = [n.user_id for n in sorted_covering_nurses(
+                area, item.service_category,
+                exclude_user_id=current_user.id)]
+            if not covering:
+                db.session.rollback()
+                return _err(
+                    'no_provider', 409,
+                    'مفيش مقدم خدمة في المنطقة الجديدة دلوقتي — '
+                    'طلبك زي ما هو في منطقته الحالية.')
+            recipients = start_dispatch(item, covering)
+    if not changed:
+        return _err('needs_info', 400, 'مفيش تعديل اتبعت.')
+    of.record_event('home_care', item,
+                    of.flow_status_of('home_care', item),
+                    of.flow_status_of('home_care', item), current_user,
+                    reason='عدّل المريض الطلب قبل القبول: '
+                    + '، '.join(changed))
+    offer_holders = [o.provider_user_id for o in OrderOffer.query
+                     .filter_by(kind='home_care', order_id=item.id,
+                                status='pending').all()]
+    db.session.commit()
+    notify = of.notify_order(
+        'home_care', item, 'order_edited',
+        list({*recipients, *offer_holders}),
+        'اتعدّل طلب رعاية منزلية',
+        f'المريض عدّل طلب HOME_CARE-{item.id} '
+        f'({"، ".join(changed)}) — راجع التفاصيل قبل عرضك.',
+        dedupe_suffix=datetime.utcnow().strftime('%Y%m%d%H%M%S%f'))
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user, detail=True),
+        'notification': notify})
+
+
+@order_flow_bp.route('/orders/home_care/<int:order_id>/change-request',
+                     methods=['POST'])
+@token_required
+def home_care_change_request(current_user, order_id):
+    """طلب تغيير بعد القبول: لا تعديل مباشر، موافقة مقدم صريحة."""
+    item = _home_care_owner_item(current_user, order_id)
+    if item is None:
+        return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
+    if not item.nurse_id or of.flow_status_of(
+            'home_care', item) not in ('accepted', 'scheduled'):
+        return _err('invalid_transition', 409,
+                    'طلب التغيير بعد قبول عرض وقبل بدء الخدمة فقط.')
+    data = request.get_json(silent=True) or {}
+    when = _parse_dt(data.get('scheduled_at'))
+    if data.get('scheduled_at') and when is None:
+        return _err('appointment_unconfirmed', 400, 'موعد غير صالح.')
+    address = (data.get('address') or '').strip()[:1000] or None
+    note = (data.get('note') or '').strip()[:1000] or None
+    if not when and not address and not note:
+        return _err('needs_info', 400, 'اكتب التغيير المطلوب.')
+    item.change_request_json = json.dumps({
+        'status': 'pending',
+        'scheduled_at': when.isoformat() + 'Z' if when else None,
+        'address': address, 'note': note,
+        'requested_at': datetime.utcnow().isoformat() + 'Z',
+    }, ensure_ascii=False)
+    of.record_event('home_care', item,
+                    of.flow_status_of('home_care', item),
+                    of.flow_status_of('home_care', item), current_user,
+                    reason='طلب المريض تغييرًا بعد القبول')
+    db.session.commit()
+    notify = of.notify_order(
+        'home_care', item, 'change_request', [item.nurse_id],
+        'طلب تغيير من المريض',
+        f'المريض طلب تغييرًا على طلب HOME_CARE-{item.id} — '
+        'وافق أو ارفض من صفحة الطلب، الاتفاق الأصلي قائم لحد قرارك.',
+        dedupe_suffix=datetime.utcnow().strftime('%Y%m%d%H%M%S%f'))
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user, detail=True),
+        'notification': notify})
+
+
+@order_flow_bp.route(
+    '/orders/home_care/<int:order_id>/change-request/decide',
+    methods=['POST'])
+@token_required
+def home_care_change_decide(current_user, order_id):
+    from src.services.home_care import change_request_of
+    item = _home_care_item_or_404(order_id)
+    if item is None or item.nurse_id != current_user.id:
+        return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
+    change = change_request_of(item)
+    if not change or change.get('status') != 'pending':
+        return _err('invalid_transition', 409, 'لا طلب تغيير معلق.')
+    data = request.get_json(silent=True) or {}
+    approve = data.get('approve') is True
+    if approve:
+        when = _parse_dt(change.get('scheduled_at'))
+        if when:
+            from src.models.provider_foundation import (
+                booking_block_reason)
+            block = booking_block_reason(current_user.id, 'nurse', when)
+            if block:
+                return _err('appointment_unconfirmed', 409, block)
+            item.scheduled_at = when
+            item.proposed_datetime = when
+            item.appointment_state = 'confirmed'
+            if of.flow_status_of('home_care', item) == 'accepted':
+                item.flow_status = 'scheduled'
+                item.status = 'SCHEDULED'
+        if change.get('address'):
+            item.address = change['address']
+            try:
+                snap = json.loads(item.address_snapshot_json or '{}')
+            except Exception:
+                snap = {}
+            snap['address'] = change['address']
+            item.address_snapshot_json = json.dumps(
+                snap, ensure_ascii=False)
+    change['status'] = 'approved' if approve else 'rejected'
+    change['decided_at'] = datetime.utcnow().isoformat() + 'Z'
+    change['decision_reason'] = (
+        data.get('reason') or '').strip()[:500] or None
+    item.change_request_json = json.dumps(change, ensure_ascii=False)
+    of.record_event('home_care', item,
+                    of.flow_status_of('home_care', item),
+                    of.flow_status_of('home_care', item), current_user,
+                    reason=('وافق المقدم على طلب التغيير' if approve
+                            else 'رفض المقدم طلب التغيير — الاتفاق '
+                                 'الأصلي قائم'))
+    db.session.commit()
+    notify = of.notify_order(
+        'home_care', item, 'change_decided', [item.patient_id],
+        'قرار طلب التغيير',
+        f'المقدم {"وافق على" if approve else "رفض"} تغيير طلب '
+        f'HOME_CARE-{item.id}.',
+        dedupe_suffix=datetime.utcnow().strftime('%Y%m%d%H%M%S%f'))
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user, detail=True),
+        'notification': notify})
+
+
+@order_flow_bp.route('/orders/home_care/<int:order_id>/arrive',
+                     methods=['POST'])
+@token_required
+def home_care_arrive(current_user, order_id):
+    """وصول موثق بزر «وصلت» ووقت — شرط بدء الخدمة."""
+    item = _home_care_item_or_404(order_id)
+    if item is None or item.nurse_id != current_user.id:
+        return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
+    if of.flow_status_of('home_care', item) not in (
+            'accepted', 'scheduled'):
+        return _err('invalid_transition', 409,
+                    'الوصول بعد قبول عرض وتثبيت الاتفاق فقط.')
+    now = datetime.utcnow()
+    item.arrived_at = now
+    error = of.transition('home_care', item, 'in_progress',
+                          current_user, reason='سجّل المقدم وصوله')
+    if error:
+        db.session.rollback()
+        return jsonify(error), 409
+    from src.models.professional import NursingRequestStatusHistory
+    db.session.add(NursingRequestStatusHistory(
+        request_id=item.id, status=item.status,
+        changed_by=current_user.id, note='وصول موثق'))
+    db.session.commit()
+    notify = of.notify_order(
+        'home_care', item, 'arrived', [item.patient_id],
+        'المقدم وصل',
+        f'مقدم الخدمة وصل لطلب HOME_CARE-{item.id} وبدأ الخدمة.',
+        dedupe_suffix='v1')
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user, detail=True),
+        'notification': notify,
+        'message': 'اتسجل وصولك وبدأت الخدمة.'})
+
+
+@order_flow_bp.route('/orders/home_care/<int:order_id>/visit-report',
+                     methods=['POST'])
+@token_required
+def home_care_visit_report(current_user, order_id):
+    """تقرير زيارة موثق شرط إغلاق: ما تم/ملاحظات/علامات/متابعة.
+    بعده ready بانتظار تأكيد المريض، لا إغلاق آلي بالوقت."""
+    item = _home_care_item_or_404(order_id)
+    if item is None or item.nurse_id != current_user.id:
+        return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
+    if of.flow_status_of('home_care', item) != 'in_progress' or \
+            not item.arrived_at:
+        return _err('invalid_transition', 409,
+                    'تقرير الزيارة بعد وصول موثق وبدء الخدمة فقط.')
+    data = request.get_json(silent=True) or {}
+    done = (data.get('done') or '').strip()[:2000]
+    if not done:
+        return _err('needs_info', 400,
+                    'اكتب ما تم تنفيذه في الزيارة.')
+    report = {
+        'done': done,
+        'notes': (data.get('notes') or '').strip()[:2000] or None,
+        'vitals': (data.get('vitals') or '').strip()[:1000] or None,
+        'followup': (data.get('followup') or '').strip()[:1000]
+        or None,
+        'reported_by_user_id': current_user.id,
+        'reported_at': datetime.utcnow().isoformat() + 'Z',
+    }
+    item.visit_report_json = json.dumps(report, ensure_ascii=False)
+    item.visit_notes = done
+    error = of.transition('home_care', item, 'ready', current_user,
+                          reason='انتهت الخدمة وكُتب تقرير الزيارة')
+    if error:
+        db.session.rollback()
+        return jsonify(error), 409
+    from src.models.professional import NursingRequestStatusHistory
+    db.session.add(NursingRequestStatusHistory(
+        request_id=item.id, status=item.status,
+        changed_by=current_user.id, note='تقرير زيارة'))
+    db.session.commit()
+    notify = of.notify_order(
+        'home_care', item, 'visit_report', [item.patient_id],
+        'تقرير الزيارة جاهز',
+        f'تقرير زيارة طلب HOME_CARE-{item.id} جاهز — راجعه وأكّد '
+        'الاكتمال لإغلاق الطلب.',
+        dedupe_suffix='v1')
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user, detail=True),
+        'notification': notify,
+        'message': 'الخدمة اتسجلت كمنتهية وتقرير الزيارة جاهز.'})
+
+
+@order_flow_bp.route(
+    '/orders/home_care/<int:order_id>/confirm-completion',
+    methods=['POST'])
+@token_required
+def home_care_confirm_completion(current_user, order_id):
+    item = _home_care_owner_item(current_user, order_id)
+    if item is None:
+        return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
+    if of.flow_status_of('home_care', item) != 'ready' or \
+            not item.visit_report_json:
+        return _err('invalid_transition', 409,
+                    'تأكيد الاكتمال بعد تقرير الزيارة فقط.')
+    error = of.transition('home_care', item, 'completed',
+                          current_user,
+                          reason='أكّد المريض اكتمال الزيارة')
+    if error:
+        db.session.rollback()
+        return jsonify(error), 409
+    from src.models.professional import NursingRequestStatusHistory
+    db.session.add(NursingRequestStatusHistory(
+        request_id=item.id, status=item.status,
+        changed_by=current_user.id, note='تأكيد مريض'))
+    db.session.commit()
+    notify = of.notify_order(
+        'home_care', item, 'completed', [item.nurse_id],
+        'اكتمل الطلب',
+        f'المريض أكّد اكتمال طلب HOME_CARE-{item.id}.',
         dedupe_suffix='v1')
     return jsonify({
         'order': of.serialize_order('home_care', item,

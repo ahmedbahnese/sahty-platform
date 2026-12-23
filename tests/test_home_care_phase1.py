@@ -76,7 +76,9 @@ def _open_payload(**over):
 
 def test_config_transitions_and_area_normalization():
     assert CONFIGS['home_care']['entity_type'] == 'nursing_request'
-    assert 'ready' not in ALLOWED_TRANSITIONS['home_care'][
+    # مرحلة 2: ready بعد تقرير زيارة، ولا إغلاق مباشر من التنفيذ
+    assert 'ready' in ALLOWED_TRANSITIONS['home_care']['in_progress']
+    assert 'completed' not in ALLOWED_TRANSITIONS['home_care'][
         'in_progress']
     assert normalize_area('مدينةُ نصر') == normalize_area('مدينه نصر')
     assert area_matches('مدينة نصر', ['القاهرة — مدينة نصر'])
@@ -157,7 +159,7 @@ def test_open_order_offers_atomic_accept_privacy(client):
                              'proposed_datetime': '2027-02-01T11:00:00'})
     assert offer1.status_code == 201, offer1.get_json()
     offer2 = client.post(f'/api/orders/home_care/{oid}/offers',
-                         headers=nurse2_h, json={'price_egp': 320})
+                         headers=nurse2_h, json={'price_egp': 320, 'duration_minutes': 45, 'price_change_reason': 'حسب الحالة'})
     assert offer2.status_code == 201, offer2.get_json()
     # مريض يرى العرضين، مقدم يرى عرضه فقط
     mine = client.get(f'/api/orders/home_care/{oid}',
@@ -212,13 +214,21 @@ def test_open_order_offers_atomic_accept_privacy(client):
     assert any(o['id'] == oid for o in client.get(
         '/api/provider/orders', headers=nurse2_h
     ).get_json()['orders'])
-    # إكمال الزيارة من المسند
+    # مرحلة 2: وصول موثق ثم تقرير ثم تأكيد مريض للإغلاق
     assert client.post(f'/api/orders/home_care/{oid}/transition',
                        headers=nurse2_h, json={
-                           'to': 'in_progress'}).status_code == 200
+                           'to': 'in_progress'}).status_code == 409
+    arrived = client.post(f'/api/orders/home_care/{oid}/arrive',
+                          headers=nurse2_h, json={})
+    assert arrived.status_code == 200, arrived.get_json()
+    report = client.post(f'/api/orders/home_care/{oid}/visit-report',
+                         headers=nurse2_h,
+                         json={'done': 'تمت الزيارة والحقنة'})
+    assert report.status_code == 200, report.get_json()
+    assert report.get_json()['order']['status'] == 'ready'
     completed = client.post(
-        f'/api/orders/home_care/{oid}/transition', headers=nurse2_h,
-        json={'to': 'completed', 'visit_notes': 'تمت الزيارة'})
+        f'/api/orders/home_care/{oid}/confirm-completion',
+        headers=headers, json={})
     assert completed.status_code == 200, completed.get_json()
     assert completed.get_json()['order']['status'] == 'completed'
 
@@ -261,7 +271,7 @@ def test_direct_estimated_label_decline_and_expiry(client):
                            json=_open_payload(offer_validity_hours=1))
     oid2 = created2.get_json()['order']['id']
     offer = client.post(f'/api/orders/home_care/{oid2}/offers',
-                        headers=nurse2_h, json={'price_egp': 200})
+                        headers=nurse2_h, json={'price_egp': 200, 'duration_minutes': 30})
     assert offer.status_code == 201
     item = db.session.get(NursingServiceRequest, oid2)
     item.expires_at = datetime.utcnow() - timedelta(minutes=1)
@@ -283,7 +293,7 @@ def test_offer_reject_withdraw_and_cancel_closes(client):
                           json=_open_payload())
     oid = created.get_json()['order']['id']
     offer = client.post(f'/api/orders/home_care/{oid}/offers',
-                        headers=nurse_h, json={'price_egp': 280})
+                        headers=nurse_h, json={'price_egp': 280, 'duration_minutes': 30})
     offer_id = offer.get_json()['offer']['id']
     rejected = client.post(
         f'/api/orders/home_care/{oid}/offers/{offer_id}/reject',
@@ -292,7 +302,7 @@ def test_offer_reject_withdraw_and_cancel_closes(client):
     assert rejected.get_json()['offer']['status'] == 'rejected'
     # إعادة عرض بعد رفض ثم سحب
     offer2 = client.post(f'/api/orders/home_care/{oid}/offers',
-                         headers=nurse_h, json={'price_egp': 250})
+                         headers=nurse_h, json={'price_egp': 250, 'duration_minutes': 30})
     assert offer2.status_code == 201
     withdrawn = client.post(
         f'/api/orders/home_care/{oid}/offers/{offer_id}/withdraw',
@@ -301,7 +311,7 @@ def test_offer_reject_withdraw_and_cancel_closes(client):
     assert withdrawn.get_json()['offer']['status'] == 'withdrawn'
     # إلغاء مريض يغلق العروض المعلقة
     client.post(f'/api/orders/home_care/{oid}/offers',
-                headers=nurse_h, json={'price_egp': 240})
+                headers=nurse_h, json={'price_egp': 240, 'duration_minutes': 30})
     cancelled = client.post(
         f'/api/orders/home_care/{oid}/transition', headers=headers,
         json={'to': 'cancelled', 'reason': 'تغيرت الظروف'})

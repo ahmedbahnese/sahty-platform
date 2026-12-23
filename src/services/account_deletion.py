@@ -183,7 +183,11 @@ def anonymize_account(user):
         NursingServiceRequest.query.filter_by(
             patient_id=user_id).update(
                 {'address_snapshot_json': None, 'address': '',
-                 'description': None},
+                 'description': None,
+                 # مرحلة 2: تقرير/تغيير/مستلمو توزيع بلا بقاء شخصي
+                 'visit_report_json': None,
+                 'change_request_json': None,
+                 'dispatch_recipients_json': None},
                 synchronize_session=False)
         for offer in OrderOffer.query.filter_by(
                 provider_user_id=user_id, status='pending').all():

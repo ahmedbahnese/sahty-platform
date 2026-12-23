@@ -47,6 +47,11 @@ class OrderOffer(db.Model):
     note = db.Column(db.Text)
     status = db.Column(db.String(20), nullable=False,
                        default='pending', index=True)
+    # مرحلة 2: نسخة العرض تزيد عند كل تعديل سعر (صف واحد لكل مقدم
+    # بقيد فريد قائم — السجل في الأحداث وسجل الأسعار)، وسبب تعديل
+    # السعر عن التقديري/السابق إلزامي خادميًا.
+    version = db.Column(db.Integer, default=1)
+    price_change_reason = db.Column(db.Text)
     expires_at = db.Column(db.DateTime)
     decided_at = db.Column(db.DateTime)
     decision_reason = db.Column(db.Text)
@@ -98,6 +103,28 @@ _NURSING_COLUMNS = {
     # تصنيف خدمة التمريض القائم: home_care_stay|home_visit|care_task|other
     'service_category': 'VARCHAR(60)',
     'accepted_offer_id': 'INTEGER',
+    # مرحلة 2: رفع سعر المريض بحدود، إلغاء متدرج بسياسة محفوظة،
+    # دفعات منطقة، وصول وتقرير زيارة، طلب تغيير بعد القبول.
+    'patient_price_egp': 'FLOAT',
+    'price_raise_count': 'INTEGER DEFAULT 0',
+    'last_price_raise_at': 'TIMESTAMP',
+    'cancellation_policy_json': 'TEXT',
+    'cancellation_fee_egp': 'FLOAT',
+    'cancellation_fee_percent': 'INTEGER',
+    'cancelled_by_role': 'VARCHAR(20)',
+    'dispatch_batch': 'INTEGER DEFAULT 0',
+    'dispatch_status': 'VARCHAR(30)',
+    'dispatch_next_at': 'TIMESTAMP',
+    'dispatch_recipients_json': 'TEXT',
+    'arrived_at': 'TIMESTAMP',
+    'visit_report_json': 'TEXT',
+    'change_request_json': 'TEXT',
+}
+
+# أعمدة مرحلة 2 على order_offers القائم (إضافة فقط)
+_OFFER_COLUMNS = {
+    'version': 'INTEGER DEFAULT 1',
+    'price_change_reason': 'TEXT',
 }
 
 _ready_engines = set()
@@ -115,11 +142,14 @@ def ensure_home_care_tables():
         for model in _MODELS:
             model.__table__.create(db.engine, checkfirst=True)
         inspector = inspect(db.engine)
-        if inspector.has_table('nursing_service_requests'):
-            existing = {c['name'] for c in inspector.get_columns(
-                'nursing_service_requests')}
-            is_sqlite = db.engine.dialect.name == 'sqlite'
-            for name, ddl in _NURSING_COLUMNS.items():
+        is_sqlite = db.engine.dialect.name == 'sqlite'
+        for table, columns in (
+                ('nursing_service_requests', _NURSING_COLUMNS),
+                ('order_offers', _OFFER_COLUMNS)):
+            if not inspector.has_table(table):
+                continue
+            existing = {c['name'] for c in inspector.get_columns(table)}
+            for name, ddl in columns.items():
                 if name in existing:
                     continue
                 use_ddl = ddl
@@ -131,7 +161,7 @@ def ensure_home_care_tables():
                 try:
                     with db.engine.begin() as conn:
                         conn.execute(text(
-                            'ALTER TABLE nursing_service_requests '
+                            f'ALTER TABLE {table} '
                             f'ADD COLUMN {name} {use_ddl}'))
                 except Exception:
                     pass

@@ -244,7 +244,7 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
               {t('استكملت المطلوب — إعادة إرسال')}
             </button>
           ) : null}
-          {!['completed', 'cancelled', 'rejected', 'expired'].includes(order.status) ? (
+          {kind !== 'home_care' && !['completed', 'cancelled', 'rejected', 'expired'].includes(order.status) ? (
             <button type="button" disabled={busy}
               onClick={() => {
                 const why = window.prompt(t('سبب الإلغاء'))
@@ -263,8 +263,7 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
             className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
           <div className="flex flex-wrap gap-2">
             {(kind === 'home_care'
-              ? [['in_progress', 'بدء الزيارة'], ['completed', 'إكمال الزيارة'],
-                ['needs_action', 'طلب معلومات'], ['cancelled', 'إلغاء بسبب']]
+              ? [['needs_action', 'طلب معلومات'], ['cancelled', 'إلغاء بسبب']]
               : [['under_review', 'بدء مراجعة'], ['accepted', 'قبول'],
                 ['needs_action', 'طلب معلومات'], ['rejected', 'رفض بسبب'],
                 ['in_progress', 'بدء تنفيذ'], ['ready', 'جاهز'],

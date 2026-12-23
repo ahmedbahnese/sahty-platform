@@ -235,43 +235,217 @@ export default function HomeCareOrderPage() {
   )
 }
 
-/** عروض طلب رعاية منزلية داخل التفاصيل: مريض يقبل/يرفض، مقدم
- * يقدم/يسحب عرضه — حسب ما أعاده الخادم وصلاحية المشاهد. */
+/** عروض طلب رعاية منزلية داخل التفاصيل: مقارنة وترتيب، رفع سعر،
+ * إلغاء متدرج بمبلغ قبل التنفيذ، تعديل قبل القبول وطلب تغيير
+ * بعده، وصول وتقرير زيارة وتأكيد اكتمال (مرحلة 2). */
 export function HomeCareOffers({ order, providerMode, onChanged }) {
   const { token } = useAuth()
   const { t, lang } = useLanguage()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [msg, setMsg] = useState('')
   const [price, setPrice] = useState('')
   const [duration, setDuration] = useState('')
   const [proposed, setProposed] = useState('')
   const [note, setNote] = useState('')
-  const offers = order.offers || []
+  const [reason, setReason] = useState('')
+  const [sort, setSort] = useState('price')
+  const [compare, setCompare] = useState([])
+  const [raisePrice, setRaisePrice] = useState('')
+  const [range, setRange] = useState(null)
+  const [editDesc, setEditDesc] = useState('')
+  const [editWhen, setEditWhen] = useState('')
+  const [reportDone, setReportDone] = useState('')
+  const [reportVitals, setReportVitals] = useState('')
+  const [reportFollow, setReportFollow] = useState('')
+  const offers = [...(order.offers || [])].sort((a, b) => {
+    if (sort === 'rating') {
+      return (b.provider?.rating_summary?.average || 0)
+        - (a.provider?.rating_summary?.average || 0)
+    }
+    if (sort === 'duration') {
+      return (a.duration_minutes || 9999) - (b.duration_minutes || 9999)
+    }
+    return (a.price_egp || 0) - (b.price_egp || 0)
+  })
   const open = ['submitted', 'under_review', 'needs_action']
     .includes(order.status)
+  const quote = order.cancellation?.quote
 
   const act = async (path, body = {}) => {
-    if (busy) return
-    setBusy(true); setError('')
+    if (busy) return null
+    setBusy(true); setError(''); setMsg('')
     try {
-      await orderApi(token, path, {
+      const data = await orderApi(token, path, {
         method: 'POST', body: JSON.stringify(body),
       })
+      if (data.message) setMsg(data.message)
       onChanged?.()
-    } catch (err) { setError(err.message) } finally { setBusy(false) }
+      return data
+    } catch (err) { setError(err.message); return null }
+    finally { setBusy(false) }
   }
+
+  const loadRange = async () => {
+    try {
+      const data = await orderApi(
+        token, `/orders/home_care/${order.id}/price-range`)
+      setRange(data.range)
+    } catch (err) { setError(err.message) }
+  }
+
+  const cancelOrder = async () => {
+    const fee = quote?.fee_egp || 0
+    const text = fee
+      ? `${t('الإلغاء دلوقتي عليه')} ${money(fee)} — ${t('متأكد؟')}`
+      : t('الإلغاء مجاني دلوقتي — متأكد؟')
+    if (!window.confirm(text)) return
+    const why = window.prompt(t('سبب الإلغاء'))
+    if (!why) return
+    await act(`/orders/home_care/${order.id}/transition`, {
+      to: 'cancelled', reason: why, confirm_fee: true,
+    })
+  }
+
+  const compared = offers.filter((o) => compare.includes(o.id))
 
   return (
     <div className="text-sm text-ink">
-      <h3 className="font-bold">{t('عروض المقدمين')}</h3>
+      <h3 className="font-bold">{t('العروض اللي وصلتلك')}</h3>
       <p className="text-ink-muted">
         {t(order.area_label || '')}
         {order.approx_time ? ` — ${order.approx_time}` : ''}
         {order.expires_at
           ? ` — ${t('العروض حتى')} ${formatDateTime(order.expires_at, lang)}`
           : ''}
+        {order.dispatch?.status
+          ? ` — ${t('دفعة التوزيع')} ${order.dispatch.batch} (${order.dispatch.recipients_count})`
+          : ''}
       </p>
+      <p className="text-ink-muted">{t(order.cancellation?.policy_label_ar || '')}</p>
       {error ? <p role="alert" className="font-bold">{error}</p> : null}
+      {msg ? <p role="status" className="font-bold">{msg}</p> : null}
+
+      {!providerMode && open ? (
+        <div className="mt-3 space-y-2 rounded-lg border border-line p-3">
+          <p className="font-bold">{t('ارفع السعر لجذب مقدمين')}</p>
+          <p className="text-ink-muted">
+            {order.price?.patient_price_egp
+              ? `${t('سعرك الحالي')}: ${money(order.price.patient_price_egp)} — `
+              : ''}
+            {t('الحدود')}: {money(order.price?.raise_bounds?.min_egp)}
+            {' — '}{money(order.price?.raise_bounds?.max_egp)}
+          </p>
+          {range ? (
+            <p>{range.available
+              ? `${t(range.message)}: ${money(range.min_egp)} — ${money(range.max_egp)}`
+              : t(range.message)}</p>
+          ) : (
+            <button type="button" onClick={loadRange}
+              className="min-h-11 rounded-lg border border-line px-4 font-bold">
+              {t('سعر منطقتي المعتاد')}
+            </button>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <input type="number" min="1" value={raisePrice}
+              onChange={(e) => setRaisePrice(e.target.value)}
+              placeholder={t('السعر الجديد بالجنيه')}
+              aria-label={t('السعر الجديد بالجنيه')}
+              className="min-h-11 rounded-lg border border-line bg-surface px-3" />
+            <button type="button" disabled={busy || !raisePrice}
+              onClick={() => act(
+                `/orders/home_care/${order.id}/price-raise`,
+                { price_egp: Number(raisePrice) })}
+              className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
+              {t('ارفع السعر')}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+              placeholder={t('عدّل الوصف اللازم')}
+              aria-label={t('عدّل الوصف')}
+              className="min-h-11 flex-1 rounded-lg border border-line bg-surface px-3" />
+            <input type="datetime-local" value={editWhen}
+              onChange={(e) => setEditWhen(e.target.value)}
+              aria-label={t('عدّل الموعد المقترح')}
+              className="min-h-11 rounded-lg border border-line bg-surface px-3" />
+            <button type="button" disabled={busy || (!editDesc && !editWhen)}
+              onClick={() => act(`/orders/home_care/${order.id}/edit`, {
+                description: editDesc || null,
+                scheduled_at: editWhen || null,
+              })}
+              className="min-h-11 rounded-lg border border-line px-4 font-bold disabled:opacity-50">
+              {t('عدّل الطلب')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {!providerMode && ['accepted', 'scheduled'].includes(order.status) ? (
+        <div className="mt-3 space-y-2 rounded-lg border border-line p-3">
+          <p className="font-bold">{t('طلب تغيير بعد القبول')}</p>
+          {order.change_request ? (
+            <p>{t('حالة طلب التغيير')}: {order.change_request.status}</p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <input type="datetime-local" value={editWhen}
+              onChange={(e) => setEditWhen(e.target.value)}
+              aria-label={t('موعد جديد مطلوب')}
+              className="min-h-11 rounded-lg border border-line bg-surface px-3" />
+            <input value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+              placeholder={t('ملاحظة التغيير')}
+              aria-label={t('ملاحظة التغيير')}
+              className="min-h-11 flex-1 rounded-lg border border-line bg-surface px-3" />
+            <button type="button" disabled={busy || (!editDesc && !editWhen)}
+              onClick={() => act(
+                `/orders/home_care/${order.id}/change-request`, {
+                  scheduled_at: editWhen || null,
+                  note: editDesc || null,
+                })}
+              className="min-h-11 rounded-lg border border-line px-4 font-bold disabled:opacity-50">
+              {t('ابعت طلب تغيير')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {providerMode && order.change_request?.status === 'pending' ? (
+        <div className="mt-3 rounded-lg border border-line p-3">
+          <p className="font-bold">{t('المريض طلب تغييرًا')}</p>
+          <p>{order.change_request.note || ''}
+            {order.change_request.scheduled_at
+              ? ` — ${formatDateTime(order.change_request.scheduled_at, lang)}`
+              : ''}</p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" disabled={busy}
+              onClick={() => act(
+                `/orders/home_care/${order.id}/change-request/decide`,
+                { approve: true })}
+              className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast">
+              {t('أوافق على التغيير')}
+            </button>
+            <button type="button" disabled={busy}
+              onClick={() => act(
+                `/orders/home_care/${order.id}/change-request/decide`,
+                { approve: false })}
+              className="min-h-11 rounded-lg border border-line px-4 font-bold">
+              {t('أرفض — الاتفاق الأصلي قائم')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <label className="mt-3 block text-sm font-bold">
+        {t('ترتيب العروض')}
+        <select value={sort} onChange={(e) => setSort(e.target.value)}
+          className="ms-2 min-h-11 rounded-lg border border-line bg-surface px-3">
+          <option value="price">{t('الأرخص')}</option>
+          <option value="rating">{t('الأعلى تقييمًا')}</option>
+          <option value="duration">{t('الأقصر مدة')}</option>
+        </select>
+      </label>
       {offers.length ? offers.map((offer) => (
         <div key={offer.id} className="mt-2 rounded-lg border border-line p-3">
           <p className="font-bold">
@@ -282,7 +456,7 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
             {offer.provider?.qualification || ''}
             {offer.provider?.rating_summary?.count
               ? ` — ${offer.provider.rating_summary.average} (${offer.provider.rating_summary.count})`
-              : ''}
+              : ` — ${t('لا تقييمات بعد')}`}
             {offer.duration_minutes
               ? ` — ${offer.duration_minutes} ${t('دقيقة')}` : ''}
             {offer.proposed_datetime
@@ -292,13 +466,30 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
               : ''}
           </p>
           {offer.note ? <p>{offer.note}</p> : null}
+          {offer.price_change_reason
+            ? <p>{t('سبب السعر')}: {offer.price_change_reason}</p> : null}
+          {!providerMode && offer.status === 'pending' ? (
+            <label className="mt-1 flex min-h-11 items-center gap-2">
+              <input type="checkbox"
+                checked={compare.includes(offer.id)}
+                onChange={(e) => setCompare((prev) => (
+                  e.target.checked
+                    ? [...prev, offer.id].slice(-3)
+                    : prev.filter((x) => x !== offer.id)))} />
+              {t('قارن (حتى 3 عروض)')}
+            </label>
+          ) : null}
           {open && offer.status === 'pending' && !providerMode ? (
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" disabled={busy}
-                onClick={() => act(
-                  `/orders/home_care/${order.id}/offers/${offer.id}/accept`)}
+                onClick={() => {
+                  if (window.confirm(
+                    `${t('اقبل العرض')} ${money(offer.price_egp)} — ${t(order.cancellation?.policy_label_ar || '')}`)) {
+                    act(`/orders/home_care/${order.id}/offers/${offer.id}/accept`)
+                  }
+                }}
                 className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast">
-                {t('أقبل هذا العرض — سعر نهائي')}
+                {t('اقبل العرض')}
               </button>
               <button type="button" disabled={busy}
                 onClick={() => {
@@ -309,7 +500,7 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
                   }
                 }}
                 className="min-h-11 rounded-lg border border-line px-4 font-bold">
-                {t('رفض العرض')}
+                {t('ارفض العرض')}
               </button>
             </div>
           ) : null}
@@ -324,21 +515,51 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
         </div>
       )) : (
         <p className="mt-1 text-ink-muted">
-          {t('لا عروض بعد — السعر النهائي بعرض مقبول فقط.')}
+          {t('لم يصل عرض بعد — هنبلغك أول ما يوصل عرض، والسعر النهائي بعرض تقبله أنت.')}
         </p>
       )}
+      {compared.length > 1 ? (
+        <div className="mt-3 overflow-x-auto">
+          <h4 className="font-bold">{t('مقارنة العروض')}</h4>
+          <table className="w-full text-start text-sm">
+            <thead><tr>
+              <th className="p-2">{t('المقدم')}</th>
+              <th className="p-2">{t('السعر')}</th>
+              <th className="p-2">{t('المدة')}</th>
+              <th className="p-2">{t('التقييم')}</th>
+              <th className="p-2">{t('ملاحظات')}</th>
+            </tr></thead>
+            <tbody>
+              {compared.map((offer) => (
+                <tr key={offer.id} className="border-t border-line">
+                  <td className="p-2">{offer.provider?.name || '—'}</td>
+                  <td className="p-2">{money(offer.price_egp)}</td>
+                  <td className="p-2">{offer.duration_minutes || '—'}</td>
+                  <td className="p-2">
+                    {offer.provider?.rating_summary?.count
+                      ? offer.provider.rating_summary.average
+                      : t('لا تقييمات بعد')}
+                  </td>
+                  <td className="p-2">{offer.note || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
       {providerMode && open && order.access_level === 'preview' ? (
         <div className="mt-3 space-y-2 rounded-lg border border-line p-3">
-          <p className="font-bold">{t('قدّم عرضك')}</p>
+          <p className="font-bold">{t('أرسل العرض')}</p>
           <div className="flex flex-wrap gap-2">
-            <input type="number" min="0" value={price}
+            <input type="number" min="1" value={price}
               onChange={(e) => setPrice(e.target.value)}
               placeholder={t('سعر عرضك بالجنيه')}
               aria-label={t('سعر عرضك بالجنيه')}
               className="min-h-11 rounded-lg border border-line bg-surface px-3" />
             <input type="number" min="1" value={duration}
               onChange={(e) => setDuration(e.target.value)}
-              placeholder={t('المدة بالدقائق (اختياري)')}
+              placeholder={t('المدة بالدقائق')}
               aria-label={t('المدة بالدقائق')}
               className="min-h-11 rounded-lg border border-line bg-surface px-3" />
             <input type="datetime-local" value={proposed}
@@ -346,19 +567,24 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
               aria-label={t('موعد مقترح')}
               className="min-h-11 rounded-lg border border-line bg-surface px-3" />
           </div>
+          <input value={reason} onChange={(e) => setReason(e.target.value)}
+            placeholder={t('سبب تعديل السعر عن التقديري (إلزامي عند الاختلاف)')}
+            aria-label={t('سبب تعديل السعر')}
+            className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
           <input value={note} onChange={(e) => setNote(e.target.value)}
             placeholder={t('ملاحظة للمريض (اختياري)')}
             aria-label={t('ملاحظة للمريض')}
             className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
-          <button type="button" disabled={busy || !price}
+          <button type="button" disabled={busy || !price || !duration}
             onClick={() => act(`/orders/home_care/${order.id}/offers`, {
               price_egp: Number(price),
-              duration_minutes: duration ? Number(duration) : null,
+              duration_minutes: Number(duration),
               proposed_datetime: proposed || null,
+              price_change_reason: reason || null,
               note: note || null,
             })}
             className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
-            {t('إرسال العرض')}
+            {t('أرسل العرض')}
           </button>
           {order.dispatch_mode === 'direct' ? (
             <button type="button" disabled={busy}
@@ -375,6 +601,70 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
           ) : null}
         </div>
       ) : null}
+
+      {providerMode && ['accepted', 'scheduled'].includes(order.status) ? (
+        <button type="button" disabled={busy}
+          onClick={() => act(`/orders/home_care/${order.id}/arrive`)}
+          className="mt-3 min-h-11 rounded-lg bg-brand px-5 font-bold text-brand-contrast">
+          {t('وصلت')}
+        </button>
+      ) : null}
+      {providerMode && order.status === 'in_progress' ? (
+        <div className="mt-3 space-y-2 rounded-lg border border-line p-3">
+          <p className="font-bold">{t('تقرير الزيارة')}</p>
+          <textarea value={reportDone} rows={3}
+            onChange={(e) => setReportDone(e.target.value)}
+            placeholder={t('ما تم تنفيذه')}
+            aria-label={t('ما تم تنفيذه')}
+            className="w-full rounded-lg border border-line bg-surface px-3 py-2" />
+          <input value={reportVitals}
+            onChange={(e) => setReportVitals(e.target.value)}
+            placeholder={t('علامات حيوية إن لزمت')}
+            aria-label={t('علامات حيوية')}
+            className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+          <input value={reportFollow}
+            onChange={(e) => setReportFollow(e.target.value)}
+            placeholder={t('توصية متابعة')}
+            aria-label={t('توصية متابعة')}
+            className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+          <button type="button" disabled={busy || !reportDone.trim()}
+            onClick={() => act(
+              `/orders/home_care/${order.id}/visit-report`, {
+                done: reportDone, vitals: reportVitals || null,
+                followup: reportFollow || null,
+              })}
+            className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
+            {t('خلّصت الخدمة')}
+          </button>
+        </div>
+      ) : null}
+      {order.visit_report ? (
+        <div className="mt-3 rounded-lg border border-line p-3">
+          <p className="font-bold">{t('تقرير الزيارة')}</p>
+          <p>{order.visit_report.done}</p>
+          {order.visit_report.vitals
+            ? <p>{t('علامات حيوية')}: {order.visit_report.vitals}</p> : null}
+          {order.visit_report.followup
+            ? <p>{t('متابعة')}: {order.visit_report.followup}</p> : null}
+          {!providerMode && order.status === 'ready' ? (
+            <button type="button" disabled={busy}
+              onClick={() => act(
+                `/orders/home_care/${order.id}/confirm-completion`)}
+              className="mt-2 min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast">
+              {t('أكّد اكتمال الزيارة')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {!providerMode
+        && !['completed', 'cancelled', 'rejected', 'expired']
+          .includes(order.status) ? (
+          <button type="button" disabled={busy} onClick={cancelOrder}
+            className="mt-3 min-h-11 rounded-lg border border-line px-4 font-bold">
+            {t('ألغِ الطلب')}
+            {quote?.fee_egp ? ` — ${money(quote.fee_egp)}` : ''}
+          </button>
+        ) : null}
     </div>
   )
 }

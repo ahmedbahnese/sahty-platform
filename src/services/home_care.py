@@ -228,6 +228,14 @@ def offer_dict(offer, viewer=None):
         'decided_at': (offer.decided_at.isoformat() + 'Z'
                        if offer.decided_at else None),
         'decision_reason': offer.decision_reason,
+        'version': getattr(offer, 'version', None) or 1,
+        'price_change_reason': getattr(
+            offer, 'price_change_reason', None),
+        'expires_in_minutes': (
+            max(0, int((offer.expires_at - datetime.utcnow())
+                       .total_seconds() // 60))
+            if offer.expires_at and offer.status == 'pending'
+            else None),
     }
     return data
 
@@ -301,3 +309,249 @@ def access_level_of(user, item):
             of.can_access_order(user, KIND, item):
         return 'preview'
     return None
+
+
+# ── مرحلة 2: إلغاء متدرج/رفع سعر/دفعات/هدوء/تقرير ─────────────
+# سياسة افتراضية معلنة تُحفظ نسختها داخل الطلب عند الإرسال فلا
+# تتغير بأثر رجعي. بلا بوابة دفع: مبلغ مستحق معلن فقط، لا خصم مدعى.
+CANCELLATION_POLICY = {
+    'free_until_hours': 4,
+    'tiers': [
+        {'min_hours': 4, 'percent': 0},
+        {'min_hours': 2, 'percent': 25},
+        {'min_hours': 1, 'percent': 50},
+        {'min_hours': 0, 'percent': 100},
+    ],
+    'label_ar': 'الإلغاء مجاني حتى 4 ساعات قبل الموعد، ثم 25% '
+                'حتى ساعتين، و50% حتى ساعة، و100% قبل الموعد '
+                'بأقل من ساعة. لا خصم إلكتروني — أي مبلغ مستحق '
+                'يُتفق على تحصيله مباشرة.',
+}
+DISPATCH_BATCH_SIZE = 10
+DISPATCH_BATCH_WAIT_MINUTES = 20
+DISPATCH_MAX_BATCHES = 3
+PRICE_RAISE_MAX_COUNT = 3
+PRICE_RAISE_MIN_GAP_MINUTES = 10
+QUIET_START_HOUR = 23
+QUIET_END_HOUR = 7
+
+
+def policy_of(item):
+    try:
+        data = json.loads(
+            getattr(item, 'cancellation_policy_json', None) or '{}')
+        if isinstance(data, dict) and data.get('tiers'):
+            return data
+    except Exception:
+        pass
+    return CANCELLATION_POLICY
+
+
+def cancellation_quote(item, now=None):
+    """مبلغ إلغاء قبل التنفيذ: قبل قبول عرض أو بلا موعد = مجاني.
+    النسبة من السعر النهائي المقبول فقط، بالمدة المتبقية للموعد."""
+    now = now or datetime.utcnow()
+    policy = policy_of(item)
+    when = getattr(item, 'scheduled_at', None) or getattr(
+        item, 'proposed_datetime', None)
+    total = getattr(item, 'total_egp', None)
+    hours_left = ((when - now).total_seconds() / 3600
+                  if when else None)
+    percent = 0
+    if total is not None and hours_left is not None:
+        for tier in sorted(policy['tiers'],
+                           key=lambda t: -t['min_hours']):
+            if hours_left >= tier['min_hours']:
+                percent = tier['percent']
+                break
+        else:
+            percent = 100
+    fee = round((total or 0) * percent / 100, 2) if percent else 0
+    return {
+        'percent': percent, 'fee_egp': fee,
+        'total_egp': total, 'hours_left': (
+            round(hours_left, 2) if hours_left is not None else None),
+        'policy_label_ar': policy.get('label_ar'),
+        'label_ar': (
+            'الإلغاء مجاني دلوقتي — مفيش رسوم عليك.' if not fee
+            else f'الإلغاء دلوقتي عليه {fee:g} جنيه '
+                 f'({percent}% من قيمة الخدمة) لأن الموعد قرب. '
+                 'مفيش خصم إلكتروني — المبلغ مستحق بالاتفاق المباشر.'),
+    }
+
+
+def price_raise_bounds(item):
+    """حدود رفع سعر المريض خادميًا: أدنى = التقديري/الحالي، أقصى
+    = 3 أضعاف الأساس (منع خطأ كتابي 200→20000). بلا أساس معلن:
+    سقف ثابت معلن 50000 ولا رقم مخترع كسعر معتاد."""
+    base = getattr(item, 'patient_price_egp', None) or getattr(
+        item, 'price_snapshot', None)
+    if base:
+        return {'min_egp': round(float(base), 2),
+                'max_egp': round(float(base) * 3, 2), 'base_egp': base}
+    return {'min_egp': 1, 'max_egp': 50000, 'base_egp': None}
+
+
+def area_price_range(item, days=90, min_offers=5):
+    """نطاق سعر منطقة من عروض مقبولة حقيقية فقط (نفس تصنيف ومنطقة
+    مطابقة وآخر 90 يومًا). بيانات ناقصة = رسالة صريحة بلا رقم."""
+    from datetime import timedelta as _td
+
+    from src.models.home_care import OrderOffer
+    from src.models.professional import NursingServiceRequest
+    since = datetime.utcnow() - _td(days=days)
+    prices = []
+    rows = (OrderOffer.query
+            .join(NursingServiceRequest,
+                  NursingServiceRequest.id == OrderOffer.order_id)
+            .filter(OrderOffer.kind == KIND,
+                    OrderOffer.status == 'accepted',
+                    OrderOffer.decided_at >= since,
+                    NursingServiceRequest.service_category
+                    == item.service_category).all())
+    for offer in rows:
+        order = db.session.get(NursingServiceRequest, offer.order_id)
+        if order and area_matches(item.area_label,
+                                  [order.area_label or '']):
+            prices.append(float(offer.price_egp))
+    if len(prices) < min_offers:
+        return {'available': False, 'count': len(prices),
+                'message': 'لا توجد بيانات كافية عن أسعار منطقتك'}
+    prices.sort()
+    return {'available': True, 'count': len(prices),
+            'min_egp': prices[0], 'max_egp': prices[-1],
+            'median_egp': prices[len(prices) // 2],
+            'message': f'أسعار مقبولة فعلًا في منطقتك آخر {days} '
+                       f'يومًا ({len(prices)} عرضًا مقبولًا)'}
+
+
+def sorted_covering_nurses(area_label, category=None,
+                           exclude_user_id=None):
+    """ترتيب دفعات: تقييم حقيقي أولًا ثم الأقدم — لا مسافة مخترعة
+    (لا إحداثيات مقدمين موثقة في هذه المرحلة)."""
+    nurses = eligible_covering_nurses(area_label, category,
+                                      exclude_user_id)
+    def key(nurse):
+        summary = nurse_public_dict(nurse.user_id)['rating_summary']
+        return (-(summary.get('average') or 0),
+                -(summary.get('count') or 0), nurse.user_id)
+    return sorted(nurses, key=key)
+
+
+def dispatch_recipients_of(item):
+    try:
+        data = json.loads(
+            getattr(item, 'dispatch_recipients_json', None) or '[]')
+        return [int(x) for x in data] if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def start_dispatch(item, covering_user_ids, now=None):
+    """دفعة أولى محدودة؛ الباقي عند عدم وصول عرض (advance)."""
+    now = now or datetime.utcnow()
+    from datetime import timedelta as _td
+    first = list(covering_user_ids)[:DISPATCH_BATCH_SIZE]
+    item.dispatch_batch = 1
+    item.dispatch_status = ('batch_1' if len(covering_user_ids)
+                            > len(first) else 'all_covering')
+    item.dispatch_recipients_json = json.dumps(first)
+    item.dispatch_next_at = (
+        now + _td(minutes=DISPATCH_BATCH_WAIT_MINUTES)
+        if item.dispatch_status == 'batch_1' else None)
+    return first
+
+
+def advance_dispatch(item, now=None):
+    """توسيع دفعة عند استحقاقها وعدم وجود عرض معلق: دفعة تالية من
+    المغطّين، ثم توسيع لمدينة المقدم المعلنة، بحد أقصى 3 دفعات.
+    يرجع معرفات جدد لإشعارهم أو [] — لا إرسال لكل المسجلين."""
+    from datetime import timedelta as _td
+
+    from src.models.home_care import OrderOffer
+    now = now or datetime.utcnow()
+    if getattr(item, 'dispatch_mode', None) != 'open':
+        return []
+    if not item.dispatch_next_at or item.dispatch_next_at > now:
+        return []
+    if (item.dispatch_batch or 0) >= DISPATCH_MAX_BATCHES:
+        item.dispatch_status = 'no_more_batches'
+        item.dispatch_next_at = None
+        return []
+    if OrderOffer.query.filter_by(
+            kind=KIND, order_id=item.id, status='pending').first():
+        item.dispatch_next_at = now + _td(
+            minutes=DISPATCH_BATCH_WAIT_MINUTES)
+        return []
+    already = dispatch_recipients_of(item)
+    covering = [n.user_id for n in sorted_covering_nurses(
+        item.area_label, item.service_category,
+        exclude_user_id=item.patient_id)]
+    fresh = [uid for uid in covering if uid not in already]
+    if not fresh and (item.dispatch_batch or 0) < DISPATCH_MAX_BATCHES:
+        # توسيع أخير: مقدمون مدينتهم المعلنة تطابق منطقة الطلب
+        from src.models.professional import NurseProfile
+        for nurse in NurseProfile.query.filter_by(
+                is_active=True).all():
+            if nurse.user_id in already or \
+                    nurse.user_id == item.patient_id:
+                continue
+            if eligible_nurse(nurse.user_id,
+                              item.service_category) is None:
+                continue
+            profile = provider_profile_of(nurse.user_id)
+            if profile and profile.city and area_matches(
+                    item.area_label, [profile.city]):
+                fresh.append(nurse.user_id)
+    batch = fresh[:DISPATCH_BATCH_SIZE]
+    item.dispatch_batch = (item.dispatch_batch or 1) + 1
+    item.dispatch_recipients_json = json.dumps(already + batch)
+    if batch:
+        item.dispatch_status = f'batch_{item.dispatch_batch}'
+        item.dispatch_next_at = (
+            now + _td(minutes=DISPATCH_BATCH_WAIT_MINUTES)
+            if item.dispatch_batch < DISPATCH_MAX_BATCHES else None)
+    else:
+        item.dispatch_status = 'no_provider'
+        item.dispatch_next_at = None
+    return batch
+
+
+def cairo_now(now_utc=None):
+    from zoneinfo import ZoneInfo
+    now_utc = now_utc or datetime.utcnow()
+    return now_utc.replace(tzinfo=ZoneInfo('UTC')).astimezone(
+        ZoneInfo('Africa/Cairo'))
+
+
+def quiet_until_utc(now_utc=None):
+    """هدوء مقدمين 23:00–07:00 القاهرة لغير العاجل: يرجع وقت
+    انتهاء الهدوء UTC أو None خارج الهدوء."""
+    from datetime import timedelta as _td
+    from zoneinfo import ZoneInfo
+    local = cairo_now(now_utc)
+    if QUIET_END_HOUR <= local.hour < QUIET_START_HOUR:
+        return None
+    end = local.replace(hour=QUIET_END_HOUR, minute=0, second=0,
+                        microsecond=0)
+    if local.hour >= QUIET_START_HOUR:
+        end += _td(days=1)
+    return end.astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
+
+
+def visit_report_of(item):
+    try:
+        data = json.loads(
+            getattr(item, 'visit_report_json', None) or 'null')
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def change_request_of(item):
+    try:
+        data = json.loads(
+            getattr(item, 'change_request_json', None) or 'null')
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None

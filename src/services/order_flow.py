@@ -126,10 +126,12 @@ _COMMON = {
 ALLOWED_TRANSITIONS = {kind: dict(_COMMON)
                        for kind in ('lab', 'radiology', 'pharmacy',
                                     'home_care')}
-# home_care: لا ready (زيارة تكتمل مباشرة)، والقبول فقط بقبول عرض
-# ذريًا — الانتقال العام لـaccepted محظور في المسار.
+# home_care مرحلة 2: ready = انتهت الخدمة وبانتظار إغلاق بتقرير
+# زيارة وتأكيد مريض؛ القبول فقط بقبول عرض ذريًا — الانتقال العام
+# لـaccepted محظور في المسار، وin_progress بوصول موثق فقط.
 ALLOWED_TRANSITIONS['home_care']['in_progress'] = {
-    'completed', 'needs_action', 'cancelled'}
+    'ready', 'needs_action', 'cancelled'}
+ALLOWED_TRANSITIONS['home_care']['ready'] = {'completed'}
 ALLOWED_TRANSITIONS['home_care']['accepted'] = {
     'scheduled', 'in_progress', 'needs_action', 'cancelled'}
 # الصيدلية: لا موعد فحص؛ الاستلام/التوصيل عبر ready/in_progress
@@ -339,11 +341,16 @@ def can_access_order(user, kind, item):
                 return True
         except Exception:
             db.session.rollback()
-        # مفتوح: مقدم مؤهل يغطي المنطقة ويقدم التصنيف فقط (preview)
+        # مفتوح: مقدم مؤهل يغطي المنطقة ويقدم التصنيف فقط (preview)،
+        # ومرحلة 2: ضمن مستلمي دفعات التوزيع الحالية فقط إن وُجدت.
         if getattr(item, 'dispatch_mode', None) == 'open' and \
                 flow_status_of(kind, item) in (
                     'submitted', 'under_review', 'needs_action'):
-            from src.services.home_care import covers, eligible_nurse
+            from src.services.home_care import (
+                covers, dispatch_recipients_of, eligible_nurse)
+            recipients = dispatch_recipients_of(item)
+            if recipients and user.id not in recipients:
+                return False
             return bool(
                 eligible_nurse(user.id, item.service_category)
                 and covers(user.id, item.area_label))
@@ -462,6 +469,32 @@ def queue_notification(kind, item, event_type, recipient_user_id,
     from src.models.order_flow import OrderNotificationJob
     if not recipient_user_id:
         return None
+    # home_care مرحلة 2: حد إشعارات لكل طلب/مستلم في الساعة (عدا
+    # أحداث حرجة)، وهدوء مقدمين 23–07 القاهرة يؤجل Push غير
+    # العاجل فقط — داخل التطبيق يُحفظ ولا يُدعى وصول Push.
+    critical = event_type in (
+        'offer_accepted', 'offer_closed', 'declined',
+        'transition:cancelled', 'provider_cancelled',
+        'change_request', 'change_decided')
+    if kind == 'home_care' and not critical:
+        recent = OrderNotificationJob.query.filter(
+            OrderNotificationJob.kind == kind,
+            OrderNotificationJob.order_id == item.id,
+            OrderNotificationJob.recipient_user_id
+            == recipient_user_id,
+            OrderNotificationJob.created_at
+            >= datetime.utcnow() - timedelta(hours=1)).count()
+        if recent >= 20:  # 10 إشعارات × قناتين
+            return []
+    quiet_until = None
+    if kind == 'home_care' and not critical and \
+            recipient_user_id != getattr(item, 'patient_id', None):
+        scheduled = getattr(item, 'scheduled_at', None)
+        urgent = bool(scheduled and scheduled
+                      <= datetime.utcnow() + timedelta(hours=2))
+        if not urgent:
+            from src.services.home_care import quiet_until_utc
+            quiet_until = quiet_until_utc()
     jobs = []
     for channel in ('in_app', 'push'):
         key = (f'{kind}:{item.id}:{event_type}:{recipient_user_id}:'
@@ -475,7 +508,9 @@ def queue_notification(kind, item, event_type, recipient_user_id,
             kind=kind, order_id=item.id, event_type=event_type,
             recipient_user_id=recipient_user_id, channel=channel,
             title=title[:200], message=message, status='queued',
-            dedupe_key=key, next_attempt_at=datetime.utcnow())
+            dedupe_key=key,
+            next_attempt_at=(quiet_until if channel == 'push'
+                             and quiet_until else datetime.utcnow()))
         db.session.add(job)
         jobs.append(job)
     db.session.flush()
@@ -581,7 +616,10 @@ def notify_order(kind, item, event_type, recipients, title, message,
             dedupe_suffix) or [])
     db.session.commit()
     for job in jobs:
-        if job.status != 'sent':
+        # مهمة مؤجلة (هدوء/إعادة محاولة) لا تُنفذ قبل وقتها
+        if job.status != 'sent' and not (
+                job.next_attempt_at
+                and job.next_attempt_at > datetime.utcnow()):
             run_notification_job(job)
             db.session.commit()
     sent = [j for j in jobs if j.status == 'sent']
@@ -925,6 +963,39 @@ def serialize_order(kind, item, viewer=None, detail=False):
                                          None),
             'visit_notes': item.visit_notes if full else None,
         })
+        # مرحلة 2: رفع سعر/إلغاء متدرج/دفعات/وصول/تقرير/تغيير
+        from src.services.home_care import (
+            cancellation_quote, change_request_of,
+            dispatch_recipients_of, policy_of, price_raise_bounds,
+            visit_report_of)
+        data['price']['patient_price_egp'] = getattr(
+            item, 'patient_price_egp', None)
+        data['price']['raise_bounds'] = price_raise_bounds(item)
+        data['price']['raise_count'] = getattr(
+            item, 'price_raise_count', None) or 0
+        data['cancellation'] = {
+            'policy_label_ar': policy_of(item).get('label_ar'),
+            'quote': cancellation_quote(item),
+            'fee_egp': getattr(item, 'cancellation_fee_egp', None),
+            'fee_percent': getattr(
+                item, 'cancellation_fee_percent', None),
+            'cancelled_by_role': getattr(
+                item, 'cancelled_by_role', None),
+        }
+        data['dispatch'] = {
+            'batch': getattr(item, 'dispatch_batch', None) or 0,
+            'status': getattr(item, 'dispatch_status', None),
+            'recipients_count': len(dispatch_recipients_of(item)),
+            'next_at': (item.dispatch_next_at.isoformat() + 'Z'
+                        if getattr(item, 'dispatch_next_at', None)
+                        else None),
+        }
+        data['arrived_at'] = (
+            item.arrived_at.isoformat() + 'Z'
+            if full and getattr(item, 'arrived_at', None) else None)
+        data['visit_report'] = visit_report_of(item) if full else None
+        data['change_request'] = (
+            change_request_of(item) if full else None)
         if not full:
             # وقت دقيق وعنوان وتواصل ومرفقات بعد القبول فقط
             data['appointment']['confirmed_datetime'] = None
@@ -978,8 +1049,9 @@ def _next_step(kind, item, flow):
             'accepted': 'قبلت عرضًا — السعر نهائي والعنوان والتواصل '
                         'ظاهران للمقدم المقبول فقط.',
             'scheduled': 'موعد الزيارة مؤكد مع المقدم المقبول.',
-            'in_progress': 'الزيارة قيد التنفيذ.',
-            'ready': 'الزيارة قيد التنفيذ.',
+            'in_progress': 'المقدم وصل والزيارة قيد التنفيذ.',
+            'ready': 'خلّصت الخدمة وتقرير الزيارة جاهز — أكّد '
+                     'الاكتمال لإغلاق الطلب.',
             'completed': 'اكتملت الزيارة — يمكنك تقييم الخدمة.',
             'rejected': 'أُغلق الطلب بالرفض — يمكنك إنشاء طلب جديد.',
             'cancelled': 'الطلب ملغي وأُغلقت عروضه.',
