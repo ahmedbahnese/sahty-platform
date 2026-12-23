@@ -168,6 +168,32 @@ SERVICE_REQUEST_ROLES = {
 }
 
 
+def _provider_registration_ids(current_user):
+    """معرفات تسجيل الجهة المعتمدة لهذا الحساب — أساس الوصول الوحيد."""
+    role = getattr(g, 'current_role', current_user.user_type)
+    query = ProviderRegistration.query.filter_by(
+        user_id=current_user.id, status='approved')
+    if role in ('lab', 'radiology_center'):
+        query = query.filter_by(provider_type=role)
+    return [r.id for r in query.all()]
+
+
+def _unique_approved_registration(center_name, provider_type, kind):
+    """إسناد عند الإنشاء فقط: اسم مركز يطابق جهة معتمدة واحدة بلا
+    التباس يُربط بمعرفها الثابت فورًا؛ بعدها الوصول بالمعرف لا الاسم.
+    تعدد نفس الاسم = لا إسناد (لا تخمين)."""
+    name = (center_name or '').strip()
+    if not name:
+        return None
+    regs = ProviderRegistration.query.filter_by(
+        provider_type=provider_type, status='approved',
+        legal_name=name).all()
+    if len(regs) != 1:
+        return None
+    from src.services.order_flow import eligible_provider
+    return eligible_provider(kind, regs[0].id)
+
+
 def _provider_center_names(current_user):
     role = getattr(g, 'current_role', current_user.user_type)
     query = ProviderRegistration.query.filter_by(
@@ -183,14 +209,18 @@ def _center_matches(center_name, names):
         return False
     return any(center == name or center in name or name in center for name in names)
 
-def _notify_center(center_name, title, message, ref_type, ref_id):
-    regs = ProviderRegistration.query.filter_by(status='approved').all()
-    for reg in regs:
-        details = reg.details if isinstance(reg.details, dict) else {}
-        if details.get('admin_role_account') and not details.get('published'):
-            continue  # سجل دور مدير غير منشور لا يستقبل طلبات عامة
-        if reg.legal_name and _center_matches(center_name, [reg.legal_name.strip()]):
-            _notify(reg.user_id, title, message, ref_type, ref_id)
+def _notify_center(registration_id, title, message, ref_type, ref_id):
+    """إشعار الجهة المسندة بمعرف التسجيل فقط؛ طلب بلا معرف لا يُشعر
+    أي جهة بمطابقة الاسم (لا ادعاء إشعار بلا جهة مؤكدة)."""
+    if not registration_id:
+        return
+    reg = db.session.get(ProviderRegistration, registration_id)
+    if reg is None or reg.status != 'approved':
+        return
+    details = reg.details if isinstance(reg.details, dict) else {}
+    if details.get('admin_role_account') and not details.get('published'):
+        return
+    _notify(reg.user_id, title, message, ref_type, ref_id)
 
 def _center_booking_block(center_name, provider_type, when):
     """منع حجز موعد عند مركز مشترك خارج ساعاته/في إغلاقه (مرحلة 1).
@@ -235,8 +265,9 @@ def _can_access_request(current_user, item):
     if role in ('admin', 'super_admin'):
         return True
     if role in ('lab', 'laboratory', 'radiology', 'radiology_center', 'hospital'):
-        center = getattr(item, 'lab_center_name', None) or getattr(item, 'radiology_center_name', None)
-        return _center_matches(center, _provider_center_names(current_user))
+        reg_id = getattr(item, 'provider_registration_id', None)
+        return bool(reg_id) and reg_id in _provider_registration_ids(
+            current_user)
     return False
 
 
@@ -250,18 +281,16 @@ def _current_role(current_user):
 
 
 def _authorize_center_action(current_user, item, center_attr, allowed_roles):
-    """اعتماد/رفض/رفع نتائج/إشعار: الأدمن، أو المركز المختار في الطلب
-    نفسه مطابقاً لحساب المزوّد المعتمد — بنفس منطق مطابقة القوائم
-    (_provider_center_names + _center_matches). الدور وحده لا يكفي:
-    معمل آخر لا يمس طلباً موجّهاً لغيره. يرجع None عند السماح أو
-    (response, 403) عند الرفض."""
+    """اعتماد/رفض/رفع نتائج/إشعار: الأدمن، أو الجهة المسندة بمعرف
+    التسجيل الثابت فقط — الاسم وحده لا يمنح أي إجراء. الدور وحده لا
+    يكفي. يرجع None عند السماح أو (response, 403) عند الرفض."""
     role = _current_role(current_user)
     if role in ADMIN_ROLES:
         return None
     if role not in allowed_roles:
         return jsonify({'message': 'غير مصرح'}), 403
-    center = getattr(item, center_attr, None)
-    if not _center_matches(center, _provider_center_names(current_user)):
+    reg_id = getattr(item, 'provider_registration_id', None)
+    if not reg_id or reg_id not in _provider_registration_ids(current_user):
         return jsonify({'message': 'غير مصرح — هذا الطلب موجّه لمركز آخر'}), 403
     return None
 
@@ -495,6 +524,9 @@ def create_lab_request(current_user):
         if HealthcareDirectoryRecord.query.filter_by(facility_type='Laboratory').first() and not center:
             return jsonify({'message': 'اختر مركز تحاليل من الدليل الطبي الفعلي'}), 400
         data['lab_center_name'] = center or data.get('lab_center_name')
+    if _reg is None:
+        _reg = _unique_approved_registration(
+            data.get('lab_center_name'), 'lab', 'lab')
 
     # تعليمات التحضير
     prep_instructions = _get_preparation_instructions(tests or [{'name': test_name}])
@@ -621,7 +653,7 @@ def create_lab_request(current_user):
 
     db.session.commit()
 
-    _notify_center(lab_req.lab_center_name, 'طلب تحليل جديد',
+    _notify_center(lab_req.provider_registration_id, 'طلب تحليل جديد',
                    f'وصلك طلب تحليل جديد رقم #{lab_req.id} على صحتي.',
                    'lab_request', lab_req.id)
     # إشعار المريض بتأكيد الطلب
@@ -741,10 +773,10 @@ def list_lab_requests(current_user):
     elif role in ('admin', 'super_admin'):
         requests_q = LabRequest.query
     elif role in ('lab', 'laboratory', 'hospital'):
-        names = _provider_center_names(current_user)
+        reg_ids = _provider_registration_ids(current_user)
         requests_q = LabRequest.query.filter(
-            or_(*[LabRequest.lab_center_name.ilike(f'%{n}%') for n in names])
-        ) if names else LabRequest.query.filter_by(id=-1)
+            LabRequest.provider_registration_id.in_(reg_ids)
+        ) if reg_ids else LabRequest.query.filter_by(id=-1)
     else:
         requests_q = LabRequest.query.filter_by(requesting_user_id=current_user.id)
 
@@ -1011,6 +1043,10 @@ def create_radiology_request(current_user):
         if HealthcareDirectoryRecord.query.filter_by(facility_type='Radiology Center').first() and not center:
             return jsonify({'message': 'اختر مركز أشعة من الدليل الطبي الفعلي'}), 400
         data['radiology_center_name'] = center or data.get('radiology_center_name')
+    if _reg is None:
+        _reg = _unique_approved_registration(
+            data.get('radiology_center_name'),
+            'radiology_center', 'radiology')
 
     try:
         patient_weight = float(data['patient_weight']) if data.get('patient_weight') else None
@@ -1155,7 +1191,7 @@ def create_radiology_request(current_user):
 
     db.session.commit()
 
-    _notify_center(rad_req.radiology_center_name, 'طلب أشعة جديد',
+    _notify_center(rad_req.provider_registration_id, 'طلب أشعة جديد',
                    f'وصلك طلب أشعة جديد رقم #{rad_req.id} على صحتي.',
                    'radiology_request', rad_req.id)
     # إشعار المريض بتأكيد الطلب
@@ -1260,10 +1296,10 @@ def list_radiology_requests(current_user):
     elif role in ('admin', 'super_admin'):
         q = RadiologyRequest.query
     elif role in ('radiology', 'radiology_center', 'hospital'):
-        names = _provider_center_names(current_user)
+        reg_ids = _provider_registration_ids(current_user)
         q = RadiologyRequest.query.filter(
-            or_(*[RadiologyRequest.radiology_center_name.ilike(f'%{n}%') for n in names])
-        ) if names else RadiologyRequest.query.filter_by(id=-1)
+            RadiologyRequest.provider_registration_id.in_(reg_ids)
+        ) if reg_ids else RadiologyRequest.query.filter_by(id=-1)
     else:
         q = RadiologyRequest.query.filter_by(requesting_user_id=current_user.id)
 

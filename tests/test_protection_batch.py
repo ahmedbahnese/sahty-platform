@@ -160,13 +160,15 @@ def test_center_own_order_only_and_notifications(client, monkeypatch):
     patient_user, _ = _user()
     patient = _patient(patient_user)
     lab_user, lab_headers = _user('lab')
-    db.session.add(ProviderRegistration(
+    reg = ProviderRegistration(
         user_id=lab_user.id, provider_type='lab', legal_name='معمل النور',
         license_number='L1', phone='010', address='عنوان', city='القاهرة',
-        status='approved'))
+        status='approved')
+    db.session.add(reg); db.session.flush()
     own = LabRequest(patient_id=patient.id,
                      requesting_user_id=patient_user.id, test_name='CBC',
-                     lab_center_name='معمل النور', status='approved')
+                     lab_center_name='معمل النور', status='approved',
+                     provider_registration_id=reg.id)
     foreign = LabRequest(patient_id=patient.id,
                          requesting_user_id=patient_user.id, test_name='CBC',
                          lab_center_name='معمل آخر', status='approved')

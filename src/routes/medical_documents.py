@@ -21,7 +21,7 @@ def _patient_of(user):
 
 
 def _provider_owns_order(user, order_type, order):
-    """جهة مسجلة معتمدة وطلبها هي فقط — اسم مركز مطابق أو من اعتمد/رفع.
+    """جهة مسجلة معتمدة وطلبها هي فقط — معرف تسجيل ثابت أو من اعتمد/رفع فعليًا، لا اسم.
     home_care: المقدم المسند بعد قبول عرضه فقط — لا مرفقات قبل القبول."""
     if order_type == 'home_care':
         return bool(getattr(order, 'nurse_id', None) == user.id)
@@ -37,21 +37,15 @@ def _provider_owns_order(user, order_type, order):
         if getattr(order, 'provider_registration_id', None):
             return order.provider_registration_id == provider.id
         return (order.approved_by_user_id == user.id
-                or order.result_uploaded_by == user.id
-                or (order.lab_center_name
-                    and order.lab_center_name.strip() == provider.legal_name.strip()))
+                or order.result_uploaded_by == user.id)
     if order_type == 'radiology':
         if getattr(order, 'provider_registration_id', None):
             return order.provider_registration_id == provider.id
         return (order.approved_by_user_id == user.id
                 or order.images_uploaded_by == user.id
-                or order.report_uploaded_by == user.id
-                or (order.radiology_center_name
-                    and order.radiology_center_name.strip() == provider.legal_name.strip()))
+                or order.report_uploaded_by == user.id)
     if order_type == 'pharmacy':
-        return (order.preferred_pharmacy_id == provider.id
-                or (order.preferred_pharmacy_name
-                    and order.preferred_pharmacy_name.strip() == provider.legal_name.strip()))
+        return order.preferred_pharmacy_id == provider.id
     return False
 
 

@@ -140,6 +140,7 @@ def test_switched_lab_acts_fully_but_platform_admin_stays_admin_only(client):
     lab_req = LabRequest(
         patient_id=patient.id, requesting_user_id=patient_user.id,
         test_name="صورة دم", lab_center_name=reg.legal_name, status="requested",
+        provider_registration_id=reg.id,
     )
     db.session.add(lab_req)
     db.session.commit()

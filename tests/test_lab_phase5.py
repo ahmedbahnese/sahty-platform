@@ -62,7 +62,7 @@ def _make_patient():
 
 
 def test_lab_services_categories_cultures_and_home_fee(client):
-    lab, _ = _make_lab()
+    lab, lab_reg = _make_lab()
     token = _login(client, lab)
     response = client.post("/api/provider/services", headers=_h(token), json={
         "name": "مزرعة بول وحساسية", "category": "microbiology_cultures",
@@ -90,18 +90,18 @@ def test_lab_services_categories_cultures_and_home_fee(client):
 
 
 def test_lab_inbox_home_filter_schedule_and_statuses(client):
-    lab, _ = _make_lab()
+    lab, lab_reg = _make_lab()
     token = _login(client, lab)
     patient_user, patient = _make_patient()
     home_req = LabRequest(
         patient_id=patient.id, requesting_user_id=patient_user.id,
         test_name="سكر صائم", lab_center_name="معمل الاختبار",
-        home_collection=True, collection_address="مدينة نصر",
+        provider_registration_id=lab_reg.id, home_collection=True, collection_address="مدينة نصر",
         status="requested")
     center_req = LabRequest(
         patient_id=patient.id, requesting_user_id=patient_user.id,
         test_name="صورة دم", lab_center_name="معمل الاختبار",
-        home_collection=False, status="requested")
+        provider_registration_id=lab_reg.id, home_collection=False, status="requested")
     other_req = LabRequest(
         patient_id=patient.id, requesting_user_id=patient_user.id,
         test_name="سكر", lab_center_name="معمل آخر",
@@ -147,14 +147,14 @@ def test_lab_inbox_home_filter_schedule_and_statuses(client):
 
 
 def test_lab_result_protected_for_authorized_only(client):
-    lab, _ = _make_lab()
+    lab, lab_reg = _make_lab()
     token = _login(client, lab)
     patient_user, patient = _make_patient()
     stranger = _make_user("patient")
     req = LabRequest(
         patient_id=patient.id, requesting_user_id=patient_user.id,
         test_name="سكر صائم", lab_center_name="معمل الاختبار",
-        status="approved")
+        provider_registration_id=lab_reg.id, status="approved")
     db.session.add(req)
     db.session.commit()
     # المعمل المختار يرفع النتيجة

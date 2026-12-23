@@ -1093,13 +1093,14 @@ def _user_display(user_id):
     return (user.username or user.email) if user else ''
 
 
-def _center_names(user_id, role):
+def _center_registration_ids(user_id, role):
+    """معرفات تسجيل الجهة المعتمدة — أساس ظهور الطلبات في الصندوق،
+    لا مطابقة اسم المركز أبدًا."""
     query = ProviderRegistration.query.filter_by(
         user_id=user_id, status='approved')
     if role in ('lab', 'radiology_center', 'hospital', 'pharmacy', 'blood_bank'):
         query = query.filter_by(provider_type=role)
-    return [r.legal_name.strip() for r in query.all()
-            if r.legal_name and r.legal_name.strip()]
+    return [r.id for r in query.all()]
 
 
 def _center_matches(center_name, names):
@@ -1239,31 +1240,30 @@ def _collect_inbox(current_user, role):
                 entry['detail_path'] = f'/orders/home_care/{row.id}'
             items.append(entry)
     elif role in ('lab', 'hospital'):
-        names = _center_names(_owner_id(current_user, role), role)
-        if names:
-            rows = LabRequest.query.filter(or_(*[
-                LabRequest.lab_center_name.ilike(f'%{n}%') for n in names
-            ])).order_by(LabRequest.created_at.desc()).limit(200).all()
+        reg_ids = _center_registration_ids(
+            _owner_id(current_user, role), role)
+        if reg_ids:
+            rows = LabRequest.query.filter(
+                LabRequest.provider_registration_id.in_(reg_ids)
+            ).order_by(LabRequest.created_at.desc()).limit(200).all()
             for row in rows:
-                if _center_matches(row.lab_center_name, names):
-                    items.append(_inbox_item(
-                        'lab_request', row, current_user, role,
+                items.append(_inbox_item(
+                    'lab_request', row, current_user, role,
                         row.test_name, row.lab_center_name or '',
                         _patient_name(row.patient_id), row.scheduled_datetime,
                         extra={'home_collection': bool(row.home_collection),
                                'collection_address': row.collection_address or ''
                                if row.home_collection else ''}))
     if role in ('radiology_center', 'hospital'):
-        names = _center_names(_owner_id(current_user, role), role)
-        if names:
-            rows = RadiologyRequest.query.filter(or_(*[
-                RadiologyRequest.radiology_center_name.ilike(f'%{n}%')
-                for n in names
-            ])).order_by(RadiologyRequest.created_at.desc()).limit(200).all()
+        reg_ids = _center_registration_ids(
+            _owner_id(current_user, role), role)
+        if reg_ids:
+            rows = RadiologyRequest.query.filter(
+                RadiologyRequest.provider_registration_id.in_(reg_ids)
+            ).order_by(RadiologyRequest.created_at.desc()).limit(200).all()
             for row in rows:
-                if _center_matches(row.radiology_center_name, names):
-                    items.append(_inbox_item(
-                        'radiology_request', row, current_user, role,
+                items.append(_inbox_item(
+                    'radiology_request', row, current_user, role,
                         f'{row.scan_type} — {row.body_part}',
                         row.radiology_center_name or '',
                         _patient_name(row.patient_id), row.scheduled_datetime,
@@ -1683,8 +1683,11 @@ def _review_target(current_user, entity_type, entity_id):
             return None, 'طلب التحليل غير موجود', 404
         if item.status != 'completed':
             return None, 'التقييم متاح بعد اكتمال التحليل فقط', 400
+        reg = db.session.get(ProviderRegistration,
+                             item.provider_registration_id) \
+            if item.provider_registration_id else None
         provider_id = item.result_uploaded_by or item.approved_by_user_id \
-            or _unique_center_user(item.lab_center_name, 'lab')
+            or (reg.user_id if reg and reg.status == 'approved' else None)
         if not provider_id:
             return None, ('لا يمكن تحديد المعمل صاحب هذا الطلب على '
                           'المنصة، فلا يمكن نشر تقييم له'), 400
@@ -1696,10 +1699,12 @@ def _review_target(current_user, entity_type, entity_id):
             return None, 'طلب الأشعة غير موجود', 404
         if item.status != 'shared':
             return None, 'التقييم متاح بعد اكتمال الأشعة واستلام التقرير فقط', 400
+        reg = db.session.get(ProviderRegistration,
+                             item.provider_registration_id) \
+            if item.provider_registration_id else None
         provider_id = item.report_uploaded_by or item.images_uploaded_by \
             or item.approved_by_user_id \
-            or _unique_center_user(item.radiology_center_name,
-                                   'radiology_center')
+            or (reg.user_id if reg and reg.status == 'approved' else None)
         if not provider_id:
             return None, ('لا يمكن تحديد مركز الأشعة صاحب هذا الطلب على '
                           'المنصة، فلا يمكن نشر تقييم له'), 400

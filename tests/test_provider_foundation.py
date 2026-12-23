@@ -297,7 +297,7 @@ def test_lab_inbox_only_chosen_center(client):
     req = LabRequest(
         patient_id=patient.id, requesting_user_id=patient_user.id,
         test_name="سكر صيام", lab_center_name=reg.legal_name,
-        status="requested")
+        provider_registration_id=reg.id, status="requested")
     db.session.add(req)
     db.session.commit()
 

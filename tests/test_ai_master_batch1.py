@@ -476,10 +476,13 @@ def _provider_user(user_type, provider_type, legal_name):
 
 
 def _lab_request(patient, requester, center='معمل النور', status='requested'):
+    reg = ProviderRegistration.query.filter_by(
+        provider_type='lab', legal_name=center, status='approved').first()
     req = LabRequest(
         patient_id=patient.id, requesting_user_id=requester.id,
         test_name='CBC', tests_json='[{"name":"CBC"}]',
-        lab_center_name=center, status=status)
+        lab_center_name=center, status=status,
+        provider_registration_id=reg.id if reg else None)
     db.session.add(req)
     db.session.commit()
     return req
@@ -487,10 +490,14 @@ def _lab_request(patient, requester, center='معمل النور', status='reque
 
 def _rad_request(patient, requester, center='مركز الأشعة الحديث',
                  status='requested'):
+    reg = ProviderRegistration.query.filter_by(
+        provider_type='radiology_center', legal_name=center,
+        status='approved').first()
     req = RadiologyRequest(
         patient_id=patient.id, requesting_user_id=requester.id,
         scan_type='xray', body_part='chest',
-        radiology_center_name=center, status=status)
+        radiology_center_name=center, status=status,
+        provider_registration_id=reg.id if reg else None)
     db.session.add(req)
     db.session.commit()
     return req

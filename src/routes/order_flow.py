@@ -1029,16 +1029,12 @@ def _visible_orders(user, kind=None):
                 status='approved').first()
             if not reg:
                 continue
+            # معرف التسجيل الثابت فقط — لا مطابقة بالاسم للطلبات القديمة
             if k == 'pharmacy':
-                query = query.filter(or_(
-                    model.preferred_pharmacy_id == reg.id,
-                    model.preferred_pharmacy_name == reg.legal_name))
+                query = query.filter(model.preferred_pharmacy_id == reg.id)
             else:
-                name_col = (model.lab_center_name if k == 'lab'
-                            else model.radiology_center_name)
-                query = query.filter(or_(
-                    model.provider_registration_id == reg.id,
-                    name_col == reg.legal_name))
+                query = query.filter(
+                    model.provider_registration_id == reg.id)
         else:
             continue
         for item in query.order_by(model.created_at.desc()).limit(

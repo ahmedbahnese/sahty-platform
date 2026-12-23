@@ -61,7 +61,7 @@ def _make_patient():
 
 
 def test_radiology_services_categories_preparation_home(client):
-    center, _ = _make_center()
+    center, center_reg = _make_center()
     token = _login(client, center)
     response = client.post("/api/provider/services", headers=_h(token), json={
         "name": "أشعة سينية على الصدر", "category": "xray", "price": 300,
@@ -86,19 +86,19 @@ def test_radiology_services_categories_preparation_home(client):
 
 
 def test_radiology_inbox_home_filter_schedule_report_protected(client):
-    center, _ = _make_center()
+    center, center_reg = _make_center()
     token = _login(client, center)
     patient_user, patient = _make_patient()
     home_req = RadiologyRequest(
         patient_id=patient.id, requesting_user_id=patient_user.id,
         scan_type="xray", body_part="صدر",
         radiology_center_name="مركز أشعة الاختبار",
-        home_service=True, home_address="مدينة نصر", status="requested")
+        provider_registration_id=center_reg.id, home_service=True, home_address="مدينة نصر", status="requested")
     center_req = RadiologyRequest(
         patient_id=patient.id, requesting_user_id=patient_user.id,
         scan_type="ct", body_part="بطن",
         radiology_center_name="مركز أشعة الاختبار",
-        home_service=False, status="requested")
+        provider_registration_id=center_reg.id, home_service=False, status="requested")
     db.session.add_all([home_req, center_req])
     db.session.commit()
 

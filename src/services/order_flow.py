@@ -318,8 +318,8 @@ def patient_of(user):
 
 
 def can_access_order(user, kind, item):
-    """مريض ملفه، جهة مسندة بمعرف ثابت (أو اسم قديم مطابق تمامًا
-    للتوافق)، أدمن. لا وصول عبر الأنواع ولا ملف طبي كامل."""
+    """مريض ملفه، جهة مسندة بمعرف تسجيل ثابت فقط، أدمن.
+    الاسم وحده لا يمنح وصولًا أبدًا (انتحال اسم = لا طلبات/مستندات)."""
     if is_admin(user):
         return True
     role = current_role(user)
@@ -372,12 +372,9 @@ def can_access_order(user, kind, item):
         assigned = (getattr(item, 'preferred_pharmacy_id', None)
                     if kind == 'pharmacy'
                     else getattr(item, 'provider_registration_id', None))
-        if assigned:
-            return assigned == reg.id
-        # توافق قديم: اسم مطابق تمامًا فقط (لا مطابقة جزئية)
-        name = provider_name_of(kind, item)
-        return bool(name and reg.legal_name
-                    and name.strip() == reg.legal_name.strip())
+        # طلب قديم بلا معرف تسجيل: لا وصول بالاسم؛ يبقى للمريض/الأدمن
+        # حتى يُسند بمعرف ثابت.
+        return bool(assigned) and assigned == reg.id
     return False
 
 
