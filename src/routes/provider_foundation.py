@@ -1124,6 +1124,8 @@ def _allowed_transitions(entity_type, raw_status, item, current_user, role):
             return ['completed', 'cancelled']
     elif entity_type == 'nursing_request':
         mine = item.nurse_id == current_user.id
+        if getattr(item, 'dispatch_mode', None) and not mine:
+            return []  # عروض من صفحة الطلب — لا قبول من الصندوق
         if raw_status in ('PENDING', 'UNDER_REVIEW') and not mine:
             if getattr(item, 'requested_nurse_id', None) == current_user.id:
                 return ['under_review', 'accepted', 'rejected']
@@ -1222,16 +1224,20 @@ def _collect_inbox(current_user, role):
                 continue
             mine = row.nurse_id == current_user.id
             targeted = row.requested_nurse_id == current_user.id
-            # خصوصية: قبل القبول (طلب عام غير مسند) الاسم الأول فقط
-            # وبلا عنوان تفصيلي؛ التفاصيل بعد الإسناد/التوجيه لي.
+            # خصوصية مراحل: قبل الإسناد الاسم الأول فقط وبلا عنوان
+            # تفصيلي لأي مقدم — المنطقة العامة فقط إن وجدت.
             patient_name = _user_display(row.patient_id)
-            if not mine and not targeted:
+            if not mine:
                 patient_name = patient_name.split(' ')[0] if patient_name else ''
-            items.append(_inbox_item(
+            entry = _inbox_item(
                 'nursing_request', row, current_user, role,
                 row.service_type,
-                row.address if (mine or targeted) else '',
-                patient_name, row.scheduled_at))
+                row.address if mine else (
+                    getattr(row, 'area_label', None) or ''),
+                patient_name, row.scheduled_at)
+            if getattr(row, 'dispatch_mode', None):
+                entry['detail_path'] = f'/orders/home_care/{row.id}'
+            items.append(entry)
     elif role in ('lab', 'hospital'):
         names = _center_names(_owner_id(current_user, role), role)
         if names:

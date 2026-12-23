@@ -49,6 +49,7 @@ const ProviderWorkspacePage = lazy(() => import('./pages/ProviderWorkspacePage')
 const OrderFlowPage = lazy(() => import('./pages/orders/OrderFlowPage'))
 const MyOrdersPage = lazy(() => import('./pages/orders/MyOrdersPage'))
 const ProviderOrdersPage = lazy(() => import('./pages/orders/ProviderOrdersPage'))
+const HomeCareOrderPage = lazy(() => import('./pages/orders/HomeCarePage'))
 import ScrollToTop from './components/ScrollToTop'
 import InstallPrompt from './components/InstallPrompt'
 import { ActionToastHost } from './components/RecordActionButtons'
@@ -187,7 +188,7 @@ function AppContent() {
 
   // SEO من CMS لكل صفحة عامة + منع فهرسة الحسابات والسجلات إجباريًا.
   useEffect(() => {
-    const PRIVATE = ['/dashboard','/admin','/medical-record','/clinical-summary','/account-settings','/appointments','/consultations','/prescriptions','/medications','/medication-orders','/lab-requests','/radiology','/family-health','/vaccinations','/mental-health/chat','/doctor/','/provider','/public-record','/auth/','/login','/register','/forgot-password','/pending','/nursing']
+    const PRIVATE = ['/dashboard','/admin','/medical-record','/clinical-summary','/account-settings','/appointments','/consultations','/prescriptions','/medications','/medication-orders','/lab-requests','/radiology','/family-health','/vaccinations','/mental-health/chat','/doctor/','/provider','/public-record','/auth/','/login','/register','/forgot-password','/pending','/nursing','/orders','/provider/orders']
     // مطابقة بحد مسار: /provider لا يحجب /providers العامة،
     // و/radiology لا يحجب /radiology-centers العامة.
     const isPrivate = PRIVATE.some((prefix) => location.pathname === prefix
@@ -345,9 +346,10 @@ function AppContent() {
           <Route path="/medication-orders" element={<RoleRoute roles={['patient', 'pharmacy']}><PharmacyServicesPage /></RoleRoute>} />
           {/* ── منظومة الطلبات الموحدة OrderFlow ── */}
           <Route path="/orders" element={<RoleRoute roles={['patient']}><MyOrdersPage /></RoleRoute>} />
+          <Route path="/orders/new/home_care" element={<RoleRoute roles={['patient']}><HomeCareOrderPage /></RoleRoute>} />
           <Route path="/orders/new/:kind" element={<RoleRoute roles={['patient']}><OrderFlowPage /></RoleRoute>} />
-          <Route path="/orders/:kind/:id" element={<RoleRoute roles={['patient', 'lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><MyOrdersPage /></RoleRoute>} />
-          <Route path="/provider/orders" element={<RoleRoute roles={['lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><ProviderOrdersPage /></RoleRoute>} />
+          <Route path="/orders/:kind/:id" element={<RoleRoute roles={['patient', 'nurse', 'lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><MyOrdersPage /></RoleRoute>} />
+          <Route path="/provider/orders" element={<RoleRoute roles={['nurse', 'lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><ProviderOrdersPage /></RoleRoute>} />
           <Route path="/medications" element={<RoleRoute roles={['patient', 'doctor', 'pharmacy']}><MedicationTrackingPage /></RoleRoute>} />
 
           {/* ── صفحات مشتركة (مرضى + مزودو الخدمة) ── */}

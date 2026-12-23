@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import OrderTimeline from '../../components/orders/OrderTimeline'
 import { ORDER_KINDS, formatDateTime, money, orderApi } from '../../lib/orderFlow'
+import { HomeCareOffers } from './HomeCarePage'
 
 const FILTERS = [
   ['all', 'الكل'], ['needs_action', 'يحتاج إجراء'],
@@ -138,6 +139,11 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
         ))}
       </div>
 
+      {kind === 'home_care' ? (
+        <HomeCareOffers order={order} providerMode={providerMode}
+          onChanged={() => { load(); onChanged?.() }} />
+      ) : null}
+
       <div className="text-sm text-ink">
         <h3 className="font-bold">{t('الموعد والتحضير')}</h3>
         <p>{t(order.appointment?.note)}</p>
@@ -178,12 +184,18 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
             {t(doc.category)} — {doc.status}
           </button>
         ))}
+        {kind !== 'home_care' || order.access_level === 'full' ? (
         <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-line px-4">
           {t('إرفاق مستند (PDF/صورة حتى 10MB)')}
           <input type="file" className="hidden"
             accept=".pdf,.jpg,.jpeg,.png,.webp"
             onChange={(e) => uploadDocument(e.target.files?.[0])} />
         </label>
+        ) : (
+          <p className="text-sm text-ink-muted">
+            {t('المرفقات تظهر بعد قبول عرض فقط.')}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -250,11 +262,14 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
             aria-label={t('السبب')}
             className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
           <div className="flex flex-wrap gap-2">
-            {[['under_review', 'بدء مراجعة'], ['accepted', 'قبول'],
-              ['needs_action', 'طلب معلومات'], ['rejected', 'رفض بسبب'],
-              ['in_progress', 'بدء تنفيذ'], ['ready', 'جاهز'],
-              ['completed', 'إكمال'], ['cancelled', 'إلغاء بسبب'],
-            ].map(([to, label]) => (
+            {(kind === 'home_care'
+              ? [['in_progress', 'بدء الزيارة'], ['completed', 'إكمال الزيارة'],
+                ['needs_action', 'طلب معلومات'], ['cancelled', 'إلغاء بسبب']]
+              : [['under_review', 'بدء مراجعة'], ['accepted', 'قبول'],
+                ['needs_action', 'طلب معلومات'], ['rejected', 'رفض بسبب'],
+                ['in_progress', 'بدء تنفيذ'], ['ready', 'جاهز'],
+                ['completed', 'إكمال'], ['cancelled', 'إلغاء بسبب']]
+            ).map(([to, label]) => (
               <button key={to} type="button" disabled={busy}
                 onClick={() => act(`/orders/${kind}/${id}/transition`, { to, reason })}
                 className="min-h-11 rounded-lg border border-line px-4 font-bold">
@@ -262,6 +277,7 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
               </button>
             ))}
           </div>
+          {kind !== 'home_care' ? (
           <div className="flex flex-wrap gap-2">
             <input type="number" min="0" value={priceTotal}
               onChange={(e) => setPriceTotal(e.target.value)}
@@ -276,6 +292,7 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
               {t('تأكيد/تعديل سعر بسبب')}
             </button>
           </div>
+          ) : null}
           {kind !== 'pharmacy' ? (
             <div className="flex flex-wrap gap-2">
               <input type="datetime-local" lang={lang === 'ar' ? 'ar-EG' : 'en'}
@@ -374,7 +391,7 @@ function SavedLocation() {
 
 export default function MyOrdersPage() {
   const { kind, id } = useParams()
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const { t, lang } = useLanguage()
   const [filter, setFilter] = useState('all')
   const [orders, setOrders] = useState(null)
@@ -394,7 +411,7 @@ export default function MyOrdersPage() {
         <Link to="/orders" className="mb-4 inline-flex min-h-11 items-center font-bold">
           {t('← طلباتي')}
         </Link>
-        <OrderDetail kind={kind} id={id} />
+        <OrderDetail kind={kind} id={id} providerMode={user?.user_type === 'nurse'} />
       </div>
     )
   }

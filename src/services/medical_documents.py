@@ -15,7 +15,7 @@ import tempfile
 import os
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
-CATEGORIES = {'lab', 'radiology', 'prescription', 'pharmacy_receipt'}
+CATEGORIES = {'lab', 'radiology', 'prescription', 'pharmacy_receipt', 'home_care'}
 
 
 def detect_type(data):

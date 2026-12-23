@@ -1,8 +1,9 @@
-// OrderFlow: عميل API موحد لطلبات المعمل والأشعة والصيدلية.
+// OrderFlow: عميل API موحد لطلبات المعمل والأشعة والصيدلية والرعاية المنزلية.
 export const ORDER_KINDS = {
   lab: { label: 'تحاليل معملية', newPath: '/orders/new/lab', directory: '/labs-directory' },
   radiology: { label: 'أشعة', newPath: '/orders/new/radiology', directory: '/radiology-centers' },
   pharmacy: { label: 'صيدلية', newPath: '/orders/new/pharmacy', directory: '/pharmacies' },
+  home_care: { label: 'رعاية منزلية', newPath: '/orders/new/home_care', directory: '/nursing' },
 }
 
 export async function orderApi(token, path, options = {}) {

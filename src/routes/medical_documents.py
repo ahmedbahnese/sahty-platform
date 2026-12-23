@@ -21,7 +21,10 @@ def _patient_of(user):
 
 
 def _provider_owns_order(user, order_type, order):
-    """جهة مسجلة معتمدة وطلبها هي فقط — اسم مركز مطابق أو من اعتمد/رفع."""
+    """جهة مسجلة معتمدة وطلبها هي فقط — اسم مركز مطابق أو من اعتمد/رفع.
+    home_care: المقدم المسند بعد قبول عرضه فقط — لا مرفقات قبل القبول."""
+    if order_type == 'home_care':
+        return bool(getattr(order, 'nurse_id', None) == user.id)
     from src.models.provider import ProviderRegistration
     type_map = {'lab': 'lab', 'radiology': 'radiology_center',
                 'pharmacy': 'pharmacy'}
@@ -71,6 +74,9 @@ def _load_order(order_type, order_id):
     if order_type in ('appointment', 'visit'):
         from src.models.appointment import Appointment
         return db.session.get(Appointment, order_id)
+    if order_type == 'home_care':
+        from src.models.professional import NursingServiceRequest
+        return db.session.get(NursingServiceRequest, order_id)
     return None
 
 
@@ -111,6 +117,7 @@ def upload_document(current_user):
     from src.services.storage_service import StorageError, get_storage_service
 
     ensure_protection_tables()
+    from src.models.patient import Patient
     category = (request.form.get('category') or '').strip()
     order_type = (request.form.get('order_type') or 'none').strip()
     order_id = request.form.get('order_id')
@@ -130,8 +137,9 @@ def upload_document(current_user):
 
     # تصنيف المستند يطابق نوع الطلب: صيدلية لا نتائج معمل/أشعة
     _cat_order = {'lab': 'lab', 'radiology': 'radiology',
-                  'prescription': None, 'pharmacy_receipt': 'pharmacy'}
-    if order_type in ('lab', 'radiology', 'pharmacy') and \
+                  'prescription': None, 'pharmacy_receipt': 'pharmacy',
+                  'home_care': 'home_care'}
+    if order_type in ('lab', 'radiology', 'pharmacy', 'home_care') and \
             _cat_order.get(category) not in (None, order_type):
         return jsonify({'message': 'تصنيف المستند لا يطابق نوع الطلب'}), 400
     if category in ('lab', 'radiology') and order_type == 'pharmacy':
@@ -145,7 +153,7 @@ def upload_document(current_user):
     facility_name = None
     if order is not None and current_user.user_type not in ('patient',):
         # جهة/طبيب: طلباتهم/علاقتهم الموثقة فقط
-        if order_type in ('lab', 'radiology', 'pharmacy'):
+        if order_type in ('lab', 'radiology', 'pharmacy', 'home_care'):
             if not _provider_owns_order(current_user, order_type, order):
                 audit(None, current_user.id, 'upload', 'denied')
                 db.session.commit()
@@ -154,7 +162,16 @@ def upload_document(current_user):
             facility_name = (getattr(order, 'lab_center_name', None)
                              or getattr(order, 'radiology_center_name', None)
                              or getattr(order, 'preferred_pharmacy_name', None))
-            patient_id = order.patient_id
+            if order_type == 'home_care':
+                # patient_id بالتمريض users.id — المستندات patients.id
+                owner_patient = Patient.query.filter_by(
+                    user_id=order.patient_id).first()
+                if owner_patient is None:
+                    return jsonify(
+                        {'message': 'ملف المريض غير موجود'}), 404
+                patient_id = owner_patient.id
+            else:
+                patient_id = order.patient_id
         else:  # appointment/visit: طبيب معتمد بعلاقة حجز مؤكد
             from src.models.doctor import Doctor
             doctor = Doctor.query.filter_by(user_id=current_user.id).first()
@@ -171,12 +188,14 @@ def upload_document(current_user):
             patient_id = order.patient_id
     elif patient is not None:
         patient_id = patient.id
-        if order is not None and order.patient_id != patient.id:
+        if order is not None and not (
+                order.patient_id == patient.id or (
+                    order_type == 'home_care'
+                    and order.patient_id == current_user.id)):
             return jsonify({'message': 'هذا الطلب ليس من طلباتك'}), 403
     else:
         return jsonify({'message': 'رفع المستند للمريض أو جهة طلبها أو طبيب معتمد فقط'}), 403
 
-    from src.models.patient import Patient
     owner = db.session.get(Patient, patient_id)
     owner_user_id = owner.user_id if owner else None
 

@@ -17,9 +17,11 @@ nursing_bp = Blueprint("nursing", __name__, url_prefix="/api/nursing")
 
 @nursing_bp.before_request
 def _ensure_nursing_tables():
+    from src.models.home_care import ensure_home_care_tables
     from src.models.provider_foundation import (
         ensure_provider_foundation_tables)
     ensure_provider_foundation_tables()
+    ensure_home_care_tables()
     return None
 
 
@@ -49,11 +51,16 @@ def _request_dict(item, viewer_id=None, viewer_role=None):
     تفاصيل الحالة ولا ملاحظات الزيارة قبل القبول."""
     data = item.to_dict()
     if viewer_role == "nurse" and item.nurse_id != viewer_id \
-            and item.requested_nurse_id != viewer_id \
             and item.patient_id != viewer_id:
-        data["description"] = None
+        # خصوصية مراحل: قبل الإسناد لا عنوان تفصيلي ولا ملاحظات
+        # زيارة لأي مقدم — حتى الموجّه له. الوصف اللازم يظهر فقط
+        # لطلب home_care كتبه المريض لهذا الغرض أو موجّه لهذا
+        # الممرض بمسار قديم؛ طلب عام قديم يبقى وصفه مخفيًا.
         data["visit_notes"] = None
         data["address"] = ""
+        if not (getattr(item, "dispatch_mode", None)
+                or item.requested_nurse_id == viewer_id):
+            data["description"] = None
     return data
 
 
@@ -272,6 +279,10 @@ def accept_request(current_user, request_id):
             item.requested_nurse_id
             and item.requested_nurse_id != current_user.id):
         return jsonify({"message": "الطلب غير متاح للقبول"}), 404
+    if getattr(item, "dispatch_mode", None):
+        return jsonify({
+            "message": "طلب رعاية منزلية بعروض: قدّم عرضك من "
+                       "صفحة الطلب ويقبله المريض — لا قبول مباشر"}), 409
     item.nurse_id = current_user.id
     _change_status(item, "ACCEPTED", current_user.id)
     _notify(item.patient_id, "تم قبول طلب التمريض", "تم قبول طلبك وسيتم جدولة الزيارة.", item.id)
@@ -291,6 +302,10 @@ def reject_request(current_user, request_id):
             item.requested_nurse_id
             and item.requested_nurse_id != current_user.id):
         return jsonify({"message": "الطلب غير متاح للرفض"}), 404
+    if getattr(item, "dispatch_mode", None) == "open":
+        return jsonify({
+            "message": "طلب مفتوح بعروض: اسحب عرضك فقط — "
+                       "لا إغلاق على باقي المقدمين"}), 409
     note = (request.get_json(silent=True) or {}).get("reason")
     _change_status(item, "REJECTED", current_user.id, note)
     item.rejection_reason = note

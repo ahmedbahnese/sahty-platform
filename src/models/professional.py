@@ -108,6 +108,23 @@ class NursingServiceRequest(db.Model):
     status = db.Column(db.String(30), nullable=False, default="PENDING")
     rejection_reason = db.Column(db.Text)
     visit_notes = db.Column(db.Text)
+    # home_care مرحلة 1 (OrderFlow فئة رابعة، إضافات آمنة قابلة
+    # للتراجع): طلبات قديمة dispatch_mode=NULL بمسارها القائم.
+    flow_status = db.Column(db.String(30))
+    price_state = db.Column(db.String(30), default="estimated")
+    price_breakdown_json = db.Column(db.Text)
+    total_egp = db.Column(db.Float)  # نهائي فقط بعرض مقبول (locked)
+    appointment_state = db.Column(db.String(20), default="none")
+    proposed_datetime = db.Column(db.DateTime)
+    address_snapshot_json = db.Column(db.Text)
+    manual_review = db.Column(db.Boolean, default=False)
+    expires_at = db.Column(db.DateTime)  # صلاحية استقبال العروض
+    idempotency_key = db.Column(db.String(120))
+    submitted_at = db.Column(db.DateTime)
+    dispatch_mode = db.Column(db.String(20))  # direct|open|NULL قديم
+    area_label = db.Column(db.String(200))  # منطقة عامة قبل القبول
+    service_category = db.Column(db.String(60))
+    accepted_offer_id = db.Column(db.Integer)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -135,6 +152,15 @@ class NursingServiceRequest(db.Model):
             "status": self.status,
             "rejection_reason": self.rejection_reason,
             "visit_notes": self.visit_notes,
+            "dispatch_mode": getattr(self, "dispatch_mode", None),
+            "area_label": getattr(self, "area_label", None),
+            "service_category": getattr(self, "service_category", None),
+            "flow_status": getattr(self, "flow_status", None),
+            "price_state": getattr(self, "price_state", None),
+            "total_egp": getattr(self, "total_egp", None),
+            "accepted_offer_id": getattr(self, "accepted_offer_id", None),
+            "expires_at": (self.expires_at.isoformat()
+                           if getattr(self, "expires_at", None) else None),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }

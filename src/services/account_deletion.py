@@ -173,6 +173,23 @@ def anonymize_account(user):
                 _model.query.filter_by(patient_id=patient.id).update(
                     {'address_snapshot_json': None},
                     synchronize_session=False)
+        # home_care: عنوان/وصف طلباتي يُفرَّغ، عروضي المعلقة تُسحب
+        # وتُفرَّغ ملاحظاتها — سجل وصول/عروض بلا بيانات طبية يبقى
+        # للتدقيق ولا يعطّل purge (SET NULL عند حذف المستخدم).
+        from src.models.home_care import (
+            OrderOffer, ensure_home_care_tables)
+        from src.models.professional import NursingServiceRequest
+        ensure_home_care_tables()
+        NursingServiceRequest.query.filter_by(
+            patient_id=user_id).update(
+                {'address_snapshot_json': None, 'address': '',
+                 'description': None},
+                synchronize_session=False)
+        for offer in OrderOffer.query.filter_by(
+                provider_user_id=user_id, status='pending').all():
+            offer.status = 'withdrawn'
+            offer.note = None
+            offer.decision_reason = 'حُذف حساب المقدم'
     except Exception:
         db.session.rollback()
         raise

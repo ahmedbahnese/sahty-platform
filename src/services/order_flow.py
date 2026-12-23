@@ -60,6 +60,13 @@ LEGACY_TO_FLOW = {
         'delivered': 'completed', 'cancelled': 'cancelled',
         'rejected': 'rejected',
     },
+    # home_care مرحلة 1 فوق nursing_service_requests القائم
+    'home_care': {
+        'PENDING': 'submitted', 'UNDER_REVIEW': 'under_review',
+        'ACCEPTED': 'accepted', 'SCHEDULED': 'scheduled',
+        'IN_PROGRESS': 'in_progress', 'COMPLETED': 'completed',
+        'REJECTED': 'rejected', 'CANCELLED': 'cancelled',
+    },
 }
 # الحالة الأصلية المقابلة عند انتقال موحد (لتوافق الصفحات القديمة)
 FLOW_TO_LEGACY = {
@@ -87,6 +94,14 @@ FLOW_TO_LEGACY = {
         'rejected': 'rejected', 'cancelled': 'cancelled',
         'expired': 'cancelled',
     },
+    'home_care': {
+        'submitted': 'PENDING', 'under_review': 'UNDER_REVIEW',
+        'needs_action': 'UNDER_REVIEW', 'accepted': 'ACCEPTED',
+        'scheduled': 'SCHEDULED', 'in_progress': 'IN_PROGRESS',
+        'ready': 'IN_PROGRESS', 'completed': 'COMPLETED',
+        'rejected': 'REJECTED', 'cancelled': 'CANCELLED',
+        'expired': 'CANCELLED',
+    },
 }
 
 # انتقالات مسموحة لكل نوع — منع الانتقال العشوائي خادميًا
@@ -109,7 +124,14 @@ _COMMON = {
     'expired': set(),
 }
 ALLOWED_TRANSITIONS = {kind: dict(_COMMON)
-                       for kind in ('lab', 'radiology', 'pharmacy')}
+                       for kind in ('lab', 'radiology', 'pharmacy',
+                                    'home_care')}
+# home_care: لا ready (زيارة تكتمل مباشرة)، والقبول فقط بقبول عرض
+# ذريًا — الانتقال العام لـaccepted محظور في المسار.
+ALLOWED_TRANSITIONS['home_care']['in_progress'] = {
+    'completed', 'needs_action', 'cancelled'}
+ALLOWED_TRANSITIONS['home_care']['accepted'] = {
+    'scheduled', 'in_progress', 'needs_action', 'cancelled'}
 # الصيدلية: لا موعد فحص؛ الاستلام/التوصيل عبر ready/in_progress
 ALLOWED_TRANSITIONS['pharmacy']['accepted'] = {
     'in_progress', 'ready', 'needs_action', 'cancelled', 'expired'}
@@ -134,8 +156,17 @@ PHARMACY_CONFIG = {
     'entity_type': 'pharmacy_order', 'supports_home': True,
     'supports_appointment': False,
 }
+HOME_CARE_CONFIG = {
+    'kind': 'home_care', 'label_ar': 'رعاية منزلية',
+    'provider_type': 'nurse', 'provider_roles': ('nurse',),
+    'entity_type': 'nursing_request', 'supports_home': True,
+    'supports_appointment': True,
+    # فئات الطلب: nursing/home_visit/home_service فوق تصنيفات
+    # خدمة التمريض القائمة (home_care_stay/home_visit/care_task)
+    'categories': ('nursing', 'home_visit', 'home_service'),
+}
 CONFIGS = {'lab': LAB_CONFIG, 'radiology': RADIOLOGY_CONFIG,
-           'pharmacy': PHARMACY_CONFIG}
+           'pharmacy': PHARMACY_CONFIG, 'home_care': HOME_CARE_CONFIG}
 
 ERRORS = {
     'no_provider': ('ORDER_NO_PROVIDER',
@@ -206,11 +237,16 @@ def order_model(kind):
     if kind == 'radiology':
         from src.models.lab_radiology import RadiologyRequest
         return RadiologyRequest
+    if kind == 'home_care':
+        from src.models.professional import NursingServiceRequest
+        return NursingServiceRequest
     from src.models.medication import PharmacyOrder
     return PharmacyOrder
 
 
 def provider_registration_of(kind, item):
+    if kind == 'home_care':
+        return None  # المقدم ممرض بمستخدمه، لا سجل منشأة
     from src.models.provider import ProviderRegistration
     reg_id = (getattr(item, 'preferred_pharmacy_id', None)
               if kind == 'pharmacy'
@@ -221,6 +257,10 @@ def provider_registration_of(kind, item):
 
 
 def provider_name_of(kind, item):
+    if kind == 'home_care':
+        from src.services.home_care import nurse_public_dict
+        nurse_id = item.nurse_id or item.requested_nurse_id
+        return nurse_public_dict(nurse_id)['name'] if nurse_id else None
     reg = provider_registration_of(kind, item)
     if reg:
         return reg.legal_name
@@ -243,7 +283,11 @@ def is_demo_or_unpublished(reg):
 
 
 def eligible_provider(kind, reg_id):
-    """جهة مسجلة معتمدة نشطة تستقبل فعلًا — أو None (لا طلب في الفراغ)."""
+    """جهة مسجلة معتمدة نشطة تستقبل فعلًا — أو None (لا طلب في الفراغ).
+    home_care: reg_id هو user_id الممرض المؤهل المنشور بخدمة مفعّلة."""
+    if kind == 'home_care':
+        from src.services.home_care import eligible_nurse
+        return eligible_nurse(reg_id)
     from src.models.provider import ProviderRegistration
     from src.models.user import User
     if not reg_id:
@@ -277,6 +321,33 @@ def can_access_order(user, kind, item):
     if is_admin(user):
         return True
     role = current_role(user)
+    if kind == 'home_care':
+        # patient_id هنا users.id (نظام التمريض القائم) لا patients.id
+        if item.patient_id == user.id:
+            return True
+        if role != 'nurse':
+            return False
+        if item.nurse_id == user.id or \
+                item.requested_nurse_id == user.id:
+            return True
+        # مقدم قدّم عرضًا يرى حالة عرضه (preview) حتى لو تغيرت تغطيته
+        try:
+            from src.models.home_care import OrderOffer
+            if OrderOffer.query.filter_by(
+                    kind='home_care', order_id=item.id,
+                    provider_user_id=user.id).first():
+                return True
+        except Exception:
+            db.session.rollback()
+        # مفتوح: مقدم مؤهل يغطي المنطقة ويقدم التصنيف فقط (preview)
+        if getattr(item, 'dispatch_mode', None) == 'open' and \
+                flow_status_of(kind, item) in (
+                    'submitted', 'under_review', 'needs_action'):
+            from src.services.home_care import covers, eligible_nurse
+            return bool(
+                eligible_nurse(user.id, item.service_category)
+                and covers(user.id, item.area_label))
+        return False
     patient = patient_of(user)
     if patient and item.patient_id == patient.id:
         return True
@@ -303,6 +374,9 @@ def can_access_order(user, kind, item):
 
 
 def is_assigned_provider(user, kind, item):
+    if kind == 'home_care':
+        return current_role(user) == 'nurse' and \
+            item.nurse_id == user.id
     role = current_role(user)
     if role not in CONFIGS[kind]['provider_roles']:
         return False
@@ -340,7 +414,9 @@ def record_event(kind, item, from_flow, to_flow, actor, reason=None,
         CONFIGS[kind]['entity_type'], item.id,
         getattr(item, 'status', None) or to_flow,
         changed_by=actor, from_status=None,
-        provider_user_id=reg.user_id if reg else None,
+        provider_user_id=(reg.user_id if reg else
+                          getattr(item, 'nurse_id', None)
+                          or getattr(item, 'requested_nurse_id', None)),
         provider_role=CONFIGS[kind]['provider_type'],
         note=note, unified_from_status=from_flow,
         unified_to_status=to_flow, reason=reason)
@@ -372,6 +448,8 @@ def transition(kind, item, to_flow, actor, reason=None, note=None,
             item, 'rejection_reason', None)
     if to_flow == 'cancelled' and kind == 'pharmacy':
         item.cancelled_reason = reason
+    if to_flow == 'cancelled' and kind == 'home_care':
+        item.rejection_reason = reason or item.rejection_reason
     record_event(kind, item, from_flow, to_flow, actor,
                  reason=reason, note=note)
     return None
@@ -624,6 +702,10 @@ def items_of(kind, item):
         return [{'name': f'{item.scan_type} — {item.body_part}',
                  'item_id': item.exam_id, 'quantity': 1,
                  'manual': not item.exam_id}]
+    if kind == 'home_care':
+        return [{'name': item.service_type,
+                 'item_id': item.provider_service_id, 'quantity': 1,
+                 'manual': not item.provider_service_id}]
     return [{'name': m.get('name'), 'item_id': m.get('drug_id'),
              'quantity': m.get('quantity') or 1,
              'manual': not m.get('drug_id')}
@@ -637,6 +719,10 @@ def preparation_of(kind, item):
         return {'source': None, 'text': None,
                 'note': 'لا تحضير مطلوب عادة — الصيدلية تؤكد أي '
                         'تعليمات عند المراجعة.'}
+    if kind == 'home_care':
+        return {'source': None, 'text': None,
+                'note': 'أي تعليمات قبل الزيارة يؤكدها المقدم '
+                        'المقبول — لا تعليمات مخترعة.'}
     try:
         from src.models.lab_imaging import RequestInstruction
         latest = RequestInstruction.query.filter_by(
@@ -705,7 +791,17 @@ def serialize_order(kind, item, viewer=None, detail=False):
     except Exception:
         address = None
     scheduled = getattr(item, 'scheduled_datetime', None)
+    if kind == 'home_care':
+        scheduled = getattr(item, 'scheduled_at', None)
     proposed = getattr(item, 'proposed_datetime', None)
+    # خصوصية مراحل home_care: بلا viewer موثّق كصاحب/مسند/إدارة
+    # فالعرض preview (منطقة/وقت تقريبي/وصف لازم فقط).
+    access_level = None
+    if kind == 'home_care':
+        from src.services.home_care import access_level_of
+        access_level = access_level_of(viewer, item) or 'preview'
+        if access_level != 'full':
+            address = None
     data = {
         'kind': kind, 'id': item.id,
         'order_number': f'{kind.upper()}-{item.id}',
@@ -726,7 +822,11 @@ def serialize_order(kind, item, viewer=None, detail=False):
             'breakdown': breakdown,
             'total_egp': getattr(item, 'total_egp', None),
             'total_label': (
-                f"{item.total_egp:g} جنيه"
+                f"{item.total_egp:g} جنيه — سعر نهائي بعرض مقبول"
+                if kind == 'home_care' and getattr(
+                    item, 'price_state', None) == 'locked'
+                and getattr(item, 'total_egp', None) is not None
+                else f"{item.total_egp:g} جنيه"
                 if getattr(item, 'total_egp', None) is not None
                 else 'السعر يحدد عند الطلب — تؤكده الجهة'),
         },
@@ -773,23 +873,119 @@ def serialize_order(kind, item, viewer=None, detail=False):
             'home_service': bool(getattr(item, 'home_service', False)),
             'result_ready': flow in ('ready', 'completed'),
         })
-    else:
+    elif kind == 'pharmacy':
         data.update({
             'fulfillment_method': item.fulfillment_method,
             'delivery_address': item.delivery_address,
             'return_status': getattr(item, 'return_status', None),
         })
+    if kind == 'home_care':
+        from src.services.home_care import (
+            CATEGORY_LABELS_AR, approx_time_label, nurse_phone_of,
+            nurse_public_dict)
+        full = access_level == 'full'
+        nurse_id = item.nurse_id or item.requested_nurse_id
+        if nurse_id:
+            public = nurse_public_dict(nurse_id)
+            data['provider'] = {
+                'registration_id': None, 'user_id': nurse_id,
+                'name': public['name'], 'city': public['city'],
+                'address': None,
+                'phone': nurse_phone_of(nurse_id) if full else None,
+                'qualification': public['qualification'],
+                'service_areas': public['service_areas'],
+                'rating_summary': public['rating_summary'],
+            }
+        estimated = getattr(item, 'price_snapshot', None)
+        data['price']['estimated_egp'] = estimated
+        data['price']['estimated_label'] = (
+            f'سعر تقديري {estimated:g} جنيه من خدمة المقدم المعلنة '
+            '— النهائي بعرض مقبول فقط' if estimated is not None
+            else 'لا سعر تقديري — السعر النهائي بعرض مقبول فقط')
+        if getattr(item, 'price_state', None) != 'locked':
+            data['price']['total_egp'] = None
+            data['price']['total_label'] = data['price'][
+                'estimated_label']
+            data['price']['state_label_ar'] = (
+                'بانتظار عرض — لا سعر نهائي بعد')
+        data.update({
+            'dispatch_mode': getattr(item, 'dispatch_mode', None),
+            'service_category': getattr(item, 'service_category', None),
+            'service_category_label_ar': CATEGORY_LABELS_AR.get(
+                getattr(item, 'service_category', None)),
+            'request_type': item.request_type,
+            'area_label': getattr(item, 'area_label', None),
+            'access_level': access_level,
+            # وصف لازم كتبه المريض ليعرض قبل القبول بلا عنوان/تواصل
+            'description': item.description if (
+                full or getattr(item, 'dispatch_mode', None))
+            else None,
+            'approx_time': approx_time_label(item),
+            'accepted_offer_id': getattr(item, 'accepted_offer_id',
+                                         None),
+            'visit_notes': item.visit_notes if full else None,
+        })
+        if not full:
+            # وقت دقيق وعنوان وتواصل ومرفقات بعد القبول فقط
+            data['appointment']['confirmed_datetime'] = None
+            data['appointment']['proposed_datetime'] = None
+            data['address_snapshot'] = None
     if detail:
         data['timeline'] = timeline_of(kind, item)
-        data['documents'] = documents_of(kind, item)
+        data['documents'] = documents_of(kind, item) if (
+            kind != 'home_care' or access_level == 'full') else []
         data['price_history'] = price_history_of(kind, item)
         data['exam_answers'] = _exam_answers(kind, item)
         data['kidney_results'] = _kidney(kind, item)
-        data['contact'] = _contact(reg)
+        if kind == 'home_care':
+            from src.services.home_care import nurse_phone_of, offer_dict
+            from src.models.home_care import OrderOffer
+            offers = OrderOffer.query.filter_by(
+                kind='home_care', order_id=item.id).order_by(
+                    OrderOffer.created_at.asc()).all()
+            if viewer is not None and not is_admin(viewer) and \
+                    item.patient_id != viewer.id:
+                offers = [o for o in offers
+                          if o.provider_user_id == viewer.id]
+            data['offers'] = [offer_dict(o) for o in offers]
+            if access_level == 'full':
+                # تواصل الطرف الآخر بعد القبول فقط
+                if viewer is not None and item.nurse_id == viewer.id:
+                    from src.models.patient import Patient
+                    patient_row = Patient.query.filter_by(
+                        user_id=item.patient_id).first()
+                    phone = patient_row.phone if patient_row else None
+                elif item.nurse_id:
+                    phone = nurse_phone_of(item.nurse_id)
+                else:
+                    phone = None
+                data['contact'] = _contact_phone(phone)
+            else:
+                data['contact'] = {'phone': None, 'whatsapp_url': None}
+        else:
+            data['contact'] = _contact(reg)
     return data
 
 
 def _next_step(kind, item, flow):
+    if kind == 'home_care':
+        return {
+            'draft': 'أكمل المسودة ثم راجع وأكّد الإرسال.',
+            'submitted': 'بانتظار عروض المقدمين — قارن واقبل عرضًا '
+                         'واحدًا ليظهر العنوان التفصيلي للمقبول فقط.',
+            'under_review': 'الطلب قيد المراجعة — العروض تصلك هنا.',
+            'needs_action': 'يحتاج الطلب إجراء/معلومات منك.',
+            'accepted': 'قبلت عرضًا — السعر نهائي والعنوان والتواصل '
+                        'ظاهران للمقدم المقبول فقط.',
+            'scheduled': 'موعد الزيارة مؤكد مع المقدم المقبول.',
+            'in_progress': 'الزيارة قيد التنفيذ.',
+            'ready': 'الزيارة قيد التنفيذ.',
+            'completed': 'اكتملت الزيارة — يمكنك تقييم الخدمة.',
+            'rejected': 'أُغلق الطلب بالرفض — يمكنك إنشاء طلب جديد.',
+            'cancelled': 'الطلب ملغي وأُغلقت عروضه.',
+            'expired': 'انتهت صلاحية استقبال العروض — أنشئ طلبًا '
+                       'جديدًا إن لزم.',
+        }[flow]
     return {
         'draft': 'أكمل المسودة ثم راجع السعر وأكّد الإرسال.',
         'submitted': 'الجهة تراجع الطلب — تابع الحالة هنا.',
@@ -806,6 +1002,16 @@ def _next_step(kind, item, flow):
         'cancelled': 'الطلب ملغي.',
         'expired': 'انتهى الطلب — أنشئ طلبًا جديدًا إن لزم.',
     }[flow]
+
+
+def _contact_phone(phone):
+    if not phone:
+        return {'phone': None, 'whatsapp_url': None}
+    digits = ''.join(ch for ch in str(phone) if ch.isdigit())
+    if digits.startswith('0'):
+        digits = '20' + digits[1:]
+    return {'phone': phone,
+            'whatsapp_url': f'https://wa.me/{digits}' if digits else None}
 
 
 def _contact(reg):
