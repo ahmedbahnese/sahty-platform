@@ -1850,8 +1850,8 @@ def report_review(current_user, review_id):
 
 
 def _require_admin(current_user):
-    real_role = current_user.user_type
-    if real_role not in ('admin', 'super_admin'):
+    from src.routes.auth import is_platform_admin
+    if not is_platform_admin(current_user):
         return (jsonify({'message': 'للإدارة فقط'}), 403)
     return None
 

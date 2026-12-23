@@ -15,7 +15,7 @@ from src.models.user import db
 from src.models.hospital import Hospital, HospitalDepartment, EmergencyService, HospitalReview
 from src.models.egypt_healthcare import EgyptFacility
 from src.models.patient import Patient
-from src.routes.auth import token_required
+from src.routes.auth import is_platform_admin, token_required
 from src.geo import distance_km, parse_coords
 
 hospital_bp = Blueprint('hospital', __name__, url_prefix='/api/hospitals')
@@ -187,7 +187,7 @@ def get_hospital(hospital_id):
 @hospital_bp.route('', methods=['POST'])
 @token_required
 def create_hospital(current_user):
-    if current_user.user_type not in ('admin', 'super_admin'):
+    if not is_platform_admin(current_user):
         return jsonify({'message': 'غير مصرح'}), 403
 
     data = request.get_json(silent=True) or {}
@@ -236,7 +236,7 @@ def create_hospital(current_user):
 @hospital_bp.route('/<int:hospital_id>', methods=['PUT'])
 @token_required
 def update_hospital(current_user, hospital_id):
-    if current_user.user_type not in ('admin', 'super_admin'):
+    if not is_platform_admin(current_user):
         return jsonify({'message': 'غير مصرح'}), 403
 
     hospital = db.session.get(Hospital, hospital_id)
@@ -267,7 +267,7 @@ def update_hospital(current_user, hospital_id):
 @hospital_bp.route('/<int:hospital_id>', methods=['DELETE'])
 @token_required
 def delete_hospital(current_user, hospital_id):
-    if current_user.user_type not in ('admin', 'super_admin'):
+    if not is_platform_admin(current_user):
         return jsonify({'message': 'غير مصرح'}), 403
 
     hospital = db.session.get(Hospital, hospital_id)
@@ -295,7 +295,7 @@ def list_departments(hospital_id):
 @hospital_bp.route('/<int:hospital_id>/departments', methods=['POST'])
 @token_required
 def create_department(current_user, hospital_id):
-    if current_user.user_type not in ('admin', 'super_admin'):
+    if not is_platform_admin(current_user):
         return jsonify({'message': 'غير مصرح'}), 403
 
     hospital = db.session.get(Hospital, hospital_id)

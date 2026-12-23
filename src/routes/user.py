@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request
 from sqlalchemy import text
 from src.models.user import User, db
-from src.routes.auth import token_required, role_required
+from src.routes.auth import is_platform_admin, token_required, role_required
 from werkzeug.security import generate_password_hash
 
 user_bp = Blueprint('user', __name__)
@@ -44,7 +44,7 @@ def create_user(current_user):
 @user_bp.route('/users/<int:user_id>', methods=['GET'])
 @token_required
 def get_user(current_user, user_id):
-    if current_user.id != user_id and current_user.user_type not in ('admin', 'super_admin'):
+    if current_user.id != user_id and not is_platform_admin(current_user):
         return jsonify({'message': 'غير مصرح لك بالوصول'}), 403
     user = db.session.get(User, user_id)
     if not user:
@@ -54,7 +54,7 @@ def get_user(current_user, user_id):
 @user_bp.route('/users/<int:user_id>', methods=['PUT'])
 @token_required
 def update_user(current_user, user_id):
-    if current_user.id != user_id and current_user.user_type not in ('admin', 'super_admin'):
+    if current_user.id != user_id and not is_platform_admin(current_user):
         return jsonify({'message': 'غير مصرح لك بالوصول'}), 403
     user = db.session.get(User, user_id)
     if not user:
@@ -66,7 +66,7 @@ def update_user(current_user, user_id):
         return jsonify({'message': 'لا يمكن للمدير العادي تعديل مالك النظام'}), 403
     data = request.get_json(silent=True) or {}
     user.username = data.get('username', user.username)
-    if current_user.user_type in ('admin', 'super_admin'):
+    if is_platform_admin(current_user):
         user.email = data.get('email', user.email)
         requested_role = data.get('user_type', user.user_type)
         if requested_role not in ASSIGNABLE_ROLES:

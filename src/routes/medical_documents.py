@@ -10,7 +10,7 @@ from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 from src.models.user import db
-from src.routes.auth import token_required
+from src.routes.auth import is_platform_admin, token_required
 
 medical_documents_bp = Blueprint('medical_documents', __name__)
 
@@ -82,7 +82,7 @@ def _load_order(order_type, order_id):
 
 def _can_access(user, doc):
     """مريض ملفاته، جهة طلباتها، طبيب روشتاته — لا متبادل ولا ملف كامل."""
-    if user.user_type in ('admin', 'super_admin'):
+    if is_platform_admin(user):
         return True
     patient = _patient_of(user)
     if patient and doc.patient_id == patient.id:
@@ -286,7 +286,7 @@ def list_documents(current_user):
     from src.models.protection import MedicalDocument, ensure_protection_tables
     ensure_protection_tables()
     query = MedicalDocument.query
-    if current_user.user_type not in ('admin', 'super_admin'):
+    if not is_platform_admin(current_user):
         patient = _patient_of(current_user)
         conditions = [MedicalDocument.uploader_user_id == current_user.id,
                       MedicalDocument.doctor_user_id == current_user.id,
@@ -423,7 +423,7 @@ def daily_maintenance():
 @token_required
 def protection_status(current_user):
     """لوحة إدارة: حجم DB وB2 وآخر نسخة — بلا ادعاء تنبيه خارجي."""
-    if current_user.user_type not in ('admin', 'super_admin'):
+    if not is_platform_admin(current_user):
         return jsonify({'message': 'للإدارة فقط'}), 403
     from src.models.protection import BackupRun, ensure_protection_tables
     from src.services.protection_jobs import db_size_status

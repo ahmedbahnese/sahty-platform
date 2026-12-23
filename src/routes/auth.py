@@ -343,6 +343,17 @@ def _switched_blocked_reason():
         return 'إدارة المستخدمين متاحة من دور المدير فقط — ارجع لدور المدير أولًا'
     return None
 
+def is_platform_admin(user):
+    """مدير منصة فعليًا الآن: دور إداري حقيقي ولسنا في وضع تبديل الدور.
+
+    في وضع التبديل يعمل المدير بحساب الدور المبدَّل إليه كاملًا، فلا
+    تُمنح له صلاحيات إدارة المنصة خارج /api/admin أيضًا (مستندات كل
+    المرضى، استيراد الأدوية، إدارة المستشفيات...).
+    """
+    return bool(user) and user.user_type in ADMIN_ROLES and not getattr(
+        g, 'role_switched', False)
+
+
 def admin_required(f):
     @wraps(f)
     def decorated(current_user, *args, **kwargs):

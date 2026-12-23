@@ -5,7 +5,7 @@ from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import or_
 
 from src.models.user import db
-from src.routes.auth import optional_token, token_required
+from src.routes.auth import is_platform_admin, optional_token, token_required
 
 drugs_bp = Blueprint('drugs', __name__)
 
@@ -200,7 +200,7 @@ def set_pharmacy_drug(current_user):
 @token_required
 def import_drugs_endpoint(current_user):
     """استيراد/إعادة استيراد إداري — لا يستبدل أسعارًا أو بيانات محلية."""
-    if current_user.user_type not in ('admin', 'super_admin'):
+    if not is_platform_admin(current_user):
         return jsonify({'message': 'للإدارة فقط'}), 403
     from src.services.drug_dictionary import fetch_and_import
     try:
