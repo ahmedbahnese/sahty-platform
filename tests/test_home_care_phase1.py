@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 
 from src.models.home_care import (
-    DataAccessLog, OrderOffer, ensure_home_care_tables)
+    DataAccessLog, OrderOffer, ProviderCoverage,
+    ensure_home_care_tables)
 from src.models.order_flow import (
     OrderNotificationAttempt, OrderNotificationJob)
 from src.models.patient import Patient
@@ -38,7 +39,9 @@ def _patient():
     return user, patient, headers
 
 
-def _nurse(area='مدينة نصر', price=300, published=True, active=True):
+def _nurse(area='مدينة نصر', price=300, published=True, active=True,
+           governorate='القاهرة', city=None, coverage=True,
+           center=None, radius_km=None):
     ensure_home_care_tables()
     user, headers = _user('nurse')
     nurse = NurseProfile(
@@ -57,6 +60,14 @@ def _nurse(area='مدينة نصر', price=300, published=True, active=True):
         category='home_visit', price=price, duration_minutes=60,
         delivery_places=['home'], is_active=True)
     db.session.add(service)
+    if coverage:
+        # تغطية هندسية مكتملة: محافظة/مدينة من القائمة المغلقة
+        db.session.add(ProviderCoverage(
+            provider_user_id=user.id, role='nurse',
+            governorate=governorate, city=city or area,
+            center_lat=center[0] if center else None,
+            center_lng=center[1] if center else None,
+            radius_km=radius_km, is_active=True))
     db.session.commit()
     return user, nurse, service, headers
 
@@ -65,6 +76,7 @@ def _open_payload(**over):
     payload = {
         'confirmed': True, 'dispatch_mode': 'open',
         'service_category': 'home_visit', 'area_label': 'مدينة نصر',
+        'governorate': 'القاهرة', 'city': 'مدينة نصر',
         'address_snapshot': {'address': '12 شارع سري جدًا'},
         'description': 'حقنة عضل يومية — وصف لازم',
         'scheduled_at': '2027-02-01T10:00:00',
@@ -240,6 +252,7 @@ def test_direct_estimated_label_decline_and_expiry(client):
         'kind': 'home_care', 'dispatch_mode': 'direct',
         'service_category': 'home_visit',
         'requested_nurse_id': nurse.id,
+        'governorate': 'القاهرة', 'city': 'مدينة نصر',
         'provider_service_id': service.id})
     assert quote.status_code == 200, quote.get_json()
     assert quote.get_json()['price']['estimated_egp'] == 300

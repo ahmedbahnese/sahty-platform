@@ -3,9 +3,12 @@
 فئة رابعة فوق OrderFlow (nursing/home_visit/home_service) فوق
 nursing_service_requests القائم. لا أسعار/مقدمين/تقييمات/مدد
 مخترعة: السعر التقديري موسوم «تقديري» ومن خدمة المقدم المعلنة
-فقط، والنهائي بعرض مقبول فقط. التغطية من provider_services/
-provider_profiles.service_areas/city القائمة — لا جدول تغطية جديد
-في هذه المرحلة (النصية تكفي للمطابقة المعلنة؛ دفعات منطقة مؤجلة).
+فقط، والنهائي بعرض مقبول فقط. التغطية الهندسية في
+provider_coverage (محافظة/مدينة من قائمة مغلقة + نطاق اختياري
+1–30كم بمركز داخل نفس المحافظة) — service_areas النصية القائمة
+للعرض/توافق الطلبات القديمة فقط ولا تكفي لاستقبال طلبات جديدة.
+مسافة خط مستقيم (haversine) ووقت وصول تقديري معلن كتقدير من
+إحداثيات موثقة فقط، حساب خادمي بلا إحداثيات خام لأي طرف.
 """
 import json
 import re
@@ -150,17 +153,29 @@ def covers(user_id, area_label):
     return area_matches(area_label, coverage_areas_of(user_id))
 
 
-def eligible_covering_nurses(area_label, category=None,
-                             exclude_user_id=None):
-    """مقدمون مؤهلون يغطون المنطقة المعلنة ويقدمون التصنيف فعلًا."""
+def eligible_covering_nurses(area_label=None, category=None,
+                             exclude_user_id=None, governorate=None,
+                             city=None, patient_coords=None):
+    """مقدمون معتمدون نشطون بخدمة فعلية وتغطية هندسية مكتملة
+    تطابق محافظة/مدينة الطلب أو نطاقها داخل نفس المحافظة.
+    area_label وحده (توافق) يُستنتج منه محافظة/مدينة إن كان
+    مدينة فريدة في القائمة المغلقة، وإلا لا مطابقة مخترعة."""
     from src.models.professional import NurseProfile
+    from src.services.coverage_geo import governorate_of_city
+    if not governorate or not city:
+        gov, cty = governorate_of_city(area_label)
+        governorate = governorate or gov
+        city = city or cty
+    if not governorate or not city:
+        return []
     out = []
     for nurse in NurseProfile.query.filter_by(is_active=True).all():
         if exclude_user_id and nurse.user_id == exclude_user_id:
             continue
         if eligible_nurse(nurse.user_id, category) is None:
             continue
-        if not covers(nurse.user_id, area_label):
+        if not match_coverage(nurse.user_id, governorate, city,
+                              patient_coords)['matched']:
             continue
         out.append(nurse)
     return out
@@ -168,7 +183,8 @@ def eligible_covering_nurses(area_label, category=None,
 
 def any_eligible_nurse(category=None):
     from src.models.professional import NurseProfile
-    return any(eligible_nurse(n.user_id, category) is not None
+    return any(receiving_eligible_nurse(n.user_id, category)
+               is not None
                for n in NurseProfile.query.filter_by(
                    is_active=True).all())
 
@@ -193,6 +209,9 @@ def nurse_public_dict(user_id):
                           nurse.qualification if nurse else None),
         'city': profile.city if profile else None,
         'service_areas': coverage_areas_of(user_id),
+        'coverage': [row.public_dict()
+                     for row in coverage_rows_of(user_id)],
+        'coverage_complete': coverage_complete(user_id),
         'rating_summary': rating,
     }
 
@@ -207,7 +226,7 @@ def nurse_phone_of(user_id):
     return str(creds['phone']) if creds.get('phone') else None
 
 
-def offer_dict(offer, viewer=None):
+def offer_dict(offer, viewer=None, item=None):
     data = {
         'id': offer.id, 'order_id': offer.order_id,
         'provider': nurse_public_dict(offer.provider_user_id),
@@ -231,6 +250,16 @@ def offer_dict(offer, viewer=None):
         'version': getattr(offer, 'version', None) or 1,
         'price_change_reason': getattr(
             offer, 'price_change_reason', None),
+        # مسافة مستقيمة/وصول تقديري من مركز تغطية موثق وإحداثيات
+        # عنوان المريض الموثقة بموافقته فقط — بلا إحداثيات خام
+        **(distance_for_provider(
+            offer.provider_user_id,
+            patient_coords_of(item) if item is not None else None)
+           if item is not None else {
+               'distance_km': None,
+               'distance_label_ar': 'المسافة غير محددة — لا '
+                                    'إحداثيات موثقة للطرفين.',
+               'eta': None}),
         'expires_in_minutes': (
             max(0, int((offer.expires_at - datetime.utcnow())
                        .total_seconds() // 60))
@@ -425,17 +454,35 @@ def area_price_range(item, days=90, min_offers=5):
                        f'يومًا ({len(prices)} عرضًا مقبولًا)'}
 
 
-def sorted_covering_nurses(area_label, category=None,
-                           exclude_user_id=None):
-    """ترتيب دفعات: تقييم حقيقي أولًا ثم الأقدم — لا مسافة مخترعة
-    (لا إحداثيات مقدمين موثقة في هذه المرحلة)."""
-    nurses = eligible_covering_nurses(area_label, category,
-                                      exclude_user_id)
-    def key(nurse):
-        summary = nurse_public_dict(nurse.user_id)['rating_summary']
-        return (-(summary.get('average') or 0),
-                -(summary.get('count') or 0), nurse.user_id)
-    return sorted(nurses, key=key)
+def sorted_covering_nurses(area_label=None, category=None,
+                           exclude_user_id=None, governorate=None,
+                           city=None, patient_coords=None):
+    """ترتيب دفعات/عرض: مسافة مستقيمة موثقة أولًا (غير المحددة
+    أخيرًا)، ثم تقييم حقيقي، ثم آخر نشاط، ثم الأقدم تسجيلًا.
+    لا مسافة/تقييم مخترع: الناقص يذهب للخلف لا لرقم وهمي."""
+    nurses = eligible_covering_nurses(
+        area_label, category, exclude_user_id,
+        governorate=governorate, city=city,
+        patient_coords=patient_coords)
+    return sorted(nurses, key=lambda n: provider_sort_key(
+        n.user_id, patient_coords))
+
+
+def provider_sort_key(user_id, patient_coords=None):
+    dist = distance_for_provider(user_id, patient_coords)[
+        'distance_km']
+    summary = nurse_public_dict(user_id)['rating_summary']
+    nurse = nurse_profile_of(user_id)
+    created = nurse.created_at if nurse else None
+    return (
+        dist is None, dist or 0,
+        -(summary.get('average') or 0),
+        -(summary.get('count') or 0),
+        -(last_activity_of(user_id).timestamp()
+          if last_activity_of(user_id) else 0),
+        created.timestamp() if created else 0,
+        user_id or 0,
+    )
 
 
 def dispatch_recipients_of(item):
@@ -486,23 +533,13 @@ def advance_dispatch(item, now=None):
     already = dispatch_recipients_of(item)
     covering = [n.user_id for n in sorted_covering_nurses(
         item.area_label, item.service_category,
-        exclude_user_id=item.patient_id)]
+        exclude_user_id=item.patient_id,
+        governorate=getattr(item, 'governorate', None),
+        city=getattr(item, 'city', None),
+        patient_coords=patient_coords_of(item))]
     fresh = [uid for uid in covering if uid not in already]
-    if not fresh and (item.dispatch_batch or 0) < DISPATCH_MAX_BATCHES:
-        # توسيع أخير: مقدمون مدينتهم المعلنة تطابق منطقة الطلب
-        from src.models.professional import NurseProfile
-        for nurse in NurseProfile.query.filter_by(
-                is_active=True).all():
-            if nurse.user_id in already or \
-                    nurse.user_id == item.patient_id:
-                continue
-            if eligible_nurse(nurse.user_id,
-                              item.service_category) is None:
-                continue
-            profile = provider_profile_of(nurse.user_id)
-            if profile and profile.city and area_matches(
-                    item.area_label, [profile.city]):
-                fresh.append(nurse.user_id)
+    # لا توسيع خارج المحافظة أبدًا: النطاق يوسّع داخل محافظة
+    # الطلب فقط وهو داخل match_coverage أصلًا، فلا مرحلة أوسع.
     batch = fresh[:DISPATCH_BATCH_SIZE]
     item.dispatch_batch = (item.dispatch_batch or 1) + 1
     item.dispatch_recipients_json = json.dumps(already + batch)
@@ -555,3 +592,187 @@ def change_request_of(item):
         return data if isinstance(data, dict) else None
     except Exception:
         return None
+
+
+# ── تغطية هندسية: اكتمال/مطابقة/مسافة/وصول تقديري ──────────
+COVERAGE_INCOMPLETE_AR = (
+    'تغطيتك الهندسية غير مكتملة — لن تستقبل طلبات رعاية منزلية '
+    'جديدة حتى تختار محافظة ومدينة من القائمة وتحفظ التغطية. '
+    'مناطق الخدمة النصية وحدها لا تكفي لاستقبال الطلبات.')
+COVERAGE_COMPLETE_AR = (
+    'تغطيتك الهندسية مكتملة — تستقبل طلبات جديدة في محافظتك '
+    'ومدينتك، وداخل نطاقك إن حددته. تعديل التغطية لا يؤثر على '
+    'طلبات قائمة.')
+
+
+def coverage_rows_of(user_id, active_only=True):
+    from src.models.home_care import ProviderCoverage, \
+        ensure_home_care_tables
+    ensure_home_care_tables()
+    if not user_id:
+        return []
+    query = ProviderCoverage.query.filter_by(
+        provider_user_id=user_id, role='nurse')
+    if active_only:
+        query = query.filter_by(is_active=True)
+    return query.order_by(ProviderCoverage.governorate,
+                          ProviderCoverage.city).all()
+
+
+def coverage_complete(user_id):
+    """اكتمال = صف نشط واحد على الأقل بمحافظة/مدينة من القائمة
+    المغلقة (النطاق/المركز اختياريان معًا)."""
+    from src.services.coverage_geo import (
+        canonical_city, canonical_governorate)
+    for row in coverage_rows_of(user_id):
+        gov = canonical_governorate(row.governorate)
+        if gov and canonical_city(gov, row.city):
+            return True
+    return False
+
+
+def coverage_status_of(user_id):
+    complete = coverage_complete(user_id)
+    return {
+        'complete': complete,
+        'message_ar': (COVERAGE_COMPLETE_AR if complete
+                       else COVERAGE_INCOMPLETE_AR),
+        'coverage': [r.owner_dict()
+                     for r in coverage_rows_of(user_id,
+                                               active_only=False)],
+    }
+
+
+def receiving_eligible_nurse(user_id, category=None):
+    """يستقبل طلبات جديدة: معتمد نشط + خدمة فعلية + تغطية
+    هندسية مكتملة. قبل الاكتمال لا استقبال مهما كانت النصية."""
+    nurse = eligible_nurse(user_id, category)
+    if nurse is None or not coverage_complete(user_id):
+        return None
+    return nurse
+
+
+def replace_coverage(user_id, entries):
+    """استبدال تغطية المقدم كاملة بتحقق خادمي ذري: أي خطأ يرفض
+    الكل ويبقي القديمة. يرجع (rows, error_ar). لا يمس طلبات
+    قائمة — مستلموها لقطة وقت الإنشاء."""
+    from src.models.home_care import ProviderCoverage, \
+        ensure_home_care_tables
+    from src.services.coverage_geo import validate_coverage_entry
+    ensure_home_care_tables()
+    if not isinstance(entries, list) or len(entries) > 20:
+        return None, 'أرسل قائمة تغطية حتى 20 منطقة.'
+    validated, seen = [], set()
+    for entry in entries:
+        values, error = validate_coverage_entry(entry)
+        if error:
+            return None, error
+        key = (values['governorate'], values['city'])
+        if key in seen:
+            return None, 'منطقة تغطية مكررة لنفس المحافظة والمدينة.'
+        seen.add(key)
+        validated.append(values)
+    ProviderCoverage.query.filter_by(
+        provider_user_id=user_id, role='nurse').delete(
+            synchronize_session=False)
+    rows = []
+    for values in validated:
+        row = ProviderCoverage(provider_user_id=user_id,
+                               role='nurse', **values)
+        db.session.add(row)
+        rows.append(row)
+    db.session.flush()
+    return rows, None
+
+
+def patient_coords_of(item):
+    """إحداثيات عنوان المريض الموثقة بموافقته الصريحة فقط من
+    لقطة العنوان — بلا موافقة/قيم صالحة داخل مصر ترجع None
+    ولا تُحسب أي مسافة. لا تخرج خامًا لأي مقدم."""
+    if item is None:
+        return None
+    try:
+        snap = json.loads(
+            getattr(item, 'address_snapshot_json', None) or '{}')
+    except Exception:
+        return None
+    if not isinstance(snap, dict) or snap.get('consent') is not True:
+        return None
+    from src.geo import parse_coords
+    return parse_coords(snap.get('latitude'), snap.get('longitude'))
+
+
+def match_coverage(user_id, governorate, city, patient_coords=None):
+    """مطابقة هندسية: محافظة الطلب = محافظة التغطية دائمًا،
+    و(مدينة مطابقة أو إحداثيات المريض داخل النطاق). النطاق
+    يوسّع داخل نفس المحافظة فقط — لا عبور محافظات أبدًا."""
+    from src.services.coverage_geo import (
+        canonical_city, canonical_governorate,
+        straight_line_distance_km)
+    gov = canonical_governorate(governorate)
+    cty = canonical_city(gov, city) if gov else None
+    if gov is None or cty is None:
+        return {'matched': False, 'match_type': None,
+                'distance_km': None}
+    best = None
+    for row in coverage_rows_of(user_id):
+        if canonical_governorate(row.governorate) != gov:
+            continue
+        dist = straight_line_distance_km(
+            (row.center_lat, row.center_lng), patient_coords)
+        city_match = normalize_area(row.city) == normalize_area(cty)
+        radius_match = bool(
+            row.radius_km is not None and dist is not None
+            and dist <= float(row.radius_km))
+        if city_match or radius_match:
+            candidate = {
+                'matched': True,
+                'match_type': 'city' if city_match else 'radius',
+                'distance_km': dist,
+                'governorate': gov, 'city': row.city,
+                'radius_km': row.radius_km,
+            }
+            if best is None or (
+                    candidate['distance_km'] is not None and (
+                        best['distance_km'] is None
+                        or candidate['distance_km']
+                        < best['distance_km'])):
+                best = candidate
+    return best or {'matched': False, 'match_type': None,
+                    'distance_km': None}
+
+
+def covers_order(user_id, item):
+    """هل يغطي المقدم طلبًا قائمًا هندسيًا؟ طلب قديم بلا
+    محافظة/مدينة يبقى بمطابقته النصية القائمة حتى لا يتأثر
+    تعديل التغطية على طلبات قائمة."""
+    gov = getattr(item, 'governorate', None)
+    city = getattr(item, 'city', None)
+    if gov and city:
+        return match_coverage(
+            user_id, gov, city, patient_coords_of(item))['matched']
+    return covers(user_id, getattr(item, 'area_label', None))
+
+
+def distance_for_provider(user_id, patient_coords=None):
+    """أقرب مسافة مستقيمة من مركز تغطية موثق للمقدم إلى
+    إحداثيات المريض الموثقة + وصول تقديري معلن — أو لا رقم."""
+    from src.services.coverage_geo import (
+        distance_payload, straight_line_distance_km)
+    distances = []
+    for row in coverage_rows_of(user_id):
+        dist = straight_line_distance_km(
+            (row.center_lat, row.center_lng), patient_coords)
+        if dist is not None:
+            distances.append(dist)
+    return distance_payload(min(distances) if distances else None)
+
+
+def last_activity_of(user_id):
+    """آخر نشاط موثق: آخر دخول، وإلا آخر تحديث ملف مهني."""
+    from src.models.user import User
+    user = db.session.get(User, user_id) if user_id else None
+    if user is not None and user.last_login:
+        return user.last_login
+    profile = provider_profile_of(user_id)
+    return profile.updated_at if profile else None

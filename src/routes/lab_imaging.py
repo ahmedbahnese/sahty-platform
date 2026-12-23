@@ -210,11 +210,29 @@ def _store_private_file(current_user, item, kind, upload, category):
     if not head or head.get('sha256') != stored['sha256']:
         return None, (jsonify(
             {'message': 'تعذر التحقق من حفظ الملف'}), 502)
+    # خصوصية: مركز الطلب فقط يصل للمستند — provider_user_id هو
+    # مستخدم تسجيل المركز المسند للطلب، لا أي مركز آخر. رفع
+    # المريض نفسه يربط المستند بمركز طلبه وحده لمراجعته.
+    centre_user_id = None
+    reg_id = getattr(item, 'provider_registration_id', None)
+    if reg_id:
+        from src.models.provider import ProviderRegistration
+        reg = db.session.get(ProviderRegistration, reg_id)
+        centre_user_id = reg.user_id if reg else None
+    if centre_user_id is None:
+        centre_name = (getattr(item, 'lab_center_name', None)
+                       or getattr(item, 'radiology_center_name', None))
+        if centre_name:
+            from src.models.provider import ProviderRegistration
+            reg = ProviderRegistration.query.filter_by(
+                legal_name=centre_name, status='approved').first()
+            centre_user_id = reg.user_id if reg else None
     doc = MedicalDocument(
         patient_id=item.patient_id, uploader_user_id=current_user.id,
-        provider_user_id=(current_user.id
-                          if current_user.id != item.requesting_user_id
-                          else None),
+        provider_user_id=(centre_user_id
+                          or (current_user.id
+                              if current_user.id
+                              != item.requesting_user_id else None)),
         category=category, order_type=kind, order_id=item.id,
         facility_name=(getattr(item, 'lab_center_name', None)
                        or getattr(item, 'radiology_center_name', None)),
@@ -449,6 +467,28 @@ def upload_kidney_result(current_user, req_id):
             test_date = date.fromisoformat(request.form['test_date'])
         except ValueError:
             return jsonify({'message': 'تاريخ التحليل غير صالح'}), 400
+    # ربط بالفحص المحدد: من الطلب نفسه، أو exam_id مرسل يطابق
+    # فحوص الطلب — غير المطابق يرفض قبل الحفظ
+    exam_id = getattr(item, 'exam_id', None)
+    form_exam = request.form.get('exam_id')
+    if form_exam:
+        try:
+            form_exam = int(form_exam)
+        except ValueError:
+            return jsonify({'message': 'معرف الفحص غير صالح'}), 400
+        import json as _json
+        try:
+            order_exams = _json.loads(
+                getattr(item, 'exams_json', None) or '[]')
+        except Exception:
+            order_exams = []
+        known = {exam_id} | {
+            e.get('exam_id') or e.get('item_id')
+            for e in order_exams if isinstance(e, dict)}
+        if form_exam not in known:
+            return jsonify({
+                'message': 'هذا الفحص ليس من فحوص هذا الطلب'}), 400
+        exam_id = form_exam
     doc, error = _store_private_file(
         current_user, item, 'radiology', upload, 'lab')
     if error:
@@ -456,7 +496,8 @@ def upload_kidney_result(current_user, req_id):
         return error
     row = KidneyFunctionResult(
         request_kind='radiology', request_id=req_id,
-        patient_id=item.patient_id, document_id=doc.id,
+        patient_id=item.patient_id, exam_id=exam_id,
+        document_id=doc.id,
         test_date=test_date, status='pending')
     db.session.add(row)
     from src.routes.lab_radiology import _notify_center
@@ -467,8 +508,10 @@ def upload_kidney_result(current_user, req_id):
                    'radiology_request', item.id)
     db.session.commit()
     return jsonify({
-        'message': 'رُفعت نتيجة وظائف الكلى — بانتظار مراجعة '
-                   'مختص المركز قبل تأكيد الموعد',
+        'message': 'رُفعت نتيجة وظائف الكلى وحُفظت مضغوطة دون '
+                   'فقد بياناتها — الرفع وحده ليس اعتمادًا، '
+                   'وبانتظار مراجعة مختص المركز قبل تأكيد الموعد '
+                   'عند اشتراط البروتوكول',
         'kidney_result': row.to_dict()}), 201
 
 

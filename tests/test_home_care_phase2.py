@@ -12,8 +12,18 @@ from src.services.home_care import (
 from tests.test_home_care_phase1 import _nurse, _open_payload, _patient
 
 
-def _area():
-    return 'منطقة-' + uuid.uuid4().hex[:8]
+_GEO_POOL = [
+    ('أسوان', 'إدفو'), ('قنا', 'نجع حمادي'), ('سوهاج', 'طهطا'),
+    ('أسيوط', 'ديروط'), ('المنيا', 'ملوي'), ('بني سويف', 'الواسطى'),
+    ('الفيوم', 'سنورس'), ('المنوفية', 'منوف'),
+]
+_geo_idx = [0]
+
+
+def _geo():
+    gov, city = _GEO_POOL[_geo_idx[0] % len(_GEO_POOL)]
+    _geo_idx[0] += 1
+    return gov, city
 
 
 def _create(client, headers, **over):
@@ -92,11 +102,11 @@ def test_offer_rules_version_and_reason(client):
 
 def test_cancellation_tiers_and_fee_confirm(client):
     _, _, headers = _patient()
-    area = _area()
-    nurse, _, _, nurse_h = _nurse(area=area)
+    gov, city = _geo()
+    nurse, _, _, nurse_h = _nurse(area=city, governorate=gov)
     soon = (datetime.utcnow() + timedelta(minutes=30)).isoformat()
     order = _create(client, headers, scheduled_at=soon,
-                    area_label=area)
+                    area_label=city, governorate=gov, city=city)
     oid = order['id']
     offer = _offer(client, nurse_h, oid, price=400)
     assert offer.status_code == 201, offer.get_json()
@@ -132,9 +142,10 @@ def test_cancellation_tiers_and_fee_confirm(client):
 
 def test_dispatch_batches_and_expand(client):
     _, _, headers = _patient()
-    area = _area()
-    nurses = [_nurse(area=area) for _ in range(12)]
-    order = _create(client, headers, area_label=area)
+    gov, city = _geo()
+    nurses = [_nurse(area=city, governorate=gov) for _ in range(12)]
+    order = _create(client, headers, area_label=city,
+                    governorate=gov, city=city)
     oid = order['id']
     assert order['dispatch']['batch'] == 1
     assert order['dispatch']['recipients_count'] == 10
@@ -159,17 +170,19 @@ def test_dispatch_batches_and_expand(client):
 
 def test_edit_before_accept_and_change_request(client):
     _, _, headers = _patient()
-    area = _area()
-    nurse, _, _, nurse_h = _nurse(area=area)
+    gov, city = _geo()
+    nurse, _, _, nurse_h = _nurse(area=city, governorate=gov)
     other, _, _, _ = _nurse(area='المعادي')
-    order = _create(client, headers, area_label=area)
+    order = _create(client, headers, area_label=city,
+                    governorate=gov, city=city)
     oid = order['id']
     offer = _offer(client, nurse_h, oid, price=300)
     assert offer.status_code == 201
     # تعديل منطقة لبلا مغطٍّ يرفض ويبقي الطلب كما هو
     bad = client.post(f'/api/orders/home_care/{oid}/edit',
                       headers=headers,
-                      json={'area_label': 'أسوان الجديدة'})
+                      json={'governorate': 'أسوان',
+                            'city': 'أسوان الجديدة'})
     assert bad.status_code == 409
     edited = client.post(f'/api/orders/home_care/{oid}/edit',
                          headers=headers, json={
@@ -201,10 +214,11 @@ def test_edit_before_accept_and_change_request(client):
 
 def test_provider_cancel_republishes_and_report_gate(client):
     _, _, headers = _patient()
-    area = _area()
-    nurse, _, _, nurse_h = _nurse(area=area)
-    nurse2, _, _, nurse2_h = _nurse(area=area)
-    order = _create(client, headers, area_label=area)
+    gov, city = _geo()
+    nurse, _, _, nurse_h = _nurse(area=city, governorate=gov)
+    nurse2, _, _, nurse2_h = _nurse(area=city, governorate=gov)
+    order = _create(client, headers, area_label=city,
+                    governorate=gov, city=city)
     oid = order['id']
     offer = _offer(client, nurse_h, oid, price=300)
     client.post(f"/api/orders/home_care/{oid}/offers/"

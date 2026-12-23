@@ -46,6 +46,9 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
   const [reason, setReason] = useState('')
   const [priceTotal, setPriceTotal] = useState('')
   const [appointmentAt, setAppointmentAt] = useState('')
+  const [kidneyFile, setKidneyFile] = useState(null)
+  const [kidneyDate, setKidneyDate] = useState('')
+  const [kidneyMsg, setKidneyMsg] = useState('')
 
   const load = useCallback(() => {
     orderApi(token, `/orders/${kind}/${id}`)
@@ -102,6 +105,25 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
       })
       load()
     } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+
+  const uploadKidney = async () => {
+    if (!kidneyFile || busy) return
+    const form = new FormData()
+    form.append('file', kidneyFile)
+    if (kidneyDate) form.append('test_date', kidneyDate)
+    setBusy(true); setError(''); setKidneyMsg('')
+    try {
+      const data = await orderApi(
+        token, `/radiology-requests/${id}/kidney-result`,
+        { method: 'POST', body: form })
+      setKidneyMsg(data.message || '')
+      setKidneyFile(null)
+      load()
+    } catch (err) {
+      // فشل الرفع يبقي الملف والإدخال لإعادة المحاولة
+      setError(err.message)
+    } finally { setBusy(false) }
   }
 
   if (error && !order) {
@@ -167,12 +189,54 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
           ))}
         </div>
       ) : null}
-      {(order.kidney_results || []).length ? (
-        <div className="text-sm">
-          <h3 className="font-bold">{t('وظائف الكلى')}</h3>
-          {order.kidney_results.map((k) => (
-            <p key={k.id}>{k.status}{k.rejection_reason ? ` — ${k.rejection_reason}` : ''}</p>
+      {kind === 'radiology' ? (
+        <div className="space-y-2 text-sm">
+          <h3 className="font-bold">{t('تحليل وظائف الكلى')}</h3>
+          {(order.kidney_results || []).map((k) => (
+            <p key={k.id} className="break-words">
+              {t(k.status_label_ar || k.status)}
+              {k.test_date ? ` — ${t('تاريخ التحليل')}: ${k.test_date}` : ''}
+              {k.valid_until ? ` — ${t('صالح حتى')}: ${formatDateTime(k.valid_until, lang)}` : ''}
+              {k.rejection_reason ? ` — ${k.rejection_reason}` : ''}
+              {k.document_id ? (
+                <button type="button"
+                  onClick={() => openDocument({ id: k.document_id })}
+                  className="ms-2 min-h-11 rounded-lg border border-line px-3 font-bold">
+                  {t('معاينة الملف')}
+                </button>
+              ) : null}
+            </p>
           ))}
+          {!providerMode ? (
+            <>
+              <p className="break-words text-ink-muted">
+                {t('ارفع تحليل وظائف الكلى هنا مع طلبك — يُحفظ مضغوطًا دون فقد بياناته في تخزين خاص ويراه مركز طلبك فقط. الرفع وحده ليس اعتمادًا، ولا تأكيد موعد قبل مراجعة مختص المركز عند اشتراط البروتوكول. PDF أو JPG أو PNG أو WebP حتى 10MB.')}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-line px-4 font-bold">
+                  {kidneyFile ? kidneyFile.name
+                    : t('اختر ملف تحليل وظائف الكلى')}
+                  <input type="file" className="hidden"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                    onChange={(e) => setKidneyFile(
+                      e.target.files?.[0] || null)} />
+                </label>
+                <input type="date" value={kidneyDate}
+                  aria-label={t('تاريخ تحليل وظائف الكلى')}
+                  onChange={(e) => setKidneyDate(e.target.value)}
+                  className="min-h-11 rounded-lg border border-line bg-surface px-3" />
+                <button type="button" disabled={!kidneyFile || busy}
+                  onClick={uploadKidney}
+                  className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
+                  {busy ? t('جارٍ الرفع…')
+                    : t('رفع تحليل وظائف الكلى')}
+                </button>
+              </div>
+              {kidneyMsg ? (
+                <p role="status" className="font-bold">{t(kidneyMsg)}</p>
+              ) : null}
+            </>
+          ) : null}
         </div>
       ) : null}
 

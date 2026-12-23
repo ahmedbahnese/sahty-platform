@@ -177,7 +177,7 @@ def anonymize_account(user):
         # وتُفرَّغ ملاحظاتها — سجل وصول/عروض بلا بيانات طبية يبقى
         # للتدقيق ولا يعطّل purge (SET NULL عند حذف المستخدم).
         from src.models.home_care import (
-            OrderOffer, ensure_home_care_tables)
+            OrderOffer, ProviderCoverage, ensure_home_care_tables)
         from src.models.professional import NursingServiceRequest
         ensure_home_care_tables()
         NursingServiceRequest.query.filter_by(
@@ -187,7 +187,15 @@ def anonymize_account(user):
                  # مرحلة 2: تقرير/تغيير/مستلمو توزيع بلا بقاء شخصي
                  'visit_report_json': None,
                  'change_request_json': None,
-                 'dispatch_recipients_json': None},
+                 'dispatch_recipients_json': None,
+                 'governorate': None, 'city': None},
+                synchronize_session=False)
+        # تغطية هندسية: تعطيل وتفريغ مركز — FK SET NULL عند
+        # purge فلا يعطّل pending/purging/purged
+        ProviderCoverage.query.filter_by(
+            provider_user_id=user_id).update(
+                {'is_active': False, 'center_lat': None,
+                 'center_lng': None, 'radius_km': None},
                 synchronize_session=False)
         for offer in OrderOffer.query.filter_by(
                 provider_user_id=user_id, status='pending').all():

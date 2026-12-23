@@ -117,10 +117,11 @@ def catalog(current_user, kind):
     if kind == 'home_care':
         from src.models.professional import NurseProfile
         from src.services.home_care import (
-            active_services_of, eligible_nurse, nurse_public_dict)
+            active_services_of, nurse_public_dict,
+            receiving_eligible_nurse)
         for nurse in NurseProfile.query.filter_by(
                 is_active=True).all():
-            if eligible_nurse(nurse.user_id) is None:
+            if receiving_eligible_nurse(nurse.user_id) is None:
                 continue
             for svc in active_services_of(nurse.user_id):
                 if q.lower() not in (svc.name or '').lower():
@@ -269,10 +270,11 @@ def availability(current_user):
     for kind in of.CONFIGS:
         if kind == 'home_care':
             from src.models.professional import NurseProfile
-            from src.services.home_care import eligible_nurse
+            from src.services.home_care import (
+                receiving_eligible_nurse)
             count = sum(1 for n in NurseProfile.query.filter_by(
                 is_active=True).all()
-                if eligible_nurse(n.user_id) is not None)
+                if receiving_eligible_nurse(n.user_id) is not None)
             out[kind] = {
                 'available': bool(count), 'providers_count': count,
                 'message': None if count else of.ERRORS[
@@ -301,24 +303,46 @@ def providers(current_user, kind):
     q = (request.args.get('q') or '').strip().lower()
     if kind == 'home_care':
         from src.models.professional import NurseProfile
+        from src.services.coverage_geo import (
+            canonical_city, canonical_governorate,
+            governorate_of_city)
         from src.services.home_care import (
-            active_services_of, covers, eligible_nurse,
-            nurse_public_dict, provider_profile_of)
+            active_services_of, distance_for_provider,
+            match_coverage, nurse_public_dict,
+            provider_sort_key, receiving_eligible_nurse)
         area = (request.args.get('area') or '').strip()
         category = (request.args.get('category') or '').strip() or None
+        governorate = canonical_governorate(
+            request.args.get('governorate'))
+        city = (canonical_city(governorate, request.args.get('city'))
+                if governorate else None)
+        if (not governorate or not city) and area:
+            gov, cty = governorate_of_city(area)
+            governorate = governorate or gov
+            city = city or cty
         result = []
         for nurse in NurseProfile.query.filter_by(
                 is_active=True).all():
-            if eligible_nurse(nurse.user_id, category) is None:
+            # لا استقبال/عرض قبل اكتمال التغطية الهندسية
+            if receiving_eligible_nurse(
+                    nurse.user_id, category) is None:
                 continue
-            if area and not covers(nurse.user_id, area):
-                continue
+            match = None
+            if governorate and city:
+                match = match_coverage(nurse.user_id, governorate,
+                                       city, coords)
+                if not match['matched']:
+                    continue
+            elif area:
+                continue  # منطقة خارج القائمة المغلقة: لا تخمين
             public = nurse_public_dict(nurse.user_id)
             if q and q not in ' '.join([
                     public['name'] or '', public['city'] or '',
-                    ' '.join(public['service_areas'])]).lower():
+                    ' '.join(public['service_areas']),
+                    ' '.join(f"{c['governorate']} {c['city']}"
+                             for c in public['coverage'])]).lower():
                 continue
-            profile = provider_profile_of(nurse.user_id)
+            dist = distance_for_provider(nurse.user_id, coords)
             result.append({
                 'registration_id': None,
                 'provider_user_id': nurse.user_id,
@@ -326,13 +350,13 @@ def providers(current_user, kind):
                 'address': None, 'phone': None,
                 'qualification': public['qualification'],
                 'service_areas': public['service_areas'],
+                'coverage': public['coverage'],
+                'coverage_complete': True,
+                'match_type': match['match_type'] if match else None,
                 'rating_summary': public['rating_summary'],
-                'distance_km': (of.distance_km(
-                    coords[0], coords[1], profile.latitude,
-                    profile.longitude)
-                    if coords and profile and profile.latitude
-                    is not None and profile.longitude is not None
-                    else None),
+                'distance_km': dist['distance_km'],
+                'distance_label_ar': dist['distance_label_ar'],
+                'eta': dist['eta'],
                 'services': [{
                     'id': svc.id, 'name': svc.name,
                     'category': svc.category,
@@ -346,10 +370,10 @@ def providers(current_user, kind):
                 } for svc in active_services_of(
                     nurse.user_id, category)],
                 'home_service': True,
+                '_sort': provider_sort_key(nurse.user_id, coords),
             })
-        result.sort(key=lambda p: (p['distance_km'] is None,
-                                   p['distance_km'] or 0,
-                                   p['name'] or ''))
+        # مسافة ثم تقييم حقيقي ثم آخر نشاط ثم الأقدم
+        result.sort(key=lambda p: p.pop('_sort'))
         return jsonify({
             'providers': result, 'available': bool(result),
             'message': None if result else of.ERRORS[
@@ -481,6 +505,8 @@ def quote(current_user):
             'provider': (nurse_public_dict(quote['nurse'].user_id)
                          if quote['nurse'] else None),
             'covering_count': quote.get('covering_count'),
+            'governorate': quote.get('governorate'),
+            'city': quote.get('city'),
             'price': {'state': 'estimated',
                       'estimated_egp': quote['estimated_egp'],
                       'estimated_label': quote['estimated_label'],
@@ -506,22 +532,78 @@ def quote(current_user):
 
 
 # ── home_care مرحلة 1: إنشاء مباشر/مفتوح ─────────────────────
+def _home_care_location(data):
+    """محافظة/مدينة الطلب من القائمة المغلقة + إحداثيات عنوان
+    موثقة بموافقة صريحة فقط. توافق: area_label مدينة فريدة في
+    القائمة يستنتج محافظتها. يرجع (gov, city, coords, error)."""
+    from src.services.coverage_geo import (
+        canonical_city, canonical_governorate, governorate_of_city)
+    governorate = canonical_governorate(data.get('governorate'))
+    city = (canonical_city(governorate, data.get('city'))
+            if governorate else None)
+    area = (data.get('area_label') or '').strip()
+    if (not governorate or not city) and area:
+        gov, cty = governorate_of_city(area)
+        governorate = governorate or gov
+        city = city or cty
+    if not governorate or not city:
+        return None, None, None, _err(
+            'bad_location', 400,
+            'اختر محافظة ومدينة من القائمة المغلقة لمطابقة '
+            'تغطية المقدمين.')
+    address = data.get('address_snapshot') or {}
+    if not isinstance(address, dict):
+        address = {}
+    coords = None
+    lat = address.get('latitude', data.get('latitude'))
+    lng = address.get('longitude', data.get('longitude'))
+    consent = address.get('consent') is True or \
+        data.get('location_consent') is True
+    if lat is not None or lng is not None:
+        if not consent:
+            return None, None, None, _err(
+                'bad_location', 400,
+                'إحداثيات العنوان تحتاج موافقتك الصريحة، أو '
+                'احذفها واكتفِ بالمحافظة والمدينة.')
+        coords = of.valid_coords(lat, lng)
+        if coords is None:
+            return None, None, None, _err(
+                'bad_location', 400,
+                'إحداثيات العنوان غير صالحة داخل مصر.')
+    return governorate, city, coords, None
+
+
 def _home_care_quote(data):
     """تقديري موسوم من خدمة مقدم بعينه، أو لا سعر للمفتوح — النهائي
-    بعرض مقبول فقط في الحالتين."""
+    بعرض مقبول فقط. المطابقة هندسية: خدمة فعلية + معتمد نشط +
+    تغطية مكتملة تطابق محافظة/مدينة أو نطاق داخل نفس المحافظة."""
     from src.models.provider_foundation import ProviderService
     from src.services.home_care import (
-        SERVICE_CATEGORIES, eligible_covering_nurses, eligible_nurse)
+        SERVICE_CATEGORIES, eligible_covering_nurses,
+        match_coverage, receiving_eligible_nurse)
     mode = data.get('dispatch_mode') or 'open'
     category = data.get('service_category') or 'home_visit'
     if mode not in ('open', 'direct'):
         return None, _err('no_item', 400, 'طريقة الطلب غير صالحة.')
     if category not in SERVICE_CATEGORIES:
         return None, _err('no_item', 400, 'تصنيف الخدمة غير صالح.')
+    governorate, city, coords, loc_err = _home_care_location(data)
+    if loc_err:
+        return None, loc_err
     if mode == 'direct':
-        nurse = eligible_nurse(data.get('requested_nurse_id'), category)
+        nurse = receiving_eligible_nurse(
+            data.get('requested_nurse_id'), category)
         if nurse is None:
-            return None, _err('no_provider', 409)
+            return None, _err(
+                'no_provider', 409,
+                'هذا المقدم غير متاح لاستقبال طلبات جديدة حاليًا '
+                '— خدمة غير مفعّلة أو تغطية هندسية غير مكتملة.')
+        if not match_coverage(nurse.user_id, governorate, city,
+                              coords)['matched']:
+            return None, _err(
+                'no_provider', 409,
+                'محافظة/مدينة الطلب خارج تغطية هذا المقدم '
+                'الهندسية المعلنة.')
         service = None
         if data.get('provider_service_id'):
             service = ProviderService.query.filter_by(
@@ -535,6 +617,8 @@ def _home_care_quote(data):
         return {
             'dispatch_mode': mode, 'service_category': category,
             'nurse': nurse, 'service': service,
+            'governorate': governorate, 'city': city,
+            'patient_coords': coords,
             'estimated_egp': estimated,
             'estimated_label': (
                 f'سعر تقديري {estimated:g} جنيه من خدمة المقدم '
@@ -542,20 +626,22 @@ def _home_care_quote(data):
                 if estimated is not None
                 else 'لا سعر تقديري — النهائي بعرض مقبول فقط'),
         }, None
-    area = (data.get('area_label') or '').strip()
-    if not area:
-        return None, _err('bad_location', 400,
-                          'اكتب المنطقة العامة أولًا لمطابقة التغطية.')
-    covering = eligible_covering_nurses(area, category)
+    covering = eligible_covering_nurses(
+        category=category, governorate=governorate, city=city,
+        patient_coords=coords)
     if not covering:
         return None, _err(
             'no_provider', 409,
-            'لا يوجد مقدم رعاية منزلية معتمد يغطي هذه المنطقة '
-            'ويقدم هذه الخدمة حاليًا — الخدمة مقفولة لهذه المنطقة '
-            'حتى يسجل مقدم معتمد تغطيتها.')
+            'لا يوجد مقدم رعاية منزلية معتمد بتغطية هندسية '
+            'مكتملة يغطي هذه المحافظة والمدينة ويقدم هذه '
+            'الخدمة حاليًا — الخدمة مقفولة لها حتى يسجل مقدم '
+            'معتمد تغطيتها.')
     return {
         'dispatch_mode': mode, 'service_category': category,
-        'nurse': None, 'service': None, 'estimated_egp': None,
+        'nurse': None, 'service': None,
+        'governorate': governorate, 'city': city,
+        'patient_coords': coords,
+        'estimated_egp': None,
         'estimated_label': 'لا سعر تقديري للطلب المفتوح — '
                            'النهائي بعرض مقبول فقط',
         'covering_count': len(covering),
@@ -577,10 +663,8 @@ def _submit_home_care(current_user, data, idem_key):
         service_type = quote['service'].name
     if not service_type:
         service_type = CATEGORY_LABELS_AR[quote['service_category']]
-    area = (data.get('area_label') or '').strip()
-    if not area:
-        return _err('bad_location', 400,
-                    'اكتب المنطقة العامة (تظهر للمقدمين قبل القبول).')
+    area = (data.get('area_label') or '').strip() or (
+        f"{quote['city']}، {quote['governorate']}")
     address = data.get('address_snapshot') or {}
     if not isinstance(address, dict):
         address = {}
@@ -590,10 +674,16 @@ def _submit_home_care(current_user, data, idem_key):
         return _err('bad_location', 400,
                     'اكتب العنوان التفصيلي — لا يظهر إلا للمقدم '
                     'المقبول فقط.')
-    if address.get('consent') is not True:
-        address = {k: v for k, v in address.items()
-                   if k not in ('latitude', 'longitude',
-                                'accuracy_m')}
+    # إحداثيات موثقة بموافقة فقط تدخل اللقطة؛ غير ذلك تُحذف
+    address = {k: v for k, v in address.items()
+               if k not in ('latitude', 'longitude', 'accuracy_m')}
+    if quote.get('patient_coords'):
+        address.update({
+            'latitude': quote['patient_coords'][0],
+            'longitude': quote['patient_coords'][1],
+            'consent': True})
+    address.update({'governorate': quote['governorate'],
+                    'city': quote['city']})
     description = (data.get('description') or '').strip()
     if not description:
         return _err('needs_info', 400,
@@ -643,6 +733,7 @@ def _submit_home_care(current_user, data, idem_key):
         manual_review=False, expires_at=expires_at,
         idempotency_key=idem_key[:120] or None, submitted_at=now,
         dispatch_mode=quote['dispatch_mode'], area_label=area[:200],
+        governorate=quote['governorate'], city=quote['city'],
         service_category=quote['service_category'],
         # سياسة إلغاء محفوظة داخل الطلب وقت التأكيد (مرحلة 2)
         cancellation_policy_json=json.dumps(
@@ -680,7 +771,9 @@ def _submit_home_care(current_user, data, idem_key):
         # عدم وصول عرض — لا إرسال لكل المغطّين دفعة واحدة.
         covering_ids = [n.user_id for n in sorted_covering_nurses(
             area, quote['service_category'],
-            exclude_user_id=current_user.id)]
+            exclude_user_id=current_user.id,
+            governorate=quote['governorate'], city=quote['city'],
+            patient_coords=quote.get('patient_coords'))]
         recipients = start_dispatch(item, covering_ids, now)
         db.session.commit()
         message = (f'طلب رعاية منزلية مفتوح رقم HOME_CARE-{item.id} '
@@ -1533,6 +1626,50 @@ def run_due_notifications(current_user):
                     'failed': failed})
 
 
+# ── home_care: تغطية هندسية للمقدم + قائمة مغلقة ────────────
+@order_flow_bp.route('/orders/home_care/coverage-options',
+                     methods=['GET'])
+@token_required
+def home_care_coverage_options(current_user):
+    from src.services.coverage_geo import coverage_options
+    return jsonify(coverage_options())
+
+
+@order_flow_bp.route('/provider/home-care-coverage',
+                     methods=['GET', 'PUT'])
+@token_required
+def provider_home_care_coverage(current_user):
+    """تغطية المقدم الهندسية: قراءة حالته ورسالة الاكتمال،
+    واستبدال كامل بتحقق خادمي (محافظة/مدينة مغلقة، نطاق
+    1–30كم بمركز داخل نفس المحافظة). تعديلها لا يؤثر على
+    طلبات قائمة — مستلموها لقطة وقت الإنشاء."""
+    from src.services.coverage_geo import coverage_options
+    from src.services.home_care import (
+        coverage_status_of, replace_coverage)
+    if of.current_role(current_user) != 'nurse':
+        return _err('forbidden', 403,
+                    'التغطية الهندسية لحساب مقدم رعاية منزلية '
+                    '(تمريض) فقط.')
+    if request.method == 'GET':
+        return jsonify({
+            **coverage_status_of(current_user.id),
+            'options': coverage_options()})
+    data = request.get_json(silent=True) or {}
+    entries = data.get('coverage')
+    if entries is None and data.get('governorate'):
+        entries = [data]
+    rows, error = replace_coverage(current_user.id, entries)
+    if error:
+        db.session.rollback()
+        return _err('bad_location', 400, error)
+    db.session.commit()
+    status = coverage_status_of(current_user.id)
+    return jsonify({
+        **status,
+        'message': status['message_ar'],
+    })
+
+
 # ── home_care: عروض وقبول ذري أول-يفوز ───────────────────────
 def _home_care_item_or_404(order_id):
     from src.models.professional import NursingServiceRequest
@@ -1545,7 +1682,8 @@ def _home_care_item_or_404(order_id):
 def home_care_offers(current_user, order_id):
     from src.models.home_care import OrderOffer
     from src.services.home_care import (
-        covers, eligible_nurse, offer_dict)
+        covers_order, dispatch_recipients_of, eligible_nurse,
+        offer_dict)
     item = _home_care_item_or_404(order_id)
     if item is None or not of.can_access_order(
             current_user, 'home_care', item):
@@ -1560,7 +1698,7 @@ def home_care_offers(current_user, order_id):
                 item.patient_id != current_user.id:
             offers = [o for o in offers
                       if o.provider_user_id == current_user.id]
-        return jsonify({'offers': [offer_dict(o) for o in offers]})
+        return jsonify({'offers': [offer_dict(o, item=item) for o in offers]})
     # تقديم/تحديث عرض: مقدم مؤهل، مباشر موجّه له أو مفتوح يغطيه
     if of.current_role(current_user) != 'nurse' or \
             item.patient_id == current_user.id:
@@ -1574,10 +1712,14 @@ def home_care_offers(current_user, order_id):
             item.requested_nurse_id != current_user.id:
         return _err('forbidden', 404,
                     'هذا الطلب موجّه لمقدم آخر.')
-    if item.dispatch_mode == 'open' and not covers(
-            current_user.id, item.area_label):
+    # طلب قائم لا يتأثر بتعديل التغطية: من كان ضمن مستلمي
+    # التوزيع وقت الإنشاء يقدر يعرض، وغيره لازم يطابق الآن.
+    if item.dispatch_mode == 'open' and \
+            current_user.id not in dispatch_recipients_of(item) \
+            and not covers_order(current_user.id, item):
         return _err('forbidden', 403,
-                    'منطقة الطلب خارج مناطق تغطيتك المعلنة.')
+                    'محافظة/مدينة الطلب خارج تغطيتك الهندسية '
+                    'المعلنة.')
     if item.dispatch_mode not in ('direct', 'open'):
         return _err('invalid_transition', 409,
                     'طلب قديم بمساره القائم — لا عروض عليه.')
@@ -1676,7 +1818,7 @@ def home_care_offers(current_user, order_id):
         '— قارن العروض واقبل واحدًا فقط.',
         dedupe_suffix=f'offer{offer.id}-'
         + now.strftime('%Y%m%d%H%M%S%f'))
-    return jsonify({'offer': offer_dict(offer),
+    return jsonify({'offer': offer_dict(offer, item=item),
                     'notification': notify}), 201
 
 
@@ -1793,7 +1935,7 @@ def home_care_offer_accept(current_user, order_id, offer_id):
     return jsonify({
         'order': of.serialize_order('home_care', item,
                                     viewer=current_user, detail=True),
-        'offer': offer_dict(offer), 'notification': notify})
+        'offer': offer_dict(offer, item=item), 'notification': notify})
 
 
 @order_flow_bp.route(
@@ -1824,7 +1966,7 @@ def home_care_offer_reject(current_user, order_id, offer_id):
         f'رُفض عرضك لطلب HOME_CARE-{item.id}'
         + (f' — {reason}' if reason else '.'),
         dedupe_suffix=f'offer{offer.id}')
-    return jsonify({'offer': offer_dict(offer),
+    return jsonify({'offer': offer_dict(offer, item=item),
                     'notification': notify})
 
 
@@ -1851,7 +1993,7 @@ def home_care_offer_withdraw(current_user, order_id, offer_id):
         'سُحب عرض',
         f'سحب مقدم عرضه لطلب HOME_CARE-{item.id}.',
         dedupe_suffix=f'offer{offer.id}')
-    return jsonify({'offer': offer_dict(offer),
+    return jsonify({'offer': offer_dict(offer, item=item),
                     'notification': notify})
 
 
@@ -2024,9 +2166,13 @@ def _home_care_provider_cancel(current_user, item, reason):
     item.expires_at = now + timedelta(hours=48)
     item.flow_status = 'submitted'
     item.status = 'PENDING'
+    from src.services.home_care import patient_coords_of
     covering = [n.user_id for n in sorted_covering_nurses(
         item.area_label, item.service_category,
-        exclude_user_id=item.patient_id)]
+        exclude_user_id=item.patient_id,
+        governorate=getattr(item, 'governorate', None),
+        city=getattr(item, 'city', None),
+        patient_coords=patient_coords_of(item))]
     covering = [uid for uid in covering if uid != current_user.id]
     recipients = start_dispatch(item, covering, now) \
         if item.dispatch_mode == 'open' else []
@@ -2060,7 +2206,8 @@ def home_care_edit(current_user, order_id):
     يغلق عروض غير المغطّين ويعيد التوزيع، ويُخطر أصحاب العروض."""
     from src.models.home_care import OrderOffer
     from src.services.home_care import (
-        covers, sorted_covering_nurses, start_dispatch)
+        match_coverage, patient_coords_of, sorted_covering_nurses,
+        start_dispatch)
     item = _home_care_owner_item(current_user, order_id)
     if item is None:
         return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
@@ -2096,27 +2243,63 @@ def home_care_edit(current_user, order_id):
         changed.append('العنوان')
     area = (data.get('area_label') or '').strip()
     recipients = []
-    if area and area != item.area_label:
-        item.area_label = area[:200]
-        changed.append('المنطقة')
-        for offer in OrderOffer.query.filter_by(
-                kind='home_care', order_id=item.id,
-                status='pending').all():
-            if not covers(offer.provider_user_id, area):
-                offer.status = 'closed'
-                offer.decided_at = datetime.utcnow()
-                offer.decision_reason = 'خرج العنوان الجديد عن نطاق تغطيتك'
-        if item.dispatch_mode == 'open':
-            covering = [n.user_id for n in sorted_covering_nurses(
-                area, item.service_category,
-                exclude_user_id=current_user.id)]
-            if not covering:
-                db.session.rollback()
-                return _err(
-                    'no_provider', 409,
-                    'مفيش مقدم خدمة في المنطقة الجديدة دلوقتي — '
-                    'طلبك زي ما هو في منطقته الحالية.')
-            recipients = start_dispatch(item, covering)
+    # تغيير محافظة/مدينة (أو منطقة تستنتج منهما) من القائمة
+    # المغلقة: يتحقق من مغطٍّ قبل أي تعديل، ويغلق عروض من خرج
+    # عن تغطيتهم، ويعيد التوزيع — بلا طلب في الفراغ.
+    if data.get('governorate') or data.get('city') or (
+            area and area != item.area_label):
+        loc_data = dict(data)
+        loc_data.setdefault('governorate',
+                            getattr(item, 'governorate', None))
+        gov, cty, coords, loc_err = _home_care_location(loc_data)
+        if loc_err:
+            db.session.rollback()
+            return loc_err
+        if (gov, cty) != (getattr(item, 'governorate', None),
+                          getattr(item, 'city', None)):
+            covering = []
+            if item.dispatch_mode == 'open':
+                covering = [n.user_id for n in sorted_covering_nurses(
+                    category=item.service_category,
+                    exclude_user_id=current_user.id,
+                    governorate=gov, city=cty,
+                    patient_coords=coords or patient_coords_of(item))]
+                if not covering:
+                    db.session.rollback()
+                    return _err(
+                        'no_provider', 409,
+                        'مفيش مقدم خدمة بتغطية مكتملة في '
+                        'المحافظة/المدينة الجديدة دلوقتي — طلبك '
+                        'زي ما هو في مكانه الحالي.')
+            item.governorate, item.city = gov, cty
+            item.area_label = (area or f'{cty}، {gov}')[:200]
+            try:
+                snap = json.loads(item.address_snapshot_json or '{}')
+            except Exception:
+                snap = {}
+            snap.update({'governorate': gov, 'city': cty})
+            if coords:
+                snap.update({'latitude': coords[0],
+                             'longitude': coords[1],
+                             'consent': True})
+            item.address_snapshot_json = json.dumps(
+                snap, ensure_ascii=False)
+            changed.append('المحافظة/المدينة')
+            for offer in OrderOffer.query.filter_by(
+                    kind='home_care', order_id=item.id,
+                    status='pending').all():
+                if not match_coverage(
+                        offer.provider_user_id, gov, cty,
+                        coords or patient_coords_of(item))['matched']:
+                    offer.status = 'closed'
+                    offer.decided_at = datetime.utcnow()
+                    offer.decision_reason = \
+                        'خرج العنوان الجديد عن نطاق تغطيتك'
+            if covering:
+                recipients = start_dispatch(item, covering)
+        elif area and area != item.area_label:
+            item.area_label = area[:200]
+            changed.append('المنطقة')
     if not changed:
         return _err('needs_info', 400, 'مفيش تعديل اتبعت.')
     of.record_event('home_care', item,

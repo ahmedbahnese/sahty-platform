@@ -1104,9 +1104,12 @@ _ACTION_CATALOG = {
     'vaccinations': ('تطعيماتي', '/vaccinations'),
     'services': ('خدمات الموقع', '/services'),
     'login': ('تسجيل الدخول', '/login'),
-    'nursing': ('الزيارات والتمريض المنزلي', '/nursing'),
-    'lab_requests': ('طلب تحاليل', '/lab-requests'),
-    'radiology': ('طلب أشعة', '/radiology'),
+    'nursing': ('طلب رعاية منزلية', '/orders/new/home_care'),
+    'home_care': ('طلب رعاية منزلية', '/orders/new/home_care'),
+    'lab_requests': ('طلب تحاليل', '/orders/new/lab'),
+    'radiology': ('طلب أشعة', '/orders/new/radiology'),
+    'pharmacy_order': ('طلب دواء', '/orders/new/pharmacy'),
+    'my_orders': ('طلباتي', '/orders'),
     'family_health': ('صحة الأسرة', '/family-health'),
     'maternity_child': ('رعاية الأمومة والطفولة', '/maternity-child'),
     'ai_assistant': ('المساعد الذكي', '/ai-assistant'),
@@ -1131,13 +1134,14 @@ _ACTION_PATTERNS = [
     ('mental_health', r'صحه نفسيه|طبيب نفسي|دعم نفسي|معالج نفسي'),
     ('blood_bank', r'بنك الدم|بنوك الدم|تبرع بالدم|متبرع'),
     ('symptom_checker', r'فاحص الاعراض|فحص الاعراض|شخص اعراضي|تشخيص الاعراض'),
-    ('nursing', r'تمريض منزلي|ممرض في البيت|ممرضه في البيت|زياره منزليه|'
-                r'دكتور في البيت|طبيب في البيت|كشف منزلي|حقنه في البيت|'
-                r'تضميد|كانيولا|اقامه تمريض'),
+    ('home_care', r'رعايه منزليه|تمريض منزلي|ممرض في البيت|ممرضه في البيت|'
+                r'زياره تمريضيه|طلب تمريض|حقنه في البيت|تضميد في البيت'),
     ('ai_assistant', r'تحليل صوره|حللي صوره|حلل صوره|تحليل اشعه بالذكاء|حللي الاشعه|لياقه|تغذيه|دايت|'
                      r'برنامج غذائي|انقاص الوزن|تخسيس'),
-    ('lab_requests', r'تحاليل|تحليل دم|سحب عينه|معمل تحاليل|طلب تحليل'),
-    ('radiology', r'اشعه|سونار|رنين|مقطعيه|اكس راي|x-ray'),
+    ('lab_requests', r'طلب تحاليل|اطلب تحليل|اعمل تحليل|محتاج تحليل|سحب عينه'),
+    ('radiology', r'طلب اشعه|اطلب اشعه|اعمل اشعه|محتاج اشعه|فحص اشعه'),
+    ('pharmacy_order', r'طلب دواء|اطلب دواء|عاوز دواء|عايز دواء|محتاج دواء'),
+    ('my_orders', r'طلباتي|حاله طلبي|تابع طلبي'),
     ('maternity_child', r'امومه|طفوله|حمل|حامل|متابعه الحمل'),
     ('family_health', r'صحه الاسره|افراد الاسره|اسرتي|عائلتي|اطفالي'),
     ('consultations', r'استشاره عن بعد|استشارات عن بعد|مكالمه فيديو'),
@@ -1170,13 +1174,92 @@ def _detect_actions(message):
             and not re.search(r'احجز|حجز', text):
         found.remove('doctors')
     # خدمة محددة (تمريض/تحاليل/أشعة/أمومة) تكفي وحدها من غير أزرار عامة
-    if any(k in found for k in ('nursing', 'lab_requests', 'radiology',
+    if any(k in found for k in ('home_care', 'lab_requests', 'radiology',
+                                'pharmacy_order', 'my_orders',
                                 'family_health', 'maternity_child')) \
             and not re.search(r'احجز|حجز|الدليل', text):
         found = [k for k in found if k not in ('doctors', 'directory')]
     if 'ai_assistant' in found and re.search(r'صوره|اشعه بالذكاء', text):
         found = [k for k in found if k != 'radiology']
     return [_action(k) for k in found[:3]]
+
+
+# مساعدة عمل أي طلب: شرح مختصر + زر وجهة واحدة صحيحة فقط،
+# بلا ادعاء إتمام بلا نجاح مسجل (إنشاء الطلب يحتاج عناصر وجهة
+# وتأكيد المريض في صفحة الطلب نفسها؛ الحجز والملف لهما أدوات
+# حقيقية قائمة). غموض نوع الطلب = سؤال توضيحي بلا زر.
+_ORDER_HELP = [
+    ('pharmacy_order',
+     r'طلب دواء|اطلب دواء|اطلب الدواء|عاوز دواء|عايز دواء|'
+     r'محتاج دواء|صيدليه|روشته',
+     'لطلب دواء: افتح صفحة طلب الدواء، ابحث عن الدواء أو ارفع '
+     'الروشتة من تفاصيل الطلب بعد الإرسال، اختر صيدلية مسجلة '
+     'معتمدة وطريقة الاستلام أو التوصيل، راجع السعر التقديري '
+     'ثم أكّد الإرسال. لسه ما اتعملش طلب — الإتمام بتأكيدك '
+     'في الصفحة.'),
+    ('lab_requests',
+     r'طلب تحاليل|اطلب تحليل|عاوز اعمل تحليل|عايز اعمل تحليل|'
+     r'محتاج تحليل|سحب عينه في البيت|تحاليل منزليه',
+     'لطلب تحاليل: افتح صفحة طلب التحاليل، اختر التحليل، ثم '
+     'معملًا مسجلًا معتمدًا يقدمه فعلًا، وطريقة السحب (بالمعمل '
+     'أو منزلي إن توفرت)، أجب أسئلة التحضير، راجع السعر '
+     'التقديري ثم أكّد الإرسال. لسه ما اتعملش طلب.'),
+    ('radiology',
+     r'طلب اشعه|اطلب اشعه|عاوز اعمل اشعه|عايز اعمل اشعه|'
+     r'محتاج اشعه|فحص اشعه|سونار|رنين مغناطيسي|اشعه مقطعيه',
+     'لطلب أشعة: افتح صفحة طلب الأشعة، اختر الفحص، ثم مركزًا '
+     'مسجلًا معتمدًا يقدمه فعلًا، أجب أسئلة ما قبل الفحص '
+     '(ومع سؤال الكلى تقدر ترفع تحليل وظائف الكلى مع الطلب)، '
+     'راجع السعر التقديري ثم أكّد الإرسال. الرفع وحده ليس '
+     'اعتمادًا، والموعد لا يتأكد قبل مراجعة المركز عند اشتراط '
+     'البروتوكول. لسه ما اتعملش طلب.'),
+    ('home_care',
+     r'رعايه منزليه|تمريض منزلي|ممرض في البيت|ممرضه في البيت|'
+     r'زياره تمريضيه|طلب تمريض|حقنه في البيت|تضميد في البيت',
+     'لطلب رعاية منزلية: افتح صفحة الطلب، اختر نوع الخدمة '
+     'والمحافظة والمدينة من القائمة، واكتب وصفًا لازمًا '
+     'والعنوان التفصيلي (لا يظهر إلا للمقدم المقبول)، ثم '
+     'أكّد الإرسال وقارن عروض المقدمين واقبل عرضًا واحدًا — '
+     'السعر النهائي بالعرض المقبول فقط. لسه ما اتعملش طلب.'),
+    ('my_orders',
+     r'طلباتي|حاله طلبي|تابع طلبي|طلبات الادويه|طلبات التحاليل|'
+     r'طلبات الاشعه',
+     'طلباتك وحالتها وعروض الرعاية المنزلية في صفحة طلباتي — '
+     'افتحها واختر الطلب لمتابعة السعر والموعد والمرفقات.'),
+]
+_ORDER_INTENT_RE = re.compile(
+    r'عاوز اعمل طلب|عايز اعمل طلب|اعمل طلب|عمل طلب|اطلب|'
+    r'كيف اطلب|ازاي اطلب|طريقه الطلب|ساعدني اطلب|محتاج اطلب')
+
+
+def _order_help_reply(message):
+    """شرح طلب مختصر بزر وجهة واحدة، أو سؤال توضيحي عند الغموض،
+    أو None لكلام عام/طبي بلا زر."""
+    text = _norm_chat(message)
+    if not text:
+        return None
+    # حجز طبيب له أدواته الحقيقية القائمة — لا يبتلعه شرح الطلبات
+    if re.search(r'احجز|حجز موعد|عند دكتور|عند طبيب', text):
+        return None
+    for key, pattern, body in _ORDER_HELP:
+        if re.search(pattern, text):
+            return {'success': True, 'response': body,
+                    'actions': [_action(key)],
+                    'open_record': False, 'record_grounded': False,
+                    'record_state': 'not_requested',
+                    'record_sections': [], 'order_help': key}
+    if _ORDER_INTENT_RE.search(text):
+        return {'success': True,
+                'response': 'تمام، أقدر أساعدك تعمل الطلب. '
+                            'طلب إيه بالظبط: دواء، ولا تحاليل، '
+                            'ولا أشعة، ولا رعاية منزلية، ولا '
+                            'حجز عند دكتور؟ قولي النوع وأشرح '
+                            'لك الخطوات وأفتح لك الصفحة الصحيحة.',
+                'actions': [], 'open_record': False,
+                'record_grounded': False,
+                'record_state': 'not_requested',
+                'record_sections': [], 'order_help': 'clarify'}
+    return None
 
 
 _GREETING_REPLIES = [
@@ -1676,6 +1759,9 @@ def _chat_message_response(current_user, message, history):
     booking_reply = booking_chat_reply(current_user, message)
     if booking_reply:
         return booking_reply
+    order_help = _order_help_reply(message)
+    if order_help:
+        return order_help
     proposal = _detect_record_proposal(message)
     if proposal:
         return _execute_record_request(current_user, proposal, message)

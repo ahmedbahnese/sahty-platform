@@ -79,7 +79,60 @@ class DataAccessLog(db.Model):
                            index=True)
 
 
-_MODELS = (OrderOffer, DataAccessLog)
+class ProviderCoverage(db.Model):
+    """تغطية هندسية لمقدم home_care: محافظة/مدينة من قائمة مغلقة
+    موحدة + نطاق اختياري 1–30كم بمركز داخل نفس المحافظة.
+
+    service_areas النصية القائمة تبقى للعرض/التوافق فقط ولا تكفي
+    وحدها لاستقبال طلبات جديدة — لا استقبال قبل اكتمال التغطية
+    (صف نشط واحد على الأقل). تعديل التغطية لا يمس طلبات قائمة:
+    مستلمو التوزيع والمقدم الموجّه لقطة وقت الإنشاء. FK SET NULL
+    حتى لا يعطّل حذف حساب pending/purging/purged، وإخفاء الهوية
+    يعطّل الصفوف ويفرّغ المركز. RLS بلا سياسات عامة على Postgres
+    — لم يُتحقق منه مستقلًا داخل Supabase. الإحداثيات الخام لا
+    تخرج في أي عرض عام؛ المسافة تُحسب خادميًا فقط.
+    """
+    __tablename__ = 'provider_coverage'
+    __table_args__ = (db.UniqueConstraint(
+        'provider_user_id', 'role', 'governorate', 'city',
+        name='uq_provider_coverage_area'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    provider_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'),
+        index=True)
+    role = db.Column(db.String(40), nullable=False, default='nurse',
+                     index=True)
+    governorate = db.Column(db.String(100), nullable=False, index=True)
+    city = db.Column(db.String(150), nullable=False, index=True)
+    center_lat = db.Column(db.Float)
+    center_lng = db.Column(db.Float)
+    radius_km = db.Column(db.Float)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           onupdate=datetime.utcnow)
+
+    def public_dict(self):
+        # بلا إحداثيات خام أبدًا في العرض العام
+        return {
+            'id': self.id, 'role': self.role,
+            'governorate': self.governorate, 'city': self.city,
+            'radius_km': self.radius_km,
+            'has_center': self.center_lat is not None
+            and self.center_lng is not None,
+            'is_active': bool(self.is_active),
+        }
+
+    def owner_dict(self):
+        # صاحب التغطية وحده يرى مركزه ليعدّله
+        data = self.public_dict()
+        data.update({'center_lat': self.center_lat,
+                     'center_lng': self.center_lng})
+        return data
+
+
+_MODELS = (OrderOffer, DataAccessLog, ProviderCoverage)
 
 # أعمدة home_care/OrderFlow المضافة لـnursing_service_requests
 # (إضافة فقط، nullable/افتراضية، قابلة للتراجع — الطلبات القديمة
@@ -119,6 +172,10 @@ _NURSING_COLUMNS = {
     'arrived_at': 'TIMESTAMP',
     'visit_report_json': 'TEXT',
     'change_request_json': 'TEXT',
+    # تغطية هندسية: محافظة/مدينة الطلب من قائمة مغلقة (لقطة وقت
+    # الإنشاء — تعديل تغطية مقدم لا يغير طلبًا قائمًا)
+    'governorate': 'VARCHAR(100)',
+    'city': 'VARCHAR(150)',
 }
 
 # أعمدة مرحلة 2 على order_offers القائم (إضافة فقط)

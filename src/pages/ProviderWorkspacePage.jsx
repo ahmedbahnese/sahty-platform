@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import FacilityLocationField from '../components/FacilityLocationField'
+import HomeCareCoverage from '../components/HomeCareCoverage'
 import { formatDate, formatDateTime } from '../lib/dateFormat'
 
 // الأساس المشترك لمقدّمي الخدمات (مرحلة 1): ملف مهني، خدمات،
@@ -399,6 +400,7 @@ function ProfileTab({ api, token, notify, fail, user }) {
   }
 
   return (
+    <>
     <section className="rounded-2xl p-4 shadow-sm sm:p-6" style={card}>
       <div className="flex flex-wrap items-center gap-4">
         {form.image_url
@@ -473,7 +475,7 @@ function ProfileTab({ api, token, notify, fail, user }) {
         {isNurse && (
           <>
             <div className="sm:col-span-2">
-              <Field label="مناطق الخدمة (افصل بينها بفاصلة)">
+              <Field label="مناطق خدمة نصية للعرض فقط (التغطية الهندسية بالأسفل هي اللي تستقبل الطلبات)">
                 <input value={areas} onChange={(e) => setAreas(e.target.value)}
                   placeholder={t('مثال: مدينة نصر، مصر الجديدة')}
                   className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
@@ -580,6 +582,10 @@ function ProfileTab({ api, token, notify, fail, user }) {
         <Save className="h-4 w-4" /> {saving ? t('جارٍ الحفظ…') : t('حفظ الملف المهني')}
       </button>
     </section>
+    {isNurse && (
+      <HomeCareCoverage api={api} notify={notify} fail={fail} />
+    )}
+    </>
   )
 }
 

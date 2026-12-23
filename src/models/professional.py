@@ -140,6 +140,9 @@ class NursingServiceRequest(db.Model):
     arrived_at = db.Column(db.DateTime)
     visit_report_json = db.Column(db.Text)
     change_request_json = db.Column(db.Text)
+    # تغطية هندسية home_care: محافظة/مدينة من قائمة مغلقة موحدة
+    governorate = db.Column(db.String(100))
+    city = db.Column(db.String(150))
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -170,6 +173,8 @@ class NursingServiceRequest(db.Model):
             "dispatch_mode": getattr(self, "dispatch_mode", None),
             "area_label": getattr(self, "area_label", None),
             "service_category": getattr(self, "service_category", None),
+            "governorate": getattr(self, "governorate", None),
+            "city": getattr(self, "city", None),
             "flow_status": getattr(self, "flow_status", None),
             "price_state": getattr(self, "price_state", None),
             "total_egp": getattr(self, "total_egp", None),

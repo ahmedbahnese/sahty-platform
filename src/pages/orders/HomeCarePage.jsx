@@ -20,6 +20,11 @@ export default function HomeCareOrderPage() {
   const [mode, setMode] = useState('open')
   const [category, setCategory] = useState('home_visit')
   const [area, setArea] = useState('')
+  const [governorate, setGovernorate] = useState('')
+  const [city, setCity] = useState('')
+  const [geoOptions, setGeoOptions] = useState(null)
+  const [coords, setCoords] = useState(null)
+  const [locating, setLocating] = useState(false)
   const [address, setAddress] = useState('')
   const [description, setDescription] = useState('')
   const [scheduledAt, setScheduledAt] = useState('')
@@ -34,6 +39,11 @@ export default function HomeCareOrderPage() {
     .toString(36).slice(2)}`)
 
   useEffect(() => {
+    orderApi(token, '/orders/home_care/coverage-options')
+      .then(setGeoOptions).catch(() => setGeoOptions(null))
+  }, [token])
+
+  useEffect(() => {
     orderApi(token, '/orders/availability')
       .then((d) => setAvailability(d.services?.home_care))
       .catch(() => setAvailability(null))
@@ -41,18 +51,44 @@ export default function HomeCareOrderPage() {
 
   const loadProviders = useCallback(() => {
     const params = new URLSearchParams({ category })
-    if (mode === 'open' && area.trim()) params.set('area', area.trim())
+    if (governorate) params.set('governorate', governorate)
+    if (city) params.set('city', city)
+    if (coords) {
+      params.set('lat', coords.latitude)
+      params.set('lng', coords.longitude)
+    }
     orderApi(token, `/orders/providers/home_care?${params}`)
       .then((d) => {
         setProviders(d.providers || [])
         if (!d.available) setError(d.message || '')
       })
       .catch((err) => { setProviders([]); setError(err.message) })
-  }, [token, category, mode, area])
+  }, [token, category, governorate, city, coords])
 
   useEffect(() => {
     if (mode === 'direct') loadProviders()
   }, [mode, loadProviders])
+
+  const locateMe = () => {
+    if (!navigator.geolocation) {
+      setError(t('المتصفح لا يدعم تحديد الموقع — اختر محافظتك ومدينتك يدويًا.'))
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false)
+        setCoords({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        })
+      },
+      () => {
+        setLocating(false)
+        setError(t('تعذر تحديد موقعك — يمكنك المتابعة بالمحافظة والمدينة فقط.'))
+      },
+      { enableHighAccuracy: true, timeout: 15000 })
+  }
 
   const submit = async () => {
     if (busy) return
@@ -63,8 +99,12 @@ export default function HomeCareOrderPage() {
         body: JSON.stringify({
           confirmed: true, idempotency_key: idem.current,
           dispatch_mode: mode, service_category: category,
-          area_label: area.trim(),
-          address_snapshot: { address: address.trim() },
+          governorate, city,
+          area_label: area.trim() || `${city}، ${governorate}`,
+          address_snapshot: {
+            address: address.trim(),
+            ...(coords ? { ...coords, consent: true } : {}),
+          },
           description: description.trim(),
           scheduled_at: scheduledAt || null,
           offer_validity_hours: Number(validity) || 48,
@@ -77,7 +117,7 @@ export default function HomeCareOrderPage() {
   }
 
   const locked = availability && !availability.available
-  const canSubmit = !locked && area.trim() && address.trim()
+  const canSubmit = !locked && governorate && city && address.trim()
     && description.trim() && (mode === 'open' || selected)
 
   if (success) {
@@ -142,12 +182,65 @@ export default function HomeCareOrderPage() {
             ))}
           </select>
         </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block min-w-0 text-sm font-bold">
+            {t('المحافظة')}
+            <select value={governorate}
+              onChange={(e) => {
+                setGovernorate(e.target.value); setCity('')
+                setProviders(null); setSelected(null)
+              }}
+              className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3">
+              <option value="">{t('اختر المحافظة')}</option>
+              {(geoOptions?.governorates || []).map((gov) => (
+                <option key={gov} value={gov}>{t(gov)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block min-w-0 text-sm font-bold">
+            {t('المدينة')}
+            <select value={city}
+              onChange={(e) => {
+                setCity(e.target.value)
+                setProviders(null); setSelected(null)
+              }}
+              className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3">
+              <option value="">{t('اختر المدينة')}</option>
+              {(geoOptions?.cities_by_governorate?.[governorate]
+                || []).map((value) => (
+                  <option key={value} value={value}>{t(value)}</option>
+                ))}
+            </select>
+          </label>
+        </div>
         <label className="block text-sm font-bold">
-          {t('المنطقة العامة (تظهر للمقدمين قبل القبول)')}
+          {t('حي أو منطقة عامة (اختياري، تظهر للمقدمين قبل القبول)')}
           <input value={area} onChange={(e) => setArea(e.target.value)}
             placeholder={t('مثال: مدينة نصر')}
             className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
         </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={locateMe}
+            className="min-h-11 rounded-lg border border-line px-4 font-bold">
+            {locating ? t('جارٍ تحديد الموقع…')
+              : t('استخدم موقعي الحالي بموافقتي')}
+          </button>
+          {coords ? (
+            <>
+              <span className="text-sm font-bold">
+                {t('تم تحديد موقعك بموافقتك — تُحسب المسافة خادميًا ولا تظهر إحداثياتك للمقدمين.')}
+              </span>
+              <button type="button" onClick={() => setCoords(null)}
+                className="min-h-11 rounded-lg border border-line px-3 font-bold">
+                {t('حذف موقعي')}
+              </button>
+            </>
+          ) : (
+            <span className="text-sm text-ink-muted">
+              {t('الموقع اختياري: بدونه المطابقة بالمحافظة والمدينة فقط ولا مسافة محسوبة.')}
+            </span>
+          )}
+        </div>
         {mode === 'open' ? (
           <button type="button" onClick={loadProviders}
             className="min-h-11 rounded-lg border border-line px-4 font-bold">
@@ -172,8 +265,18 @@ export default function HomeCareOrderPage() {
                     ? ` — ${provider.rating_summary.average} (${provider.rating_summary.count})`
                     : ''}
                 </p>
-                <p className="text-sm text-ink-muted">
-                  {(provider.service_areas || []).join('، ')}
+                <p className="break-words text-sm text-ink-muted">
+                  {(provider.coverage || []).map((row) => (
+                    `${row.city}، ${row.governorate}`
+                    + (row.radius_km
+                      ? ` (${t('نطاق')} ${row.radius_km} ${t('كم')})`
+                      : ''))).join(' — ')
+                    || (provider.service_areas || []).join('، ')}
+                </p>
+                <p className="break-words text-sm text-ink-muted">
+                  {t(provider.distance_label_ar || '')}
+                  {provider.eta
+                    ? ` ${t(provider.eta.eta_label_ar)}` : ''}
                 </p>
                 {(provider.services || []).map((svc) => (
                   <button key={svc.id} type="button"
@@ -263,6 +366,9 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
       return (b.provider?.rating_summary?.average || 0)
         - (a.provider?.rating_summary?.average || 0)
     }
+    if (sort === 'distance') {
+      return (a.distance_km ?? 99999) - (b.distance_km ?? 99999)
+    }
     if (sort === 'duration') {
       return (a.duration_minutes || 9999) - (b.duration_minutes || 9999)
     }
@@ -314,6 +420,12 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
       <h3 className="font-bold">{t('العروض اللي وصلتلك')}</h3>
       <p className="text-ink-muted">
         {t(order.area_label || '')}
+        {order.city && order.governorate
+          ? ` — ${t(order.city)}، ${t(order.governorate)}` : ''}
+        {providerMode && order.distance_label_ar
+          ? ` — ${t(order.distance_label_ar)}` : ''}
+        {providerMode && order.eta
+          ? ` ${t(order.eta.eta_label_ar)}` : ''}
         {order.approx_time ? ` — ${order.approx_time}` : ''}
         {order.expires_at
           ? ` — ${t('العروض حتى')} ${formatDateTime(order.expires_at, lang)}`
@@ -444,6 +556,7 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
           <option value="price">{t('الأرخص')}</option>
           <option value="rating">{t('الأعلى تقييمًا')}</option>
           <option value="duration">{t('الأقصر مدة')}</option>
+          <option value="distance">{t('الأقرب مسافة مستقيمة')}</option>
         </select>
       </label>
       {offers.length ? offers.map((offer) => (
@@ -464,6 +577,10 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
             {offer.expires_at
               ? ` — ${t('صالح حتى')} ${formatDateTime(offer.expires_at, lang)}`
               : ''}
+          </p>
+          <p className="break-words text-ink-muted">
+            {t(offer.distance_label_ar || '')}
+            {offer.eta ? ` ${t(offer.eta.eta_label_ar)}` : ''}
           </p>
           {offer.note ? <p>{offer.note}</p> : null}
           {offer.price_change_reason

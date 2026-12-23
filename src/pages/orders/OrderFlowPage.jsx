@@ -34,6 +34,9 @@ export default function OrderFlowPage() {
   const [notes, setNotes] = useState('')
   const [questions, setQuestions] = useState([])
   const [answers, setAnswers] = useState({})
+  const [kidneyFile, setKidneyFile] = useState(null)
+  const [kidneyDate, setKidneyDate] = useState('')
+  const [kidneyMsg, setKidneyMsg] = useState('')
   const [quote, setQuote] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -206,7 +209,7 @@ export default function OrderFlowPage() {
 
   const submit = async () => {
     if (busy) return
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setKidneyMsg('')
     try {
       const data = await orderApi(token, `/orders/${kind}`, {
         method: 'POST',
@@ -229,6 +232,27 @@ export default function OrderFlowPage() {
             })),
         }),
       })
+      // تحليل وظائف الكلى مع الطلب: فشل الرفع لا يكمل الطلب
+      // ولا يفقد إدخالك — نفس مفتاح التكرار يعيد نفس الطلب
+      // عند إعادة المحاولة فلا يتكرر، والملف يبقى مختارًا.
+      if (kind === 'radiology' && kidneyFile) {
+        const form = new FormData()
+        form.append('file', kidneyFile)
+        if (kidneyDate) form.append('test_date', kidneyDate)
+        const examId = items.find((i) => i.item_id)?.item_id
+        if (examId) form.append('exam_id', String(examId))
+        try {
+          const up = await orderApi(
+            token,
+            `/radiology-requests/${data.order.id}/kidney-result`,
+            { method: 'POST', body: form })
+          setKidneyMsg(up.message || '')
+        } catch (err) {
+          setError(
+            `${t('اتعمل الطلب لكن فشل رفع تحليل وظائف الكلى — الطلب لم يكتمل، وإدخالك وملفك محفوظان هنا. صحّح الملف واضغط تأكيد الإرسال تاني لإعادة الرفع دون تكرار الطلب.')} ${err.message}`)
+          return
+        }
+      }
       localStorage.removeItem(draftKey)
       localStorage.removeItem(`sahty-order-idem-${kind}`)
       setSuccess(data)
@@ -253,6 +277,7 @@ export default function OrderFlowPage() {
               ? formatDateTime(order.appointment.confirmed_datetime, lang)
               : t('غير مؤكد بعد')}</div>
             <div>{t('الخطوة التالية')}: {t(order.next_step_ar)}</div>
+            {kidneyMsg ? <div>{t(kidneyMsg)}</div> : null}
             <div>
               {success.notification?.notified
                 ? t('أُرسل إشعار داخل التطبيق وسُجّل نجاحه.')
@@ -477,6 +502,39 @@ export default function OrderFlowPage() {
               {t('توافر الدواء تؤكده الصيدلية عند المراجعة. يمكنك إرفاق الروشتة من تفاصيل الطلب بعد الإرسال.')}
             </p>
           ) : null}
+          {kind === 'radiology' && questions.some(
+            (q) => q.code === 'contrast_kidney'
+              || (q.question_ar || '').includes('مرض بالكلى')) ? (
+            <div className="space-y-2 rounded-lg border border-line bg-surface p-4">
+              <p className="font-bold text-ink">
+                {t('ارفع تحليل وظائف الكلى مع الطلب (اختياري الآن، وقد يطلبه المركز قبل تأكيد الموعد)')}
+              </p>
+              <p className="break-words text-sm text-ink-muted">
+                {t('الصورة تُحفظ مضغوطة دون فقد بياناتها في تخزين خاص، ويراها مركز طلبك فقط برابط مؤقت بعد صلاحية. الرفع وحده ليس اعتمادًا — يراجعه مختص المركز، ولا تأكيد موعد قبل مراجعته عند اشتراط البروتوكول. PDF أو JPG أو PNG أو WebP حتى 10MB.')}
+              </p>
+              <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-line px-4 font-bold">
+                {kidneyFile ? kidneyFile.name
+                  : t('اختر ملف تحليل وظائف الكلى')}
+                <input type="file" className="hidden"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  onChange={(e) => setKidneyFile(
+                    e.target.files?.[0] || null)} />
+              </label>
+              {kidneyFile ? (
+                <button type="button"
+                  onClick={() => setKidneyFile(null)}
+                  className="ms-2 min-h-11 rounded-lg border border-line px-3 font-bold">
+                  {t('حذف الملف')}
+                </button>
+              ) : null}
+              <label className="block text-sm font-bold">
+                {t('تاريخ تحليل وظائف الكلى')}
+                <input type="date" value={kidneyDate}
+                  onChange={(e) => setKidneyDate(e.target.value)}
+                  className="mt-1 block min-h-11 rounded-lg border border-line bg-surface px-3" />
+              </label>
+            </div>
+          ) : null}
           {questions.map((q) => (
             <label key={q.id} className="block text-sm font-bold text-ink">
               {q.question_ar}{q.required ? ' *' : ''}
@@ -522,6 +580,9 @@ export default function OrderFlowPage() {
                 ? `${formatDateTime(proposed, lang)} (${t('مقترح غير مؤكد')})`
                 : t('لم يُحدد — تؤكده الجهة')}</p>
               {address ? <p>{t('العنوان')}: {address}</p> : null}
+              {kind === 'radiology' && kidneyFile ? (
+                <p>{t('تحليل وظائف الكلى المرفق مع الطلب')}: {kidneyFile.name}</p>
+              ) : null}
               <p className="text-ink-muted">
                 {t('تعليمات التحضير النهائية من الجهة. لن يُرسل الطلب قبل ضغط تأكيد الإرسال.')}
               </p>

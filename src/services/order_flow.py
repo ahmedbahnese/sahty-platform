@@ -341,19 +341,20 @@ def can_access_order(user, kind, item):
                 return True
         except Exception:
             db.session.rollback()
-        # مفتوح: مقدم مؤهل يغطي المنطقة ويقدم التصنيف فقط (preview)،
-        # ومرحلة 2: ضمن مستلمي دفعات التوزيع الحالية فقط إن وُجدت.
+        # مفتوح: ضمن مستلمي دفعات التوزيع (لقطة وقت الإنشاء —
+        # تعديل التغطية لا يؤثر على طلب قائم) أو مقدم مؤهل
+        # بتغطية هندسية تطابق محافظة/مدينة الطلب الآن.
         if getattr(item, 'dispatch_mode', None) == 'open' and \
                 flow_status_of(kind, item) in (
                     'submitted', 'under_review', 'needs_action'):
             from src.services.home_care import (
-                covers, dispatch_recipients_of, eligible_nurse)
+                covers_order, dispatch_recipients_of, eligible_nurse)
             recipients = dispatch_recipients_of(item)
-            if recipients and user.id not in recipients:
-                return False
+            if recipients:
+                return user.id in recipients
             return bool(
                 eligible_nurse(user.id, item.service_category)
-                and covers(user.id, item.area_label))
+                and covers_order(user.id, item))
         return False
     patient = patient_of(user)
     if patient and item.patient_id == patient.id:
@@ -932,6 +933,9 @@ def serialize_order(kind, item, viewer=None, detail=False):
                 'phone': nurse_phone_of(nurse_id) if full else None,
                 'qualification': public['qualification'],
                 'service_areas': public['service_areas'],
+                'coverage': public.get('coverage') or [],
+                'coverage_complete': public.get(
+                    'coverage_complete'),
                 'rating_summary': public['rating_summary'],
             }
         estimated = getattr(item, 'price_snapshot', None)
@@ -953,6 +957,8 @@ def serialize_order(kind, item, viewer=None, detail=False):
                 getattr(item, 'service_category', None)),
             'request_type': item.request_type,
             'area_label': getattr(item, 'area_label', None),
+            'governorate': getattr(item, 'governorate', None),
+            'city': getattr(item, 'city', None),
             'access_level': access_level,
             # وصف لازم كتبه المريض ليعرض قبل القبول بلا عنوان/تواصل
             'description': item.description if (
@@ -996,6 +1002,22 @@ def serialize_order(kind, item, viewer=None, detail=False):
         data['visit_report'] = visit_report_of(item) if full else None
         data['change_request'] = (
             change_request_of(item) if full else None)
+        # مسافة مستقيمة/وصول تقديري للمقدم المشاهد من مركز
+        # تغطيته الموثق وإحداثيات المريض الموثقة — بلا إحداثيات
+        # خام ولا عنوان تفصيلي قبل قبول العرض
+        from src.services.home_care import (
+            distance_for_provider, patient_coords_of)
+        viewer_nurse_id = (
+            viewer.id if viewer is not None
+            and current_role(viewer) == 'nurse' else nurse_id)
+        if viewer_nurse_id:
+            data.update(distance_for_provider(
+                viewer_nurse_id, patient_coords_of(item)))
+        else:
+            data.update({'distance_km': None, 'eta': None,
+                         'distance_label_ar':
+                         'المسافة غير محددة — لا إحداثيات موثقة '
+                         'للطرفين.'})
         if not full:
             # وقت دقيق وعنوان وتواصل ومرفقات بعد القبول فقط
             data['appointment']['confirmed_datetime'] = None
@@ -1018,7 +1040,7 @@ def serialize_order(kind, item, viewer=None, detail=False):
                     item.patient_id != viewer.id:
                 offers = [o for o in offers
                           if o.provider_user_id == viewer.id]
-            data['offers'] = [offer_dict(o) for o in offers]
+            data['offers'] = [offer_dict(o, item=item) for o in offers]
             if access_level == 'full':
                 # تواصل الطرف الآخر بعد القبول فقط
                 if viewer is not None and item.nurse_id == viewer.id:

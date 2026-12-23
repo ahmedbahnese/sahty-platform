@@ -258,6 +258,8 @@ class KidneyFunctionResult(db.Model):
     request_id = db.Column(db.Integer, nullable=False, index=True)
     patient_id = db.Column(db.Integer, db.ForeignKey('patients.id'),
                            nullable=False, index=True)
+    # ربط بالفحص المحدد داخل الطلب (إضافة آمنة قابلة للتراجع)
+    exam_id = db.Column(db.Integer, index=True)
     document_id = db.Column(db.String(36), index=True)
     test_date = db.Column(db.Date)
     valid_until = db.Column(db.DateTime)
@@ -273,6 +275,13 @@ class KidneyFunctionResult(db.Model):
     def to_dict(self):
         return {
             'id': self.id, 'document_id': self.document_id,
+            'exam_id': getattr(self, 'exam_id', None),
+            'status_label_ar': {
+                'pending': 'بانتظار مراجعة مختص المركز — الرفع '
+                           'وحده ليس اعتمادًا',
+                'accepted': 'اعتمدها مختص المركز',
+                'rejected': 'رفضها مختص المركز',
+            }.get(self.status, self.status),
             'test_date': (self.test_date.isoformat()
                           if self.test_date else None),
             'valid_until': (self.valid_until.isoformat()
@@ -353,6 +362,7 @@ def _ensure_request_columns():
         'code': 'VARCHAR(80)', 'trigger_rule': 'JSON',
         'risk_answer': 'VARCHAR(80)', 'warning_ar': 'TEXT',
     }
+    wanted['kidney_function_results'] = {'exam_id': 'INTEGER'}
     wanted['exam_answers'] = {
         'item_id': 'BIGINT', 'item_name_snapshot': 'VARCHAR(300)',
         'warning_snapshot': 'TEXT',
