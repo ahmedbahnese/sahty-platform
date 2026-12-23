@@ -181,9 +181,14 @@ def _clean_links(items, cap=20):
     return out
 
 
-def sanitize_document(raw, settings=None):
-    """وثيقة نظيفة بالكامل من مدخل غير موثوق — مفاتيح معروفة فقط."""
-    base = default_document(settings)
+def sanitize_document(raw, settings=None, base_document=None):
+    """وثيقة نظيفة بالكامل من مدخل غير موثوق — مفاتيح معروفة فقط.
+
+    عند تمرير base_document تُدمج المسودة الجزئية فوقها، فالحقول
+    الغائبة تحتفظ بقيمها الحالية بدل الرجوع للافتراضي وتصفيرها.
+    """
+    base = (sanitize_document(base_document, settings=settings)
+            if isinstance(base_document, dict) else default_document(settings))
     if not isinstance(raw, dict):
         return base
     doc = copy.deepcopy(base)
@@ -217,9 +222,12 @@ def sanitize_document(raw, settings=None):
                 if not isinstance(item, dict) or item.get('id') not in known:
                     continue
                 sec = copy.deepcopy(known[item['id']])
-                sec['title'] = _s(item.get('title'), 160) or sec['title']
-                sec['subtitle'] = _s(item.get('subtitle'), 400)
-                sec['visible'] = _bool(item.get('visible'), True)
+                if 'title' in item:
+                    sec['title'] = _s(item.get('title'), 160) or sec['title']
+                if 'subtitle' in item:
+                    sec['subtitle'] = _s(item.get('subtitle'), 400)
+                if 'visible' in item:
+                    sec['visible'] = _bool(item.get('visible'), sec['visible'])
                 if isinstance(item.get('cards'), list):
                     cards = []
                     for card in item['cards'][:12]:
@@ -273,11 +281,16 @@ def sanitize_document(raw, settings=None):
             if path not in by_path:
                 continue  # صفحات عامة معروفة فقط؛ الخاصة noindex إجباريًا أدناه
             page = by_path[path]
-            page['title'] = _s(item.get('title'), 160) or page['title']
-            page['description'] = _s(item.get('description'), 400)
-            page['canonical'] = _url(item.get('canonical'))
-            page['og_image'] = _url(item.get('og_image'), 900_000)
-            page['index'] = _bool(item.get('index'), True)
+            if 'title' in item:
+                page['title'] = _s(item.get('title'), 160) or page['title']
+            if 'description' in item:
+                page['description'] = _s(item.get('description'), 400)
+            if 'canonical' in item:
+                page['canonical'] = _url(item.get('canonical'))
+            if 'og_image' in item:
+                page['og_image'] = _url(item.get('og_image'), 900_000)
+            if 'index' in item:
+                page['index'] = _bool(item.get('index'), page['index'])
     for page in doc['seo']['pages']:
         if page['path'].startswith(PRIVATE_PATH_PREFIXES):
             page['index'] = False
@@ -477,7 +490,7 @@ def get_admin_cms(current_user):
 def save_draft(current_user):
     data = request.get_json(silent=True) or {}
     row = _get_document()
-    row.draft_json = sanitize_document(data.get('document'))
+    row.draft_json = sanitize_document(data.get('document'), base_document=row.draft_json)
     row.draft_updated_by = current_user.email
     row.draft_updated_at = datetime.utcnow()
     _audit(current_user, 'cms_draft_save', 'حفظ مسودة محتوى الموقع')
@@ -505,7 +518,7 @@ def publish(current_user):
     data = request.get_json(silent=True) or {}
     row = _get_document()
     if isinstance(data.get('document'), dict):
-        row.draft_json = sanitize_document(data['document'])
+        row.draft_json = sanitize_document(data['document'], base_document=row.draft_json)
         row.draft_updated_by = current_user.email
         row.draft_updated_at = datetime.utcnow()
     version = _publish(row, current_user, data.get('note') or '')
@@ -525,7 +538,7 @@ def revert(current_user):
     if record is None:
         return jsonify({'success': False, 'message': 'النسخة غير موجودة'}), 404
     row = _get_document()
-    row.draft_json = sanitize_document(record.document_json)
+    row.draft_json = sanitize_document(record.document_json, base_document=row.published_json)
     version = _publish(row, current_user, f'تراجع إلى نسخة {target}')
     return jsonify({'success': True, 'version': version,
                     'published': row.published_json}), 200

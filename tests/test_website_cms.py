@@ -99,3 +99,28 @@ def test_sanitize_rejects_dangerous_links_and_claims():
     # كل الأقسام موجودة حتى لو حذفتها المسودة
     assert {s['id'] for s in doc['home']['sections']} == {
         'specialties', 'features', 'services', 'doctors', 'contact', 'cta'}
+
+
+def test_partial_draft_preserves_existing_footer_and_sections(client):
+    headers, _admin = _user('admin')
+    doc = client.get('/api/admin/cms', headers=headers).get_json()['draft']
+    doc['footer']['about'] = 'نبذة محفوظة'
+    doc['footer']['contact_phone'] = '01000000001'
+    doc['home']['sections'][0]['subtitle'] = 'عنوان فرعي محفوظ'
+    assert client.put('/api/admin/cms/draft', headers=headers,
+                      json={'document': doc}).status_code == 200
+    # مسودة جزئية: حقل واحد فقط — الباقي لا يُصفّر
+    res = client.put('/api/admin/cms/draft', headers=headers,
+                     json={'document': {'home': {'hero_title_line1': 'جزئي'}}})
+    assert res.status_code == 200, res.get_json()
+    draft = res.get_json()['draft']
+    assert draft['home']['hero_title_line1'] == 'جزئي'
+    assert draft['footer']['about'] == 'نبذة محفوظة'
+    assert draft['footer']['contact_phone'] == '01000000001'
+    assert draft['home']['sections'][0]['subtitle'] == 'عنوان فرعي محفوظ'
+    # نشر جزئي مباشر يحفظ الباقي أيضًا
+    res = client.post('/api/admin/cms/publish', headers=headers,
+                      json={'document': {'identity': {'site_name': 'صحتي'}}})
+    assert res.status_code == 200, res.get_json()
+    public = client.get('/api/public/cms').get_json()['cms']
+    assert public['footer']['about'] == 'نبذة محفوظة'
