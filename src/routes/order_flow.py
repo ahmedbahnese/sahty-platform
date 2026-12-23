@@ -192,9 +192,12 @@ def questions(current_user):
     item_id = request.args.get('item_id')
     if kind not in ('lab', 'radiology') or not str(item_id).isdigit():
         return jsonify({'questions': []})
-    from src.services.lab_imaging import questions_for
+    from src.models.patient import Patient
+    from src.services.lab_imaging import getQuestionsForExam
     exam_kind = 'lab' if kind == 'lab' else 'imaging'
-    rows = questions_for(exam_kind, int(item_id))
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    rows = getQuestionsForExam(
+        exam_kind, int(item_id), patient=patient)
     return jsonify({'questions': [r.to_dict() for r in rows],
                     'note': 'إجاباتك تراجعها الجهة — لا قرار آلي '
                             'بالتشخيص أو الصبغة أو التخدير.'})
@@ -845,7 +848,7 @@ def submit(current_user, kind):
             error, needs_review = save_answers(
                 kind, item.id, patient.id,
                 'lab' if kind == 'lab' else 'imaging',
-                exam_ids, answers)
+                exam_ids, answers, patient=patient)
             if error:
                 db.session.rollback()
                 return _err('needs_info', 400, error)

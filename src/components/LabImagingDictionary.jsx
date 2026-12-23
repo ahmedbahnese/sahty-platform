@@ -1,107 +1,265 @@
-import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, FlaskConical, ScanLine, Search } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, FlaskConical, ScanLine } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
+import DictionaryAutocomplete from './orders/DictionaryAutocomplete'
+import {
+  bodyPartLabel, imagingPreparation, labCategoryLabel, labPreparation,
+  modalityLabel, sampleLabel,
+} from '../lib/dictionaryOrders'
 
-// قاموس تحاليل/أشعة: بحث debounce 300ms عربي/إنجليزي، اختيار يعرض
-// العينة/التصنيف أو التقنية/العضو والتحضير والمدة عند توفرها فقط،
-// وأسعار الجهات المعتمدة، وزر كتابة حرة بلا إجبار على اختيار.
+// أسئلة عنصر واحد من exam_questions الحالي — exam_id=0 هو احتياطي
+// الكتابة الحرة (صبغة بلا فحص قاموس / أدوية حالية للتحليل الحر).
+// gender/age يصفّيان الأسئلة المشروطة (حمل/تخدير) عند معرفتهما.
+export async function getQuestionsForExam(kind, examId, {
+  gender = '', age = null, contrast = null, signal = undefined,
+} = {}) {
+  const params = new URLSearchParams({
+    kind, exam_id: String(examId ?? 0),
+  })
+  if (gender) params.set('gender', gender)
+  if (age != null && age !== '') params.set('age', String(age))
+  if (contrast != null) params.set('contrast', contrast ? '1' : '0')
+  const res = await fetch(`/api/exam-questions?${params}`, { signal })
+  if (!res.ok) return []
+  const data = await res.json().catch(() => ({}))
+  return data.questions || []
+}
+
+export const answerKey = (examId, questionId) =>
+  `${examId ?? 0}:${questionId}`
+
+// payload الإجابات: القديم {questionId: answer} يبقى كما هو،
+// والجديد يربط كل إجابة بعنصرها (exam_id + اسم العنصر).
+export const answersPayload = (answers, items = []) => {
+  const nameByExam = new Map((items || []).map((item) => [
+    String(item.examId ?? item.exam_id ?? item.test_id ?? 0),
+    item.name_ar || item.name || '',
+  ]))
+  return Object.entries(answers || {})
+    .filter(([, value]) => value !== '' && value != null)
+    .map(([key, answer]) => {
+      const [examId, questionId] = String(key).includes(':')
+        ? String(key).split(':') : [null, key]
+      return {
+        question_id: Number(questionId),
+        answer: String(answer),
+        ...(examId != null ? {
+          exam_id: Number(examId),
+          item_id: Number(examId) || null,
+          item_name: nameByExam.get(String(examId)) || '',
+        } : {}),
+      }
+    })
+}
+
+// بحث قاموس تحاليل/أشعة بالمكوّن المشترك — توافق مع الاستدعاءات
+// القديمة (onChoose/onFreeText) وكارت مختار بزر تغيير.
 export function DictionarySearch({ kind, onChoose, onFreeText }) {
   const { t } = useLanguage()
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState([])
   const [selected, setSelected] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const timer = useRef(null)
   const isLab = kind === 'lab'
 
-  useEffect(() => {
-    clearTimeout(timer.current)
-    if (query.trim().length < 2) { setResults([]); return undefined }
-    timer.current = setTimeout(async () => {
-      setLoading(true)
-      try {
-        const path = isLab ? '/api/lab-tests/search' : '/api/imaging/search'
-        const res = await fetch(`${path}?q=${encodeURIComponent(query.trim())}`)
-        const data = await res.json()
-        setResults(isLab ? (data.tests || []) : (data.exams || []))
-      } catch { setResults([]) } finally { setLoading(false) }
-    }, 300)
-    return () => clearTimeout(timer.current)
-  }, [query, isLab])
+  const fetchItems = useCallback(async (query, signal) => {
+    const path = isLab ? '/api/lab-tests/search' : '/api/imaging/search'
+    const res = await fetch(
+      `${path}?q=${encodeURIComponent(query)}`, { signal })
+    if (!res.ok) throw new Error('dictionary search failed')
+    const data = await res.json()
+    return isLab ? (data.tests || []) : (data.exams || [])
+  }, [isLab])
 
-  const line = (row) => (
-    <>
-      <p className="font-bold text-ink">
-        {row.name_ar}{' '}
-        <span dir="ltr" className="text-ink-muted">{row.name_en}</span>
-      </p>
-      <p className="text-xs text-ink-muted">
-        {isLab
-          ? <>{t('العينة')}: {t(row.sample_type || '—')} · {t('التصنيف')}: {t(row.category || '—')}
-            {row.turnaround_hours != null
-              ? <> · {t('مدة النتيجة')}: {row.turnaround_hours} {t('ساعة')}</> : null}</>
-          : <>{t('نوع الفحص')}: {t(row.modality || '—')} · {t('العضو')}: {t(row.body_part || '—')}
-            {row.uses_contrast ? <> · {t('بصبغة')}</> : null}
-            {row.duration_minutes != null
-              ? <> · {t('المدة')}: {row.duration_minutes} {t('دقيقة')}</> : null}</>}
-      </p>
-      {row.preparation && (
-        <p className="mt-1 text-xs text-amber-700">
-          {t('تعليمات مبدئية — التعليمات النهائية بتيجي من المركز')}: {row.preparation}
-        </p>
-      )}
-      {row.provider_offers?.map((offer, i) => (
-        <p key={i} className="text-xs font-bold text-brand">
-          {offer.provider_name}{offer.city ? ` (${offer.city})` : ''}:{' '}
-          {offer.price_egp != null
-            ? `${offer.price_egp} ${t('جنيه')}` : t('السعر يحدد عند الطلب')}
-        </p>
-      ))}
-    </>
-  )
+  const badges = (row) => (isLab
+    ? [t(labCategoryLabel(row.category)),
+      `${t('العينة')}: ${t(sampleLabel(row.sample_type))}`,
+      labPreparation(row).text]
+    : [t(modalityLabel(row.modality)),
+      t(bodyPartLabel(row.body_part)),
+      { label: row.uses_contrast ? t('بصبغة') : t('بدون صبغة'),
+        tone: row.uses_contrast ? 'warning' : 'brand' },
+      t(imagingPreparation(row).text)])
 
   return (
     <section className="mb-4 rounded-2xl border border-line bg-surface-2 p-4">
-      <h3 className="flex items-center gap-2 font-black text-ink">
+      <h3 className="mb-3 flex items-center gap-2 font-black text-ink">
         {isLab
           ? <FlaskConical className="h-5 w-5 text-brand" />
           : <ScanLine className="h-5 w-5 text-brand" />}
         {isLab ? t('قاموس التحاليل') : t('قاموس الأشعة')}
       </h3>
-      <div className="relative mt-3">
-        <Search className="pointer-events-none absolute start-3 top-3.5 h-4 w-4 text-ink-muted" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder={isLab
-            ? t('ابحث عن تحليل بالعربي أو الإنجليزية')
-            : t('ابحث عن فحص أشعة بالعربي أو الإنجليزية')}
-          aria-label={isLab ? t('بحث قاموس التحاليل') : t('بحث قاموس الأشعة')}
-          className="w-full rounded-xl border border-line bg-surface py-3 pe-4 ps-10 text-sm text-ink outline-none focus:border-brand" />
-      </div>
-      {loading && <p className="mt-2 text-sm text-ink-muted">{t('جاري البحث...')}</p>}
-      <div className="mt-3 grid gap-2">
-        {results.map((row) => (
-          <button key={row.id} type="button"
-            onClick={() => { setSelected(row); onChoose?.(row) }}
-            className="rounded-xl border border-line bg-surface px-3 py-2 text-start">
-            {line(row)}
-          </button>
-        ))}
-        {query.trim().length >= 2 && !loading && results.length === 0 && (
-          <p className="text-sm text-ink-muted">{t('لا نتائج في القاموس لهذا البحث')}</p>
-        )}
-      </div>
-      <button type="button" onClick={() => onFreeText?.(query)}
-        className="mt-3 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-bold text-brand">
-        {t('مش موجود في القائمة — كتابة حرة')}
-      </button>
-      {selected && (
-        <div className="mt-4 rounded-2xl border border-brand bg-surface p-4">
-          <h4 className="font-black text-ink">
-            {isLab ? t('التحليل المختار') : t('الفحص المختار')}
-          </h4>
-          <div className="mt-2">{line(selected)}</div>
-          <p className="mt-2 text-xs text-ink-muted">
-            {t('السعر المعتمد هو سعر الجهة عند تأكيد الطلب')}
+      <DictionaryAutocomplete
+        label={isLab ? 'ابحث عن تحليل' : 'ابحث عن فحص أشعة'}
+        placeholder={isLab
+          ? 'ابحث عن تحليل بالعربي أو الإنجليزية'
+          : 'ابحث عن فحص أشعة بالعربي أو الإنجليزية'}
+        fetchItems={fetchItems}
+        getBadges={badges}
+        selected={selected}
+        selectedTitle={isLab ? 'التحليل المختار' : 'الفحص المختار'}
+        onChangeSelected={() => setSelected(null)}
+        onSelect={(row) => { setSelected(row); onChoose?.(row) }}
+        onFreeText={(text) => onFreeText?.(text)}
+        renderSelected={(row) => (
+          <div className="mt-2 min-w-0">
+            <p className="font-bold text-ink">
+              {row.name_ar}{' '}
+              <span dir="ltr" className="text-ink-muted">{row.name_en}</span>
+            </p>
+            <p className="mt-1 flex flex-wrap gap-1 text-xs text-ink-muted">
+              {badges(row).map((badge, i) => (
+                <span key={i}
+                  className="rounded-full bg-surface-2 px-2 py-0.5 font-bold">
+                  {typeof badge === 'string' ? badge : badge.label}
+                </span>
+              ))}
+            </p>
+            {(row.provider_offers || []).map((offer, i) => (
+              <p key={i} className="mt-1 text-xs font-bold text-brand">
+                {offer.provider_name}
+                {offer.city ? ` (${offer.city})` : ''}:{' '}
+                {offer.price_egp != null
+                  ? `${offer.price_egp} ${t('جنيه')}`
+                  : t('السعر يحدد عند الطلب')}
+              </p>
+            ))}
+            <p className="mt-2 text-xs text-ink-muted">
+              {t('السعر المعتمد هو سعر الجهة عند تأكيد الطلب')}
+            </p>
+          </div>
+        )} />
+    </section>
+  )
+}
+
+// أسئلة ما قبل الفحص لعنصر أو أكثر: المطلوبة تمنع الإرسال بلا
+// إجابة، وإجابة الخطر تحذير أصفر مع بقاء الإرسال متاحًا.
+export function ExamQuestionsForm({
+  kind, examId = null, items = null, answers, setAnswers,
+  patientContext = {}, onQuestionsLoaded = null,
+}) {
+  const { t } = useLanguage()
+  const [byItem, setByItem] = useState({})
+  const loadedRef = useRef('')
+  const effectiveItems = useMemo(() => {
+    if (items?.length) return items
+    if (examId) return [{ examId, name: '' }]
+    return []
+  }, [items, examId])
+  const itemsKey = effectiveItems.map((item) =>
+    `${item.examId ?? 0}:${item.usesContrast ? 1 : 0}`).join(',')
+  const { gender = '', age = null } = patientContext || {}
+
+  useEffect(() => {
+    if (!effectiveItems.length) {
+      setByItem({}); onQuestionsLoaded?.({})
+      return undefined
+    }
+    const signature = `${kind}|${itemsKey}|${gender}|${age ?? ''}`
+    if (loadedRef.current === signature) return undefined
+    loadedRef.current = signature
+    let alive = true
+    Promise.all(effectiveItems.map(async (item) => {
+      const questions = await getQuestionsForExam(
+        kind, item.examId ?? 0,
+        { gender, age, contrast: item.usesContrast ?? null })
+        .catch(() => [])
+      return [String(item.examId ?? 0), questions]
+    })).then((entries) => {
+      if (!alive) return
+      const map = Object.fromEntries(entries)
+      setByItem(map)
+      onQuestionsLoaded?.(map)
+    })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, itemsKey, gender, age])
+
+  const groups = effectiveItems
+    .map((item) => ({
+      item, questions: byItem[String(item.examId ?? 0)] || [],
+    }))
+    .filter((group) => group.questions.length)
+  if (!groups.length) return null
+
+  const valueOf = (examIdValue, question) => (
+    answers[answerKey(examIdValue, question.id)]
+    ?? answers[question.id] ?? '')
+  const set = (examIdValue, question, value) => setAnswers((prev) => ({
+    ...prev, [answerKey(examIdValue, question.id)]: value,
+  }))
+  const riskGroups = groups.flatMap(({ item, questions }) =>
+    questions.filter((q) => {
+      const value = String(valueOf(item.examId ?? 0, q)).trim()
+      const risk = q.risk_answer || 'نعم'
+      return value && (value === risk
+        || (risk === 'نعم' && value.toLowerCase() === 'yes'))
+        && (q.blocks_booking || q.warning_ar)
+    }).map((q) => ({ item, question: q })))
+
+  return (
+    <section className="mb-4 rounded-2xl border border-line bg-surface-2 p-4">
+      <h3 className="font-black text-ink">{t('أسئلة ما قبل الفحص')}</h3>
+      {groups.map(({ item, questions }) => (
+        <div key={String(item.examId ?? 0)} className="mt-3">
+          {item.name && (
+            <h4 className="mb-2 text-sm font-black text-brand">
+              {item.name}
+            </h4>
+          )}
+          <div className="grid gap-3">
+            {questions.map((q) => {
+              const value = valueOf(item.examId ?? 0, q)
+              return (
+                <div key={q.id} className="min-w-0">
+                  <label className="mb-1 block text-sm font-medium text-ink">
+                    {q.question_ar}{q.required ? ' *' : ''}
+                  </label>
+                  {q.answer_type === 'choice' && q.options?.length ? (
+                    <div className="flex flex-wrap gap-2"
+                      role="group" aria-label={q.question_ar}>
+                      {q.options.map((option) => (
+                        <button key={option} type="button"
+                          onClick={() => set(item.examId ?? 0, q, option)}
+                          aria-pressed={value === option}
+                          className={`min-h-11 rounded-full border px-3 py-1 text-sm ${
+                            value === option
+                              ? 'border-brand bg-brand text-brand-contrast'
+                              : 'border-line bg-surface text-ink'}`}>
+                          {t(option)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <input
+                      type={q.answer_type === 'number' ? 'number' : 'text'}
+                      required={q.required}
+                      value={value}
+                      onChange={(e) => set(
+                        item.examId ?? 0, q, e.target.value)}
+                      aria-label={q.question_ar}
+                      className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-brand" />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+      {riskGroups.length > 0 && (
+        <div role="alert"
+          className="mt-3 rounded-xl border border-line bg-warning-surface p-3 text-sm font-bold text-warning">
+          {riskGroups.map(({ item, question }) => (
+            <p key={`${item.examId}-${question.id}`}
+              className="flex items-start gap-1.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                {item.name ? `${item.name}: ` : ''}
+                {question.warning_ar
+                  || t('إجابتك تحتاج مراجعة الجهة قبل تأكيد الموعد — يمكنك إرسال الطلب وستتواصل الجهة معك')}
+              </span>
+            </p>
+          ))}
+          <p className="mt-1">
+            {t('يمكنك إرسال الطلب الآن — التأكيد النهائي بعد مراجعة الجهة')}
           </p>
         </div>
       )}
@@ -109,76 +267,48 @@ export function DictionarySearch({ kind, onChoose, onFreeText }) {
   )
 }
 
-// أسئلة ما قبل الفحص بعد اختيار الفحص وقبل إرسال الطلب؛ المطلوبة
-// تمنع الإرسال بدون إجابة، وإجابة تحتاج مراجعة تظهر رسالتها.
-export function ExamQuestionsForm({ kind, examId, answers, setAnswers }) {
-  const { t } = useLanguage()
-  const [questions, setQuestions] = useState([])
-
-  useEffect(() => {
-    if (!examId) { setQuestions([]); return undefined }
-    let alive = true
-    fetch(`/api/exam-questions?kind=${kind}&exam_id=${examId}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => { if (alive) setQuestions(data?.questions || []) })
-      .catch(() => { if (alive) setQuestions([]) })
-    return () => { alive = false }
-  }, [kind, examId])
-
-  if (!examId || questions.length === 0) return null
-  const needsReview = questions.some(
-    (q) => q.blocks_booking && answers[q.id] === 'نعم')
-  const set = (id, value) => setAnswers((prev) => ({ ...prev, [id]: value }))
-
-  return (
-    <section className="mb-4 rounded-2xl border border-line bg-surface-2 p-4">
-      <h3 className="font-black text-ink">{t('أسئلة ما قبل الفحص')}</h3>
-      <div className="mt-3 grid gap-3">
-        {questions.map((q) => (
-          <div key={q.id}>
-            <label className="mb-1 block text-sm font-medium text-ink">
-              {q.question_ar}{q.required ? ' *' : ''}
-            </label>
-            {q.answer_type === 'choice' && q.options?.length ? (
-              <div className="flex flex-wrap gap-2">
-                {q.options.map((option) => (
-                  <button key={option} type="button"
-                    onClick={() => set(q.id, option)}
-                    aria-pressed={answers[q.id] === option}
-                    className={`rounded-full border px-3 py-1 text-sm ${
-                      answers[q.id] === option
-                        ? 'border-brand bg-brand text-brand-contrast'
-                        : 'border-line bg-surface text-ink'}`}>
-                    {t(option)}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <input
-                type={q.answer_type === 'number' ? 'number' : 'text'}
-                required={q.required}
-                value={answers[q.id] || ''}
-                onChange={(e) => set(q.id, e.target.value)}
-                className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-brand" />
-            )}
-          </div>
-        ))}
-      </div>
-      {needsReview && (
-        <p className="mt-3 flex items-start gap-1 text-sm font-bold text-amber-700">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          {t('إجابتك تحتاج مراجعة المركز قبل تأكيد الموعد — لن يصدر تأكيد تلقائي')}
-        </p>
-      )}
-    </section>
-  )
+// أول سؤال مطلوب بلا إجابة (لمنع الإرسال برسالة واضحة).
+export function firstMissingQuestion(items, questionsByItem, answers) {
+  for (const item of items || []) {
+    const examId = item.examId ?? item.exam_id ?? item.test_id ?? 0
+    for (const q of questionsByItem?.[String(examId)] || []) {
+      if (!q.required) continue
+      const value = answers[answerKey(examId, q.id)] ?? answers[q.id]
+      if (!String(value || '').trim()) {
+        return { item, question: q }
+      }
+    }
+  }
+  return null
 }
 
-export const answersPayload = (answers) => Object.entries(answers || {})
-  .filter(([, value]) => value !== '' && value != null)
-  .map(([questionId, answer]) => ({
-    question_id: Number(questionId), answer: String(answer),
-  }))
+// إجابات محفوظة في تفاصيل الطلب عند المريض والجهة مع اسم العنصر.
+export function ExamAnswersView({ answers }) {
+  const { t } = useLanguage()
+  if (!answers?.length) return null
+  return (
+    <div className="mb-3 rounded-xl border border-line bg-surface-2 p-3">
+      <h4 className="mb-1.5 text-xs font-semibold text-ink">
+        {t('إجابات أسئلة ما قبل الفحص')}
+      </h4>
+      <ul className="grid gap-1 text-xs text-ink">
+        {answers.map((answer) => (
+          <li key={answer.id} className="min-w-0">
+            {answer.item_name_snapshot && (
+              <b>{answer.item_name_snapshot}: </b>
+            )}
+            {answer.question_text_snapshot} — <b>{answer.answer}</b>
+            {answer.review_status === 'needs_review' && (
+              <span className="ms-1 rounded-full bg-warning-surface px-2 py-0.5 font-bold text-warning">
+                {t('يحتاج مراجعة الجهة')}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 // تعليمات المركز النهائية وحدها بعد إرسالها؛ قبلها المبدئية بلافتتها.
 export function RequestInstructionsView({ request, token }) {
@@ -201,7 +331,7 @@ export function RequestInstructionsView({ request, token }) {
         {final.text && <p className="whitespace-pre-line text-xs text-success">{final.text}</p>}
         {final.document_id && (
           <button type="button" onClick={() => openDocument(final.document_id)}
-            className="mt-2 rounded-lg border border-line bg-surface px-3 py-1 text-xs font-bold text-brand">
+            className="mt-2 min-h-11 rounded-lg border border-line bg-surface px-3 py-1 text-xs font-bold text-brand">
             {t('فتح ملف التعليمات')}
           </button>
         )}

@@ -188,6 +188,8 @@ class RadiologyRequest(db.Model):
     radiology_center_name = db.Column(db.String(200))
     # قاموس الأشعة: فحص مختار أو نص حر عند غيابه
     exam_id             = db.Column(db.Integer)
+    # نسخة 4: كل الفحوص المضافة JSON؛ الأول ينعكس على الحقول القديمة
+    exams_json          = db.Column(db.Text, default='[]')
     confirmed_price_egp = db.Column(db.Float)
     availability_note   = db.Column(db.Text)
     review_state        = db.Column(db.String(30), default='none')
@@ -259,6 +261,14 @@ class RadiologyRequest(db.Model):
             return []
 
     @property
+    def exams(self):
+        try:
+            value = json.loads(getattr(self, 'exams_json', None) or '[]')
+            return value if isinstance(value, list) else []
+        except Exception:
+            return []
+
+    @property
     def preparation_checklist(self):
         try:
             return json.loads(self.preparation_checklist_json or '[]')
@@ -284,6 +294,7 @@ class RadiologyRequest(db.Model):
             'preparation_instructions': self.preparation_instructions,
             'radiology_center_name':  self.radiology_center_name,
             'exam_id':                getattr(self, 'exam_id', None),
+            'exams':                  self.exams,
             'confirmed_price_egp':    getattr(self, 'confirmed_price_egp', None),
             'availability_note':      getattr(self, 'availability_note', None),
             'review_state':           getattr(self, 'review_state', None) or 'none',

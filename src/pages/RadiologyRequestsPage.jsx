@@ -1,10 +1,17 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
 import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
-import { DictionarySearch, ExamQuestionsForm, RequestInstructionsView, answersPayload } from '../components/LabImagingDictionary'
+import { ExamAnswersView, ExamQuestionsForm, RequestInstructionsView, answersPayload, firstMissingQuestion } from '../components/LabImagingDictionary'
+import DictionaryAutocomplete from '../components/orders/DictionaryAutocomplete'
+import {
+  MODALITY_LABELS, bodyPartLabel, imagingDuplicateKey,
+  imagingPreparation, modalityLabel, scanTypeOf,
+  strictestPreparation,
+} from '../lib/dictionaryOrders'
+import { calcAge } from '../lib/age'
 import { formatDistance } from '../lib/location'
 import {
   Scan, Plus, Upload, Share2, XCircle, ChevronLeft,
@@ -42,26 +49,6 @@ const SCAN_TYPES = {
   mammo:      'تصوير ثدي (Mammogram)',
   other:      'أخرى',
 }
-
-const RADIOLOGY_CENTERS = [
-  'مركز الأشعة الطبي المتكامل',
-  'مركز إم آر آي للأشعة',
-  'مركز بصر للتصوير الطبي',
-  'مركز الضوء للأشعة',
-  'مستشفى الملك فيصل التخصصي',
-  'أخرى',
-]
-
-const BODY_PARTS = [
-  { code: 'head', label: 'الرأس والمخ' },
-  { code: 'chest', label: 'الصدر' },
-  { code: 'abdomen', label: 'البطن والحوض' },
-  { code: 'spine', label: 'العمود الفقري' },
-  { code: 'knee', label: 'الركبة' },
-  { code: 'shoulder', label: 'الكتف' },
-  { code: 'neck', label: 'الرقبة' },
-  { code: 'other', label: 'جزء آخر' },
-]
 
 const parsePrep = (raw) => {
   if (!raw) return []
@@ -142,35 +129,155 @@ export default function RadiologyRequestsPage() {
     preparation_required: false,
   })
   const [requestDoc, setRequestDoc] = useState(null)
-  const [catalogExamId, setCatalogExamId] = useState(null)
+  const [selectedExams, setSelectedExams] = useState([])
+  const [examPreview, setExamPreview] = useState(null)
+  const [addedNote, setAddedNote] = useState('')
+  const [questionsByItem, setQuestionsByItem] = useState({})
   const [examAnswers, setExamAnswers] = useState({})
   const [kidneyFile, setKidneyFile] = useState(null)
   const [kidneyDate, setKidneyDate] = useState('')
-  const [preparationChecklist, setPreparationChecklist] = useState([])
-  const [preparationNotes, setPreparationNotes] = useState('')
+  const imagingSearchRef = useRef(null)
+  const prepSummary = strictestPreparation(
+    selectedExams, imagingPreparation)
+  const questionItems = useMemo(() => {
+    const seen = new Set()
+    return selectedExams.flatMap((exam) => {
+      const examId = exam.exam_id || 0
+      if (seen.has(examId)) return []
+      seen.add(examId)
+      return [{
+        examId, name: exam.name,
+        usesContrast: Boolean(exam.uses_contrast),
+      }]
+    })
+  }, [selectedExams])
+  const patientContext = isPatient ? {
+    gender: user?.profile?.gender || '',
+    age: calcAge(user?.profile?.date_of_birth),
+  } : {}
+  const fetchImaging = useCallback(async (query, signal) => {
+    const res = await fetch(
+      `/api/imaging/search?q=${encodeURIComponent(query)}`, { signal })
+    if (!res.ok) throw new Error('imaging search failed')
+    const data = await res.json()
+    return data.exams || []
+  }, [])
+  const previewExam = (row) => setExamPreview({
+    name: row.name_ar, name_en: row.name_en, code: row.code,
+    exam_id: row.id, modality: row.modality,
+    modality_label: modalityLabel(row.modality),
+    body_part: bodyPartLabel(row.body_part),
+    body_part_code: row.body_part,
+    scan_type: scanTypeOf(row.modality),
+    uses_contrast: Boolean(row.uses_contrast),
+    preparation: row.preparation || t(imagingPreparation(row).text),
+    clinical_reason: '', manual: false,
+    provider_offers: row.provider_offers || [],
+  })
+  const previewFreeExam = (text) => setExamPreview({
+    name: text || '', name_en: '', exam_id: null,
+    modality: 'xray', modality_label: modalityLabel('xray'),
+    body_part: '', body_part_code: '', scan_type: 'xray',
+    uses_contrast: false, preparation: '', clinical_reason: '',
+    manual: true,
+  })
+  const addExamEntry = (entry) => {
+    if (!entry?.name.trim() && !entry?.body_part.trim()) {
+      showToast(t('اكتب اسم الفحص أو الجزء المصوَّر أولًا'), 'error')
+      return false
+    }
+    if (!entry.body_part.trim()) {
+      showToast(t('اكتب الجزء المصوَّر أولًا'), 'error'); return false
+    }
+    const normalized = {
+      ...entry,
+      name: entry.name.trim()
+        || `${entry.modality_label} — ${entry.body_part}`,
+      scan_type: scanTypeOf(entry.modality),
+      preparation: entry.preparation
+        || imagingPreparation(entry).text,
+    }
+    if (selectedExams.some(
+      (exam) => imagingDuplicateKey(exam)
+        === imagingDuplicateKey(normalized))) {
+      showToast(t('هذا الفحص على نفس الجزء مضاف بالفعل — المكرر غير مسموح'), 'error')
+      return false
+    }
+    setSelectedExams(exams => [...exams, normalized])
+    setAddedNote(`${t('اتضاف')}: ${normalized.name}`)
+    return true
+  }
+  const addPreviewExam = () => {
+    if (addExamEntry(examPreview)) {
+      setExamPreview(null)
+      imagingSearchRef.current?.focus()
+    }
+  }
 
   const submitRequest = async e => {
     e.preventDefault()
+    if (!selectedExams.length) {
+      showToast(t('أضف فحص أشعة واحدًا على الأقل من البحث أو الكتابة الحرة'), 'error')
+      return
+    }
+    const dupKeys = selectedExams.map(imagingDuplicateKey)
+    if (new Set(dupKeys).size !== dupKeys.length) {
+      showToast(t('هذا الفحص على نفس الجزء مضاف بالفعل — المكرر غير مسموح'), 'error')
+      return
+    }
+    const missing = firstMissingQuestion(
+      questionItems, questionsByItem, examAnswers)
+    if (missing) {
+      showToast(`${t('أجب عن سؤال ما قبل الفحص')}: ${missing.question.question_ar}`, 'error')
+      return
+    }
     if (!isPatient && !form.patient_id) { showToast(t('يجب تحديد المريض من قائمة مرضاك'), 'error'); return }
     if (isDoctor) form.ordering_doctor = doctorLabel
     setBusy(true)
     try {
+      const first = selectedExams[0]
+      const anyContrast = selectedExams.some(e => e.uses_contrast)
+      const prepList = [...new Set(
+        selectedExams.map(e => e.preparation).filter(Boolean))]
+      const sedationAnswer = Object.entries(questionsByItem)
+        .flatMap(([examId, questions]) => questions
+          .filter(q => q.code === 'child_sedation')
+          .map(q => examAnswers[`${examId}:${q.id}`]))
+        .includes('نعم')
+      const payloadForm = {
+        ...form,
+        scan_type: first.scan_type || scanTypeOf(first.modality),
+        body_part: first.body_part,
+        body_part_code: first.body_part_code || '',
+        clinical_reason: selectedExams
+          .filter(e => e.clinical_reason)
+          .map(e => `${e.name}: ${e.clinical_reason}`).join('\n'),
+        uses_contrast: anyContrast,
+        preparation_required: prepList.length > 0,
+        requires_sedation: sedationAnswer,
+      }
       const fd = new FormData()
-      Object.entries(form).forEach(([k, v]) => {
+      Object.entries(payloadForm).forEach(([k, v]) => {
         if (typeof v === 'boolean') fd.append(k, v ? 'true' : 'false')
         else if (v) fd.append(k, v)
       })
       if (isPatient) fd.delete('patient_id')
       if (requestDoc) fd.append('request_doc', requestDoc)
-      fd.append('preparation_checklist', JSON.stringify(preparationChecklist))
-      if (catalogExamId) fd.append('exam_id', catalogExamId)
-      fd.append('answers_json', JSON.stringify(answersPayload(examAnswers)))
-      if (preparationNotes) fd.append('clinical_reason', `${form.clinical_reason || ''}\n${preparationNotes}`.trim())
+      fd.append('preparation_checklist', JSON.stringify(prepList))
+      fd.append('exams_json', JSON.stringify(selectedExams))
+      const firstCatalog = selectedExams.find(e => e.exam_id)
+      if (firstCatalog) fd.append('exam_id', firstCatalog.exam_id)
+      fd.append('answers_json', JSON.stringify(
+        answersPayload(examAnswers, questionItems)))
 
       const res = editingRequest
         ? await fetch(`${API}/radiology-requests/${editingRequest.id}`, {
             method: 'PUT', headers,
-            body: JSON.stringify({ ...form, preparation_checklist: preparationChecklist }),
+            body: JSON.stringify({
+              ...payloadForm, exams: selectedExams,
+              preparation_checklist: prepList,
+              answers: answersPayload(examAnswers, questionItems),
+            }),
           })
         : await fetch(`${API}/radiology-requests`, {
             method: 'POST',
@@ -183,8 +290,8 @@ export default function RadiologyRequestsPage() {
         setShowForm(false)
         setForm({ scan_type:'xray', body_part:'', body_part_code:'', urgency:'routine', clinical_reason:'', ordering_doctor: '', patient_id:'', radiology_center_name:'', scheduled_datetime:'', patient_weight:'', requires_sedation:false, uses_contrast:false, preparation_required:false })
         setRequestDoc(null)
-        setPreparationChecklist([])
-        setPreparationNotes('')
+        setSelectedExams([]); setExamPreview(null); setAddedNote('')
+        setExamAnswers({}); setQuestionsByItem({})
         setEditingRequest(null)
         load()
       } else showToast(data.message ? t(data.message) : t('حدث خطأ'), 'error')
@@ -208,7 +315,19 @@ export default function RadiologyRequestsPage() {
       uses_contrast: !!req.uses_contrast,
       preparation_required: !!req.preparation_required,
     })
-    setPreparationChecklist(req.preparation_checklist || [])
+    setSelectedExams(req.exams?.length ? req.exams : [{
+      name: `${t(SCAN_TYPES[req.scan_type] || req.scan_type)} — ${req.body_part}`,
+      exam_id: req.exam_id || null,
+      modality: req.scan_type, modality_label: modalityLabel(req.scan_type),
+      body_part: req.body_part || '',
+      body_part_code: req.body_part_code || '',
+      scan_type: req.scan_type || 'xray',
+      uses_contrast: Boolean(req.uses_contrast),
+      preparation: (req.preparation_checklist || [])[0] || '',
+      clinical_reason: req.clinical_reason || '',
+      manual: !req.exam_id,
+    }])
+    setExamAnswers({}); setExamPreview(null); setAddedNote('')
     setExpanded(null)
     setShowForm(true)
   }
@@ -391,51 +510,201 @@ export default function RadiologyRequestsPage() {
         title={editingRequest ? t('تعديل طلب الأشعة') : t('طلب أشعة جديد')}
       >
           <form onSubmit={submitRequest} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
-              <DictionarySearch kind="imaging"
-                onChoose={row => {
-                  setCatalogExamId(row.id)
-                  setForm(f => ({ ...f,
-                    scan_type: row.modality === 'mammography' ? 'mammo'
-                      : ['xray','mri','ct','ultrasound'].includes(row.modality) ? row.modality : 'other',
-                    body_part: row.body_part || f.body_part,
-                    uses_contrast: !!row.uses_contrast }))
-                }}
-                onFreeText={text => { setCatalogExamId(null); if (text) setForm(f => ({ ...f, body_part: text })) }} />
-              <ExamQuestionsForm kind="imaging" examId={catalogExamId}
-                answers={examAnswers} setAnswers={setExamAnswers} />
-              {form.uses_contrast && (
-                <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-800">
-                  {t('فحص بالصبغة: بعد إرسال الطلب ارفع نتيجة وظائف الكلى من تفاصيل الطلب، ولن يؤكد المركز الموعد قبل مراجعتها واعتمادها')}
+            <div className="min-w-0 sm:col-span-2">
+              <label className="mb-2 block text-sm font-medium text-ink">
+                {t('فحوص الأشعة المطلوبة *')}
+              </label>
+              <DictionaryAutocomplete ref={imagingSearchRef}
+                label="ابحث عن فحص أشعة وأضفه"
+                placeholder="ابحث عن فحص أشعة بالعربي أو الإنجليزية"
+                fetchItems={fetchImaging}
+                getBadges={(row) => [
+                  t(modalityLabel(row.modality)),
+                  t(bodyPartLabel(row.body_part)),
+                  { label: row.uses_contrast ? t('بصبغة') : t('بدون صبغة'),
+                    tone: row.uses_contrast ? 'warning' : 'brand' },
+                  t(imagingPreparation(row).text),
+                ]}
+                selected={examPreview}
+                selectedTitle="معاينة الفحص قبل الإضافة"
+                onChangeSelected={() => setExamPreview(null)}
+                onSelect={previewExam}
+                onFreeText={previewFreeExam}
+                freeTextLabel="مش موجود في القائمة — كتابة حرة"
+                renderSelected={(m) => (
+                  <div className="mt-2 min-w-0 space-y-2">
+                    <p className="font-bold text-ink">
+                      {m.name}{' '}
+                      {m.name_en && <span dir="ltr" className="text-ink-muted">{m.name_en}</span>}
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <label className="text-xs font-bold text-ink">
+                        {t('نوع الفحص *')}
+                        {m.manual ? (
+                          <select value={m.modality}
+                            onChange={e => setExamPreview(p => ({
+                              ...p, modality: e.target.value,
+                              modality_label: modalityLabel(e.target.value),
+                              scan_type: scanTypeOf(e.target.value),
+                              preparation: '',
+                            }))}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+                            {Object.entries(MODALITY_LABELS).map(([value, label]) => (
+                              <option key={value} value={value}>{t(label)}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input value={m.modality_label}
+                            onChange={e => setExamPreview(p => ({ ...p, modality_label: e.target.value }))}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                        )}
+                      </label>
+                      <label className="text-xs font-bold text-ink">
+                        {t('الجزء المصوَّر *')}
+                        <input value={m.body_part}
+                          onChange={e => setExamPreview(p => ({ ...p, body_part: e.target.value }))}
+                          placeholder={t('مثال: الصدر')}
+                          className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-bold text-ink">
+                        {t('السبب السريري')}
+                        <input value={m.clinical_reason}
+                          onChange={e => setExamPreview(p => ({ ...p, clinical_reason: e.target.value }))}
+                          placeholder={t('سبب طلب الأشعة...')}
+                          className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                      </label>
+                      {m.manual ? (
+                        <label className="text-xs font-bold text-ink">
+                          {t('الصبغة')}
+                          <select value={m.uses_contrast ? 'contrast' : 'plain'}
+                            onChange={e => setExamPreview(p => ({
+                              ...p,
+                              uses_contrast: e.target.value === 'contrast',
+                              preparation: '',
+                            }))}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+                            <option value="plain">{t('بدون صبغة')}</option>
+                            <option value="contrast">{t('بصبغة')}</option>
+                          </select>
+                        </label>
+                      ) : (
+                        <div className="text-xs font-bold text-ink">
+                          {t('الصبغة')}
+                          <span className={`mt-1 flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-black ${
+                            m.uses_contrast
+                              ? 'bg-warning-surface text-warning'
+                              : 'bg-surface-2 text-brand'}`}>
+                            {m.uses_contrast ? t('بصبغة') : t('بدون صبغة')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <p className="rounded-xl bg-warning-surface p-2 text-xs font-bold text-warning">
+                      {t('التحضير')}: {t(m.preparation || imagingPreparation(m).text)}
+                    </p>
+                    {m.uses_contrast && (
+                      <p className="rounded-xl border border-line bg-warning-surface p-3 text-sm font-bold text-warning">
+                        {t('فحص بالصبغة: بعد إرسال الطلب ارفع نتيجة وظائف الكلى من تفاصيل الطلب، ولن يؤكد المركز الموعد قبل مراجعتها واعتمادها')}
+                      </p>
+                    )}
+                    <button type="button" onClick={addPreviewExam}
+                      className="min-h-11 w-full rounded-xl bg-brand px-4 py-2 text-sm font-bold text-brand-contrast">
+                      {t('إضافة الفحص إلى الطلب')}
+                    </button>
+                  </div>
+                )} />
+              {addedNote && (
+                <p role="status" className="mt-2 rounded-xl bg-success-surface p-2 text-sm font-bold text-success">
+                  ✓ {addedNote}
                 </p>
               )}
-            </div>
-
-            {/* نوع الأشعة */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('نوع الأشعة *')}</label>
-              <select required className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
-                value={form.scan_type} onChange={e => setForm(f=>({...f,scan_type:e.target.value}))}>
-                {Object.entries(SCAN_TYPES).map(([v,l]) => <option key={v} value={v}>{t(l)}</option>)}
-              </select>
-            </div>
-
-            {/* الجزء المصوَّر */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('الجزء المصوَّر *')}</label>
-              <div className="flex gap-2">
-                <select required value={form.body_part_code}
-                  onChange={e => setForm(f => ({
-                    ...f,
-                    body_part_code: e.target.value,
-                    body_part: BODY_PARTS.find(p => p.code === e.target.value)?.label || '',
-                  }))}
-                  className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand">
-                  <option value="">{t('اختر الجزء')}</option>
-                  {BODY_PARTS.map(part => <option key={part.code} value={part.code}>{t(part.label)}</option>)}
-                </select>
-                <input required className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
-                  value={form.body_part} onChange={e=>setForm(f=>({...f,body_part:e.target.value}))} placeholder={t('أو اكتب يدوياً')} />
+              {selectedExams.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-black text-ink">
+                      {t('الفحوص المضافة')} ({selectedExams.length})
+                    </h4>
+                    <button type="button"
+                      onClick={() => { setSelectedExams([]); setAddedNote('') }}
+                      className="min-h-11 rounded-lg border border-line px-3 text-xs font-bold text-danger">
+                      {t('تفريغ القائمة')}
+                    </button>
+                  </div>
+                  {selectedExams.map((exam, i) => (
+                    <div key={`${imagingDuplicateKey(exam)}-${i}`}
+                      className="min-w-0 rounded-xl border border-line bg-surface-2 p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 font-bold text-ink">
+                          {exam.name}{' '}
+                          {exam.name_en && <span dir="ltr" className="text-ink-muted">{exam.name_en}</span>}
+                        </p>
+                        <button type="button"
+                          onClick={() => setSelectedExams(
+                            exams => exams.filter((_, j) => j !== i))}
+                          aria-label={t('شيل الفحص')}
+                          className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs font-bold text-danger">
+                          <XCircle size={14} /> {t('شيل')}
+                        </button>
+                      </div>
+                      <p className="mt-1 flex flex-wrap gap-1 text-xs text-ink-muted">
+                        <span className="rounded-full bg-surface px-2 py-0.5 font-bold">
+                          {t(exam.modality_label || modalityLabel(exam.modality))}
+                        </span>
+                        <span className="rounded-full bg-surface px-2 py-0.5 font-bold">
+                          {exam.body_part}
+                        </span>
+                        <span className={`rounded-full px-2 py-0.5 font-bold ${
+                          exam.uses_contrast
+                            ? 'bg-warning-surface text-warning'
+                            : 'bg-surface text-brand'}`}>
+                          {exam.uses_contrast ? t('بصبغة') : t('بدون صبغة')}
+                        </span>
+                        <span className="rounded-full bg-warning-surface px-2 py-0.5 font-bold text-warning">
+                          {t(exam.preparation || imagingPreparation(exam).text)}
+                        </span>
+                        {exam.manual && (
+                          <span className="rounded-full bg-surface px-2 py-0.5 font-bold">
+                            {t('كتابة حرة — يراجعه المركز')}
+                          </span>
+                        )}
+                      </p>
+                      {exam.clinical_reason && (
+                        <p className="mt-1 text-xs text-ink">
+                          {t('السبب السريري')}: {exam.clinical_reason}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                  {prepSummary && (
+                    <div className="rounded-xl border border-line bg-warning-surface p-3">
+                      <h4 className="text-sm font-black text-warning">
+                        {t('أشد تحضير في القائمة')}
+                      </h4>
+                      <p className="mt-1 text-sm font-bold text-warning">
+                        {prepSummary.strictest.name}: {t(prepSummary.strictest.text)}
+                      </p>
+                      <ul className="mt-1 list-disc ps-5 text-sm text-warning">
+                        {prepSummary.texts.map((text) => (
+                          <li key={text}>{t(text)}</li>
+                        ))}
+                      </ul>
+                      <p className="mt-1 text-xs text-warning">
+                        {t('تعليمات المركز النهائية تؤكد التحضير قبل الموعد')}
+                      </p>
+                    </div>
+                  )}
+                  <button type="button"
+                    onClick={() => imagingSearchRef.current?.focus()}
+                    className="min-h-11 w-full rounded-xl border border-line bg-surface px-4 py-2 text-sm font-bold text-brand">
+                    + {t('إضافة فحص آخر')}
+                  </button>
+                </div>
+              )}
+              <div className="mt-4">
+                <ExamQuestionsForm kind="imaging" items={questionItems}
+                  answers={examAnswers} setAnswers={setExamAnswers}
+                  patientContext={patientContext}
+                  onQuestionsLoaded={setQuestionsByItem} />
               </div>
             </div>
 
@@ -489,54 +758,6 @@ export default function RadiologyRequestsPage() {
                 {isDoctor ? <select required value={form.patient_id} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand" onChange={e => setForm(f => ({...f, patient_id: e.target.value}))}><option value="">{t('-- اختر مريضًا من مرضاك --')}</option>{doctorPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.full_name} · {patient.medical_number} · {patient.phone}</option>)}</select> : <input required type="number" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand" value={form.patient_id} onChange={e=>setForm(f=>({...f,patient_id:e.target.value}))} />}
               </div>
             )}
-
-            <div className="sm:col-span-2 grid sm:grid-cols-2 gap-3 rounded-xl bg-surface-2 border border-line p-4">
-              {[
-                ['requires_sedation', 'الفحص يحتاج تخديراً'],
-                ['uses_contrast', 'الفحص بصبغة'],
-                ['preparation_required', 'يحتاج تحضيراً'],
-              ].map(([key, label]) => (
-                <label key={key} className="flex items-center gap-2 text-sm text-ink cursor-pointer">
-                  <input type="checkbox" checked={form[key]}
-                    onChange={e => setForm(f => ({ ...f, [key]: e.target.checked }))}
-                    className="accent-brand" />
-                  {t(label)}
-                </label>
-              ))}
-            </div>
-
-            {form.preparation_required && (
-              <div className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                <label className="block text-sm font-medium text-amber-900 mb-2">{t('قائمة تحضير المريض')}</label>
-                <div className="grid sm:grid-cols-2 gap-2">
-                  {[
-                    'الصيام حسب تعليمات المركز',
-                    'إزالة المعادن والمجوهرات',
-                    'إحضار التحاليل السابقة',
-                    'إبلاغ المركز بالحساسية من الصبغة',
-                  ].map(item => (
-                    <label key={item} className="flex items-center gap-2 text-sm text-amber-800">
-                      <input type="checkbox" checked={preparationChecklist.includes(item)}
-                        onChange={e => setPreparationChecklist(items => e.target.checked
-                          ? [...items, item] : items.filter(x => x !== item))}
-                        className="accent-amber-600" />
-                      {t(item)}
-                    </label>
-                  ))}
-                </div>
-                <textarea rows={2} value={preparationNotes}
-                  onChange={e => setPreparationNotes(e.target.value)}
-                  placeholder={t('تعليمات تحضير إضافية...')}
-                  className="mt-3 w-full border border-amber-200 rounded-lg px-3 py-2 text-sm" />
-              </div>
-            )}
-
-            {/* السبب السريري */}
-            <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('السبب السريري')}</label>
-              <textarea rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
-                value={form.clinical_reason} onChange={e => setForm(f=>({...f,clinical_reason:e.target.value}))} placeholder={t('سبب طلب الأشعة...')} />
-            </div>
 
             {/* رفع وثيقة الطلب */}
             <div className="sm:col-span-2">
@@ -643,6 +864,29 @@ export default function RadiologyRequestsPage() {
           {selected.rejection_reason && <div className="col-span-2 text-red-600"><span className="font-medium">{t('سبب الرفض:')}{' '}</span>{selected.rejection_reason}</div>}
         </div>
 
+        {selected.exams?.length > 0 && (
+          <div className="mb-3 rounded-xl border border-line bg-surface p-3">
+            <h4 className="mb-2 text-xs font-semibold text-ink">
+              {t('الفحوص المطلوبة')} ({selected.exams.length})
+            </h4>
+            <div className="grid gap-2">
+              {selected.exams.map((exam, i) => (
+                <div key={i} className="min-w-0 rounded-lg bg-surface-2 p-2 text-xs text-ink">
+                  <b>{exam.name}</b>
+                  {exam.name_en && <span dir="ltr" className="text-ink-muted"> {exam.name_en}</span>}
+                  <span className="block text-ink-muted">
+                    {t(exam.modality_label || modalityLabel(exam.modality))} · {exam.body_part} · {exam.uses_contrast ? t('بصبغة') : t('بدون صبغة')}
+                    {exam.preparation ? ` · ${exam.preparation}` : ''}
+                  </span>
+                  {exam.clinical_reason && (
+                    <span className="block">{t('السبب السريري')}: {exam.clinical_reason}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <ExamAnswersView answers={selected.exam_answers} />
         <RequestInstructionsView request={selected} token={token} />
         {selected.confirmed_price_egp != null && (
           <p className="mb-3 text-sm font-bold text-brand">

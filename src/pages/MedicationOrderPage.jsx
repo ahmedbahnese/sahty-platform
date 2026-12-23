@@ -5,10 +5,14 @@
  *   2. إدخال يدوي للأدوية
  *   3. اختيار من وصفات الطبيب في المنصة
  */
-import { useState, useEffect } from 'react'
+import { useCallback, useRef, useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import PharmacyPicker from '../components/PharmacyPicker'
+import DictionaryAutocomplete from '../components/orders/DictionaryAutocomplete'
+import { drugBadges } from '../components/DrugDictionarySearch'
+import { referenceDose, routeLabel } from '../lib/dictionaryOrders'
+import { calcAge } from '../lib/age'
 import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
 import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
 import {
@@ -43,6 +47,13 @@ const ORDER_TYPES = {
   manual:             { label: 'إدخال يدوي',       icon: Pill },
   from_prescription:  { label: 'من وصفة المنصة', icon: FileText },
 }
+
+const emptyMed = () => ({
+  name: '', name_en: '', concentration: '', form: '', quantity: '1',
+  dose: '', instructions: '', notes: '', drug_id: null,
+  active_ingredient: '', route: '', reference_price_egp: null,
+  sensitive: false, manual: true,
+})
 
 const authHeader = () => ({
   Authorization: `Bearer ${localStorage.getItem('token')}`,
@@ -94,7 +105,10 @@ export default function MedicationOrderPage() {
   const [orderType, setOrderType] = useState('manual')
   const [prescriptionImage, setPrescriptionImage] = useState(null)
   const [selectedPrescriptionId, setSelectedPrescriptionId] = useState('')
-  const [medications, setMedications] = useState([{ name: '', concentration: '', form: '', quantity: '', notes: '' }])
+  const [medications, setMedications] = useState([])
+  const [drugPreview, setDrugPreview] = useState(null)
+  const [addedNote, setAddedNote] = useState('')
+  const drugSearchRef = useRef(null)
   const [preferredPharmacy, setPreferredPharmacy] = useState('')
   const [selectedPharmacyId, setSelectedPharmacyId] = useState('')
   const [fulfillmentMethod, setFulfillmentMethod] = useState('pickup')
@@ -134,7 +148,54 @@ export default function MedicationOrderPage() {
   const filtered = orders.filter(o => tab === 'all' || STATUS_GROUPS[tab]?.includes(o.status))
   const selected = orders.find(o => o.id === expanded) || null
 
-  const addMed = () => setMedications(m => [...m, { name: '', concentration: '', form: '', quantity: '', notes: '' }])
+  const patientAge = calcAge(user?.profile?.date_of_birth)
+  const patientWeight = user?.profile?.weight || null
+  const fetchDrugs = useCallback(async (query, signal) => {
+    const res = await fetch(
+      `/api/drugs/search?q=${encodeURIComponent(query)}`, { signal })
+    if (!res.ok) throw new Error('drug search failed')
+    const data = await res.json()
+    return data.drugs || []
+  }, [])
+  const previewDrug = (drug) => {
+    const ref = referenceDose(drug,
+      { age: patientAge, weight: patientWeight })
+    setDrugPreview({
+      ...emptyMed(), manual: false,
+      name: drug.name_ar || drug.name_en, name_en: drug.name_en || '',
+      concentration: drug.strength || '', form: drug.dosage_form || '',
+      dose: ref.dose, instructions: ref.instructions,
+      dose_note: ref.note, dose_suggested: ref.suggested,
+      drug_id: drug.id, active_ingredient: drug.active_ingredient || '',
+      route: drug.route || '',
+      reference_price_egp: drug.reference_price_egp ?? null,
+      sensitive: Boolean(drug.sensitive),
+      sensitive_message: drug.message || '',
+    })
+  }
+  const previewFreeDrug = (text) => {
+    const ref = referenceDose({}, { age: patientAge, weight: patientWeight })
+    setDrugPreview({
+      ...emptyMed(), name: text || '',
+      dose: ref.child ? '' : 'حسب الوصفة',
+      instructions: ref.child ? '' : 'حسب الوصفة',
+      dose_note: ref.child ? ref.note
+        : 'دواء مكتوب حرًا — اكتب الجرعة وطريقة الاستخدام كما في الوصفة',
+    })
+  }
+  const addPreviewDrug = () => {
+    if (!drugPreview?.name.trim()) {
+      showToast(t('اكتب اسم الدواء أولًا'), 'error'); return
+    }
+    if (!drugPreview.dose.trim() || !drugPreview.instructions.trim()) {
+      showToast(t('الجرعة وطريقة الاستخدام مطلوبتان لكل دواء'), 'error')
+      return
+    }
+    setMedications(m => [...m, drugPreview])
+    setAddedNote(`${t('اتضاف')}: ${drugPreview.name}`)
+    setDrugPreview(null)
+    drugSearchRef.current?.focus()
+  }
   const removeMed = i => setMedications(m => m.filter((_, j) => j !== i))
   const updateMed = (i, field, val) => setMedications(m => m.map((item, j) => j === i ? { ...item, [field]: val } : item))
 
@@ -159,6 +220,16 @@ export default function MedicationOrderPage() {
       }
 
       const validMeds = medications.filter(m => m.name.trim())
+      if (orderType === 'manual' && !validMeds.length) {
+        showToast(t('أضف دواء واحدًا على الأقل من البحث أو الكتابة الحرة'), 'error')
+        setBusy(false); return
+      }
+      if (orderType !== 'from_prescription'
+          && validMeds.some(m => !String(m.dose || '').trim()
+            || !String(m.instructions || '').trim())) {
+        showToast(t('الجرعة وطريقة الاستخدام مطلوبتان لكل دواء'), 'error')
+        setBusy(false); return
+      }
       fd.append('medications_json', JSON.stringify(validMeds))
 
       const res = await fetch(`${API}/pharmacy-orders`, {
@@ -170,7 +241,7 @@ export default function MedicationOrderPage() {
       if (res.ok) {
         showToast(`${t('تم إرسال طلب الدواء بنجاح')} — ${t('رقم الطلب')} #${data.id}`)
         setShowForm(false)
-        setMedications([{ name: '', concentration: '', form: '', quantity: '', notes: '' }])
+        setMedications([]); setDrugPreview(null); setAddedNote('')
         setPrescriptionImage(null)
         setSelectedPrescriptionId('')
         setPreferredPharmacy('')
@@ -364,45 +435,168 @@ export default function MedicationOrderPage() {
               </div>
             )}
 
-            {/* قائمة الأدوية (للإدخال اليدوي وعند الرغبة في التعديل) */}
+            {/* قاموس الطلبات: شريط بحث وإضافة فوق الأدوية المضافة */}
             {(orderType === 'manual' || orderType === 'paper_prescription') && (
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-sm font-medium text-gray-700">
-                    {orderType === 'paper_prescription' ? t('أدوية الوصفة (اختياري — تُستخرج تلقائياً)') : t('الأدوية المطلوبة *')}
-                  </label>
-                  <button type="button" onClick={addMed}
-                    className="text-xs text-brand hover:opacity-80 flex items-center gap-1">
-                    <Plus size={13}/> {t('إضافة دواء')}
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {medications.map((m, i) => (
-                    <div key={i} className="bg-gray-50 rounded-xl p-3 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand outline-none"
-                          value={m.name} onChange={e => updateMed(i, 'name', e.target.value)} placeholder={t('اسم الدواء')} />
-                        <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand outline-none"
-                          value={m.concentration} onChange={e => updateMed(i, 'concentration', e.target.value)} placeholder={t('التركيز (مثال: 500 مجم)')} />
-                        <select className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand outline-none bg-white"
-                          value={m.form} onChange={e => updateMed(i, 'form', e.target.value)}>
-                          <option value="">{t('الشكل الدوائي')}</option>
-                          {['أقراص', 'كبسولات', 'شراب', 'حقن', 'كريم', 'قطرات', 'بخاخ', 'أخرى'].map(f => <option key={f} value={f}>{t(f)}</option>)}
-                        </select>
-                        <input className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand outline-none"
-                          value={m.quantity} onChange={e => updateMed(i, 'quantity', e.target.value)} placeholder={t('الكمية')} />
-                        <div className="flex gap-1">
-                          <input className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-brand outline-none"
-                            value={m.notes} onChange={e => updateMed(i, 'notes', e.target.value)} placeholder={t('ملاحظات')} />
-                          {i > 0 && (
-                            <button type="button" onClick={() => removeMed(i)}
-                              className="p-2 text-red-400 hover:text-red-600"><Trash2 size={15}/></button>
-                          )}
-                        </div>
+              <div className="min-w-0">
+                <label className="mb-2 block text-sm font-medium text-ink">
+                  {orderType === 'paper_prescription' ? t('أدوية الوصفة (اختياري — تُستخرج تلقائياً)') : t('الأدوية المطلوبة *')}
+                </label>
+                <DictionaryAutocomplete ref={drugSearchRef}
+                  label="ابحث عن دواء وأضفه"
+                  placeholder="ابحث بالعربي أو الإنجليزية أو المادة الفعالة"
+                  fetchItems={fetchDrugs}
+                  getPrimary={(drug) => drug.name_ar || drug.name_en}
+                  getSecondary={(drug) => drug.name_en}
+                  getBadges={(drug) => drugBadges(drug, t,
+                    { age: patientAge, weight: patientWeight })}
+                  selected={drugPreview}
+                  selectedTitle="معاينة الدواء قبل الإضافة"
+                  onChangeSelected={() => setDrugPreview(null)}
+                  onSelect={previewDrug}
+                  onFreeText={previewFreeDrug}
+                  freeTextLabel="دواء مش في القايمة — كتابة حرة"
+                  renderSelected={(m) => (
+                    <div className="mt-2 min-w-0 space-y-2">
+                      <p className="font-bold text-ink">
+                        {m.name}{' '}
+                        {m.name_en && <span dir="ltr" className="text-ink-muted">{m.name_en}</span>}
+                      </p>
+                      <p className="flex flex-wrap gap-1 text-xs text-ink-muted">
+                        {[m.concentration, m.form && t(m.form),
+                          routeLabel(m.route) && t(routeLabel(m.route)),
+                          m.reference_price_egp != null
+                            ? `${t('السعر المرجعي')}: ${m.reference_price_egp} ${t('جنيه')} — ${t('سعر الصيدلية هو المعتمد')}`
+                            : t('السعر يحدد عند الطلب'),
+                        ].filter(Boolean).map((badge, i) => (
+                          <span key={i} className="rounded-full bg-surface-2 px-2 py-0.5 font-bold">{badge}</span>
+                        ))}
+                        {m.sensitive && (
+                          <span className="rounded-full bg-warning-surface px-2 py-0.5 font-bold text-warning">
+                            {t('دواء حساس للتبديل')}
+                          </span>
+                        )}
+                      </p>
+                      {m.sensitive && m.sensitive_message && (
+                        <p className="rounded-xl bg-warning-surface p-2 text-xs font-bold text-warning">
+                          {t(m.sensitive_message)}
+                        </p>
+                      )}
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-bold text-ink">
+                          {t('اسم الدواء *')}
+                          <input value={m.name}
+                            onChange={e => setDrugPreview(p => ({ ...p, name: e.target.value }))}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                        </label>
+                        <label className="text-xs font-bold text-ink">
+                          {t('التركيز')}
+                          <input value={m.concentration}
+                            onChange={e => setDrugPreview(p => ({ ...p, concentration: e.target.value }))}
+                            placeholder={t('التركيز (مثال: 500 مجم)')}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                        </label>
+                        <label className="text-xs font-bold text-ink">
+                          {t('الجرعة *')}
+                          <input value={m.dose}
+                            onChange={e => setDrugPreview(p => ({ ...p, dose: e.target.value }))}
+                            placeholder={t('مثال: قرص كل 6 ساعات')}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                        </label>
+                        <label className="text-xs font-bold text-ink">
+                          {t('طريقة الاستخدام *')}
+                          <input value={m.instructions}
+                            onChange={e => setDrugPreview(p => ({ ...p, instructions: e.target.value }))}
+                            placeholder={t('مثال: بعد الأكل')}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                        </label>
+                        <label className="text-xs font-bold text-ink">
+                          {t('الكمية')}
+                          <input value={m.quantity} inputMode="numeric"
+                            onChange={e => setDrugPreview(p => ({ ...p, quantity: e.target.value }))}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                        </label>
+                        <label className="text-xs font-bold text-ink">
+                          {t('ملاحظات للصيدلي')}
+                          <input value={m.notes}
+                            onChange={e => setDrugPreview(p => ({ ...p, notes: e.target.value }))}
+                            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                        </label>
                       </div>
+                      {m.dose_note && (
+                        <p className="text-xs text-ink-muted">{t(m.dose_note)}</p>
+                      )}
+                      <button type="button" onClick={addPreviewDrug}
+                        className="min-h-11 w-full rounded-xl bg-brand px-4 py-2 text-sm font-bold text-brand-contrast">
+                        {t('إضافة الدواء إلى الطلب')}
+                      </button>
                     </div>
-                  ))}
-                </div>
+                  )} />
+                {addedNote && (
+                  <p role="status" className="mt-2 rounded-xl bg-success-surface p-2 text-sm font-bold text-success">
+                    ✓ {addedNote}
+                  </p>
+                )}
+                {medications.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-black text-ink">
+                        {t('الأدوية المضافة')} ({medications.length})
+                      </h4>
+                      <button type="button"
+                        onClick={() => { setMedications([]); setAddedNote('') }}
+                        className="min-h-11 rounded-lg border border-line px-3 text-xs font-bold text-danger">
+                        {t('تفريغ القائمة')}
+                      </button>
+                    </div>
+                    {medications.map((m, i) => (
+                      <div key={i} className="min-w-0 rounded-xl border border-line bg-surface-2 p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="min-w-0 font-bold text-ink">
+                            {m.name}{' '}
+                            {m.name_en && <span dir="ltr" className="text-ink-muted">{m.name_en}</span>}
+                          </p>
+                          <button type="button" onClick={() => removeMed(i)}
+                            aria-label={t('شيل الدواء')}
+                            className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs font-bold text-danger">
+                            <Trash2 size={14} /> {t('شيل')}
+                          </button>
+                        </div>
+                        <p className="mt-1 text-xs text-ink-muted">
+                          {[m.concentration, m.form && t(m.form),
+                            routeLabel(m.route) && t(routeLabel(m.route)),
+                            m.quantity && `${t('الكمية')}: ${m.quantity}`,
+                            m.reference_price_egp != null
+                              ? `${t('السعر المرجعي')}: ${m.reference_price_egp} ${t('جنيه')}`
+                              : t('السعر يحدد عند الطلب'),
+                          ].filter(Boolean).join(' · ')}
+                        </p>
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <label className="text-xs font-bold text-ink">
+                            {t('الجرعة *')}
+                            <input value={m.dose || ''}
+                              onChange={e => updateMed(i, 'dose', e.target.value)}
+                              className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                          </label>
+                          <label className="text-xs font-bold text-ink">
+                            {t('طريقة الاستخدام *')}
+                            <input value={m.instructions || ''}
+                              onChange={e => updateMed(i, 'instructions', e.target.value)}
+                              className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                          </label>
+                        </div>
+                        {m.sensitive && (
+                          <p className="mt-1 text-xs font-bold text-warning">
+                            {t('دواء حساس للتبديل — لا تبدّل إلا بموافقة الطبيب أو الصيدلي')}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                    <button type="button" onClick={() => drugSearchRef.current?.focus()}
+                      className="min-h-11 w-full rounded-xl border border-line bg-surface px-4 py-2 text-sm font-bold text-brand">
+                      + {t('إضافة دواء آخر')}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -510,13 +704,40 @@ export default function MedicationOrderPage() {
             <h4 className="text-xs font-semibold text-gray-600 mb-2">{t('الأدوية المطلوبة')}</h4>
             <div className="space-y-1.5">
               {selected.medications.map((m, i) => (
-                <div key={i} className="flex items-center gap-3 text-sm">
-                  <Pill size={13} className="text-brand flex-shrink-0"/>
-                  <span className="font-medium">{m.name}</span>
-                  {(m.concentration || m.dosage) && <span className="text-gray-400">({m.concentration || m.dosage})</span>}
-                  {m.form && <span className="text-gray-400">{t(m.form)}</span>}
-                  {m.quantity && <span className="text-gray-400">× {m.quantity}</span>}
-                  {m.notes && <span className="text-gray-400 text-xs">— {m.notes}</span>}
+                <div key={i} className="min-w-0 rounded-xl border border-line bg-surface-2 p-3 text-sm">
+                  <p className="flex items-center gap-2 font-bold text-ink">
+                    <Pill size={14} className="shrink-0 text-brand"/>
+                    {m.name}
+                    {m.name_en && <span dir="ltr" className="text-ink-muted">{m.name_en}</span>}
+                  </p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {[m.concentration || (!m.dose && m.dosage),
+                      m.form && t(m.form),
+                      routeLabel(m.route) && t(routeLabel(m.route)),
+                      m.active_ingredient,
+                      m.quantity && `${t('الكمية')}: ${m.quantity}`,
+                      m.reference_price_egp != null
+                        ? `${t('السعر المرجعي')}: ${m.reference_price_egp} ${t('جنيه')}`
+                        : null,
+                    ].filter(Boolean).join(' · ')}
+                  </p>
+                  {(m.dose || m.frequency) && (
+                    <p className="mt-1 text-xs text-ink">
+                      {t('الجرعة')}: <b>{m.dose || m.frequency}</b>
+                      {m.duration ? ` · ${t('المدة')}: ${m.duration}` : ''}
+                    </p>
+                  )}
+                  {m.instructions && (
+                    <p className="mt-1 text-xs text-ink">
+                      {t('طريقة الاستخدام')}: <b>{m.instructions}</b>
+                    </p>
+                  )}
+                  {m.sensitive && (
+                    <p className="mt-1 text-xs font-bold text-warning">
+                      {t('دواء حساس للتبديل — لا تبدّل إلا بموافقة الطبيب أو الصيدلي')}
+                    </p>
+                  )}
+                  {m.notes && <p className="mt-1 text-xs text-ink-muted">{t('ملاحظات')}: {m.notes}</p>}
                 </div>
               ))}
             </div>

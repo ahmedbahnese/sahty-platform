@@ -203,14 +203,33 @@ def _normalize_medications(meds):
         name = str(item.get('name') or '').strip()
         if not name:
             continue
-        concentration = str(item.get('concentration') or item.get('dosage') or '').strip()
+        # payload قديم: dosage كانت التركيز. جديد: dose جرعة و
+        # instructions طريقة، والتركيز مستقل — المفاتيح القديمة تبقى
+        dose = str(item.get('dose') or '').strip()
+        concentration = str(
+            item.get('concentration')
+            or ('' if dose else item.get('dosage')) or '').strip()
         cleaned.append({
             'name': name[:200],
             'concentration': concentration[:100],
-            'dosage': concentration[:100],
+            'dosage': (dose or concentration)[:200],
+            'dose': dose[:200],
+            'instructions': str(
+                item.get('instructions') or '').strip()[:500],
             'form': str(item.get('form') or '').strip()[:50],
             'quantity': str(item.get('quantity') or '').strip()[:100],
             'notes': str(item.get('notes') or '').strip()[:500],
+            'drug_id': item.get('drug_id') if isinstance(
+                item.get('drug_id'), int) else None,
+            'name_en': str(item.get('name_en') or '').strip()[:300],
+            'active_ingredient': str(
+                item.get('active_ingredient') or '').strip()[:300],
+            'route': str(item.get('route') or '').strip()[:80],
+            'reference_price_egp': item.get('reference_price_egp')
+            if isinstance(item.get('reference_price_egp'),
+                          (int, float)) else None,
+            'sensitive': bool(item.get('sensitive')),
+            'manual': bool(item.get('manual')),
         })
     return cleaned, None
 

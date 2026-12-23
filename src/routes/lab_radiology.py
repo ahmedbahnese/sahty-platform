@@ -395,34 +395,45 @@ def _enrich(kind, dicts):
         return dicts
 
 
-# تعليمات التحضير لكل نوع تحليل
-LAB_PREPARATION = {
-    'فصم الدم': 'صيام 8 ساعات قبل التحليل.',
-    'سكر صيام': 'صيام 8-12 ساعة كاملة قبل التحليل.',
-    'سكر تحمّل': 'صيام 12 ساعة. الامتناع عن أي طعام أو شراب عدا الماء.',
-    'كولسترول': 'صيام 12 ساعة قبل التحليل.',
-    'دهون ثلاثية': 'صيام 12 ساعة. تجنّب الدهون 24 ساعة قبل التحليل.',
-    'وظائف الكبد': 'صيام 8 ساعات. تجنّب الكحول 24 ساعة قبل التحليل.',
-    'وظائف الكلى': 'شرب كميات وفيرة من الماء قبل التحليل.',
-    'تحليل البول': 'جمع عينة البول الأولى صباحاً.',
-    'كورتيزول': 'جمع العينة في الصباح الباكر (8-9 صباحاً).',
-    'هرمونات': 'صيام 8 ساعات. ذكر الأدوية الحالية للطبيب.',
-    'بروتين': 'صيام 8 ساعات.',
-    'فيتامين': 'صيام 8 ساعات قبل التحليل.',
-    'مزرعة': 'جمع العينة قبل أخذ المضادات الحيوية.',
-}
+# تعليمات التحضير نسخة 4: خاص بالقاموس أو بذرة أو تعليمات المعمل
+# — بلا صيام 8 افتراضي لأي تحليل خارج البذرة.
+_LAB_PREP_BY_NAME = [
+    (('صورة دم', 'complete blood'), 'لا يحتاج صيامًا عادة'),
+    (('سكر صائم', 'سكر صيام', 'fasting glucose'),
+     'صيام 8 ساعات (ماء مسموح)'),
+    (('دهون', 'كولسترول', 'lipid', 'cholesterol'),
+     'صيام 9–12 ساعة (ماء مسموح)'),
+    (('وظائف الكبد', 'liver function'), 'لا يحتاج صيامًا عادة'),
+    (('وظائف الكلى', 'kidney function'), 'لا يحتاج صيامًا عادة'),
+    (('غدة درقية', 'thyroid'), 'يفضل سحب العينة صباحًا'),
+    (('تحليل بول', 'urine analysis'),
+     'عينة بول منتصف التبول من أول بول صباحي'),
+    (('هيموجلوبين سكري', 'سكر تراكمي', 'hba1c'), 'لا يحتاج صيامًا'),
+]
+
 
 def _get_preparation_instructions(tests):
-    """استخراج تعليمات التحضير بناءً على قائمة التحاليل."""
-    instructions = set()
-    for t in tests:
-        name = t.get('name', '') if isinstance(t, dict) else str(t)
-        for keyword, instr in LAB_PREPARATION.items():
-            if keyword in name:
-                instructions.add(instr)
-    if not instructions:
-        instructions.add('اتبع تعليمات طبيبك. أبلغ المختبر بأي أدوية تتناولها.')
-    return list(instructions)
+    """تحضير كل تحليل بترتيب القائمة وبلا تكرار."""
+    from src.services.lab_imaging import LAB_PREPARATION_SEED
+    instructions = []
+    for entry in tests or []:
+        if isinstance(entry, dict):
+            text = entry.get('preparation')
+            if not text and entry.get('code'):
+                text = LAB_PREPARATION_SEED.get(entry['code'])
+            name = entry.get('name', '')
+        else:
+            text, name = None, str(entry)
+        if not text:
+            lowered = str(name).lower()
+            for keywords, seed_text in _LAB_PREP_BY_NAME:
+                if any(k in lowered for k in keywords):
+                    text = seed_text
+                    break
+        text = text or 'التحضير حسب تعليمات المعمل'
+        if text not in instructions:
+            instructions.append(text)
+    return instructions or ['التحضير حسب تعليمات المعمل']
 
 
 # ═══════════════════════════════════════════════════════════
@@ -526,8 +537,15 @@ def create_lab_request(current_user):
                 return jsonify({'message': 'تحليل مختار غير موجود في القاموس'}), 400
             entry['test_id'] = row.id
             entry['name'] = entry.get('name') or row.name_ar
+            entry['name_en'] = entry.get('name_en') or row.name_en
+            entry['code'] = row.code
             entry['category'] = entry.get('category') or row.category
-            catalog_ids.append(row.id)
+            entry['sample_type'] = entry.get('sample_type') \
+                or row.sample_type
+            if row.preparation:
+                entry['preparation'] = row.preparation
+            if row.id not in catalog_ids:
+                catalog_ids.append(row.id)
     if data.get('test_id') and not catalog_ids:
         row = db.session.get(LabTestCatalog, int(data['test_id'])) \
             if str(data['test_id']).isdigit() else None
@@ -535,9 +553,14 @@ def create_lab_request(current_user):
             return jsonify({'message': 'التحليل غير موجود في القاموس'}), 400
         catalog_ids.append(row.id)
         if not tests:
-            tests = [{'name': row.name_ar, 'category': row.category,
+            tests = [{'name': row.name_ar, 'name_en': row.name_en,
+                      'code': row.code, 'category': row.category,
+                      'sample_type': row.sample_type,
                       'test_id': row.id}]
             test_name = row.name_ar
+    # تحضير بعد معرفة أكواد القاموس: خاص أو بذرة أو تعليمات معمل
+    prep_instructions = _get_preparation_instructions(
+        tests or [{'name': test_name}])
 
     lab_req = LabRequest(
         patient_id=patient.id,
@@ -566,9 +589,22 @@ def create_lab_request(current_user):
     )
     db.session.add(lab_req)
     db.session.flush()
+    has_free_test = any(
+        isinstance(e, dict) and e.get('name') and not e.get('test_id')
+        for e in tests)
+    answer_exam_ids = catalog_ids + ([0] if has_free_test else [])
+    item_names = {
+        e['test_id']: e.get('name') for e in tests
+        if isinstance(e, dict) and e.get('test_id')}
+    if has_free_test:
+        item_names[0] = next(
+            e.get('name') for e in tests
+            if isinstance(e, dict) and e.get('name')
+            and not e.get('test_id'))
     error, needs_review = save_answers(
-        'lab', lab_req.id, patient.id, 'lab', catalog_ids,
-        _catalog_answers(data))
+        'lab', lab_req.id, patient.id, 'lab', answer_exam_ids,
+        _catalog_answers(data), patient=patient,
+        item_names=item_names)
     if error:
         db.session.rollback()
         return jsonify({'message': error}), 400
@@ -655,6 +691,26 @@ def update_lab_request(current_user, req_id):
             item.collection_date = date.fromisoformat(data['collection_date']) if data['collection_date'] else None
         except ValueError:
             return jsonify({'message': 'تاريخ السحب غير صالح'}), 400
+    answers = _catalog_answers(data)
+    if answers:
+        from src.models.lab_imaging import ExamAnswer
+        from src.services.lab_imaging import save_answers
+        saved_ids = {a.question_id for a in ExamAnswer.query.filter_by(
+            request_kind='lab', request_id=item.id).all()}
+        fresh = [a for a in answers
+                 if a.get('question_id') not in saved_ids]
+        catalog_ids = [t['test_id'] for t in tests if t.get('test_id')]
+        if any(not t.get('test_id') for t in tests):
+            catalog_ids.append(0)
+        patient = Patient.query.get(item.patient_id)
+        error, needs_review = save_answers(
+            'lab', item.id, item.patient_id, 'lab', catalog_ids,
+            fresh, patient=patient)
+        if error:
+            db.session.rollback()
+            return jsonify({'message': error}), 400
+        if needs_review:
+            item.review_state = 'needs_center_review'
     db.session.commit()
     return jsonify(item.to_dict())
 
@@ -924,6 +980,20 @@ def create_radiology_request(current_user):
         if not _has_documented_patient_relation(current_user, patient):
             return jsonify({'message': 'غير مصرح — لا توجد علاقة موثقة بينك وبين هذا المريض'}), 403
 
+    # نسخة 4: قائمة فحوص مضافة؛ payload القديم بفحص واحد يعمل كما هو
+    exams_raw = data.get('exams_json') or data.get('exams') or []
+    if isinstance(exams_raw, str):
+        try:
+            exams_raw = json.loads(exams_raw)
+        except Exception:
+            exams_raw = []
+    exams = [e for e in exams_raw if isinstance(e, dict)] \
+        if isinstance(exams_raw, list) else []
+    if exams and not data.get('scan_type'):
+        data['scan_type'] = exams[0].get('scan_type') or 'other'
+    if exams and not data.get('body_part'):
+        data['body_part'] = exams[0].get('body_part') \
+            or exams[0].get('body_part_label') or exams[0].get('name')
     if not data.get('scan_type') or not data.get('body_part'):
         return jsonify({'message': 'نوع الأشعة والجزء المصوَّر مطلوبان'}), 400
 
@@ -978,6 +1048,57 @@ def create_radiology_request(current_user):
             if str(data['exam_id']).isdigit() else None
         if catalog_exam is None:
             return jsonify({'message': 'فحص الأشعة غير موجود في القاموس'}), 400
+    from src.services.lab_imaging import imaging_preparation_for
+    catalog_ids = []
+    for entry in exams:
+        exam_id = entry.get('exam_id')
+        if exam_id:
+            row = db.session.get(ImagingExam, int(exam_id)) \
+                if str(exam_id).isdigit() else None
+            if row is None:
+                return jsonify(
+                    {'message': 'فحص الأشعة غير موجود في القاموس'}), 400
+            entry['exam_id'] = row.id
+            entry['name'] = entry.get('name') or row.name_ar
+            entry['name_en'] = entry.get('name_en') or row.name_en
+            entry['code'] = row.code
+            entry['modality'] = row.modality
+            entry['body_part_code'] = row.body_part
+            entry['uses_contrast'] = bool(row.uses_contrast)
+            if row.preparation:
+                entry['preparation'] = row.preparation
+            if row.id not in catalog_ids:
+                catalog_ids.append(row.id)
+        entry['preparation'] = entry.get('preparation') \
+            or imaging_preparation_for(entry)
+    if catalog_exam is not None and catalog_exam.id not in catalog_ids:
+        catalog_ids.insert(0, catalog_exam.id)
+    if not exams and catalog_exam is not None:
+        exams = [{
+            'exam_id': catalog_exam.id, 'name': catalog_exam.name_ar,
+            'name_en': catalog_exam.name_en, 'code': catalog_exam.code,
+            'modality': catalog_exam.modality,
+            'body_part': data.get('body_part'),
+            'body_part_code': catalog_exam.body_part,
+            'scan_type': data.get('scan_type'),
+            'uses_contrast': bool(catalog_exam.uses_contrast),
+            'preparation': imaging_preparation_for(catalog_exam),
+            'clinical_reason': data.get('clinical_reason') or '',
+        }]
+    any_contrast = _parse_bool(data.get('uses_contrast')) or any(
+        e.get('uses_contrast') for e in exams)
+    free_contrast = any(
+        e.get('uses_contrast') and not e.get('exam_id') for e in exams)
+    has_free_exam = any(not e.get('exam_id') for e in exams)
+    if exams and not checklist:
+        checklist = list(dict.fromkeys(
+            e['preparation'] for e in exams if e.get('preparation')))
+    clinical_reason = data.get('clinical_reason')
+    if exams and any(e.get('clinical_reason') for e in exams):
+        clinical_reason = '\n'.join(
+            f"{e.get('name') or e.get('body_part') or 'فحص'}: "
+            f"{e['clinical_reason']}"
+            for e in exams if e.get('clinical_reason'))
 
     rad_req = RadiologyRequest(
         patient_id=patient.id,
@@ -985,29 +1106,39 @@ def create_radiology_request(current_user):
         scan_type=data['scan_type'],
         body_part=data['body_part'],
         urgency=data.get('urgency', 'routine'),
-        clinical_reason=data.get('clinical_reason'),
+        clinical_reason=clinical_reason,
         ordering_doctor=data.get('ordering_doctor'),
         radiology_center_name=data.get('radiology_center_name'),
         scheduled_datetime=scheduled_dt,
         body_part_code=data.get('body_part_code'),
         patient_weight=patient_weight,
         requires_sedation=_parse_bool(data.get('requires_sedation')),
-        uses_contrast=_parse_bool(data.get('uses_contrast')),
-        preparation_required=_parse_bool(data.get('preparation_required')),
+        uses_contrast=any_contrast,
+        preparation_required=bool(checklist) or _parse_bool(
+            data.get('preparation_required')),
         preparation_checklist_json=json.dumps(checklist, ensure_ascii=False),
-        exam_id=catalog_exam.id if catalog_exam else None,
+        exam_id=(catalog_ids[0] if catalog_ids else None),
+        exams_json=json.dumps(exams, ensure_ascii=False),
         provider_registration_id=(_reg.id if _reg else None),
         flow_status='submitted', submitted_at=datetime.utcnow(),
         status='requested',
     )
-    if catalog_exam is not None and catalog_exam.uses_contrast:
+    if any_contrast:
         rad_req.uses_contrast = True
     db.session.add(rad_req)
     db.session.flush()
+    answer_exam_ids = catalog_ids + ([0] if has_free_exam else [])
+    item_names = {
+        e['exam_id']: e.get('name') for e in exams if e.get('exam_id')}
+    if has_free_exam:
+        item_names[0] = next(
+            (e.get('name') or e.get('body_part') for e in exams
+             if not e.get('exam_id')), '')
     error, needs_review = save_answers(
         'radiology', rad_req.id, patient.id, 'imaging',
-        [catalog_exam.id] if catalog_exam else [],
-        _catalog_answers(data))
+        answer_exam_ids, _catalog_answers(data), patient=patient,
+        contrast=free_contrast if has_free_exam else None,
+        item_names=item_names)
     if error:
         db.session.rollback()
         return jsonify({'message': error}), 400
@@ -1061,8 +1192,45 @@ def update_radiology_request(current_user, req_id):
             setattr(item, field, _parse_bool(data[field]))
     if 'preparation_checklist' in data:
         item.preparation_checklist_json = json.dumps(data['preparation_checklist'] or [], ensure_ascii=False)
+    exams = data.get('exams')
+    if isinstance(exams, list) and exams:
+        item.exams_json = json.dumps(exams, ensure_ascii=False)
+        first = exams[0] if isinstance(exams[0], dict) else {}
+        if first.get('exam_id'):
+            item.exam_id = first['exam_id']
+        item.uses_contrast = any(
+            e.get('uses_contrast') for e in exams
+            if isinstance(e, dict))
     if 'scheduled_datetime' in data:
         item.scheduled_datetime = _parse_datetime(data['scheduled_datetime'])
+    answers = _catalog_answers(data)
+    if answers:
+        from src.models.lab_imaging import ExamAnswer
+        from src.services.lab_imaging import save_answers
+        saved_ids = {a.question_id for a in ExamAnswer.query.filter_by(
+            request_kind='radiology', request_id=item.id).all()}
+        fresh = [a for a in answers
+                 if a.get('question_id') not in saved_ids]
+        exam_list = exams if isinstance(exams, list) and exams \
+            else item.exams
+        catalog_ids = [e['exam_id'] for e in exam_list
+                       if isinstance(e, dict) and e.get('exam_id')]
+        has_free = any(isinstance(e, dict) and not e.get('exam_id')
+                       for e in exam_list)
+        if has_free:
+            catalog_ids.append(0)
+        patient = Patient.query.get(item.patient_id)
+        error, needs_review = save_answers(
+            'radiology', item.id, item.patient_id, 'imaging',
+            catalog_ids, fresh, patient=patient,
+            contrast=any(e.get('uses_contrast') and not e.get('exam_id')
+                         for e in exam_list if isinstance(e, dict))
+            if has_free else None)
+        if error:
+            db.session.rollback()
+            return jsonify({'message': error}), 400
+        if needs_review:
+            item.review_state = 'needs_center_review'
     db.session.commit()
     return jsonify(item.to_dict())
 

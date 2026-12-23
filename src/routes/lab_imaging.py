@@ -40,19 +40,27 @@ def search_imaging():
 
 @lab_imaging_bp.route('/exam-questions', methods=['GET'])
 def exam_questions():
-    from src.services.lab_imaging import questions_for
+    from src.services.lab_imaging import getQuestionsForExam
     kind = request.args.get('kind') or ''
     try:
         exam_id = int(request.args.get('exam_id') or 0)
     except ValueError:
-        exam_id = 0
-    if kind not in ('lab', 'imaging') or not exam_id:
+        exam_id = -1
+    # exam_id=0 احتياطي الكتابة الحرة؛ غياب النوع وحده خطأ
+    if kind not in ('lab', 'imaging') or exam_id < 0:
         return jsonify({'message': 'نوع الفحص ومعرفه مطلوبان'}), 400
-    from src.models.lab_imaging import ImagingExam, LabTestCatalog
-    model = LabTestCatalog if kind == 'lab' else ImagingExam
-    if db.session.get(model, exam_id) is None:
-        return jsonify({'message': 'الفحص غير موجود في القاموس'}), 404
-    rows = questions_for(kind, exam_id)
+    if exam_id:
+        from src.models.lab_imaging import ImagingExam, LabTestCatalog
+        model = LabTestCatalog if kind == 'lab' else ImagingExam
+        if db.session.get(model, exam_id) is None:
+            return jsonify(
+                {'message': 'الفحص غير موجود في القاموس'}), 404
+    contrast = request.args.get('contrast')
+    rows = getQuestionsForExam(
+        kind, exam_id, gender=request.args.get('gender'),
+        age=request.args.get('age'),
+        contrast=(None if contrast is None
+                  else contrast in ('1', 'true', 'yes')))
     return jsonify({'questions': [q.to_dict() for q in rows]})
 
 

@@ -163,7 +163,7 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
         <div className="text-sm">
           <h3 className="font-bold">{t('إجابات ما قبل الفحص')}</h3>
           {order.exam_answers.map((a) => (
-            <p key={a.id}>{a.question_text_snapshot}: {a.answer} ({a.review_status})</p>
+            <p key={a.id}>{a.item_name_snapshot ? `${a.item_name_snapshot}: ` : ''}{a.question_text_snapshot}: {a.answer}{a.review_status === 'needs_review' ? ` (${t('يحتاج مراجعة الجهة')})` : ''}</p>
           ))}
         </div>
       ) : null}

@@ -149,6 +149,13 @@ class ExamQuestion(db.Model):
     # سؤال خاص بجهة (بروتوكولها) أو عام من مصدر موثوق عند الفراغ
     provider_user_id = db.Column(db.Integer, db.ForeignKey('users.id'),
                                  index=True)
+    # نسخة 4 — توسع إضافي قابل لإعادة التشغيل بلا كسر الحالي:
+    # code ثابت للبذرة، trigger_rule شرط ظهور JSON (جنس/عمر/صبغة)،
+    # risk_answer إجابة الخطر، warning_ar تحذير أصفر مع إرسال متاح
+    code = db.Column(db.String(80), index=True)
+    trigger_rule = db.Column(db.JSON)
+    risk_answer = db.Column(db.String(80))
+    warning_ar = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def to_dict(self):
@@ -164,6 +171,10 @@ class ExamQuestion(db.Model):
                             if self.reviewed_at else None),
             'protocol_ref': self.protocol_ref,
             'protocol_version': self.protocol_version,
+            'code': self.code,
+            'trigger_rule': self.trigger_rule,
+            'risk_answer': self.risk_answer,
+            'warning_ar': self.warning_ar,
         }
 
 
@@ -181,6 +192,10 @@ class ExamAnswer(db.Model):
                             nullable=False, index=True)
     answer = db.Column(db.Text)
     question_text_snapshot = db.Column(db.Text, nullable=False)
+    # نسخة 4: الإجابة مرتبطة بعنصرها داخل الطلب وباسمه وقت الإرسال
+    item_id = db.Column(db.BigInteger, index=True)
+    item_name_snapshot = db.Column(db.String(300))
+    warning_snapshot = db.Column(db.Text)
     protocol_ref = db.Column(db.String(200))
     protocol_version = db.Column(db.String(80))
     # pending | accepted | needs_review
@@ -194,6 +209,9 @@ class ExamAnswer(db.Model):
         return {
             'id': self.id, 'question_id': self.question_id,
             'question_text_snapshot': self.question_text_snapshot,
+            'item_id': self.item_id,
+            'item_name_snapshot': self.item_name_snapshot,
+            'warning_snapshot': self.warning_snapshot,
             'answer': self.answer,
             'protocol_ref': self.protocol_ref,
             'protocol_version': self.protocol_version,
@@ -325,10 +343,19 @@ def _ensure_request_columns():
         },
         'radiology_requests': {
             'exam_id': 'INTEGER',
+            'exams_json': "TEXT DEFAULT '[]'", 
             'confirmed_price_egp': 'FLOAT',
             'availability_note': 'TEXT',
             'review_state': "VARCHAR(30) DEFAULT 'none'",
         },
+    }
+    wanted['exam_questions'] = {
+        'code': 'VARCHAR(80)', 'trigger_rule': 'JSON',
+        'risk_answer': 'VARCHAR(80)', 'warning_ar': 'TEXT',
+    }
+    wanted['exam_answers'] = {
+        'item_id': 'BIGINT', 'item_name_snapshot': 'VARCHAR(300)',
+        'warning_snapshot': 'TEXT',
     }
     inspector = inspect(db.engine)
     tables = set(inspector.get_table_names())

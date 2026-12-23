@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './ui-tests',
-  testMatch: 'responsive.spec.js',
+  testMatch: ['responsive.spec.js', 'dictionary-v4.spec.js'],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

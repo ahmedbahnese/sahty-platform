@@ -1,10 +1,16 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { DetailDrawer, OrdersHeader, StatusFilterBar, OrdersEmptyState, OrdersToast } from '../components/orders/OrdersUI'
 import { ReviewForm, useReviewedIds } from '../components/ProviderReviews'
-import { DictionarySearch, ExamQuestionsForm, RequestInstructionsView, answersPayload } from '../components/LabImagingDictionary'
+import { ExamAnswersView, ExamQuestionsForm, RequestInstructionsView, answersPayload, firstMissingQuestion } from '../components/LabImagingDictionary'
+import DictionaryAutocomplete from '../components/orders/DictionaryAutocomplete'
+import {
+  LAB_CATEGORY_LABELS, labCategoryLabel, labDuplicateKey,
+  labPreparation, sampleLabel, strictestPreparation,
+} from '../lib/dictionaryOrders'
+import { calcAge } from '../lib/age'
 import { formatDistance } from '../lib/location'
 import {
   FlaskConical, Plus, CheckCircle, XCircle, Upload, Bell,
@@ -38,7 +44,7 @@ const RESULT_STATUS = {
   critical: { label: 'حرج',      color: 'text-danger' },
 }
 
-const CATEGORIES = ['blood', 'urine', 'culture', 'hormones', 'biochemistry', 'immunology', 'genetics', 'other']
+const CATEGORIES = ['hematology', 'chemistry', 'hormones', 'vitamins', 'immunology', 'microbiology', 'urine', 'stool', 'blood', 'culture', 'biochemistry', 'genetics', 'other']
 const CATEGORY_LABELS = {
   blood: 'دم', urine: 'بول', culture: 'مزرعة', hormones: 'هرمونات',
   biochemistry: 'كيمياء حيوية', immunology: 'مناعة', genetics: 'جينات', other: 'أخرى',
@@ -54,18 +60,7 @@ const COMMON_TESTS = [
   { name: 'هرمونات الغدة الدرقية', category: 'hormones' },
 ]
 
-// تعليمات التحضير لعرضها في الواجهة
-const PREP_BY_CATEGORY = {
-  blood:        ['صيام 8 ساعات قبل التحليل', 'شرب الماء مسموح'],
-  hormones:     ['صيام 8 ساعات', 'جمع العينة صباحاً (8-9 ص)'],
-  biochemistry: ['صيام 12 ساعة كاملة', 'الامتناع عن الدهون 24 ساعة'],
-  urine:        ['جمع عينة البول الأولى صباحاً', 'تنظيف المنطقة قبل الجمع'],
-  culture:      ['جمع العينة قبل أخذ المضادات الحيوية'],
-  immunology:   ['صيام 8 ساعات', 'أبلغ المختبر بالأدوية الحالية'],
-  genetics:     ['لا يتطلب صياماً'],
-  other:        ['اتبع تعليمات طبيبك'],
-}
-
+// التحضير من القاموس/البذرة/تعليمات المعمل — بلا صيام افتراضي
 const parsePrep = (raw) => {
   if (!raw) return []
   try { const v = JSON.parse(raw); return Array.isArray(v) ? v : [String(v)] } catch { return [String(raw)] }
@@ -141,20 +136,72 @@ export default function LabRequestsPage() {
     home_collection: false,
     collection_address: '', collection_date: '', collection_time: '', collection_staff_name: '',
   })
-  const [selectedTests, setSelectedTests] = useState([{ name: '', category: 'blood' }])
+  const [selectedTests, setSelectedTests] = useState([])
+  const [testPreview, setTestPreview] = useState(null)
+  const [addedNote, setAddedNote] = useState('')
+  const [questionsByItem, setQuestionsByItem] = useState({})
+  const labSearchRef = useRef(null)
   const [examAnswers, setExamAnswers] = useState({})
-  const catalogTestId = selectedTests.find(test => test.test_id)?.test_id || null
   const [requestDoc, setRequestDoc] = useState(null)
   const [preparationNotes, setPreparationNotes] = useState('')
 
-  const prepInstructions = PREP_BY_CATEGORY[selectedTests[0]?.category] || PREP_BY_CATEGORY.other
+  const prepSummary = strictestPreparation(selectedTests, labPreparation)
+  const questionItems = useMemo(() => {
+    const seen = new Set()
+    return selectedTests.flatMap((test) => {
+      const examId = test.test_id || 0
+      if (seen.has(examId)) return []
+      seen.add(examId)
+      return [{ examId, name: test.name }]
+    })
+  }, [selectedTests])
+  const patientContext = isPatient ? {
+    gender: user?.profile?.gender || '',
+    age: calcAge(user?.profile?.date_of_birth),
+  } : {}
+  const fetchLabTests = useCallback(async (query, signal) => {
+    const res = await fetch(
+      `/api/lab-tests/search?q=${encodeURIComponent(query)}`, { signal })
+    if (!res.ok) throw new Error('lab search failed')
+    const data = await res.json()
+    return data.tests || []
+  }, [])
+  const previewTest = (row) => setTestPreview({
+    name: row.name_ar, name_en: row.name_en, code: row.code,
+    category: row.category || 'other', sample_type: row.sample_type,
+    test_id: row.id, preparation: row.preparation || '',
+    provider_offers: row.provider_offers || [], manual: false,
+  })
+  const previewFreeTest = (text) => setTestPreview({
+    name: text || '', name_en: '', category: 'other',
+    sample_type: '', test_id: null, preparation: '', manual: true,
+  })
+  const addTestEntry = (entry) => {
+    if (!entry?.name.trim()) {
+      showToast(t('اكتب اسم التحليل أولًا'), 'error'); return false
+    }
+    if (selectedTests.some(
+      (test) => labDuplicateKey(test) === labDuplicateKey(entry))) {
+      showToast(t('هذا التحليل مضاف بالفعل — المكرر غير مسموح'), 'error')
+      return false
+    }
+    setSelectedTests(ts => [...ts, entry])
+    setAddedNote(`${t('اتضاف')}: ${entry.name}`)
+    return true
+  }
+  const addPreviewTest = () => {
+    if (addTestEntry(testPreview)) {
+      setTestPreview(null)
+      labSearchRef.current?.focus()
+    }
+  }
 
-  const addTest = () => setSelectedTests(ts => [...ts, { name: '', category: 'blood' }])
   const removeTest = idx => setSelectedTests(ts => ts.filter((_, i) => i !== idx))
-  const updateTest = (idx, field, val) => setSelectedTests(ts => ts.map((t, i) => i === idx ? { ...t, [field]: val } : t))
 
   const resetForm = () => {
-    setSelectedTests([{ name: '', category: 'blood' }])
+    setSelectedTests([])
+    setTestPreview(null); setAddedNote('')
+    setExamAnswers({}); setQuestionsByItem({})
     setForm({ urgency:'routine', clinical_notes:'', ordering_doctor: '', patient_id:'', lab_center_name:'', scheduled_datetime:'', home_collection:false, collection_address:'', collection_date:'', collection_time:'', collection_staff_name:'' })
     setPreparationNotes('')
     setRequestDoc(null)
@@ -163,7 +210,8 @@ export default function LabRequestsPage() {
 
   const startEdit = req => {
     setEditingRequest(req)
-    setSelectedTests(req.tests?.length ? req.tests : [{ name: req.test_name, category: req.test_category || 'blood' }])
+    setSelectedTests(req.tests?.length ? req.tests : [{ name: req.test_name, category: req.test_category || 'other' }])
+    setExamAnswers({}); setTestPreview(null); setAddedNote('')
     setForm({
       urgency: req.urgency || 'routine', clinical_notes: req.clinical_notes || '',
       ordering_doctor: req.ordering_doctor || '', patient_id: req.patient_id || '',
@@ -189,6 +237,16 @@ export default function LabRequestsPage() {
     e.preventDefault()
     const validTests = selectedTests.filter(t => t.name.trim())
     if (!validTests.length) { showToast(t('أدخل اسم تحليل واحد على الأقل'), 'error'); return }
+    const keys = validTests.map(labDuplicateKey)
+    if (new Set(keys).size !== keys.length) {
+      showToast(t('هذا التحليل مضاف بالفعل — المكرر غير مسموح'), 'error'); return
+    }
+    const missing = firstMissingQuestion(
+      questionItems, questionsByItem, examAnswers)
+    if (missing) {
+      showToast(`${t('أجب عن سؤال ما قبل الفحص')}: ${missing.question.question_ar}`, 'error')
+      return
+    }
     if (!isPatient && !form.patient_id) { showToast(t('يجب تحديد المريض من قائمة مرضاك'), 'error'); return }
     if (isDoctor) form.ordering_doctor = doctorLabel
     setBusy(true)
@@ -197,7 +255,7 @@ export default function LabRequestsPage() {
       fd.append('test_name', validTests[0].name)
       fd.append('test_category', validTests[0].category)
       fd.append('tests_json', JSON.stringify(validTests))
-      fd.append('answers_json', JSON.stringify(answersPayload(examAnswers)))
+      fd.append('answers_json', JSON.stringify(answersPayload(examAnswers, questionItems)))
       fd.append('preparation_notes', preparationNotes)
       Object.entries(form).forEach(([k, v]) => {
         if (k === 'home_collection') fd.append(k, v ? 'true' : 'false')
@@ -212,7 +270,7 @@ export default function LabRequestsPage() {
         ...(!editingRequest ? { headers: { Authorization: `Bearer ${token}` } } : {}),
         ...(editingRequest ? { body: JSON.stringify({
           tests: validTests, ...form, preparation_notes: preparationNotes,
-          answers: answersPayload(examAnswers),
+          answers: answersPayload(examAnswers, questionItems),
         }) } : { body: fd }),
       })
       const data = await res.json()
@@ -369,65 +427,168 @@ export default function LabRequestsPage() {
       >
           <form onSubmit={submitRequest} className="space-y-5">
 
-            <DictionarySearch kind="lab"
-              onChoose={row => setSelectedTests(ts => {
-                const entry = { name: row.name_ar, category: row.category || 'other', test_id: row.id }
-                return ts.some(test => test.test_id === row.id)
-                  ? ts : [...ts.filter(test => test.name), entry]
-              })}
-              onFreeText={text => text && setSelectedTests(ts => [...ts.filter(test => test.name), { name: text, category: 'other' }])} />
-            <ExamQuestionsForm kind="lab" examId={catalogTestId}
-              answers={examAnswers} setAnswers={setExamAnswers} />
-
-            {/* قائمة التحاليل */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-sm font-medium text-gray-700">{t('التحاليل المطلوبة *')}</label>
-                <button type="button" onClick={addTest}
-                  className="text-xs text-brand hover:text-brand flex items-center gap-1">
-                  <Plus size={13}/>{t('إضافة تحليل آخر')}</button>
-              </div>
-              <div className="space-y-2">
-                {selectedTests.map((test, i) => (
-                  <div key={i} className="flex gap-2 items-center">
-                    <input
-                      required={i === 0}
-                      className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
-                      value={test.name} onChange={e => updateTest(i, 'name', e.target.value)}
-                      placeholder={t('مثال: {example}', { example: t(['صورة دم كاملة CBC', 'سكر صيام', 'وظائف كبد', 'هرمونات الغدة'][i] || 'اسم التحليل') })} />
-                    <select
-                      className="border border-gray-200 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
-                      value={test.category} onChange={e => updateTest(i, 'category', e.target.value)}>
-                      {CATEGORIES.map(c => <option key={c} value={c}>{t(CATEGORY_LABELS[c])}</option>)}
-                    </select>
-                    {i > 0 && (
-                      <button type="button" onClick={() => removeTest(i)}
-                        className="text-red-400 hover:text-red-600 p-1"><XCircle size={16}/></button>
-                    )}
+            {/* قاموس الطلبات: شريط بحث وإضافة فوق التحاليل المضافة */}
+            <div className="min-w-0">
+              <label className="mb-2 block text-sm font-medium text-ink">
+                {t('التحاليل المطلوبة *')}
+              </label>
+              <DictionaryAutocomplete ref={labSearchRef}
+                label="ابحث عن تحليل وأضفه"
+                placeholder="ابحث عن تحليل بالعربي أو الإنجليزية"
+                fetchItems={fetchLabTests}
+                getBadges={(row) => [
+                  t(labCategoryLabel(row.category)),
+                  `${t('العينة')}: ${t(sampleLabel(row.sample_type))}`,
+                  t(labPreparation(row).text),
+                ]}
+                selected={testPreview}
+                selectedTitle="معاينة التحليل قبل الإضافة"
+                onChangeSelected={() => setTestPreview(null)}
+                onSelect={previewTest}
+                onFreeText={previewFreeTest}
+                freeTextLabel="مش موجود في القائمة — كتابة حرة"
+                renderSelected={(m) => (
+                  <div className="mt-2 min-w-0 space-y-2">
+                    <p className="font-bold text-ink">
+                      {m.name}{' '}
+                      {m.name_en && <span dir="ltr" className="text-ink-muted">{m.name_en}</span>}
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <label className="text-xs font-bold text-ink">
+                        {t('اسم التحليل *')}
+                        <input value={m.name}
+                          onChange={e => setTestPreview(p => ({ ...p, name: e.target.value }))}
+                          className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-bold text-ink">
+                        {t('التصنيف')}
+                        <select value={m.category}
+                          onChange={e => setTestPreview(p => ({ ...p, category: e.target.value }))}
+                          className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+                          {CATEGORIES.map(c => (
+                            <option key={c} value={c}>
+                              {t(LAB_CATEGORY_LABELS[c] || CATEGORY_LABELS[c] || c)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <p className="flex flex-wrap gap-1 text-xs text-ink-muted">
+                      <span className="rounded-full bg-surface-2 px-2 py-0.5 font-bold">
+                        {t('التصنيف')}: {t(labCategoryLabel(m.category))}
+                      </span>
+                      <span className="rounded-full bg-surface-2 px-2 py-0.5 font-bold">
+                        {t('العينة')}: {t(sampleLabel(m.sample_type))}
+                      </span>
+                      <span className="rounded-full bg-warning-surface px-2 py-0.5 font-bold text-warning">
+                        {t('التحضير')}: {t(labPreparation(m).text)}
+                      </span>
+                    </p>
+                    {(m.provider_offers || []).map((offer, i) => (
+                      <p key={i} className="text-xs font-bold text-brand">
+                        {offer.provider_name}{offer.city ? ` (${offer.city})` : ''}:{' '}
+                        {offer.price_egp != null
+                          ? `${offer.price_egp} ${t('جنيه')}`
+                          : t('السعر يحدد عند الطلب')}
+                      </p>
+                    ))}
+                    <button type="button" onClick={addPreviewTest}
+                      className="min-h-11 w-full rounded-xl bg-brand px-4 py-2 text-sm font-bold text-brand-contrast">
+                      {t('إضافة التحليل إلى الطلب')}
+                    </button>
                   </div>
-                ))}
-              </div>
+                )} />
               <div className="mt-2 flex flex-wrap gap-2">
                 {COMMON_TESTS.map(test => (
                   <button key={test.name} type="button"
-                    onClick={() => setSelectedTests(ts => ts.some(t => t.name === test.name) ? ts : [...ts.filter(t => t.name), test])}
-                    className="text-xs rounded-full border border-line bg-surface-2 px-2.5 py-1 text-brand hover:opacity-80">
+                    onClick={() => addTestEntry({
+                      name: test.name, category: test.category,
+                      manual: true,
+                    })}
+                    className="min-h-11 rounded-full border border-line bg-surface-2 px-3 py-1 text-xs font-bold text-brand">
                     + {t(test.name)}
                   </button>
                 ))}
               </div>
+              {addedNote && (
+                <p role="status" className="mt-2 rounded-xl bg-success-surface p-2 text-sm font-bold text-success">
+                  ✓ {addedNote}
+                </p>
+              )}
+              {selectedTests.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-black text-ink">
+                      {t('التحاليل المضافة')} ({selectedTests.length})
+                    </h4>
+                    <button type="button"
+                      onClick={() => { setSelectedTests([]); setAddedNote('') }}
+                      className="min-h-11 rounded-lg border border-line px-3 text-xs font-bold text-danger">
+                      {t('تفريغ القائمة')}
+                    </button>
+                  </div>
+                  {selectedTests.map((test, i) => (
+                    <div key={`${labDuplicateKey(test)}-${i}`}
+                      className="min-w-0 rounded-xl border border-line bg-surface-2 p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 font-bold text-ink">
+                          {test.name}{' '}
+                          {test.name_en && <span dir="ltr" className="text-ink-muted">{test.name_en}</span>}
+                        </p>
+                        <button type="button" onClick={() => removeTest(i)}
+                          aria-label={t('شيل التحليل')}
+                          className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs font-bold text-danger">
+                          <XCircle size={14} /> {t('شيل')}
+                        </button>
+                      </div>
+                      <p className="mt-1 flex flex-wrap gap-1 text-xs text-ink-muted">
+                        <span className="rounded-full bg-surface px-2 py-0.5 font-bold">
+                          {t(labCategoryLabel(test.category))}
+                        </span>
+                        <span className="rounded-full bg-surface px-2 py-0.5 font-bold">
+                          {t('العينة')}: {t(sampleLabel(test.sample_type))}
+                        </span>
+                        <span className="rounded-full bg-warning-surface px-2 py-0.5 font-bold text-warning">
+                          {t(labPreparation(test).text)}
+                        </span>
+                        {test.manual && (
+                          <span className="rounded-full bg-surface px-2 py-0.5 font-bold">
+                            {t('كتابة حرة — يراجعه المعمل')}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  ))}
+                  {prepSummary && (
+                    <div className="rounded-xl border border-line bg-warning-surface p-3">
+                      <h4 className="flex items-center gap-1 text-sm font-black text-warning">
+                        <Info size={15} /> {t('أشد تحضير في القائمة')}
+                      </h4>
+                      <p className="mt-1 text-sm font-bold text-warning">
+                        {prepSummary.strictest.name}: {t(prepSummary.strictest.text)}
+                      </p>
+                      <ul className="mt-1 list-disc ps-5 text-sm text-warning">
+                        {prepSummary.texts.map((text) => (
+                          <li key={text}>{t(text)}</li>
+                        ))}
+                      </ul>
+                      <p className="mt-1 text-xs text-warning">
+                        {t('تعليمات المعمل النهائية تؤكد التحضير قبل الموعد')}
+                      </p>
+                    </div>
+                  )}
+                  <button type="button"
+                    onClick={() => labSearchRef.current?.focus()}
+                    className="min-h-11 w-full rounded-xl border border-line bg-surface px-4 py-2 text-sm font-bold text-brand">
+                    + {t('إضافة تحليل آخر')}
+                  </button>
+                </div>
+              )}
             </div>
-
-            {/* تعليمات التحضير (تلقائية) */}
-            {prepInstructions.length > 0 && (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-                <h4 className="text-sm font-semibold text-amber-800 mb-2 flex items-center gap-1">
-                  <Info size={14}/>{t('تعليمات التحضير')}</h4>
-                <ul className="text-sm text-amber-700 space-y-1">
-                  {prepInstructions.map((p, i) => <li key={i} className="flex items-start gap-1.5">• {t(p)}</li>)}
-                </ul>
-              </div>
-            )}
+            <ExamQuestionsForm kind="lab" items={questionItems}
+              answers={examAnswers} setAnswers={setExamAnswers}
+              patientContext={patientContext}
+              onQuestionsLoaded={setQuestionsByItem} />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* الأولوية */}
@@ -610,16 +771,23 @@ export default function LabRequestsPage() {
         </div>
 
         {/* تحاليل متعددة */}
-        {selected.tests?.length > 1 && (
-          <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
-            <h4 className="text-xs font-semibold text-gray-600 mb-2">{t('التحاليل المطلوبة ({count})', { count: selected.tests.length })}</h4>
-            <div className="flex flex-wrap gap-1.5">
+        {selected.tests?.length > 0 && (
+          <div className="mb-3 rounded-xl border border-line bg-surface p-3">
+            <h4 className="mb-2 text-xs font-semibold text-ink">{t('التحاليل المطلوبة ({count})', { count: selected.tests.length })}</h4>
+            <div className="grid gap-2">
               {selected.tests.map((test, i) => (
-                <span key={i} className="text-xs bg-surface-2 text-brand px-2 py-0.5 rounded-full">{t(test.name)}</span>
+                <div key={i} className="min-w-0 rounded-lg bg-surface-2 p-2 text-xs text-ink">
+                  <b>{test.name}</b>
+                  {test.name_en && <span dir="ltr" className="text-ink-muted"> {test.name_en}</span>}
+                  <span className="block text-ink-muted">
+                    {t(labCategoryLabel(test.category))} · {t('العينة')}: {t(sampleLabel(test.sample_type))} · {t(labPreparation(test).text)}
+                  </span>
+                </div>
               ))}
             </div>
           </div>
         )}
+        <ExamAnswersView answers={selected.exam_answers} />
 
         <RequestInstructionsView request={selected} token={token} />
         {selected.confirmed_price_egp != null && (

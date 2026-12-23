@@ -50,65 +50,194 @@ def seed_catalog():
     _seeded = True
 
 
-def _q(exam, kind, text, answer_type='boolean', options=None,
-       required=True, blocks=False, order=0, protocol=ACR_CONTRAST):
-    from src.models.lab_imaging import ExamQuestion
-    exists = ExamQuestion.query.filter_by(
-        exam_kind=kind, exam_id=exam.id, question_ar=text,
-        provider_user_id=None).first()
-    if exists:
-        return
-    db.session.add(ExamQuestion(
-        exam_kind=kind, exam_id=exam.id, question_ar=text,
-        answer_type=answer_type, options=options, required=required,
-        blocks_booking=blocks, sort_order=order,
-        source=protocol[1], reviewed_at=datetime.utcnow(),
-        protocol_ref=protocol[0], protocol_version='current'))
-
 
 YES_NO_NA = ['نعم', 'لا', 'لا ينطبق']
+PREGNANCY_RULE = {'gender': 'female', 'age_min': 12, 'age_max': 55}
+SEDATION_RULE = {'age_lt': 6}
+RISK_WARNING = ('إجابتك تحتاج مراجعة الجهة قبل تأكيد الموعد — '
+                'يمكنك إرسال الطلب وستتواصل الجهة معك')
 
 
 def _seed_questions():
-    from src.models.lab_imaging import ImagingExam
+    """بذرة أسئلة قابلة للتوسع في exam_questions الحالي: صفوف قائمة
+    لا تُستبدل، والناقص يُضاف بكود وشرط ظهور وإجابة خطر وتحذير."""
+    from src.models.lab_imaging import (
+        ExamQuestion, ImagingExam, LabTestCatalog)
+    existing = {}
+    for row in ExamQuestion.query.filter(
+            ExamQuestion.provider_user_id.is_(None)).all():
+        existing[(row.exam_kind, row.exam_id, row.question_ar)] = row
+    pending = []
+
+    def add(kind, exam_id, text, code, answer_type='choice',
+            options=None, required=True, blocks=False, order=0,
+            protocol=ACR_CONTRAST, rule=None, risk='نعم'):
+        key = (kind, exam_id, text)
+        row = existing.get(key)
+        if row is not None:
+            # استكمال أعمدة نسخة 4 للصفوف القديمة بلا تغيير نصها
+            if not row.code:
+                row.code = code
+            if row.trigger_rule is None and rule:
+                row.trigger_rule = rule
+            if not row.risk_answer and blocks:
+                row.risk_answer = risk
+            if not row.warning_ar and blocks:
+                row.warning_ar = RISK_WARNING
+            return
+        row = ExamQuestion(
+            exam_kind=kind, exam_id=exam_id, question_ar=text,
+            answer_type=answer_type,
+            options=options if options is not None else YES_NO_NA,
+            required=required, blocks_booking=blocks,
+            sort_order=order, source=protocol[1],
+            reviewed_at=datetime.utcnow(), protocol_ref=protocol[0],
+            protocol_version='current', code=code, trigger_rule=rule,
+            risk_answer=risk if blocks else None,
+            warning_ar=RISK_WARNING if blocks else None)
+        existing[key] = row
+        pending.append(row)
+
     for exam in ImagingExam.query.all():
         order = 0
         if exam.modality == 'mri':
-            for text in (
-                    'هل لديك منظم ضربات قلب أو جهاز مزروع في الجسم؟',
-                    'هل لديك أجسام معدنية أو شظايا أو مشابك جراحية؟',
-                    'هل تعاني من الخوف من الأماكن المغلقة؟'):
+            for code, text in (
+                    ('mri_pacemaker',
+                     'هل لديك منظم ضربات قلب أو جهاز مزروع في الجسم؟'),
+                    ('mri_metal',
+                     'هل لديك أجسام معدنية أو شظايا أو مشابك جراحية؟'),
+                    ('mri_claustrophobia',
+                     'هل تعاني من الخوف من الأماكن المغلقة؟')):
                 order += 1
-                _q(exam, 'imaging', text, 'choice', YES_NO_NA,
-                   blocks=True, order=order, protocol=ACR_MR)
+                add('imaging', exam.id, text, code, blocks=True,
+                    order=order, protocol=ACR_MR)
         if exam.uses_contrast:
             order += 1
-            _q(exam, 'imaging',
-               'هل سبق أن حدثت لك حساسية من صبغة أشعة؟',
-               'choice', YES_NO_NA, blocks=True, order=order)
+            add('imaging', exam.id,
+                'هل سبق أن حدثت لك حساسية من صبغة أشعة؟',
+                'contrast_allergy', blocks=True, order=order)
             order += 1
-            _q(exam, 'imaging',
-               'هل لديك مرض بالكلى أو قصور في وظائفها؟',
-               'choice', YES_NO_NA, blocks=True, order=order)
+            add('imaging', exam.id,
+                'هل لديك مرض بالكلى أو قصور في وظائفها؟',
+                'contrast_kidney', blocks=True, order=order)
             order += 1
-            _q(exam, 'imaging',
-               'هل تتناول الميتفورمين أو أدوية مهمة أخرى؟ اذكرها',
-               'text', None, required=False, order=order)
+            add('imaging', exam.id,
+                'هل تتناول الميتفورمين أو أدوية مهمة أخرى؟ اذكرها',
+                'contrast_medications', answer_type='text',
+                options=[], required=False, order=order)
         if exam.modality in ('ct', 'xray', 'fluoroscopy', 'nuclear') \
                 or exam.uses_contrast:
             order += 1
-            _q(exam, 'imaging', 'هل يوجد احتمال حمل؟',
-               'choice', YES_NO_NA, blocks=True, order=order)
+            add('imaging', exam.id, 'هل يوجد احتمال حمل؟', 'pregnancy',
+                blocks=True, order=order, rule=PREGNANCY_RULE)
+        if exam.modality == 'ultrasound' and exam.body_part in (
+                'abdomen', 'abdomen_pelvis', 'liver_gallbladder'):
+            order += 1
+            add('imaging', exam.id,
+                'هل صمت 6 ساعات قبل فحص البطن بالموجات الصوتية؟',
+                'us_abdomen_fasting', blocks=True, order=order,
+                risk='لا')
+        order += 1
+        add('imaging', exam.id,
+            'هل يحتاج الطفل إلى تهدئة أو تخدير لإتمام الفحص؟',
+            'child_sedation', blocks=True, order=order,
+            rule=SEDATION_RULE)
         if exam.modality in ('ct', 'mri'):
             order += 1
-            _q(exam, 'imaging', 'ما وزنك الحالي بالكيلوجرام؟',
-               'number', None, required=False, order=order,
-               protocol=ACR_MR if exam.modality == 'mri'
-               else ACR_CONTRAST)
+            add('imaging', exam.id, 'ما وزنك الحالي بالكيلوجرام؟',
+                'weight', answer_type='number', options=[],
+                required=False, order=order,
+                protocol=ACR_MR if exam.modality == 'mri'
+                else ACR_CONTRAST)
+
+    fasting_hours = {
+        'fasting_glucose': '8 ساعات', 'ogtt': '8 ساعات',
+        'lipid_profile': '9–12 ساعة', 'cholesterol_total': '9–12 ساعة',
+        'triglycerides': '9–12 ساعة',
+    }
+    for test in LabTestCatalog.query.all():
+        if test.code in fasting_hours:
+            add('lab', test.id,
+                f'هل صمت {fasting_hours[test.code]} قبل سحب العينة؟',
+                'lab_fasting', blocks=True, order=1, risk='لا')
+        if test.code == 'urine_analysis':
+            add('lab', test.id,
+                'هل العينة من أول بول صباحي ومن منتصف التبول؟',
+                'urine_first_morning', blocks=True, order=1, risk='لا')
+        if test.category == 'hormones' or test.code == 'vitamin_d_25oh':
+            add('lab', test.id,
+                'اكتب أدوية الهرمونات أو المكملات التي تتناولها '
+                'ووقت آخر جرعة إن وجدت',
+                'hormone_medications', answer_type='text', options=[],
+                required=False, order=2)
+
+    # احتياطي الكتابة الحرة: exam_id=0 بلا فحص قاموس
+    add('imaging', 0, 'هل سبق أن حدثت لك حساسية من صبغة أشعة؟',
+        'contrast_allergy', blocks=True, order=1)
+    add('imaging', 0, 'هل لديك مرض بالكلى أو قصور في وظائفها؟',
+        'contrast_kidney', blocks=True, order=2)
+    add('imaging', 0,
+        'هل تتناول الميتفورمين أو أدوية مهمة أخرى؟ اذكرها',
+        'contrast_medications', answer_type='text', options=[],
+        required=False, order=3)
+    add('imaging', 0, 'هل يوجد احتمال حمل؟', 'pregnancy',
+        blocks=True, order=4, rule=PREGNANCY_RULE)
+    add('imaging', 0,
+        'هل يحتاج الطفل إلى تهدئة أو تخدير لإتمام الفحص؟',
+        'child_sedation', blocks=True, order=5, rule=SEDATION_RULE)
+    add('lab', 0, 'اكتب الأدوية الحالية التي تتناولها إن وجدت',
+        'fallback_medications', answer_type='text', options=[],
+        required=False, order=1)
+
+    if pending:
+        db.session.add_all(pending)
     db.session.commit()
 
 
-def questions_for(kind, exam_id, provider_user_id=None):
+def _patient_context(patient=None, gender=None, age=None):
+    if patient is not None:
+        gender = gender or getattr(patient, 'gender', None)
+        if age is None and getattr(patient, 'date_of_birth', None):
+            try:
+                from src.services.age import calc_age
+                age = calc_age(patient.date_of_birth)
+            except Exception:
+                age = None
+    try:
+        age = int(age) if age not in (None, '') else None
+    except (TypeError, ValueError):
+        age = None
+    return (str(gender).lower() if gender else None), age
+
+
+def _question_applies(question, gender, age, contrast=None):
+    rule = question.trigger_rule or {}
+    if not rule and question.code == 'pregnancy':
+        rule = PREGNANCY_RULE
+    if not rule and question.code == 'child_sedation':
+        rule = SEDATION_RULE
+    if not rule and 'احتمال حمل' in (question.question_ar or ''):
+        rule = PREGNANCY_RULE
+    # احتياطي صبغة بلا صبغة لا يُسأل عن حساسية/كلى الصبغة
+    if question.exam_id == 0 and contrast is False and (
+            question.code or '').startswith('contrast_'):
+        return False
+    if rule.get('gender') and gender and gender != rule['gender']:
+        return False
+    if age is not None:
+        if rule.get('age_min') is not None and age < rule['age_min']:
+            return False
+        if rule.get('age_max') is not None and age > rule['age_max']:
+            return False
+        if rule.get('age_lt') is not None and age >= rule['age_lt']:
+            return False
+    return True
+
+
+def questions_for(kind, exam_id, provider_user_id=None, patient=None,
+                  gender=None, age=None, contrast=None):
+    """أسئلة عنصر واحد؛ التوقيع القديم يعمل كما هو، والسياق الجديد
+    (جنس/عمر/صبغة) اختياري ويصفّي المشروط فقط عند معرفته."""
     from src.models.lab_imaging import ExamQuestion
     seed_catalog()
     query = ExamQuestion.query.filter_by(exam_kind=kind, exam_id=exam_id)
@@ -118,8 +247,15 @@ def questions_for(kind, exam_id, provider_user_id=None):
             ExamQuestion.provider_user_id == provider_user_id))
     else:
         query = query.filter(ExamQuestion.provider_user_id.is_(None))
-    return query.order_by(ExamQuestion.sort_order,
+    rows = query.order_by(ExamQuestion.sort_order,
                           ExamQuestion.id).all()
+    gender, age = _patient_context(patient, gender, age)
+    return [row for row in rows
+            if _question_applies(row, gender, age, contrast)]
+
+
+# اسم الواجهة المطلوب في مواصفة نسخة 4 — نفس الدالة بلا كسر
+getQuestionsForExam = questions_for
 
 
 def search_catalog(model, q, limit=20):
@@ -220,36 +356,75 @@ RISK_ANSWERS = {'نعم', 'yes', 'true', '1'}
 
 
 def save_answers(request_kind, request_id, patient_id, kind, exam_ids,
-                 answers):
-    """تحقق أسئلة مطلوبة وحفظ snapshot. يرجع (error, needs_review)."""
-    from src.models.lab_imaging import ExamAnswer, ExamQuestion
+                 answers, patient=None, gender=None, age=None,
+                 contrast=None, item_names=None):
+    """تحقق أسئلة مطلوبة وحفظ snapshot مرتبط بالعنصر والطلب.
+
+    يرجع (error, needs_review). payload القديم {question_id, answer}
+    يعمل كما هو، والجديد يضيف exam_id/item_name لكل إجابة. إجابة
+    الخطر تحذير ومراجعة جهة، ولا تمنع إرسال الطلب نفسه.
+    """
+    from src.models.lab_imaging import (
+        ExamAnswer, ExamQuestion, ImagingExam, LabTestCatalog)
     answers = answers or []
+    exam_ids = [int(e) for e in (exam_ids or [])]
+    by_pair = {}
     by_question = {}
     for item in answers:
-        if isinstance(item, dict) and item.get('question_id'):
-            by_question[int(item['question_id'])] = item.get('answer')
-    needs_review = False
+        if not isinstance(item, dict) or not item.get('question_id'):
+            continue
+        qid = int(item['question_id'])
+        by_question[qid] = item
+        exam_id = item.get('exam_id', item.get('item_id'))
+        if exam_id is not None:
+            by_pair[(int(exam_id), qid)] = item
     for exam_id in exam_ids:
-        for question in questions_for(kind, exam_id):
-            value = by_question.get(question.id)
+        for question in questions_for(
+                kind, exam_id, patient=patient, gender=gender,
+                age=age, contrast=contrast):
+            entry = by_pair.get((exam_id, question.id)) \
+                or by_question.get(question.id)
+            value = entry.get('answer') if entry else None
             if question.required and (
                     value is None or str(value).strip() == ''):
                 return (f'أجب عن سؤال ما قبل الفحص: '
                         f'{question.question_ar}'), False
-    for qid, value in by_question.items():
+    needs_review = False
+    seen = set()
+    for item in answers:
+        if not isinstance(item, dict) or not item.get('question_id'):
+            continue
+        qid = int(item['question_id'])
         question = db.session.get(ExamQuestion, qid)
         if question is None or question.exam_kind != kind \
                 or question.exam_id not in exam_ids:
             return 'سؤال غير مرتبط بالفحص المختار', False
-        text_value = '' if value is None else str(value).strip()
+        if qid in seen:
+            continue
+        seen.add(qid)
+        text_value = str(item.get('answer') or '').strip()
         if not text_value:
             continue
-        risk = text_value.lower() in RISK_ANSWERS
+        risk_answer = question.risk_answer or 'نعم'
+        risk = text_value == risk_answer or (
+            risk_answer == 'نعم'
+            and text_value.lower() in RISK_ANSWERS)
+        item_name = (item.get('item_name') or '').strip()
+        if not item_name and item_names:
+            item_name = item_names.get(question.exam_id) \
+                or item_names.get(str(question.exam_id)) or ''
+        if not item_name and question.exam_id:
+            model = LabTestCatalog if kind == 'lab' else ImagingExam
+            row = db.session.get(model, question.exam_id)
+            item_name = row.name_ar if row else ''
         db.session.add(ExamAnswer(
             request_kind=request_kind, request_id=request_id,
             patient_id=patient_id, question_id=question.id,
             answer=text_value,
             question_text_snapshot=question.question_ar,
+            item_id=question.exam_id or None,
+            item_name_snapshot=item_name or None,
+            warning_snapshot=(question.warning_ar if risk else None),
             protocol_ref=question.protocol_ref,
             protocol_version=question.protocol_version,
             review_status='needs_review' if risk else 'pending'))
@@ -313,4 +488,73 @@ def enrich_request(kind, data):
     if kind == 'radiology' and data.get('exam_id'):
         row = db.session.get(ImagingExam, data['exam_id'])
         data['catalog_exam'] = row.to_dict() if row else None
+    if kind == 'radiology' and data.get('exams'):
+        catalog = []
+        for entry in data['exams']:
+            exam_id = entry.get('exam_id') if isinstance(entry, dict) \
+                else None
+            row = db.session.get(ImagingExam, exam_id) if exam_id \
+                else None
+            catalog.append(row.to_dict() if row else None)
+        data['catalog_exams'] = catalog
     return data
+
+
+# ── بذرة تحضير نسخة 4: خاص أو بذرة أو تعليمات جهة، بلا افتراضي ──
+LAB_PREPARATION_SEED = {
+    'cbc': 'لا يحتاج صيامًا عادة',
+    'fasting_glucose': 'صيام 8 ساعات (ماء مسموح)',
+    'lipid_profile': 'صيام 9–12 ساعة (ماء مسموح)',
+    'cholesterol_total': 'صيام 9–12 ساعة (ماء مسموح)',
+    'triglycerides': 'صيام 9–12 ساعة (ماء مسموح)',
+    'liver_function_tests': 'لا يحتاج صيامًا عادة',
+    'kidney_function_tests': 'لا يحتاج صيامًا عادة',
+    'tsh': 'يفضل سحب العينة صباحًا',
+    'free_t4': 'يفضل سحب العينة صباحًا',
+    'free_t3': 'يفضل سحب العينة صباحًا',
+    'total_t4': 'يفضل سحب العينة صباحًا',
+    'total_t3': 'يفضل سحب العينة صباحًا',
+    'urine_analysis': 'عينة بول منتصف التبول من أول بول صباحي',
+    'hba1c': 'لا يحتاج صيامًا',
+}
+
+
+def lab_preparation_for(test):
+    """تحضير تحليل: خاص بالقاموس، ثم البذرة، ثم تعليمات المعمل."""
+    if test is None:
+        return 'التحضير حسب تعليمات المعمل'
+    if getattr(test, 'preparation', None):
+        return test.preparation
+    code = test.get('code') if isinstance(test, dict) \
+        else getattr(test, 'code', None)
+    return LAB_PREPARATION_SEED.get(
+        code, 'التحضير حسب تعليمات المعمل')
+
+
+def imaging_preparation_for(exam):
+    """تحضير فحص أشعة من بذرة النوع/الصبغة/البطن."""
+    if exam is None:
+        return 'التحضير حسب تعليمات المركز'
+    get = (lambda k: exam.get(k)) if isinstance(exam, dict) \
+        else (lambda k: getattr(exam, k, None))
+    if get('preparation'):
+        return get('preparation')
+    modality = get('modality') or get('scan_type')
+    body = get('body_part_code') or get('body_part') or ''
+    contrast = bool(get('uses_contrast'))
+    if modality == 'xray':
+        return 'إزالة المعادن والمجوهرات من منطقة الفحص'
+    if modality == 'ct' and contrast:
+        return 'صيام 4–6 ساعات، ومراجعة وظائف الكلى قبل الصبغة'
+    if modality == 'ct':
+        return 'صيام 4 ساعات'
+    if modality == 'mri':
+        return ('إزالة المعادن وإبلاغ المركز بأي منظم ضربات قلب '
+                'أو جهاز مزروع')
+    if modality == 'ultrasound' and body in (
+            'abdomen', 'abdomen_pelvis', 'liver_gallbladder'):
+        return 'صيام 6 ساعات'
+    if contrast:
+        return ('مراجعة وظائف الكلى قبل الصبغة، والتحضير حسب '
+                'تعليمات المركز')
+    return 'التحضير حسب تعليمات المركز'
