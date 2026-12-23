@@ -1556,6 +1556,8 @@ export const EN = {
   'تعذر تحميل المرضى': 'Could not load patients',
   'تعذر تحميل المستخدمين': 'Failed to load users',
   'تعذر تحميل بيانات الدليل الطبي': 'Could not load the medical directory data',
+  'تعذر عرض الدليل الطبي': 'Could not display the medical directory',
+  'حدث خطأ غير متوقع أثناء تحميل بيانات الدليل. بياناتك محفوظة، ويمكنك إعادة المحاولة الآن.': 'An unexpected error occurred while loading the directory. Your data is safe, and you can try again now.',
   'تعذر تحميل دليل الصيدليات حاليًا. حاول مرة أخرى لاحقًا.': 'Could not load the pharmacies directory right now. Please try again later.',
   'تعذر تحميل دليل المعامل حاليًا. حاول مرة أخرى لاحقًا.': 'Could not load the laboratories directory right now. Please try again later.',
   'تعذر تحميل دليل مراكز الأشعة حاليًا. حاول مرة أخرى لاحقًا.': 'Could not load the radiology centers directory right now. Please try again later.',

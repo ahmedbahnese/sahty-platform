@@ -55,6 +55,7 @@ import InstallPrompt from './components/InstallPrompt'
 import { ActionToastHost } from './components/RecordActionButtons'
 import FloatingAIChat from './components/FloatingAIChat'
 import ConnectivityBanner from './components/ConnectivityBanner'
+import DirectoryErrorBoundary from './components/DirectoryErrorBoundary'
 import SplashScreen from './components/SplashScreen'
 import { NotificationProvider } from './contexts/NotificationContext'
 import { SettingsProvider, useSettings } from './contexts/SettingsContext'
@@ -280,17 +281,17 @@ function AppContent() {
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/blood-bank" element={<BloodBankPage />} />
           <Route path="/emergency" element={<EmergencyPage />} />
-          <Route path="/hospitals" element={<HealthcareDirectoryPage />} />
-          <Route path="/directory" element={<HealthcareDirectoryPage />} />
+          <Route path="/hospitals" element={<DirectoryErrorBoundary><HealthcareDirectoryPage /></DirectoryErrorBoundary>} />
+          <Route path="/directory" element={<DirectoryErrorBoundary><HealthcareDirectoryPage /></DirectoryErrorBoundary>} />
           <Route path="/ai-assistant" element={<AIAssistantPage />} />
           <Route path="/mental-health" element={<MentalHealthPage />} />
           <Route path="/mental-health/chat" element={<ProtectedRoute><MentalHealthChatPage /></ProtectedRoute>} />
           <Route path="/consultations" element={<ProtectedRoute><ConsultationsPage /></ProtectedRoute>} />
           <Route path="/consultations/:id" element={<ProtectedRoute><ConsultationsPage /></ProtectedRoute>} />
           <Route path="/doctor/patients" element={<RoleRoute roles={['doctor']}><DoctorPatientsPage /></RoleRoute>} />
-          <Route path="/pharmacies" element={<PharmaciesPage />} />
-          <Route path="/labs-directory" element={<LabsDirectoryPage />} />
-          <Route path="/radiology-centers" element={<RadiologyCentersPage />} />
+          <Route path="/pharmacies" element={<DirectoryErrorBoundary><PharmaciesPage /></DirectoryErrorBoundary>} />
+          <Route path="/labs-directory" element={<DirectoryErrorBoundary><LabsDirectoryPage /></DirectoryErrorBoundary>} />
+          <Route path="/radiology-centers" element={<DirectoryErrorBoundary><RadiologyCentersPage /></DirectoryErrorBoundary>} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />

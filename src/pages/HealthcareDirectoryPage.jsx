@@ -85,9 +85,24 @@ export default function HealthcareDirectoryPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState(null)
+  const [retryNonce, setRetryNonce] = useState(0)
 
   useEffect(() => {
-    fetch('/api/facilities/metadata').then(response => response.ok ? response.json() : null).then(data => data && setMetadata(data)).catch(() => {})
+    fetch('/api/facilities/metadata').then(response => response.ok ? response.json() : null).then(data => {
+      // رد بشكل غير متوقع لا يجب أن يبيّض الصفحة: نطبّع الحقول لمصفوفات.
+      if (!data || typeof data !== 'object') return
+      const citiesByGovernorate = {}
+      if (data.cities_by_governorate && typeof data.cities_by_governorate === 'object') {
+        for (const [gov, list] of Object.entries(data.cities_by_governorate)) {
+          if (Array.isArray(list)) citiesByGovernorate[gov] = list.filter(v => typeof v === 'string')
+        }
+      }
+      setMetadata({
+        governorates: Array.isArray(data.governorates) ? data.governorates.filter(v => typeof v === 'string') : [],
+        cities: Array.isArray(data.cities) ? data.cities.filter(v => typeof v === 'string') : [],
+        cities_by_governorate: citiesByGovernorate,
+      })
+    }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -109,15 +124,19 @@ export default function HealthcareDirectoryPage() {
       .then(response => response.ok ? response.json() : Promise.reject())
       .then(data => {
         if (cancelled) return
-        const list = data.facilities || []
-        setItems(list)
+        // شكل غير متوقع = خطأ واضح مع إعادة محاولة، لا انهيار عرض.
+        if (!data || !Array.isArray(data.facilities)) {
+          setError('تعذر تحميل بيانات الدليل الطبي')
+          return
+        }
+        setItems(data.facilities.filter(item => item && typeof item === 'object'))
         // لا نستنتج مدينة المستخدم من أقرب منشأة (قد تكون بمدينة مجاورة):
         // الترتيب بالمسافة الفعلية فقط، والدقة معلنة في شريط الموقع.
       })
       .catch(() => { if (!cancelled) setError('تعذر تحميل بيانات الدليل الطبي') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [type, search, governorate, city, specialty, openNow, nearest, coords, t])
+  }, [type, search, governorate, city, specialty, openNow, nearest, coords, t, retryNonce])
 
   const onPreciseCoords = reading => {
     setCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
@@ -170,7 +189,16 @@ export default function HealthcareDirectoryPage() {
           </div>
         </section>
         {loading && <div className="flex justify-center py-20"><Loader2 className="h-10 w-10 animate-spin text-blue-600" /></div>}
-        {!loading && error && <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700">{t(error)}</div>}
+        {!loading && error && (
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700">
+            <p className="mb-3 font-semibold">{t(error)}</p>
+            <button type="button" onClick={() => setRetryNonce(n => n + 1)}
+              className="min-h-11 rounded-xl px-4 py-2 font-semibold"
+              style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+              {t('إعادة المحاولة')}
+            </button>
+          </div>
+        )}
         {!loading && !error && items.length === 0 && (
           <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-16 text-center text-gray-500">
             <ShieldCheck className="mx-auto mb-3 h-10 w-10 text-gray-300" />
