@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
-import { VitalSignsTable } from '../components/VitalSignsSection'
+import { VitalSignsTable, formatTime12h } from '../components/VitalSignsSection'
 import { visitLine } from '../components/VisitLogSection'
 import {
   Activity, AlertTriangle, FileText, Loader2, Lock, Pill, RadioTower,
@@ -273,7 +273,7 @@ export default function PublicMedicalRecordPage() {
                   title={[['pH', r.ph], ['pCO2', r.pco2], ['HCO3', r.hco3], ['O2', r.o2],
                     ['SpO2', r.spo2], ['K', r.k], ['Lactate', r.lactate]]
                     .filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ') || '—'}
-                  meta={join(fmt(r.reading_date), r.reading_time, r.mode)} body={r.notes} />
+                  meta={join(fmt(r.reading_date), r.reading_time ? formatTime12h(r.reading_time) : '', r.mode)} body={r.notes} />
               ))}
             </div>
           </Section>

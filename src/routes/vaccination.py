@@ -235,6 +235,65 @@ def add_vaccination(current_user):
     return jsonify({'success': True, 'vaccination': vac.to_dict()}), 201
 
 
+def _bulk_vaccine_items(data):
+    """(items, given_date, error) لتسجيل محدد من الجدول بتاريخ واحد."""
+    items = (data or {}).get('items')
+    if not isinstance(items, list) or not items:
+        return None, None, 'حدد تطعيمًا واحدًا على الأقل'
+    if len(items) > 50 or any(not isinstance(i, dict) for i in items):
+        return None, None, 'الحد الأقصى 50 تطعيمًا في المرة الواحدة'
+    given_date = _parse_date((data or {}).get('date_given')
+                             or (data or {}).get('date'))
+    if given_date is None:
+        return None, None, 'اكتب تاريخ التطعيم'
+    for item in items:
+        if not str(item.get('vaccine_name') or '').strip():
+            return None, None, 'اسم اللقاح مطلوب لكل عنصر'
+    return items, given_date, None
+
+
+@vaccination_bp.route('/bulk', methods=['POST'])
+@token_required
+def add_vaccinations_bulk(current_user):
+    """تطعيمات محددة من الجدول بتاريخ واحد للكل بعد موافقة المريض.
+
+    المسجل قبلًا بنفس الاسم يُتخطى ويُبلَّغ عنه بدل تكراره.
+    """
+    patient, err, code = _get_patient_or_404(current_user)
+    if err:
+        return err, code
+    items, given_date, error = _bulk_vaccine_items(
+        request.get_json(silent=True) or {})
+    if error:
+        return jsonify({'success': False, 'error': error}), 400
+    existing = {(v.vaccine_name or '').strip().lower() for v in
+                Vaccination.query.filter_by(patient_id=patient.id).all()}
+    created, skipped, seen = [], [], set()
+    for item in items:
+        name = str(item['vaccine_name']).strip()
+        if name.lower() in existing or name.lower() in seen:
+            skipped.append(name)
+            continue
+        seen.add(name.lower())
+        vac = Vaccination(
+            patient_id=patient.id, vaccine_name=name,
+            disease_prevented=item.get('disease_prevented'),
+            dose_number=_to_int(item.get('dose_number'), 1),
+            total_doses=_to_int(item.get('total_doses')),
+            date_given=given_date,
+            next_due_date=_parse_date(item.get('next_due_date')),
+            provider=item.get('provider'),
+            batch_number=item.get('batch_number'),
+            administration_site=item.get('administration_site'),
+            reaction=item.get('reaction'), notes=item.get('notes'))
+        db.session.add(vac)
+        created.append(vac)
+    db.session.commit()
+    return jsonify({'success': True, 'count': len(created),
+                    'skipped': skipped,
+                    'vaccinations': [v.to_dict() for v in created]}), 201
+
+
 @vaccination_bp.route('/<int:vac_id>', methods=['PUT'])
 @token_required
 def update_vaccination(current_user, vac_id):
@@ -436,6 +495,44 @@ def add_member_vaccination(current_user, member_id):
         db.session.commit()
 
     return jsonify({'success': True, 'record': rec.to_dict()}), 201
+
+
+@vaccination_bp.route('/family-member/<int:member_id>/bulk',
+                      methods=['POST'])
+@token_required
+def add_member_vaccinations_bulk(current_user, member_id):
+    """تطعيمات محددة لفرد الأسرة من جدوله بتاريخ واحد للكل."""
+    member = _check_member_access(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    items, given_date, error = _bulk_vaccine_items(
+        request.get_json(silent=True) or {})
+    if error:
+        return jsonify({'success': False, 'error': error}), 400
+    existing = {(r.title or '').strip().lower() for r in
+                FamilyMemberHealthRecord.query.filter_by(
+                    member_id=member_id, record_type='vaccination').all()}
+    created, skipped, seen = [], [], set()
+    for item in items:
+        name = str(item['vaccine_name']).strip()
+        if name.lower() in existing or name.lower() in seen:
+            skipped.append(name)
+            continue
+        seen.add(name.lower())
+        rec = FamilyMemberHealthRecord(
+            member_id=member_id, record_type='vaccination', title=name,
+            description=item.get('disease_prevented', ''),
+            date=given_date,
+            next_due_date=_parse_date(item.get('next_due_date')),
+            result=item.get('reaction'),
+            doctor_name=item.get('provider'),
+            hospital_name=item.get('hospital_name'))
+        db.session.add(rec)
+        created.append(rec)
+    db.session.commit()
+    return jsonify({'success': True, 'count': len(created),
+                    'skipped': skipped,
+                    'records': [r.to_dict() for r in created]}), 201
 
 
 @vaccination_bp.route('/child-schedule/<int:member_id>', methods=['GET'])

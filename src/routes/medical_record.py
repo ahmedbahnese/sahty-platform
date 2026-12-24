@@ -104,6 +104,18 @@ def _medication_payload(patient, data, med=None):
     return (fields, times, bool(reminder)), None
 
 
+def _bulk_items(data, limit=50):
+    """(items, error): قائمة إضافة متعددة صالحة الشكل أو خطأ واضح."""
+    items = (data or {}).get('items')
+    if not isinstance(items, list) or not items:
+        return None, 'أضف عنصرًا واحدًا على الأقل'
+    if len(items) > limit:
+        return None, f'الحد الأقصى {limit} عنصرًا في المرة الواحدة'
+    if any(not isinstance(item, dict) for item in items):
+        return None, 'كل عنصر يجب أن يكون بيانات كاملة'
+    return items, None
+
+
 # ──────────────────────────────────────────────
 # ملخص الملف الطبي الكامل
 # ──────────────────────────────────────────────
@@ -399,6 +411,45 @@ def add_medication(current_user):
     return jsonify(med.to_dict()), 201
 
 
+@medical_record_bp.route('/medications/bulk', methods=['POST'])
+@token_required
+def add_medications_bulk(current_user):
+    """إضافة أدوية متعددة مرة واحدة (من القاموس أو كتابة حرة).
+
+    الكل أو لا شيء: يُتحقق من كل دواء قبل أي حفظ، فلا تُحفظ قائمة
+    ناقصة بصمت عند خطأ في عنصر واحد.
+    """
+    patient, err, code = _get_patient(current_user)
+    if err:
+        return err, code
+    data = request.get_json(silent=True) or {}
+    items, err = _bulk_items(data)
+    if err:
+        return jsonify({'message': err}), 400
+    parsed_items = []
+    for index, item in enumerate(items, 1):
+        parsed, item_err = _medication_payload(patient, item)
+        if item_err:
+            return jsonify({'message': f'الدواء رقم {index}: {item_err}'}), 400
+        parsed_items.append((item, parsed))
+    created = []
+    for item, (fields, times, reminder) in parsed_items:
+        med = Medication(
+            patient_id=patient.id, is_active=item.get('is_active', True),
+            is_completed=False,
+            attachment_data=_compressed_attachment(item.get('attachment_data')),
+            **fields)
+        if med.end_date and med.end_date < date.today():
+            med.is_active, med.is_completed, reminder = False, True, False
+        db.session.add(med)
+        db.session.flush()
+        sync_medication_schedules(med, times or [], reminder)
+        created.append(med)
+    db.session.commit()
+    return jsonify({'success': True, 'count': len(created),
+                    'items': [m.to_dict() for m in created]}), 201
+
+
 @medical_record_bp.route('/medications/<int:med_id>', methods=['PUT'])
 @token_required
 def update_medication(current_user, med_id):
@@ -487,6 +538,57 @@ def add_vaccination(current_user):
     db.session.add(vaccination)
     db.session.commit()
     return jsonify(vaccination.to_dict()), 201
+
+
+@medical_record_bp.route('/vaccinations/bulk', methods=['POST'])
+@token_required
+def add_vaccinations_bulk(current_user):
+    """تسجيل تطعيمات محددة من الجدول بتاريخ واحد للكل، بعد موافقة.
+
+    التاريخ واحد خادميًا (أي تاريخ داخل عنصر يُتجاهل)، والمكرر
+    (مسجل قبلًا بنفس الاسم أو مكرر داخل الطلب) يُتخطى ويُبلَّغ عنه
+    بدل تسجيله مرتين.
+    """
+    patient, err, code = _get_patient(current_user)
+    if err:
+        return err, code
+    data = request.get_json(silent=True) or {}
+    items, err = _bulk_items(data)
+    if err:
+        return jsonify({'message': err}), 400
+    given_date, date_err = _date_field(data, 'date_given')
+    if date_err or given_date is None:
+        return jsonify({'message': 'اكتب تاريخ التطعيم'}), 400
+    existing = {
+        (v.vaccine_name or '').strip().lower()
+        for v in Vaccination.query.filter_by(patient_id=patient.id).all()}
+    created, skipped, seen = [], [], set()
+    for item in items:
+        name = str(item.get('vaccine_name') or '').strip()
+        if not name:
+            return jsonify({'message': 'اسم التطعيم مطلوب لكل عنصر'}), 400
+        key = name.lower()
+        if key in existing or key in seen:
+            skipped.append(name)
+            continue
+        seen.add(key)
+        vaccination = Vaccination(
+            patient_id=patient.id, vaccine_name=name,
+            disease_prevented=item.get('disease_prevented'),
+            dose_number=_to_int(item.get('dose_number'), 1),
+            total_doses=_to_int(item.get('total_doses')),
+            date_given=given_date,
+            next_due_date=_parse_date(item.get('next_due_date')),
+            provider=item.get('provider'),
+            batch_number=item.get('batch_number'),
+            administration_site=item.get('administration_site'),
+            reaction=item.get('reaction'), notes=item.get('notes'))
+        db.session.add(vaccination)
+        created.append(vaccination)
+    db.session.commit()
+    return jsonify({'success': True, 'count': len(created),
+                    'skipped': skipped,
+                    'items': [v.to_dict() for v in created]}), 201
 
 
 @medical_record_bp.route('/vaccinations/<int:vacc_id>', methods=['PUT'])
@@ -620,6 +722,57 @@ def add_lab_test(current_user):
                 db.session.commit()
                 break
     return jsonify(test.to_dict()), 201
+
+
+@medical_record_bp.route('/lab-tests/bulk', methods=['POST'])
+@token_required
+def add_lab_tests_bulk(current_user):
+    """إضافة تحاليل متعددة من القاموس مرة واحدة، بنتيجة لكل تحليل.
+
+    الكل أو لا شيء مثل الأدوية: تحقق كامل قبل أي حفظ.
+    """
+    patient, err, code = _get_patient(current_user)
+    if err:
+        return err, code
+    data = request.get_json(silent=True) or {}
+    items, err = _bulk_items(data)
+    if err:
+        return jsonify({'message': err}), 400
+    parsed_items = []
+    for index, item in enumerate(items, 1):
+        fields, item_err = _lab_payload(item)
+        if item_err:
+            return jsonify({'message': f'التحليل رقم {index}: {item_err}'}), 400
+        parsed_items.append((item, fields))
+    created = []
+    for item, fields in parsed_items:
+        test = LabTest(
+            patient_id=patient.id,
+            attachment_data=_compressed_attachment(item.get('attachment_data')),
+            status_history='[]', **fields)
+        db.session.add(test)
+        db.session.flush()
+        append_lab_history(test, current_user.id, {
+            'workflow_status': [None, test.workflow_status],
+            'requested_date': [None, fields['requested_date'].isoformat()
+                               if fields['requested_date'] else None],
+            'sample_date': [None, fields['sample_date'].isoformat()
+                            if fields['sample_date'] else None],
+            'result_date': [None, fields['result_date'].isoformat()
+                            if fields['result_date'] else None],
+        })
+        created.append(test)
+        # فصيلة الدم من نتيجتها كما في الإضافة المفردة تمامًا.
+        value = str(item.get('result_value') or '')
+        if value and any(k in str(item.get('test_name') or '').lower()
+                         for k in ('blood type', 'فصيلة', 'blood group', 'abo')):
+            for bt in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']:
+                if bt.lower() in value.lower() or bt in value:
+                    patient.blood_type = bt
+                    break
+    db.session.commit()
+    return jsonify({'success': True, 'count': len(created),
+                    'items': [t.to_dict() for t in created]}), 201
 
 
 @medical_record_bp.route('/lab-tests/<int:test_id>', methods=['PUT'])

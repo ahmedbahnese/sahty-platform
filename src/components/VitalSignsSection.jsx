@@ -5,9 +5,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Activity, Plus, Pencil, Trash2, Loader2, ZoomIn, Camera } from 'lucide-react'
-import { groupVitalSigns } from '../lib/vitalSigns'
+import { formatTime12h, groupVitalSigns } from '../lib/vitalSigns'
 
-export { groupVitalSigns }
+export { formatTime12h, groupVitalSigns }
 
 // العلامات الحيوية: قراءة واحدة في سطر واحد بالعربي، مثل قراءات غازات
 // الدم — التاريخ والوقت ثم الحرارة والنبض والتنفس والضغط وتشبع
@@ -28,14 +28,16 @@ export function vitalLine(r, t) {
   return parts.join(' · ') || '—'
 }
 
+// جدول العلامات: التاريخ مرة واحدة بخلية rowspan لكل يوم، والقراءات
+// تحته مرتبة بالوقت، والوقت معروض 12 ساعة AM/PM كغازات الدم.
 export function VitalSignsTable({ items, t, fmtDate, renderActions }) {
   const groups = groupVitalSigns(items)
-  const cols = 1 + VITAL_FIELDS.length + (renderActions ? 1 : 0)
   return (
     <div className="overflow-x-auto print:overflow-visible">
-      <table className="w-full min-w-[640px] border-collapse text-sm print:min-w-0 print:text-xs">
+      <table className="w-full min-w-[720px] border-collapse text-sm print:min-w-0 print:text-xs">
         <thead>
           <tr style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>
+            <th className="px-3 py-2.5 text-start font-semibold">{t('التاريخ')}</th>
             <th className="px-3 py-2.5 text-start font-semibold">{t('الوقت')}</th>
             {VITAL_FIELDS.map(f => (
               <th key={f.key} className="px-3 py-2.5 text-center font-semibold">
@@ -48,19 +50,20 @@ export function VitalSignsTable({ items, t, fmtDate, renderActions }) {
         <tbody>
           {groups.map(g => (
             <Fragment key={g.date}>
-              <tr>
-                <td colSpan={cols} className="px-3 py-2 text-base font-extrabold"
-                  style={{
-                    color: 'var(--text)', background: 'var(--surface-2)',
-                    borderTop: '3px solid var(--brand)',
-                  }}>
-                  {fmtDate ? (fmtDate(g.date) || g.date) : g.date}
-                </td>
-              </tr>
-              {g.readings.map(r => (
+              {g.readings.map((r, i) => (
                 <tr key={r.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                  {i === 0 && (
+                    <td rowSpan={g.readings.length}
+                      className="whitespace-nowrap px-3 py-2.5 align-top text-base font-extrabold"
+                      style={{
+                        color: 'var(--text)', background: 'var(--surface-2)',
+                        borderTop: '3px solid var(--brand)',
+                      }}>
+                      {fmtDate ? (fmtDate(g.date) || g.date) : g.date}
+                    </td>
+                  )}
                   <td className="whitespace-nowrap px-3 py-2.5">
-                    <span className="font-bold" style={{ color: 'var(--text)' }}>{r.reading_time || '—'}</span>
+                    <span className="font-bold" dir="ltr" style={{ color: 'var(--text)' }}>{formatTime12h(r.reading_time)}</span>
                     {r.notes && <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{r.notes}</span>}
                   </td>
                   {VITAL_FIELDS.map(f => (

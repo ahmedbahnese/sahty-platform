@@ -1,8 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import { useLanguage } from '../contexts/LanguageContext'
+import { loadTranslator, useLanguage } from '../contexts/LanguageContext'
 import { printMedicalDocument } from '../lib/printDocument'
+import { formatTime12h, groupByDate } from '../lib/vitalSigns'
+import {
+  labCategoryLabel, labPreparation, referenceDose, routeLabel, sampleLabel,
+} from '../lib/dictionaryOrders'
 import AgeDobField from '../components/AgeDobField'
+import DictionaryAutocomplete from '../components/orders/DictionaryAutocomplete'
+import { drugBadges } from '../components/DrugDictionarySearch'
 import VitalSignsSection, { VITAL_FIELDS, groupVitalSigns } from '../components/VitalSignsSection'
 import { EditDeleteButtons, optimisticDelete } from '../components/RecordActionButtons'
 import VisitLogSection, { visitLine } from '../components/VisitLogSection'
@@ -52,6 +58,46 @@ function FieldRow({ label, value, children }) {
     </div>
   )
 }
+
+// اختيار لغة التقرير الشامل قبل عرضه: عربي أو English، للتقرير
+// وحده (عرضًا وطباعة/PDF وصورة) دون تغيير لغة واجهة الموقع.
+export function ReportLanguageDialog({ open, onClose, onChoose }) {
+  const { t } = useLanguage()
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <FileDown className="w-5 h-5" /> {t('تقرير طبي شامل')}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3 py-2">
+          <p className="text-sm font-bold">{t('اختر لغة التقرير')}</p>
+          <p className="text-xs text-gray-500">
+            {t('يظهر التقرير ويُطبع باللغة التي تختارها، دون تغيير لغة الموقع.')}
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <Button data-report-lang="ar" onClick={() => onChoose('ar')}
+              className="min-h-14 bg-blue-600 text-base font-extrabold hover:bg-blue-700">
+              عربي
+            </Button>
+            <Button data-report-lang="en" onClick={() => onChoose('en')}
+              variant="outline" className="min-h-14 text-base font-extrabold">
+              English
+            </Button>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{t('إلغاء')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// خلية جدول التقرير: نص أو {text,rowSpan} (تاريخ مرة واحدة لكل يوم).
+export const reportCellText = (cell) => (
+  cell && typeof cell === 'object' ? (cell.text || '—') : (cell || '—'))
 
 const severityColors = { mild: 'bg-yellow-100 text-yellow-800', moderate: 'bg-orange-100 text-orange-800', severe: 'bg-red-100 text-red-800' }
 const statusColors = { active: 'bg-blue-100 text-blue-800', chronic: 'bg-purple-100 text-purple-800', resolved: 'bg-green-100 text-green-800', normal: 'bg-green-100 text-green-800', abnormal: 'bg-orange-100 text-orange-800', critical: 'bg-red-100 text-red-800' }
@@ -563,6 +609,243 @@ function AllergiesTab({ api }) {
 // ══════════════════════════════════════════════
 // الأدوية
 // ══════════════════════════════════════════════
+
+// إضافة أدوية متعددة مرة واحدة من قاموس الأدوية كما في طلب الأدوية:
+// بحث ← معاينة قابلة للتعديل ← قائمة مضافة ← حفظ الكل دفعة واحدة.
+// الجرعة المقترحة OTC فقط من بذرة القاموس، ولا جرعة طفل بلا وزن.
+function BulkMedicationsDialog({ api, open, onClose, onSaved }) {
+  const { t } = useLanguage()
+  const [preview, setPreview] = useState(null)
+  const [added, setAdded] = useState([])
+  const [shared, setShared] = useState({
+    start_date: new Date().toISOString().split('T')[0],
+    end_date: '', prescriber_name: '',
+  })
+  const [profile, setProfile] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const searchRef = useRef(null)
+
+  useEffect(() => {
+    if (open) api.get('/patient-profile').then(d => d?.id && setProfile(d)).catch(() => {})
+  }, [open, api])
+
+  const age = calcAge(profile?.date_of_birth)
+  const fetchDrugs = useCallback(async (query, signal) => {
+    const res = await fetch(`/api/drugs/search?q=${encodeURIComponent(query)}`, { signal })
+    if (!res.ok) throw new Error('drug search failed')
+    const data = await res.json()
+    return data.drugs || []
+  }, [])
+
+  const previewDrug = (drug) => {
+    const ref = referenceDose(drug, { age, weight: profile?.weight || null })
+    setPreview({
+      name: drug.name_ar || drug.name_en || '', name_en: drug.name_en || '',
+      generic_name: drug.active_ingredient || '',
+      strength: drug.strength || '', form: drug.dosage_form || '',
+      route: routeLabel(drug.route) || '',
+      dosage: ref.suggested ? ref.dose : '',
+      frequency: '', instructions: ref.suggested ? ref.instructions : '',
+      dose_note: ref.note, sensitive: Boolean(drug.sensitive),
+      sensitive_message: drug.message || '',
+    })
+  }
+  const previewFree = (text) => {
+    const ref = referenceDose({}, { age, weight: profile?.weight || null })
+    setPreview({
+      name: text || '', name_en: '', generic_name: '', strength: '',
+      form: '', route: '', dosage: '', frequency: '', instructions: '',
+      dose_note: ref.child ? ref.note
+        : 'دواء مكتوب حرًا — اكتب الجرعة كما وصفها الطبيب',
+      sensitive: false, sensitive_message: '',
+    })
+  }
+  const addPreview = () => {
+    if (!preview?.name.trim()) { setError(t('اكتب اسم الدواء أولًا')); return }
+    setError('')
+    setAdded(list => [...list, preview])
+    setPreview(null)
+    searchRef.current?.focus()
+  }
+  const updateAdded = (i, field, value) => setAdded(list =>
+    list.map((item, j) => (j === i ? { ...item, [field]: value } : item)))
+
+  const saveAll = async () => {
+    if (!added.length) { setError(t('أضف دواء واحدًا على الأقل إلى القائمة')); return }
+    if (added.some(m => !m.name.trim())) {
+      setError(t('اسم الدواء مطلوب لكل دواء في القائمة')); return
+    }
+    setSaving(true); setError('')
+    try {
+      const res = await api.post('/medications/bulk', {
+        items: added.map(m => ({
+          name: m.name.trim(), generic_name: m.generic_name || '',
+          strength: m.strength || '', form: m.form || '',
+          route: m.route || '', dosage: m.dosage || '',
+          frequency: m.frequency || '', instructions: m.instructions || '',
+          prescriber_name: shared.prescriber_name || '',
+          start_date: shared.start_date || '', end_date: shared.end_date || '',
+          is_active: true, reminder_enabled: false, schedule_times: [],
+        })),
+      })
+      if (res?.success && res.count) {
+        onSaved(res.count)
+        setAdded([]); setPreview(null)
+        onClose()
+      } else {
+        setError(t(res?.message || res?.error
+          || 'تعذر حفظ الأدوية — قائمتك كما هي، حاول مرة أخرى'))
+      }
+    } catch {
+      setError(t('تعذر الاتصال بالخادم — لم يُحفظ شيء وقائمتك كما هي'))
+    } finally { setSaving(false) }
+  }
+
+  const field = (label, value, onChange, placeholder = '') => (
+    <label className="text-xs font-bold text-gray-700">
+      {t(label)}
+      <Input value={value || ''} placeholder={placeholder ? t(placeholder) : ''}
+        onChange={e => onChange(e.target.value)} className="mt-1" />
+    </label>
+  )
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !saving) onClose() }}>
+      <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t('إضافة أدوية متعددة')}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <DictionaryAutocomplete ref={searchRef}
+            label="ابحث عن دواء وأضفه"
+            placeholder="ابحث بالعربي أو الإنجليزية أو المادة الفعالة"
+            fetchItems={fetchDrugs}
+            getPrimary={(drug) => drug.name_ar || drug.name_en}
+            getSecondary={(drug) => drug.name_en}
+            getBadges={(drug) => drugBadges(drug, t,
+              { age, weight: profile?.weight || null })}
+            selected={preview}
+            selectedTitle="معاينة الدواء قبل الإضافة"
+            onChangeSelected={() => setPreview(null)}
+            onSelect={previewDrug}
+            onFreeText={previewFree}
+            freeTextLabel="دواء مش في القايمة — كتابة حرة"
+            renderSelected={(m) => (
+              <div className="mt-2 space-y-2">
+                <p className="font-bold">
+                  {m.name}{' '}
+                  {m.name_en && <span dir="ltr" className="text-gray-500">{m.name_en}</span>}
+                </p>
+                {m.sensitive && (
+                  <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                    {t(m.sensitive_message || 'دواء حساس للتبديل — لا تبدّل إلا بموافقة الطبيب أو الصيدلي')}
+                  </p>
+                )}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {field('اسم الدواء *', m.name,
+                    v => setPreview(p => ({ ...p, name: v })))}
+                  {field('المادة الفعالة', m.generic_name,
+                    v => setPreview(p => ({ ...p, generic_name: v })))}
+                  {field('التركيز', m.strength,
+                    v => setPreview(p => ({ ...p, strength: v })),
+                    'التركيز (مثال: 500mg)')}
+                  {field('الشكل', m.form,
+                    v => setPreview(p => ({ ...p, form: v })))}
+                  {field('جرعة الطبيب كما وصفها', m.dosage,
+                    v => setPreview(p => ({ ...p, dosage: v })),
+                    'مثال: قرص واحد')}
+                  {field('مرات التناول', m.frequency,
+                    v => setPreview(p => ({ ...p, frequency: v })),
+                    'مرات التناول (مثال: مرتين يوميًا)')}
+                  {field('طريقة التناول', m.route,
+                    v => setPreview(p => ({ ...p, route: v })))}
+                  {field('تعليمات خاصة', m.instructions,
+                    v => setPreview(p => ({ ...p, instructions: v })),
+                    'مثال: بعد الأكل')}
+                </div>
+                {m.dose_note && <p className="text-xs text-gray-500">{t(m.dose_note)}</p>}
+                <Button type="button" onClick={addPreview}
+                  className="min-h-11 w-full bg-blue-600 hover:bg-blue-700">
+                  {t('إضافة الدواء إلى القائمة')}
+                </Button>
+              </div>
+            )} />
+
+          {added.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-black">
+                  {t('الأدوية المضافة')} ({added.length})
+                </h4>
+                <Button type="button" size="sm" variant="outline"
+                  onClick={() => setAdded([])}>
+                  {t('تفريغ القائمة')}
+                </Button>
+              </div>
+              {added.map((m, i) => (
+                <div key={i} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-bold">
+                      {m.name}{' '}
+                      {m.name_en && <span dir="ltr" className="text-gray-500">{m.name_en}</span>}
+                    </p>
+                    <Button type="button" size="sm" variant="outline"
+                      aria-label={t('شيل الدواء')}
+                      onClick={() => setAdded(list => list.filter((_, j) => j !== i))}>
+                      <Trash2 className="w-4 h-4" /> {t('شيل')}
+                    </Button>
+                  </div>
+                  <p className="mt-1 text-xs text-gray-500">
+                    {[m.generic_name, m.strength, m.form && t(m.form),
+                      m.route && t(m.route)].filter(Boolean).join(' · ')}
+                  </p>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {field('جرعة الطبيب كما وصفها', m.dosage,
+                      v => updateAdded(i, 'dosage', v), 'مثال: قرص واحد')}
+                    {field('مرات التناول', m.frequency,
+                      v => updateAdded(i, 'frequency', v),
+                      'مرات التناول (مثال: مرتين يوميًا)')}
+                    {field('تعليمات خاصة', m.instructions,
+                      v => updateAdded(i, 'instructions', v), 'مثال: بعد الأكل')}
+                  </div>
+                </div>
+              ))}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <label className="text-xs font-bold text-gray-700">
+                  {t('تاريخ البداية')}
+                  <Input type="date" value={shared.start_date} className="mt-1"
+                    onChange={e => setShared(s => ({ ...s, start_date: e.target.value }))} />
+                </label>
+                <label className="text-xs font-bold text-gray-700">
+                  {t('تاريخ الانتهاء')}
+                  <Input type="date" value={shared.end_date} className="mt-1"
+                    onChange={e => setShared(s => ({ ...s, end_date: e.target.value }))} />
+                </label>
+                {field('الطبيب الواصف', shared.prescriber_name,
+                  v => setShared(s => ({ ...s, prescriber_name: v })))}
+              </div>
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
+              {error}
+            </p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={saving} onClick={onClose}>{t('إلغاء')}</Button>
+          <Button onClick={saveAll} disabled={saving || !added.length}
+            className="bg-blue-600 hover:bg-blue-700">
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" />
+              : t('حفظ {count} دواء مرة واحدة', { count: added.length })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function MedicationsTab({ api }) {
   const { t } = useLanguage()
   const [items, setItems] = useState([])
@@ -572,6 +855,7 @@ function MedicationsTab({ api }) {
   const [loading, setLoading] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [logMsg, setLogMsg] = useState('')
+  const [bulkOpen, setBulkOpen] = useState(false)
 
   const load = useCallback(() => api.get('/medications').then(d => Array.isArray(d) && setItems(d)), [api])
   useEffect(() => { load() }, [load])
@@ -651,9 +935,19 @@ function MedicationsTab({ api }) {
   return (
     <>
       {logMsg && <p role="status" className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900">{logMsg}</p>}
-      <div className="flex justify-end mb-4">
+      <div className="flex flex-wrap justify-end gap-2 mb-4">
+        <Button variant="outline" onClick={() => setBulkOpen(true)}
+          className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50">
+          <Plus className="w-4 h-4" /> {t('إضافة أدوية متعددة')}
+        </Button>
         <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> {t('إضافة دواء')}</Button>
       </div>
+      <BulkMedicationsDialog api={api} open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onSaved={async (count) => {
+          setLogMsg(t('تمت إضافة {count} دواء بنجاح ✓', { count }))
+          await load()
+        }} />
       {items.length === 0 ? (
         <div className="text-center py-16 text-gray-400"><FileText className="w-12 h-12 mx-auto mb-3 opacity-30" /><p>{t('لا توجد سجلات بعد')}</p></div>
       ) : (
@@ -772,6 +1066,11 @@ function VaccinationsTab({ api }) {
   const [confirmDate, setConfirmDate] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [confirmError, setConfirmError] = useState('')
+  const [selectedKeys, setSelectedKeys] = useState(() => new Set())
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false)
+  const [bulkDate, setBulkDate] = useState('')
+  const [bulkSaving, setBulkSaving] = useState(false)
+  const [bulkError, setBulkError] = useState('')
   const [activeView, setActiveView] = useState('schedule') // 'schedule' | 'given'
 
   const loadGiven = useCallback(() => api.get('/vaccinations').then(d => Array.isArray(d) && setGiven(d)), [api])
@@ -807,6 +1106,43 @@ function VaccinationsTab({ api }) {
 
   const mandatory = relevantSchedule.filter(v => v.category === 'mandatory')
   const optional = relevantSchedule.filter(v => v.category === 'optional')
+  // تحديد فردي أو الكل من غير المسجل، ثم تسجيل المحدد بتاريخ واحد.
+  const selectable = relevantSchedule.filter(v => !isGiven(v))
+  const selectedVaccines = selectable.filter(v => selectedKeys.has(v.key))
+  const allSelected = selectable.length > 0
+    && selectedVaccines.length === selectable.length
+  const toggleSelected = (key, checked) => setSelectedKeys(prev => {
+    const next = new Set(prev)
+    if (checked) next.add(key); else next.delete(key)
+    return next
+  })
+  const confirmBulkRegister = async () => {
+    if (!selectedVaccines.length || bulkSaving) return
+    setBulkSaving(true); setBulkError('')
+    try {
+      const res = await api.post('/vaccinations/bulk', {
+        date_given: bulkDate || new Date().toISOString().split('T')[0],
+        items: selectedVaccines.map(v => ({
+          vaccine_name: v.nameAr, disease_prevented: v.disease,
+          dose_number: 1, total_doses: null,
+        })),
+      })
+      if (res?.success) {
+        await loadGiven()
+        setNotice(res.skipped?.length
+          ? t('تم تسجيل {count} تطعيم بنجاح ✓ — وتُخطي المسجل قبلًا: {names}',
+            { count: res.count, names: res.skipped.join('، ') })
+          : t('تم تسجيل {count} تطعيم بنجاح ✓', { count: res.count }))
+        setSelectedKeys(new Set())
+        setBulkConfirmOpen(false)
+      } else {
+        setBulkError(t(res?.message || res?.error
+          || 'تعذر تسجيل التطعيمات، حاول مرة أخرى'))
+      }
+    } catch {
+      setBulkError(t('تعذر الاتصال بالخادم، لم تُسجَّل التطعيمات — حاول مرة أخرى'))
+    } finally { setBulkSaving(false) }
+  }
 
   const openAdd = (prefill = {}) => { setEditing(null); setForm({ dose_number: 1, date_given: new Date().toISOString().split('T')[0], ...prefill }); setOpen(true) }
   const openEdit = (item) => { setEditing(item); setForm({ ...item }); setOpen(true) }
@@ -864,6 +1200,13 @@ function VaccinationsTab({ api }) {
     return (
       <div className={`flex items-center justify-between p-3 rounded-lg border gap-3 ${given_ ? 'bg-green-50 border-green-200' : overdue_ ? 'bg-red-50 border-red-200' : due_ ? 'bg-yellow-50 border-yellow-200' : 'bg-white border-gray-100'}`}>
         <div className="flex items-center gap-3 flex-1 min-w-0">
+          {!given_ && (
+            <input type="checkbox" data-select-vaccine={v.key}
+              aria-label={t('تحديد تطعيم {name}', { name: t(v.nameAr) })}
+              checked={selectedKeys.has(v.key)}
+              onChange={e => toggleSelected(v.key, e.target.checked)}
+              className="h-5 w-5 shrink-0 rounded text-blue-600" />
+          )}
           {given_
             ? <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0" />
             : overdue_ ? <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
@@ -933,6 +1276,37 @@ function VaccinationsTab({ api }) {
 
       {activeView === 'schedule' && (
         <div className="space-y-5">
+          {selectable.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 p-3">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold text-blue-900">
+                <input type="checkbox" data-select-all-vaccines
+                  checked={allSelected}
+                  onChange={e => setSelectedKeys(e.target.checked
+                    ? new Set(selectable.map(v => v.key)) : new Set())}
+                  className="h-5 w-5 rounded text-blue-600" />
+                {t('تحديد الكل')}
+              </label>
+              <span className="text-sm text-blue-800">
+                {t('المحدد: {count}', { count: selectedVaccines.length })}
+              </span>
+              <div className="flex-1" />
+              {selectedVaccines.length > 0 && (
+                <Button size="sm" variant="outline"
+                  onClick={() => setSelectedKeys(new Set())}>
+                  {t('إلغاء التحديد')}
+                </Button>
+              )}
+              <Button size="sm" data-register-selected-vaccines
+                disabled={!selectedVaccines.length}
+                onClick={() => {
+                  setBulkDate(new Date().toISOString().split('T')[0])
+                  setBulkError(''); setBulkConfirmOpen(true)
+                }}
+                className="bg-blue-600 hover:bg-blue-700">
+                {t('تسجيل المحدد ({count})', { count: selectedVaccines.length })}
+              </Button>
+            </div>
+          )}
           {/* إجبارية */}
           <div>
             <h3 className="text-sm font-bold text-gray-700 mb-3 flex items-center gap-2">
@@ -1013,6 +1387,46 @@ function VaccinationsTab({ api }) {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={bulkConfirmOpen}
+        onOpenChange={(o) => { if (!o && !bulkSaving) setBulkConfirmOpen(false) }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('موافقة على تسجيل التطعيمات المحددة')}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <p className="text-sm text-gray-700">
+              {t('هل توافق على تسجيل {count} تطعيم بالتاريخ نفسه؟',
+                { count: selectedVaccines.length })}
+            </p>
+            <ul className="max-h-48 space-y-1 overflow-y-auto rounded-xl bg-gray-50 p-3 text-sm">
+              {selectedVaccines.map(v => (
+                <li key={v.key}>• {t(v.nameAr)}
+                  <span className="text-xs text-gray-500"> — {t(v.ageLabel)}</span>
+                </li>
+              ))}
+            </ul>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">
+                {t('تاريخ التطعيم للكل')}
+              </label>
+              <Input type="date" value={bulkDate}
+                onChange={e => setBulkDate(e.target.value)} />
+            </div>
+            {bulkError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700">{bulkError}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={bulkSaving}
+              onClick={() => setBulkConfirmOpen(false)}>{t('إلغاء')}</Button>
+            <Button data-confirm-register-selected onClick={confirmBulkRegister}
+              disabled={bulkSaving || !selectedVaccines.length}
+              className="bg-blue-600 hover:bg-blue-700">
+              {bulkSaving ? <Loader2 className="w-4 h-4 animate-spin" />
+                : t('موافقة وتسجيل')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>{editing ? t('تعديل تطعيم') : t('تسجيل تطعيم')}</DialogTitle></DialogHeader>
@@ -1053,6 +1467,225 @@ function VaccinationsTab({ api }) {
 // ══════════════════════════════════════════════
 // التحاليل المخبرية
 // ══════════════════════════════════════════════
+
+// إضافة تحاليل متعددة مرة واحدة من قاموس التحاليل: بحث ← معاينة ←
+// قائمة مضافة بنتيجة لكل تحليل ← حفظ الكل دفعة واحدة.
+function BulkLabTestsDialog({ api, open, onClose, onSaved }) {
+  const { t } = useLanguage()
+  const [preview, setPreview] = useState(null)
+  const [added, setAdded] = useState([])
+  const [shared, setShared] = useState({
+    lab_name: '', ordering_doctor: '', requested_date: '',
+    sample_date: '', result_date: new Date().toISOString().split('T')[0],
+  })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const searchRef = useRef(null)
+
+  const fetchTests = useCallback(async (query, signal) => {
+    const res = await fetch(`/api/lab-tests/search?q=${encodeURIComponent(query)}`, { signal })
+    if (!res.ok) throw new Error('lab search failed')
+    const data = await res.json()
+    return data.tests || []
+  }, [])
+  const badges = (row) => [
+    t(labCategoryLabel(row.category)),
+    `${t('العينة')}: ${t(sampleLabel(row.sample_type))}`,
+    t(labPreparation(row).text),
+  ].filter(Boolean)
+
+  const previewTest = (row) => setPreview({
+    test_name: row.name_ar || row.name_en || '', name_en: row.name_en || '',
+    test_category: row.category || '', result_value: '', unit: '',
+    reference_range: '', status: 'normal',
+    preparation: labPreparation(row).text,
+  })
+  const previewFree = (text) => setPreview({
+    test_name: text || '', name_en: '', test_category: '',
+    result_value: '', unit: '', reference_range: '', status: 'normal',
+    preparation: '',
+  })
+  const addPreview = () => {
+    if (!preview?.test_name.trim()) { setError(t('اكتب اسم التحليل أولًا')); return }
+    setError('')
+    setAdded(list => [...list, preview])
+    setPreview(null)
+    searchRef.current?.focus()
+  }
+  const updateAdded = (i, field, value) => setAdded(list =>
+    list.map((item, j) => (j === i ? { ...item, [field]: value } : item)))
+
+  const saveAll = async () => {
+    if (!added.length) { setError(t('أضف تحليلًا واحدًا على الأقل إلى القائمة')); return }
+    const missing = added.findIndex(m => !m.test_name.trim()
+      || !String(m.result_value || '').trim())
+    if (missing >= 0) {
+      setError(t('اكتب نتيجة التحليل رقم {count} أولًا', { count: missing + 1 }))
+      return
+    }
+    setSaving(true); setError('')
+    try {
+      const res = await api.post('/lab-tests/bulk', {
+        items: added.map(m => ({
+          test_name: m.test_name.trim(),
+          test_category: m.test_category || '',
+          result_value: String(m.result_value).trim(),
+          unit: m.unit || '', reference_range: m.reference_range || '',
+          status: m.status || 'normal', workflow_status: 'completed',
+          lab_name: shared.lab_name || '',
+          ordering_doctor: shared.ordering_doctor || '',
+          requested_date: shared.requested_date || '',
+          sample_date: shared.sample_date || '',
+          result_date: shared.result_date || '',
+          test_date: shared.result_date || '',
+        })),
+      })
+      if (res?.success && res.count) {
+        onSaved(res.count)
+        setAdded([]); setPreview(null)
+        onClose()
+      } else {
+        setError(t(res?.message || res?.error
+          || 'تعذر حفظ التحاليل — قائمتك كما هي، حاول مرة أخرى'))
+      }
+    } catch {
+      setError(t('تعذر الاتصال بالخادم — لم يُحفظ شيء وقائمتك كما هي'))
+    } finally { setSaving(false) }
+  }
+
+  const field = (label, value, onChange, placeholder = '') => (
+    <label className="text-xs font-bold text-gray-700">
+      {t(label)}
+      <Input value={value || ''} placeholder={placeholder ? t(placeholder) : ''}
+        onChange={e => onChange(e.target.value)} className="mt-1" />
+    </label>
+  )
+  const resultFields = (m, update) => (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {field('اسم التحليل *', m.test_name, v => update('test_name', v))}
+      {field('قيمة النتيجة *', m.result_value,
+        v => update('result_value', v), 'قيمة النتيجة')}
+      {field('الوحدة', m.unit, v => update('unit', v), 'الوحدة')}
+      {field('المجال الطبيعي', m.reference_range,
+        v => update('reference_range', v), 'المجال الطبيعي')}
+      <label className="text-xs font-bold text-gray-700">
+        {t('تقييم النتيجة')}
+        <select value={m.status || 'normal'}
+          onChange={e => update('status', e.target.value)}
+          className="mt-1 min-h-11 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
+          <option value="normal">{t('طبيعي')}</option>
+          <option value="abnormal">{t('غير طبيعي')}</option>
+          <option value="critical">{t('حرج')}</option>
+        </select>
+      </label>
+    </div>
+  )
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !saving) onClose() }}>
+      <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t('إضافة تحاليل متعددة')}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <DictionaryAutocomplete ref={searchRef}
+            label="ابحث عن تحليل وأضفه"
+            placeholder="ابحث عن تحليل بالعربي أو الإنجليزية"
+            fetchItems={fetchTests}
+            getBadges={badges}
+            selected={preview}
+            selectedTitle="معاينة التحليل قبل الإضافة"
+            onChangeSelected={() => setPreview(null)}
+            onSelect={previewTest}
+            onFreeText={previewFree}
+            freeTextLabel="تحليل مش في القايمة — كتابة حرة"
+            renderSelected={(m) => (
+              <div className="mt-2 space-y-2">
+                <p className="font-bold">
+                  {m.test_name}{' '}
+                  {m.name_en && <span dir="ltr" className="text-gray-500">{m.name_en}</span>}
+                </p>
+                {m.preparation && (
+                  <p className="text-xs text-gray-500">{t(m.preparation)}</p>
+                )}
+                {resultFields(m, (f, v) =>
+                  setPreview(p => ({ ...p, [f]: v })))}
+                <Button type="button" onClick={addPreview}
+                  className="min-h-11 w-full bg-blue-600 hover:bg-blue-700">
+                  {t('إضافة التحليل إلى القائمة')}
+                </Button>
+              </div>
+            )} />
+
+          {added.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-black">
+                  {t('التحاليل المضافة')} ({added.length})
+                </h4>
+                <Button type="button" size="sm" variant="outline"
+                  onClick={() => setAdded([])}>
+                  {t('تفريغ القائمة')}
+                </Button>
+              </div>
+              {added.map((m, i) => (
+                <div key={i} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <p className="font-bold">
+                      {m.test_name}{' '}
+                      {m.name_en && <span dir="ltr" className="text-gray-500">{m.name_en}</span>}
+                    </p>
+                    <Button type="button" size="sm" variant="outline"
+                      aria-label={t('شيل التحليل')}
+                      onClick={() => setAdded(list => list.filter((_, j) => j !== i))}>
+                      <Trash2 className="w-4 h-4" /> {t('شيل')}
+                    </Button>
+                  </div>
+                  {resultFields(m, (f, v) => updateAdded(i, f, v))}
+                </div>
+              ))}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {field('اسم المعمل', shared.lab_name,
+                  v => setShared(s => ({ ...s, lab_name: v })))}
+                {field('الطبيب الطالب', shared.ordering_doctor,
+                  v => setShared(s => ({ ...s, ordering_doctor: v })))}
+                <label className="text-xs font-bold text-gray-700">
+                  {t('تاريخ الطلب')}
+                  <Input type="date" value={shared.requested_date} className="mt-1"
+                    onChange={e => setShared(s => ({ ...s, requested_date: e.target.value }))} />
+                </label>
+                <label className="text-xs font-bold text-gray-700">
+                  {t('تاريخ أخذ العينة')}
+                  <Input type="date" value={shared.sample_date} className="mt-1"
+                    onChange={e => setShared(s => ({ ...s, sample_date: e.target.value }))} />
+                </label>
+                <label className="text-xs font-bold text-gray-700">
+                  {t('تاريخ النتيجة')}
+                  <Input type="date" value={shared.result_date} className="mt-1"
+                    onChange={e => setShared(s => ({ ...s, result_date: e.target.value }))} />
+                </label>
+              </div>
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
+              {error}
+            </p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={saving} onClick={onClose}>{t('إلغاء')}</Button>
+          <Button onClick={saveAll} disabled={saving || !added.length}
+            className="bg-blue-600 hover:bg-blue-700">
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" />
+              : t('حفظ {count} تحليل مرة واحدة', { count: added.length })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function LabTestsTab({ api }) {
   const { t } = useLanguage()
   const [items, setItems] = useState([])
@@ -1063,6 +1696,8 @@ function LabTestsTab({ api }) {
   const [bloodTypeDetected, setBloodTypeDetected] = useState(null)
   const [lightbox, setLightbox] = useState(null)
   const [saveError, setSaveError] = useState('')
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkNotice, setBulkNotice] = useState('')
 
   const load = useCallback(() => api.get('/lab-tests').then(d => Array.isArray(d) && setItems(d)), [api])
   useEffect(() => { load() }, [load])
@@ -1107,9 +1742,20 @@ function LabTestsTab({ api }) {
         </div>
       )}
 
-      <div className="flex justify-end mb-4">
+      {bulkNotice && <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm font-semibold text-green-800">{bulkNotice}</p>}
+      <div className="flex flex-wrap justify-end gap-2 mb-4">
+        <Button variant="outline" onClick={() => setBulkOpen(true)}
+          className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50">
+          <Plus className="w-4 h-4" /> {t('إضافة تحاليل متعددة')}
+        </Button>
         <Button onClick={openAdd} className="gap-2 bg-blue-600 hover:bg-blue-700"><Plus className="w-4 h-4" /> {t('إضافة تحليل')}</Button>
       </div>
+      <BulkLabTestsDialog api={api} open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onSaved={async (count) => {
+          setBulkNotice(t('تمت إضافة {count} تحليل بنجاح ✓', { count }))
+          await load()
+        }} />
 
       {items.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
@@ -1503,15 +2149,24 @@ function MedicalHistoryTab({ api }) {
 // واحد داخل الملف الطبي فقط، وبنفس QR بطاقة الطوارئ القابل للإلغاء/التجديد
 // الذي يفتح الملف الطبي الشامل للقراءة فقط مع صوره المحملة. عرض وطباعة وإرسال وحفظ صورة وPDF.
 function MedicalReportModal({ api, open, onClose }) {
-  const { t, lang } = useLanguage()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [qrUrl, setQrUrl] = useState(null)
   const [qrBase64, setQrBase64] = useState(null)
   const [shareMsg, setShareMsg] = useState('')
+  // لغة التقرير وحدها: زر التقرير يفتح اختيار عربي/English أولًا،
+  // ثم يظهر التقرير ويُطبع بتلك اللغة دون تغيير لغة الموقع.
+  const [reportLang, setReportLang] = useState(null)
+  const [rt, setRt] = useState(() => (s) => s)
+  const chooseReportLang = async (next) => {
+    const translator = await loadTranslator(next)
+    setRt(() => translator)
+    setReportLang(next)
+    setShareMsg('')
+  }
 
   useEffect(() => {
-    if (!open) return
+    if (!open) { setReportLang(null); return }
     setLoading(true)
     Promise.all([
       api.get('/clinical-summary'),
@@ -1527,70 +2182,85 @@ function MedicalReportModal({ api, open, onClose }) {
   }, [open, api])
 
   if (!open) return null
+  if (!reportLang) {
+    return <ReportLanguageDialog open={open} onClose={onClose}
+      onChoose={chooseReportLang} />
+  }
   const summary = data?.summary
   const report = data?.report
   const patient = summary?.patient || {}
   const age = calcAge(patient.date_of_birth || report?.patient?.date_of_birth)
+  // التطعيمات في التقرير الشامل للأطفال فقط (أقل من 18 سنة معروفة)؛
+  // للبالغين لا تظهر، وبياناتها باقية في تبويب التطعيمات كما هي.
+  const isChild = age !== null && age < 18
   const name = [patient.first_name, patient.last_name].filter(Boolean).join(' ')
     || report?.patient?.name || '—'
   const fmt = (iso) => iso
-    ? new Date(iso).toLocaleDateString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')
+    ? new Date(iso).toLocaleDateString(reportLang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')
     : '—'
 
   const sections = summary ? [
-    { title: t('التاريخ المرضي'), emptyText: t('لا توجد أمراض مسجلة'),
-      items: (summary.diseases || []).map(d => ({ title: d.name, meta: fmt(d.diagnosis_date), body: [t(statusLabels[d.status] || d.status || ''), d.treating_doctor, d.hospital, d.treatment_summary, d.notes].filter(Boolean).join(' · ') })) },
-    { title: t('العمليات الجراحية'), emptyText: t('لا توجد عمليات جراحية مسجلة'),
-      items: (summary.surgeries || []).map(s => ({ title: s.name, meta: fmt(s.surgery_date), body: [s.hospital, s.surgeon, s.outcome].filter(Boolean).join(' · ') })) },
-    { title: t('⚠ الحساسية'), emptyText: t('لا توجد حساسية مسجلة'),
-      items: (summary.allergies || []).map(a => ({ title: a.allergen, meta: t(severityLabels[a.severity] || a.severity || ''), body: a.reaction || '' })) },
-    { title: t('الأدوية الحالية'), emptyText: t('لا توجد أدوية حالية مسجلة'),
-      table: { headers: [t('الدواء'), t('الجرعة'), t('التكرار')], rows: (summary.current_medications || []).map(m => [m.name, m.dosage, m.frequency]) } },
-    { title: t('التطعيمات'), emptyText: t('لا توجد تطعيمات مسجلة'),
-      items: (report?.vaccinations || []).map(v => ({ title: v.vaccine_name || v.name || '—', meta: fmt(v.date_given || v.vaccination_date), body: v.notes || '' })) },
-    { title: t('التحاليل المخبرية'), emptyText: t('لا توجد تحاليل مكتملة مسجلة'),
-      table: { headers: [t('التحليل'), t('تاريخ الطلب'), t('تاريخ العينة'), t('تاريخ النتيجة'), t('النتيجة'), t('الحالة')], rows: (summary.lab_tests || []).map(l => [l.test_name, fmt(l.requested_date), fmt(l.sample_date), fmt(l.result_date || l.test_date), [l.result_value, l.unit].filter(Boolean).join(' '), t(labWorkflowLabels[l.workflow_status] || statusLabels[l.status] || l.status || '')]) } },
-    { title: t('الأشعة والتصوير الطبي'), emptyText: t('لا توجد أشعة مكتملة مسجلة'),
-      items: (summary.radiology || []).map(r => ({ title: [t(scanTypeLabels[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '), meta: fmt(r.scan_date), body: [r.findings, r.impression].filter(Boolean).join(' · ') })) },
-    { title: t('العلامات الحيوية'), emptyText: t('لا توجد قراءات علامات حيوية مسجلة'),
-      table: { headers: [t('الوقت'), ...VITAL_FIELDS.map(f => `${t(f.label)}${f.unit ? ` (${f.unit})` : ''}`), t('ملاحظات')],
-        rows: groupVitalSigns(summary.vital_signs || []).flatMap(g => [
-          { group: fmt(g.date) },
-          ...g.readings.map(r => [r.reading_time || '—', ...VITAL_FIELDS.map(f => r[f.key] || '—'), r.notes || '—']),
-        ]) } },
-    { title: t('غازات الدم'), emptyText: t('لا توجد قراءات غازات دم مسجلة'),
-      items: (summary.blood_gas || []).map(r => ({ title: ['pH', 'pCO2', 'HCO3', 'O2', 'SpO2', 'K', 'Lactate'].map((k, i) => [r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i] ? `${k} ${[r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i]}` : null).filter(Boolean).join(' · ') || '—', meta: [fmt(r.reading_date), r.reading_time, r.mode].filter(Boolean).join(' · '), body: r.notes || '' })) },
-    { title: t('رسم القلب'), emptyText: t('لا توجد رسومات قلب مسجلة'),
-      items: (summary.ecg_records || []).map(r => ({ title: r.findings || t('رسم قلب'), meta: fmt(r.ecg_date), body: [r.facility, r.ordering_doctor, r.notes].filter(Boolean).join(' · ') })) },
-    { title: t('زيارات الطبيب'), emptyText: t('لا توجد زيارات طبية مكتملة مسجلة'),
-      items: (summary.visits || []).map(v => ({ title: v.doctor?.name || t('طبيب'), meta: fmt(v.appointment_date), body: [v.doctor?.specialization, v.reason].filter(Boolean).join(' · ') })) },
-    { title: t('سجل الزيارات'), emptyText: t('لا توجد زيارات مسجلة بعد'),
-      items: (summary.visit_log || []).map(r => ({ title: visitLine(r, t), meta: [fmt(r.visit_date), r.visit_time].filter(Boolean).join(' · '), body: '' })) },
+    { title: rt('التاريخ المرضي'), emptyText: rt('لا توجد أمراض مسجلة'),
+      items: (summary.diseases || []).map(d => ({ title: d.name, meta: fmt(d.diagnosis_date), body: [rt(statusLabels[d.status] || d.status || ''), d.treating_doctor, d.hospital, d.treatment_summary, d.notes].filter(Boolean).join(' · ') })) },
+    { title: rt('العمليات الجراحية'), emptyText: rt('لا توجد عمليات جراحية مسجلة'),
+      items: (summary.surgeries || []).map(s => ({ title: s.name, meta: fmt(s.surgery_date), body: [s.hospital, s.surgeon, rt(outcomeLabels[s.outcome] || s.outcome || '')].filter(Boolean).join(' · ') })) },
+    { title: rt('⚠ الحساسية'), emptyText: rt('لا توجد حساسية مسجلة'),
+      items: (summary.allergies || []).map(a => ({ title: a.allergen, meta: rt(severityLabels[a.severity] || a.severity || ''), body: a.reaction || '' })) },
+    { title: rt('الأدوية الحالية'), emptyText: rt('لا توجد أدوية حالية مسجلة'),
+      table: { headers: [rt('الدواء'), rt('الجرعة'), rt('التكرار')], rows: (summary.current_medications || []).map(m => [m.name, m.dosage, rt(m.frequency || '')]) } },
+    ...(isChild ? [{ title: rt('التطعيمات'), emptyText: rt('لا توجد تطعيمات مسجلة'),
+      items: (report?.vaccinations || []).map(v => ({ title: rt(v.vaccine_name || v.name || '—'), meta: fmt(v.date_given || v.vaccination_date), body: v.notes || '' })) }] : []),
+    { title: rt('التحاليل المخبرية'), emptyText: rt('لا توجد تحاليل مكتملة مسجلة'),
+      table: { headers: [rt('التحليل'), rt('تاريخ الطلب'), rt('تاريخ العينة'), rt('تاريخ النتيجة'), rt('النتيجة'), rt('الحالة')], rows: (summary.lab_tests || []).map(l => [l.test_name, fmt(l.requested_date), fmt(l.sample_date), fmt(l.result_date || l.test_date), [l.result_value, l.unit].filter(Boolean).join(' '), rt(labWorkflowLabels[l.workflow_status] || statusLabels[l.status] || l.status || '')]) } },
+    { title: rt('الأشعة والتصوير الطبي'), emptyText: rt('لا توجد أشعة مكتملة مسجلة'),
+      items: (summary.radiology || []).map(r => ({ title: [rt(scanTypeLabels[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '), meta: fmt(r.scan_date), body: [r.findings, r.impression].filter(Boolean).join(' · ') })) },
+    { title: rt('العلامات الحيوية'), emptyText: rt('لا توجد قراءات علامات حيوية مسجلة'),
+      table: { headers: [rt('التاريخ'), rt('الوقت'), ...VITAL_FIELDS.map(f => `${rt(f.label)}${f.unit ? ` (${rt(f.unit)})` : ''}`), rt('ملاحظات')],
+        rows: groupVitalSigns(summary.vital_signs || []).flatMap(g =>
+          g.readings.map((r, i) => [
+            ...(i === 0 ? [{ text: fmt(g.date), rowSpan: g.readings.length }] : []),
+            formatTime12h(r.reading_time),
+            ...VITAL_FIELDS.map(f => r[f.key] || '—'), r.notes || '—',
+          ])) } },
+    { title: rt('غازات الدم'), emptyText: rt('لا توجد قراءات غازات دم مسجلة'),
+      items: groupByDate(summary.blood_gas || []).flatMap(g =>
+        g.readings.map(r => ({ title: ['pH', 'pCO2', 'HCO3', 'O2', 'SpO2', 'K', 'Lactate'].map((k, i) => [r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i] ? `${k} ${[r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i]}` : null).filter(Boolean).join(' · ') || '—', meta: [fmt(r.reading_date), formatTime12h(r.reading_time), r.mode].filter(Boolean).join(' · '), body: r.notes || '' }))) },
+    { title: rt('رسم القلب'), emptyText: rt('لا توجد رسومات قلب مسجلة'),
+      items: (summary.ecg_records || []).map(r => ({ title: r.findings || rt('رسم قلب'), meta: fmt(r.ecg_date), body: [r.facility, r.ordering_doctor, r.notes].filter(Boolean).join(' · ') })) },
+    { title: rt('زيارات الطبيب'), emptyText: rt('لا توجد زيارات طبية مكتملة مسجلة'),
+      items: (summary.visits || []).map(v => ({ title: v.doctor?.name || rt('طبيب'), meta: fmt(v.appointment_date), body: [v.doctor?.specialization, v.reason].filter(Boolean).join(' · ') })) },
+    { title: rt('سجل الزيارات'), emptyText: rt('لا توجد زيارات مسجلة بعد'),
+      items: (summary.visit_log || []).map(r => ({ title: visitLine(r, rt), meta: [fmt(r.visit_date), r.visit_time ? formatTime12h(r.visit_time) : ''].filter(Boolean).join(' · '), body: '' })) },
   ] : []
 
+  // تاريخ الميلاد ومعه السن في مربع واحد (لا مربع عمر منفصل)،
+  // وBMI قيمته فقط بلا تصنيف أو ملاحظة في الطباعة والتقرير.
+  const dob = patient.date_of_birth || report?.patient?.date_of_birth
   const patientRows = [
-    [t('الاسم'), name],
-    [t('تاريخ الميلاد'), formatDob(patient.date_of_birth || report?.patient?.date_of_birth)],
-    [t('العمر'), age !== null ? t('{count} سنة', { count: age }) : '—'],
-    [t('فصيلة الدم'), patient.blood_type || report?.patient?.blood_type || '—'],
-    [t('الهاتف'), patient.phone || report?.patient?.phone || '—'],
-    [t('الطول / الوزن'), t('{height} سم / {weight} كجم', { height: patient.height || '—', weight: patient.weight || '—' })],
-    [t('مؤشر الكتلة BMI'), (() => { const b = bmiInfo(patient.height, patient.weight, age); return b.bmi === null ? '—' : `${b.bmi} — ${t(b.category)} (${t(b.note)})` })()],
+    [rt('الاسم'), name],
+    [rt('تاريخ الميلاد'), dob
+      ? `${formatDob(dob)}${age !== null ? ` (${rt('{count} سنة', { count: age })})` : ''}`
+      : '—'],
+    [rt('فصيلة الدم'), patient.blood_type || report?.patient?.blood_type || '—'],
+    [rt('الهاتف'), patient.phone || report?.patient?.phone || '—'],
+    [rt('الطول / الوزن'), rt('{height} سم / {weight} كجم', { height: patient.height || '—', weight: patient.weight || '—' })],
+    [rt('مؤشر الكتلة BMI'), (() => { const b = bmiInfo(patient.height, patient.weight, age); return b.bmi === null ? '—' : String(b.bmi) })()],
   ]
 
   const printDoc = () => printMedicalDocument({
-    t, lang, title: t('التقرير الطبي الشامل'), patientRows, sections,
-    qrBase64, qrLabel: t('امسح لفتح الملف الطبي الشامل'),
+    t: rt, lang: reportLang, title: rt('التقرير الطبي الشامل'),
+    patientRows, sections,
+    qrBase64, qrLabel: rt('امسح لفتح الملف الطبي الشامل'),
   })
 
   const saveImage = () => {
-    const lines = [t('التقرير الطبي الشامل — صحتي'), '',
+    const lines = [rt('التقرير الطبي الشامل — صحتي'), '',
       ...patientRows.map(([k, v]) => `${k}: ${v}`), '']
     sections.forEach(s => {
       lines.push(`— ${s.title}`)
       const rows = s.items?.length
         ? s.items.map(i => `${i.title}${i.meta ? ` (${i.meta})` : ''}${i.body ? ` — ${i.body}` : ''}`)
-        : s.table?.rows?.length ? s.table.rows.map(r => r.group ? `【${r.group}】` : r.join(' · ')) : [s.emptyText]
+        : s.table?.rows?.length ? s.table.rows.map(r => r.group ? `【${r.group}】` : r.map(reportCellText).join(' · ')) : [s.emptyText]
       rows.forEach(r => lines.push(`• ${r}`))
       lines.push('')
     })
@@ -1603,48 +2273,48 @@ function MedicalReportModal({ api, open, onClose }) {
     const grad = ctx.createLinearGradient(0, 0, canvas.width, 0)
     grad.addColorStop(0, '#0f2444'); grad.addColorStop(1, '#2563eb')
     ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, 120)
-    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 44px Tahoma, Arial'; ctx.textAlign = 'right'
-    ctx.fillText(t('صحتي'), canvas.width - 48, 58)
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 44px Tahoma, Arial'; ctx.textAlign = reportLang === 'en' ? 'left' : 'right'
+    ctx.fillText(rt('صحتي'), reportLang === 'en' ? 48 : canvas.width - 48, 58)
     ctx.font = '24px Tahoma, Arial'; ctx.fillStyle = '#bfdbfe'
-    ctx.fillText('sahty-platform.vercel.app', canvas.width - 48, 94)
+    ctx.fillText('sahty-platform.vercel.app', reportLang === 'en' ? 48 : canvas.width - 48, 94)
     const finish = () => {
-      ctx.fillStyle = '#111827'; ctx.font = '30px Tahoma, Arial'; ctx.textAlign = 'right'
-      lines.forEach((line, i) => ctx.fillText(String(line).slice(0, 90), canvas.width - 48, 185 + i * 44, canvas.width - 96))
+      ctx.fillStyle = '#111827'; ctx.font = '30px Tahoma, Arial'; ctx.textAlign = reportLang === 'en' ? 'left' : 'right'
+      lines.forEach((line, i) => ctx.fillText(String(line).slice(0, 90), reportLang === 'en' ? 48 : canvas.width - 48, 185 + i * 44, canvas.width - 96))
       const fy = canvas.height - 70
       ctx.fillStyle = '#2563eb'; ctx.fillRect(48, fy - 34, canvas.width - 96, 3)
       ctx.fillStyle = '#4b5563'; ctx.font = '24px Tahoma, Arial'; ctx.textAlign = 'center'
-      ctx.fillText(`${t('صحتي')} — sahty-platform.vercel.app · ${t('هذا التقرير سري وخاص بالمريض')}`, canvas.width / 2, fy + 8)
+      ctx.fillText(`${rt('صحتي')} — sahty-platform.vercel.app · ${rt('هذا التقرير سري وخاص بالمريض')}`, canvas.width / 2, fy + 8)
       const a = document.createElement('a')
       a.href = canvas.toDataURL('image/png')
       a.download = 'sahty-medical-report.png'
       a.click()
     }
     const logo = new Image()
-    logo.onload = () => { ctx.drawImage(logo, 48, 18, 84, 84); finish() }
+    logo.onload = () => { ctx.drawImage(logo, reportLang === 'en' ? canvas.width - 132 : 48, 18, 84, 84); finish() }
     logo.onerror = finish
     logo.src = '/icons/icon.svg?v=2'
   }
 
   const share = async () => {
-    const text = `${t('التقرير الطبي الشامل')} — ${name}`
+    const text = `${rt('التقرير الطبي الشامل')} — ${name}`
     try {
       if (navigator.share) { await navigator.share({ title: text, text, url: qrUrl || window.location.href }); return }
       await navigator.clipboard.writeText(qrUrl || window.location.href)
-      setShareMsg(t('تم نسخ رابط الملف الطبي'))
+      setShareMsg(rt('تم نسخ رابط الملف الطبي'))
     } catch { /* إلغاء المشاركة من المستخدم */ }
   }
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl" dir={reportLang === 'en' ? 'ltr' : 'rtl'} lang={reportLang}>
         <DialogHeader>
           <div className="flex items-center gap-3 rounded-2xl p-4 text-white"
             style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)' }}>
             <img src="/icons/icon.svg?v=2" alt="" className="h-12 w-12 rounded-xl bg-white" />
             <div>
-              <div className="text-lg font-extrabold leading-tight">{t('صحتي')}</div>
+              <div className="text-lg font-extrabold leading-tight">{rt('صحتي')}</div>
               <div className="text-xs opacity-80" dir="ltr">sahty-platform.vercel.app</div>
-              <DialogTitle className="mt-1 flex items-center gap-2 text-base"><FileDown className="w-5 h-5" /> {t('التقرير الطبي الشامل')}</DialogTitle>
+              <DialogTitle className="mt-1 flex items-center gap-2 text-base"><FileDown className="w-5 h-5" /> {rt('التقرير الطبي الشامل')}</DialogTitle>
             </div>
           </div>
         </DialogHeader>
@@ -1660,9 +2330,9 @@ function MedicalReportModal({ api, open, onClose }) {
                 <div className="text-center">
                   <img src={`data:image/png;base64,${qrBase64}`}
                     alt="QR" className="h-28 w-28 rounded-lg border" style={{ borderColor: 'var(--border)' }} />
-                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{t('نفس QR بطاقة الطوارئ — يفتح الملف الطبي الشامل للقراءة فقط')}</p>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{rt('نفس QR بطاقة الطوارئ — يفتح الملف الطبي الشامل للقراءة فقط')}</p>
                 </div>
-              ) : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{t('مشاركة الملف ملغاة من إعداداتك')}</p>}
+              ) : <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{rt('مشاركة الملف ملغاة من إعداداتك')}</p>}
             </div>
             {sections.map(s => (
               <div key={s.title} className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
@@ -1671,7 +2341,7 @@ function MedicalReportModal({ api, open, onClose }) {
                   <ul className="space-y-1 text-sm">
                     {(s.items || s.table.rows.map(r => r.group
                       ? { title: r.group, group: true }
-                      : { title: r.join(' · ') })).map((i, idx) => (
+                      : { title: r.map(reportCellText).join(' · ') })).map((i, idx) => (
                       <li key={idx} className={i.group ? 'mt-2 border-t-2 pt-1.5 text-base font-extrabold' : ''}
                         style={i.group ? { borderColor: 'var(--brand)' } : undefined}>
                         {i.title}{i.meta ? ` — ${i.meta}` : ''}{i.body ? ` · ${i.body}` : ''}
@@ -1684,21 +2354,24 @@ function MedicalReportModal({ api, open, onClose }) {
             {shareMsg && <p className="text-center text-sm text-green-600">{shareMsg}</p>}
             <footer className="border-t-2 pt-3 text-center text-xs" style={{ borderColor: 'var(--brand)', color: 'var(--text-muted)' }}>
               <span className="inline-flex items-center gap-2 font-extrabold" style={{ color: 'var(--text)' }}>
-                <img src="/icons/icon.svg?v=2" alt="" className="h-6 w-6 rounded-md" /> {t('صحتي')}
+                <img src="/icons/icon.svg?v=2" alt="" className="h-6 w-6 rounded-md" /> {rt('صحتي')}
               </span>
               <span dir="ltr"> — sahty-platform.vercel.app</span>
-              <div className="mt-1">{t('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية')}</div>
+              <div className="mt-1">{rt('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية')}</div>
             </footer>
           </div>
-        ) : <p className="py-8 text-center text-sm">{t('تعذّر تحميل التقرير')}</p>}
+        ) : <p className="py-8 text-center text-sm">{rt('تعذّر تحميل التقرير')}</p>}
         <DialogFooter className="flex-wrap gap-2">
-          <Button variant="outline" onClick={onClose}>{t('إغلاق')}</Button>
+          <Button variant="outline" onClick={onClose}>{rt('إغلاق')}</Button>
+          <Button variant="outline" onClick={() => setReportLang(null)}>
+            {rt('تغيير لغة التقرير')}
+          </Button>
           {summary && <>
-            <Button variant="outline" onClick={share}>{t('إرسال')}</Button>
-            <Button variant="outline" onClick={saveImage}>{t('حفظ كصورة')}</Button>
-            <Button variant="outline" onClick={printDoc}>{t('حفظ PDF')}</Button>
+            <Button variant="outline" onClick={share}>{rt('إرسال')}</Button>
+            <Button variant="outline" onClick={saveImage}>{rt('حفظ كصورة')}</Button>
+            <Button variant="outline" onClick={printDoc}>{rt('حفظ PDF')}</Button>
             <Button onClick={printDoc} className="bg-blue-600 hover:bg-blue-700 gap-2">
-              <FileDown className="w-4 h-4" /> {t('طباعة التقرير')}
+              <FileDown className="w-4 h-4" /> {rt('طباعة التقرير')}
             </Button>
           </>}
         </DialogFooter>
@@ -1777,37 +2450,47 @@ function BloodGasTab({ api }) {
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="bg-blue-50 text-blue-800">
-                <th className="text-right px-3 py-2.5 rounded-r-xl font-semibold">{t('التاريخ / الوقت')}</th>
+                <th className="text-right px-3 py-2.5 rounded-r-xl font-semibold">{t('التاريخ')}</th>
+                <th className="text-right px-3 py-2.5 font-semibold">{t('الوقت')}</th>
                 <th className="text-right px-3 py-2.5 font-semibold">Mode</th>
                 {ABG_FIELDS.map(f => <th key={f.key} className="text-center px-3 py-2.5 font-semibold">{f.label}</th>)}
                 <th className="text-center px-3 py-2.5 font-semibold rounded-l-xl">{t('صورة / إجراء')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {items.map(r => (
-                <tr key={r.id} className="hover:bg-gray-50 bg-white">
-                  <td className="px-3 py-2.5">
-                    <p className="font-medium text-gray-800">{r.reading_date}</p>
-                    {r.reading_time && <p className="text-xs text-gray-400">{r.reading_time}</p>}
-                  </td>
-                  <td className="px-3 py-2.5 text-gray-600 text-xs">{r.mode || '—'}</td>
-                  {ABG_FIELDS.map(f => (
-                    <td key={f.key} className="px-3 py-2.5 text-center font-mono">
-                      <span className="font-medium text-gray-800">{r[f.key] || '—'}</span>
+              {/* التاريخ مرة واحدة rowspan، والتوقيتات مرتبة 12 ساعة */}
+              {groupByDate(items).flatMap(g =>
+                g.readings.map((r, i) => (
+                  <tr key={r.id} className="hover:bg-gray-50 bg-white">
+                    {i === 0 && (
+                      <td rowSpan={g.readings.length}
+                        className="px-3 py-2.5 align-top font-extrabold text-gray-800 bg-blue-50/60">
+                        {g.date}
+                      </td>
+                    )}
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <span dir="ltr" className="font-bold text-gray-800">
+                        {formatTime12h(r.reading_time)}
+                      </span>
                     </td>
-                  ))}
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-center justify-center gap-1.5">
-                      {r.attachment_data && (
-                        <button onClick={() => setLightbox(r.attachment_data)} className="text-blue-500 hover:text-blue-700">
-                          <ZoomIn className="w-4 h-4" />
-                        </button>
-                      )}
-                      <EditDeleteButtons compact itemName={r.name || r.allergen || r.test_name || r.vaccine_name || r.scan_type || ''} onEdit={() => openEdit(r)} onDelete={() => remove(r.id)} />
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    <td className="px-3 py-2.5 text-gray-600 text-xs">{r.mode || '—'}</td>
+                    {ABG_FIELDS.map(f => (
+                      <td key={f.key} className="px-3 py-2.5 text-center font-mono">
+                        <span className="font-medium text-gray-800">{r[f.key] || '—'}</span>
+                      </td>
+                    ))}
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center justify-center gap-1.5">
+                        {r.attachment_data && (
+                          <button onClick={() => setLightbox(r.attachment_data)} className="text-blue-500 hover:text-blue-700">
+                            <ZoomIn className="w-4 h-4" />
+                          </button>
+                        )}
+                        <EditDeleteButtons compact itemName={r.name || r.allergen || r.test_name || r.vaccine_name || r.scan_type || ''} onEdit={() => openEdit(r)} onDelete={() => remove(r.id)} />
+                      </div>
+                    </td>
+                  </tr>
+                )))}
             </tbody>
           </table>
         </div>

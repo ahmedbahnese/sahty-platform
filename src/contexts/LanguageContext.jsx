@@ -75,6 +75,22 @@ export function useLanguage() {
   return useContext(LanguageContext)
 }
 
+// مترجم بلغة محددة مستقلة عن لغة الواجهة (التقرير الشامل: يختار
+// المستخدم عربي/English للتقرير وحده دون تغيير لغة الموقع).
+// يحمّل قاموس الإنجليزية عند الحاجة فقط ويرجع دالة t بنفس التوقيع.
+export async function loadTranslator(lang) {
+  if (lang === 'en') await loadEnglishDictionary()
+  return (text, vars) => {
+    let out = lang === 'en' ? EN[text] || text : text
+    if (vars) {
+      for (const [k, v] of Object.entries(vars)) {
+        out = out.split(`{${k}}`).join(String(v))
+      }
+    }
+    return out
+  }
+}
+
 // ترجمة خارج المكونات (رسائل أخطاء/تنبيهات في ملفات lib وcontexts):
 // تقرأ اللغة المحفوظة وتستخدم نفس القاموس.
 export function translateText(text, vars) {

@@ -145,7 +145,16 @@ function sectionHtml(section) {
       if (row.group) {
         parts.push(`<tr><td class="pd-group-row" colspan="${section.table.headers.length}">${escapeHtml(row.group)}</td></tr>`)
       } else {
-        parts.push('<tr>' + row.map(cell => `<td>${escapeHtml(cell || '—')}</td>`).join('') + '</tr>')
+        // الخلية نص، أو {text, rowSpan} لتاريخ يظهر مرة واحدة لكل يوم.
+        parts.push('<tr>' + row.map(cell => {
+          if (cell && typeof cell === 'object') {
+            const span = Number(cell.rowSpan) > 1
+              ? ` rowspan="${Math.floor(Number(cell.rowSpan))}"` : ''
+            const cls = cell.rowSpan ? ' class="pd-group-row"' : ''
+            return `<td${cls}${span}>${escapeHtml(cell.text || '—')}</td>`
+          }
+          return `<td>${escapeHtml(cell || '—')}</td>`
+        }).join('') + '</tr>')
       }
     }
     parts.push('</tbody></table>')
@@ -271,6 +280,16 @@ function mountAndPrint(html) {
     style.textContent = PRINT_CSS
     document.head.appendChild(style)
   }
+  // تذييل رقم الصفحة بلغة المستند نفسه (تقرير English لا تذييل عربي).
+  document.getElementById('sahty-print-page-style')?.remove()
+  if (/lang="en"/.test(html)) {
+    const pageStyle = document.createElement('style')
+    pageStyle.id = 'sahty-print-page-style'
+    pageStyle.textContent = `@media print { @page { @bottom-center {
+      content: "Sahty — sahty-platform.vercel.app · Page " counter(page)
+        " of " counter(pages); } } }`
+    document.head.appendChild(pageStyle)
+  }
   const root = document.createElement('div')
   root.id = ROOT_ID
   root.innerHTML = html
@@ -282,6 +301,7 @@ function mountAndPrint(html) {
     if (cleaned) return
     cleaned = true
     document.body.classList.remove(BODY_CLASS)
+    document.getElementById('sahty-print-page-style')?.remove()
     root.remove()
     window.removeEventListener('afterprint', cleanup)
   }

@@ -833,6 +833,83 @@ def member_record_section(current_user, member_id, section):
     return jsonify(_member_record_dict(record)), 201
 
 
+@family_bp.route('/members/<int:member_id>/record/<section>/bulk',
+                 methods=['POST'])
+@token_required
+def member_record_section_bulk(current_user, member_id, section):
+    """إضافة متعددة لملف الفرد كما في ملف المريض: أدوية/تحاليل من
+    القاموس مرة واحدة، وتطعيمات محددة بتاريخ واحد للكل.
+
+    الكل أو لا شيء، وتطعيم مسجل قبلًا بنفس الاسم يُتخطى ويُبلَّغ.
+    """
+    from src.services.family_sync import SECTIONS, _clean_details, _to_date
+    member = _get_member_or_404(current_user, member_id)
+    if isinstance(member, tuple):
+        return member
+    if section not in ('medications', 'lab-tests', 'vaccinations'):
+        return jsonify({'success': False,
+                        'error': 'الإضافة المتعددة للأدوية والتحاليل والتطعيمات فقط'}), 404
+    _, record_type, title_field, date_field = SECTIONS[section]
+    data = request.get_json(silent=True) or {}
+    items = data.get('items')
+    if not isinstance(items, list) or not items:
+        return jsonify({'success': False,
+                        'error': 'أضف عنصرًا واحدًا على الأقل'}), 400
+    if len(items) > 50 or any(not isinstance(i, dict) for i in items):
+        return jsonify({'success': False,
+                        'error': 'الحد الأقصى 50 عنصرًا في المرة الواحدة'}), 400
+    shared_date = None
+    if section == 'vaccinations':
+        shared_date = _to_date(data.get('date_given'))
+        if shared_date is None:
+            return jsonify({'success': False,
+                            'error': 'اكتب تاريخ التطعيم'}), 400
+    # تحقق كامل قبل أي حفظ.
+    prepared = []
+    for index, item in enumerate(items, 1):
+        details = _clean_details(item)
+        title = str(details.get(title_field) or '').strip()
+        if not title:
+            return jsonify({'success': False,
+                            'error': f'العنصر رقم {index}: الاسم مطلوب'}), 400
+        if section == 'vaccinations':
+            details['date_given'] = shared_date.isoformat()
+        prepared.append((title, details))
+    existing = set()
+    if section == 'vaccinations':
+        existing = {
+            (r.title or '').strip().lower()
+            for r in FamilyMemberHealthRecord.query.filter_by(
+                member_id=member_id, record_type=record_type).all()}
+    ensure_family_record_details_column()
+    created, skipped, seen = [], [], set()
+    for title, details in prepared:
+        key = title.lower()
+        if section == 'vaccinations' and (key in existing or key in seen):
+            skipped.append(title)
+            continue
+        seen.add(key)
+        rec_date = shared_date or (
+            _to_date(details.get(date_field)) if date_field else None)
+        record = FamilyMemberHealthRecord(
+            member_id=member_id, record_type=record_type,
+            title=title[:200], date=rec_date or date.today(),
+            doctor_name=(details.get('treating_doctor')
+                         or details.get('ordering_doctor')
+                         or details.get('surgeon')),
+            hospital_name=(details.get('hospital') or details.get('facility')
+                           or details.get('lab_name')),
+            next_due_date=_to_date(details.get('next_due_date')
+                                   or details.get('follow_up_date')),
+            details=json.dumps(details, ensure_ascii=False))
+        db.session.add(record)
+        created.append(record)
+    db.session.commit()
+    return jsonify({'success': True, 'count': len(created),
+                    'skipped': skipped,
+                    'items': [_member_record_dict(r) for r in created]}), 201
+
+
 @family_bp.route('/members/<int:member_id>/record/<section>/<int:record_id>',
                  methods=['PUT', 'DELETE'])
 @token_required

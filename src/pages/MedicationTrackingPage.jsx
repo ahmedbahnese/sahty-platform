@@ -18,7 +18,9 @@ const authHeader = () => ({
   Authorization: `Bearer ${localStorage.getItem('token')}`,
 })
 
-export default function MedicationTrackingPage() {
+// embedded: داخل تبويب «تذكير ومتابعة الأدوية» في الصيدلية والأدوية
+// بكل الوظائف نفسها (إضافة/استيراد/إحصائيات/تذكير/تسجيل جرعات).
+export default function MedicationTrackingPage({ embedded = false }) {
   const { t } = useLanguage()
   const [medications, setMedications] = useState([])
   const [todaySummary, setTodaySummary] = useState([])
@@ -162,7 +164,7 @@ export default function MedicationTrackingPage() {
   ]
 
   if (loading) return (
-    <div className="min-h-screen flex items-center justify-center">
+    <div className={`${embedded ? 'min-h-[40vh]' : 'min-h-screen'} flex items-center justify-center`}>
       <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600" />
     </div>
   )
@@ -174,16 +176,16 @@ export default function MedicationTrackingPage() {
     : 0
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
+    <div className={embedded ? 'py-6' : 'min-h-screen bg-gray-50 py-8'}>
       <div className="max-w-5xl mx-auto px-4">
 
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between mb-8 gap-3">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-2">
+            <h2 className="text-3xl font-bold text-gray-900 flex items-center gap-2">
               <Pill className="text-blue-600" size={32} />
               {t('تذكير ومتابعة الأدوية')}
-            </h1>
+            </h2>
             <p className="text-gray-500 mt-1">{t('تتبع جدول أدويتك وسجل تناولها يومياً')}</p>
           </div>
           <div className="flex gap-2 flex-wrap">

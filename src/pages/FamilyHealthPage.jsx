@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
-import { useLanguage } from '../contexts/LanguageContext'
+import { loadTranslator, useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
 import { VitalSignsTable, VITAL_FIELDS, groupVitalSigns } from '../components/VitalSignsSection'
+import { formatTime12h, timeMinutes } from '../lib/vitalSigns'
 import { printMedicalDocument } from '../lib/printDocument'
 import { visitLine } from '../components/VisitLogSection'
-import { MedicalRecordTabs, useMedicalRecordApi } from './MedicalRecordPage'
+import { MedicalRecordTabs, ReportLanguageDialog, useMedicalRecordApi } from './MedicalRecordPage'
 import { useSearchParams } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { calcAge, formatDob } from '../lib/age'
@@ -54,7 +55,7 @@ function MemberMedicalFile({ memberId }) {
 }
 
 export default function FamilyHealthPage() {
-  const { t, lang } = useLanguage()
+  const { t } = useLanguage()
   const [groups, setGroups] = useState([])
   const [activeGroup, setActiveGroup] = useState(null)
   const [members, setMembers] = useState([])
@@ -73,6 +74,10 @@ export default function FamilyHealthPage() {
   const [editingMemberId, setEditingMemberId] = useState(null)
   const [editingGroupId, setEditingGroupId] = useState(null)
   const [memberReport, setMemberReport] = useState(null)
+  // لغة تقرير الفرد وحدها: اختيار عربي/English قبل عرض التقرير.
+  const [reportLangOpen, setReportLangOpen] = useState(false)
+  const [reportLang, setReportLang] = useState('ar')
+  const [rt, setRt] = useState(() => (text) => text)
   const [fixedGroup, setFixedGroup] = useState(null)  // أسرة محددة عند الإضافة من داخلها
   const [linkRequests, setLinkRequests] = useState([])
   const [incomingSync, setIncomingSync] = useState([])
@@ -367,7 +372,7 @@ export default function FamilyHealthPage() {
     if (!memberReport) return
     const m = memberReport.member || {}
     const fmt = (iso) => iso
-      ? new Date(iso).toLocaleDateString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')
+      ? new Date(iso).toLocaleDateString(reportLang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn')
       : '—'
     const byType = (types) => (memberReport.records || []).filter(r => types.includes(r.record_type))
     const item = (r) => ({
@@ -376,58 +381,64 @@ export default function FamilyHealthPage() {
       body: [r.description, r.doctor_name,
         ...Object.entries(r.details || {})
           .filter(([k, v]) => v && typeof v !== 'object' && !k.includes('attachment') && k !== '_sync_key')
-          .map(([k, v]) => `${t(REPORT_FIELD_LABELS[k] || k)}: ${String(v)}`),
-        r.next_due_date ? `${t('المتابعة: {date}', { date: r.next_due_date })}` : '']
+          .map(([k, v]) => `${rt(REPORT_FIELD_LABELS[k] || k)}: ${String(v)}`),
+        r.next_due_date ? `${rt('المتابعة: {date}', { date: r.next_due_date })}` : '']
         .filter(Boolean).join(' · '),
     })
     const history = byType(['history'])[0]?.details || {}
     const known = ['disease', 'surgery', 'allergy', 'medication', 'vaccination',
       'test', 'lab', 'radiology', 'blood_gas', 'ecg', 'history', 'visit', 'checkup']
     const sections = [
-      { title: t('التاريخ المرضي'), emptyText: t('لا توجد أمراض مسجلة'), items: byType(['disease']).map(item) },
-      { title: t('العمليات الجراحية'), emptyText: t('لا توجد عمليات جراحية مسجلة'), items: byType(['surgery']).map(item) },
-      { title: t('⚠ الحساسية'), emptyText: t('لا توجد حساسية مسجلة'), items: byType(['allergy']).map(item) },
-      { title: t('الأدوية الحالية'), emptyText: t('لا توجد أدوية حالية مسجلة'), items: byType(['medication']).map(item) },
-      { title: t('التطعيمات'), emptyText: t('لا توجد تطعيمات مسجلة'), items: byType(['vaccination']).map(item) },
-      { title: t('التحاليل المخبرية'), emptyText: t('لا توجد تحاليل مكتملة مسجلة'), items: byType(['test', 'lab']).map(item) },
-      { title: t('الأشعة والتصوير الطبي'), emptyText: t('لا توجد أشعة مكتملة مسجلة'), items: byType(['radiology']).map(item) },
-      { title: t('العلامات الحيوية'), emptyText: t('لا توجد قراءات علامات حيوية مسجلة'),
-        table: { headers: [t('الوقت'), ...VITAL_FIELDS.map(f => `${t(f.label)}${f.unit ? ` (${f.unit})` : ''}`), t('ملاحظات')],
-          rows: groupVitalSigns(memberReport.vital_signs || []).flatMap(g => [
-            { group: fmt(g.date) },
-            ...g.readings.map(r => [r.reading_time || '—', ...VITAL_FIELDS.map(f => r[f.key] || '—'), r.notes || '—']),
-          ]) } },
-      { title: t('غازات الدم'), emptyText: t('لا توجد قراءات غازات دم مسجلة'), items: byType(['blood_gas']).map(item) },
-      { title: t('رسم القلب'), emptyText: t('لا توجد رسومات قلب مسجلة'), items: byType(['ecg']).map(item) },
-      { title: t('سجل الزيارات'), emptyText: t('لا توجد زيارات مسجلة بعد'),
+      { title: rt('التاريخ المرضي'), emptyText: rt('لا توجد أمراض مسجلة'), items: byType(['disease']).map(item) },
+      { title: rt('العمليات الجراحية'), emptyText: rt('لا توجد عمليات جراحية مسجلة'), items: byType(['surgery']).map(item) },
+      { title: rt('⚠ الحساسية'), emptyText: rt('لا توجد حساسية مسجلة'), items: byType(['allergy']).map(item) },
+      { title: rt('الأدوية الحالية'), emptyText: rt('لا توجد أدوية حالية مسجلة'), items: byType(['medication']).map(item) },
+      // التطعيمات في التقرير الشامل للأطفال فقط؛ للبالغين لا تظهر.
+      ...((calcAge(m.date_of_birth) !== null && calcAge(m.date_of_birth) < 18)
+        ? [{ title: rt('التطعيمات'), emptyText: rt('لا توجد تطعيمات مسجلة'), items: byType(['vaccination']).map(item) }]
+        : []),
+      { title: rt('التحاليل المخبرية'), emptyText: rt('لا توجد تحاليل مكتملة مسجلة'), items: byType(['test', 'lab']).map(item) },
+      { title: rt('الأشعة والتصوير الطبي'), emptyText: rt('لا توجد أشعة مكتملة مسجلة'), items: byType(['radiology']).map(item) },
+      { title: rt('العلامات الحيوية'), emptyText: rt('لا توجد قراءات علامات حيوية مسجلة'),
+        table: { headers: [rt('التاريخ'), rt('الوقت'), ...VITAL_FIELDS.map(f => `${rt(f.label)}${f.unit ? ` (${rt(f.unit)})` : ''}`), rt('ملاحظات')],
+          rows: groupVitalSigns(memberReport.vital_signs || []).flatMap(g =>
+            g.readings.map((r, i) => [
+              ...(i === 0 ? [{ text: fmt(g.date), rowSpan: g.readings.length }] : []),
+              formatTime12h(r.reading_time),
+              ...VITAL_FIELDS.map(f => r[f.key] || '—'), r.notes || '—',
+            ])) } },
+      { title: rt('غازات الدم'), emptyText: rt('لا توجد قراءات غازات دم مسجلة'), items: [...byType(['blood_gas'])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || timeMinutes(a.details?.reading_time) - timeMinutes(b.details?.reading_time)).map(item) },
+      { title: rt('رسم القلب'), emptyText: rt('لا توجد رسومات قلب مسجلة'), items: byType(['ecg']).map(item) },
+      { title: rt('سجل الزيارات'), emptyText: rt('لا توجد زيارات مسجلة بعد'),
         items: (memberReport.visit_log || []).map(r => ({
-          title: visitLine(r, t), meta: [fmt(r.visit_date), r.visit_time].filter(Boolean).join(' · '), body: '',
+          title: visitLine(r, rt), meta: [fmt(r.visit_date), r.visit_time ? formatTime12h(r.visit_time) : ''].filter(Boolean).join(' · '), body: '',
         })) },
-      { title: t('العادات الصحية والحالات المزمنة والوراثية'), emptyText: t('لم يتم إدخال التاريخ المرضي بعد'),
+      { title: rt('العادات الصحية والحالات المزمنة والوراثية'), emptyText: rt('لم يتم إدخال التاريخ المرضي بعد'),
         rows: [
-          [t('التدخين'), history.smoking_status || '—'],
-          [t('الكحول'), history.alcohol_use || '—'],
-          [t('النشاط البدني'), history.physical_activity || '—'],
-          [t('أمراض مزمنة'), history.chronic_conditions || '—'],
-          [t('أمراض وراثية'), history.genetic_conditions || '—'],
-          [t('ملاحظات'), history.general_notes || '—'],
-          [t('التاريخ العائلي'), (history.family_history || []).map(f => [f.disease, f.relation, f.notes].filter(Boolean).join(' · ')).join('؛ ') || '—'],
+          [rt('التدخين'), history.smoking_status || '—'],
+          [rt('الكحول'), history.alcohol_use || '—'],
+          [rt('النشاط البدني'), history.physical_activity || '—'],
+          [rt('أمراض مزمنة'), history.chronic_conditions || '—'],
+          [rt('أمراض وراثية'), history.genetic_conditions || '—'],
+          [rt('ملاحظات'), history.general_notes || '—'],
+          [rt('التاريخ العائلي'), (history.family_history || []).map(f => [f.disease, f.relation, f.notes].filter(Boolean).join(' · ')).join('؛ ') || '—'],
         ] },
       ...((memberReport.records || []).some(r => !known.includes(r.record_type))
-        ? [{ title: t('سجلات أخرى'), items: (memberReport.records || []).filter(r => !known.includes(r.record_type)).map(item) }]
+        ? [{ title: rt('سجلات أخرى'), items: (memberReport.records || []).filter(r => !known.includes(r.record_type)).map(item) }]
         : []),
     ]
     printMedicalDocument({
-      t, lang, title: t('التقرير الطبي الشامل'),
-      subtitle: `${m.full_name || ''}${m.relationship ? ` — ${t(m.relationship)}` : ''}`,
+      t: rt, lang: reportLang, title: rt('التقرير الطبي الشامل'),
+      subtitle: `${m.full_name || ''}${m.relationship ? ` — ${rt(m.relationship)}` : ''}`,
       patientRows: [
-        [t('الاسم'), m.full_name || '—'],
-        [t('تاريخ الميلاد'), formatDob(m.date_of_birth)],
-        [t('العمر'), m.age ? t('{count} سنة', { count: m.age }) : '—'],
-        [t('فصيلة الدم'), m.blood_type || '—'],
-        [t('الهاتف'), m.phone || '—'],
-        [t('الطول / الوزن'), t('{height} سم / {weight} كجم', { height: m.height || '—', weight: m.weight || '—' })],
-        [t('مؤشر الكتلة BMI'), m.bmi ? `${m.bmi} — ${t(m.bmi_category || '')} (${t(m.bmi_note || '')})` : '—'],
+        [rt('الاسم'), m.full_name || '—'],
+        [rt('تاريخ الميلاد'), m.date_of_birth
+          ? `${formatDob(m.date_of_birth)}${calcAge(m.date_of_birth) !== null ? ` (${rt('{count} سنة', { count: calcAge(m.date_of_birth) })})` : ''}`
+          : '—'],
+        [rt('فصيلة الدم'), m.blood_type || '—'],
+        [rt('الهاتف'), m.phone || '—'],
+        [rt('الطول / الوزن'), rt('{height} سم / {weight} كجم', { height: m.height || '—', weight: m.weight || '—' })],
+        [rt('مؤشر الكتلة BMI'), m.bmi ? String(m.bmi) : '—'],
       ],
       sections,
     })
@@ -753,7 +764,7 @@ export default function FamilyHealthPage() {
           )}
           {view === 'member-detail' && (
             <div className="flex flex-wrap gap-2">
-              <Button onClick={loadMemberReport} variant="outline" className="text-blue-600 border-blue-300">
+              <Button onClick={() => setReportLangOpen(true)} variant="outline" className="text-blue-600 border-blue-300">
                 <FileText size={16} className="ml-1" /> {t('التقرير الشامل')}
               </Button>
               <Button onClick={() => document.getElementById('member-medical-file')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="bg-blue-600 hover:bg-blue-700">
@@ -1180,36 +1191,46 @@ export default function FamilyHealthPage() {
         )}
 
       </div>
+      <ReportLanguageDialog open={reportLangOpen}
+        onClose={() => setReportLangOpen(false)}
+        onChoose={async (next) => {
+          const translator = await loadTranslator(next)
+          setRt(() => translator)
+          setReportLang(next)
+          setReportLangOpen(false)
+          if (!memberReport) loadMemberReport()
+        }} />
       {memberReport && (
         <div className="fixed inset-0 z-[60] overflow-y-auto bg-black/50 p-4">
-          <div className="mx-auto my-8 max-w-2xl rounded-2xl bg-white p-6 shadow-2xl">
+          <div dir={reportLang === 'en' ? 'ltr' : 'rtl'} lang={reportLang}
+            className="mx-auto my-8 max-w-2xl rounded-2xl bg-white p-6 shadow-2xl">
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold">{t('التقرير الطبي الشامل')}</h2>
-                <p className="text-sm text-gray-500">{memberReport.member.full_name} — {t(memberReport.member.relationship)}</p>
+                <h2 className="text-xl font-bold">{rt('التقرير الطبي الشامل')}</h2>
+                <p className="text-sm text-gray-500">{memberReport.member.full_name} — {rt(memberReport.member.relationship)}</p>
               </div>
               <div className="flex gap-2">
-                <button onClick={printMemberReport} className="rounded-lg border px-3 py-2 text-sm"><Printer size={15} className="ml-1 inline" /> {t('طباعة')}</button>
+                <button onClick={() => setReportLangOpen(true)} className="rounded-lg border px-3 py-2 text-sm">{rt('تغيير لغة التقرير')}</button>
+                <button onClick={printMemberReport} className="rounded-lg border px-3 py-2 text-sm"><Printer size={15} className="ml-1 inline" /> {rt('طباعة')}</button>
                 <button onClick={() => setMemberReport(null)}><X /></button>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3 rounded-xl bg-gray-50 p-4 text-sm md:grid-cols-4">
-              <span>{t('العمر: {age}', { age: memberReport.member.age || '—' })}</span>
-              <span>{t('الهاتف: {phone}', { phone: memberReport.member.phone || '—' })}</span>
-              <span>{t('الفصيلة: {bloodType}', { bloodType: memberReport.member.blood_type || '—' })}</span>
-              <span>{t('الجنس: {gender}', { gender: memberReport.member.gender || '—' })}</span>
-              <span>{t('الطول')}: {memberReport.member.height ? t('{height} سم', { height: memberReport.member.height }) : '—'}</span>
-              <span>{t('الوزن')}: {memberReport.member.weight ? t('{weight} كجم', { weight: memberReport.member.weight }) : '—'}</span>
-              <span>BMI: {memberReport.member.bmi ? `${memberReport.member.bmi} — ${t(memberReport.member.bmi_category || '')}` : '—'}</span>
+              <span>{rt('تاريخ الميلاد')}: {memberReport.member.date_of_birth ? `${formatDob(memberReport.member.date_of_birth)}${calcAge(memberReport.member.date_of_birth) !== null ? ` (${rt('{count} سنة', { count: calcAge(memberReport.member.date_of_birth) })})` : ''}` : '—'}</span>
+              <span>{rt('الهاتف: {phone}', { phone: memberReport.member.phone || '—' })}</span>
+              <span>{rt('الفصيلة: {bloodType}', { bloodType: memberReport.member.blood_type || '—' })}</span>
+              <span>{rt('الجنس: {gender}', { gender: memberReport.member.gender || '—' })}</span>
+              <span>{rt('الطول')}: {memberReport.member.height ? rt('{height} سم', { height: memberReport.member.height }) : '—'}</span>
+              <span>{rt('الوزن')}: {memberReport.member.weight ? rt('{weight} كجم', { weight: memberReport.member.weight }) : '—'}</span>
+              <span>BMI: {memberReport.member.bmi ? String(memberReport.member.bmi) : '—'}</span>
             </div>
-            {memberReport.member.bmi && <p className="mt-2 text-xs text-gray-500">{t(memberReport.member.bmi_note || '')}</p>}
             {memberReport.visit_log?.length > 0 && (
               <div className="mt-5">
-                <h3 className="mb-2 font-bold">{t('سجل الزيارات')}</h3>
+                <h3 className="mb-2 font-bold">{rt('سجل الزيارات')}</h3>
                 <div className="space-y-2">
                   {memberReport.visit_log.map(r => (
                     <div key={r.id} className="rounded-xl border p-3 text-sm">
-                      <b>{r.visit_date || '—'}{r.visit_time ? ` · ${r.visit_time}` : ''}</b>
+                      <b>{r.visit_date || '—'}{r.visit_time ? ` · ${formatTime12h(r.visit_time)}` : ''}</b>
                       <span> — {visitLine(r, t)}</span>
                     </div>
                   ))}
@@ -1218,23 +1239,23 @@ export default function FamilyHealthPage() {
             )}
             {memberReport.vital_signs?.length > 0 && (
               <div className="mt-5">
-                <h3 className="mb-2 font-bold">{t('العلامات الحيوية')}</h3>
+                <h3 className="mb-2 font-bold">{rt('العلامات الحيوية')}</h3>
                 <VitalSignsTable items={memberReport.vital_signs} t={t} />
               </div>
             )}
             <div className="mt-5 space-y-3">
-              {memberReport.records.length ? memberReport.records.map(record => (
+              {memberReport.records.filter(record => record.record_type !== 'vaccination' || (calcAge(memberReport.member.date_of_birth) !== null && calcAge(memberReport.member.date_of_birth) < 18)).length ? memberReport.records.filter(record => record.record_type !== 'vaccination' || (calcAge(memberReport.member.date_of_birth) !== null && calcAge(memberReport.member.date_of_birth) < 18)).map(record => (
                 <div key={record.id} className="rounded-xl border p-3 text-sm">
                   <div className="flex justify-between gap-3"><b>{record.title}</b><span className="text-gray-400">{record.date}</span></div>
                   {record.description && <p className="mt-1 text-gray-600">{record.description}</p>}
                   {record.details && Object.entries(record.details)
                     .filter(([k, v]) => v && typeof v !== 'object' && !k.includes('attachment') && k !== '_sync_key')
                     .map(([k, v]) => (
-                    <p key={k} className="mt-1 text-gray-600"><b>{t(REPORT_FIELD_LABELS[k] || k)}:</b> {String(v)}</p>
+                    <p key={k} className="mt-1 text-gray-600"><b>{rt(REPORT_FIELD_LABELS[k] || k)}:</b> {String(v)}</p>
                   ))}
-                  {record.next_due_date && <p className="mt-1 text-xs text-orange-600">{t('المتابعة: {date}', { date: record.next_due_date })}</p>}
+                  {record.next_due_date && <p className="mt-1 text-xs text-orange-600">{rt('المتابعة: {date}', { date: record.next_due_date })}</p>}
                 </div>
-              )) : <p className="text-center text-gray-400">{t('لا توجد سجلات صحية')}</p>}
+              )) : <p className="text-center text-gray-400">{rt('لا توجد سجلات صحية')}</p>}
             </div>
           </div>
         </div>

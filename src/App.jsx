@@ -15,7 +15,6 @@ const EmergencyPage = lazy(() => import('./pages/EmergencyPage'))
 const MedicalRecordPage = lazy(() => import('./pages/MedicalRecordPage'))
 const AppointmentsPage = lazy(() => import('./pages/AppointmentsPage'))
 const AIAssistantPage = lazy(() => import('./pages/AIAssistantPage'))
-const MedicationTrackingPage = lazy(() => import('./pages/MedicationTrackingPage'))
 const FamilyHealthPage = lazy(() => import('./pages/FamilyHealthPage'))
 const MaternityChildPage = lazy(() => import('./pages/MaternityChildPage'))
 const FitnessNutritionPage = lazy(() => import('./pages/FitnessNutritionPage'))
@@ -375,7 +374,8 @@ function AppContent() {
           <Route path="/orders/new/:kind" element={<RoleRoute roles={['patient']}><OrderFlowPage /></RoleRoute>} />
           <Route path="/orders/:kind/:id" element={<RoleRoute roles={['patient', 'nurse', 'lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><MyOrdersPage /></RoleRoute>} />
           <Route path="/provider/orders" element={<RoleRoute roles={['nurse', 'lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><ProviderOrdersPage /></RoleRoute>} />
-          <Route path="/medications" element={<RoleRoute roles={['patient', 'doctor', 'pharmacy']}><MedicationTrackingPage /></RoleRoute>} />
+          {/* الرابط القديم يفتح قسم تذكير ومتابعة الأدوية داخل الصيدلية والأدوية */}
+          <Route path="/medications" element={<RoleRoute roles={['patient', 'doctor', 'pharmacy']}><PharmacyServicesPage /></RoleRoute>} />
 
           {/* ── صفحات مشتركة (مرضى + مزودو الخدمة) ── */}
           <Route
