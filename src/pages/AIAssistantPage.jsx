@@ -33,7 +33,7 @@ import {
 import { Link } from 'react-router-dom'
 import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
 import RecordBadge from '../components/RecordBadge'
-import AssistantBooking, { SuggestedSpecialtyChip, searchSpecialtyIntoMessage } from '../components/AssistantBooking'
+import AssistantBooking from '../components/AssistantBooking'
 import VoiceRecorder from '../components/VoiceRecorder'
 import VoicePlayer from '../components/VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
@@ -214,7 +214,6 @@ export default function AIAssistantPage() {
         recordSections: Array.isArray(data.record_sections) ? data.record_sections : [],
         actions: Array.isArray(data.actions) ? data.actions : [],
         booking: data.booking || null,
-        suggestedSpecialty: data.suggested_specialty || null,
         timestamp: new Date().toISOString()
       })
     } catch (error) {
@@ -251,8 +250,6 @@ export default function AIAssistantPage() {
     const text = typeof preset === 'string' ? preset : inputMessage
     if (!text.trim()) return
     const msgId = nextId()
-    // سؤال جديد يمسح شريحة التخصص القديمة — الشريحة لرسالتها فقط
-    replaceMessages(messagesRef.current.map(m => ({ ...m, suggestedSpecialty: null })))
     appendMessage({
       id: msgId,
       type: 'user',
@@ -303,7 +300,6 @@ export default function AIAssistantPage() {
         recordSections: Array.isArray(data.record_sections) ? data.record_sections : [],
         actions: Array.isArray(data.actions) ? data.actions : [],
         booking: data.booking || null,
-        suggestedSpecialty: data.suggested_specialty || null,
         timestamp: new Date().toISOString()
       })
       if (transcribed) persistTurn(transcribed, reply)
@@ -1060,21 +1056,6 @@ export default function AIAssistantPage() {
                           {message.urgency && (
                             <div className={`mt-2 px-2 py-1 text-xs rounded-full inline-block ${getUrgencyColor(message.urgency)}`}>
                               {t(message.urgency)}
-                            </div>
-                          )}
-                          {message.suggestedSpecialty && (
-                            <div>
-                              <SuggestedSpecialtyChip
-                                suggestion={message.suggestedSpecialty}
-                                onRemove={() => updateMessage(message.id, { suggestedSpecialty: null })}
-                                onSearch={async (specialty) => {
-                                  try {
-                                    await searchSpecialtyIntoMessage(specialty,
-                                      patch => updateMessage(message.id, patch), t)
-                                  } catch {
-                                    updateMessage(message.id, { content: t('تعذر البحث عن الأطباء حاليًا — حاول مرة أخرى.') })
-                                  }
-                                }} />
                             </div>
                           )}
                           {message.booking && (

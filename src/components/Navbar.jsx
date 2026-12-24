@@ -241,8 +241,8 @@ export default function Navbar() {
   )
   const topBarItem = (l, mobile) => {
     const cls = mobile
-      ? 'whitespace-nowrap rounded-lg px-1.5 py-2 text-[13px] font-bold transition-colors hover:bg-(--surface-2)'
-      : 'whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)'
+      ? 'inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-1.5 py-2 text-[13px] font-bold transition-colors hover:bg-(--surface-2)'
+      : 'inline-flex min-h-11 items-center whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)'
     if (l.services) {
       const open = mobile ? mobileServicesOpen : desktopServicesOpen
       const setOpen = mobile ? setMobileServicesOpen : setDesktopServicesOpen
@@ -286,17 +286,17 @@ export default function Navbar() {
             aria-label={sidebarOpen ? t('إغلاق القائمة الجانبية') : t('فتح القائمة الجانبية')}
             aria-haspopup="dialog" aria-expanded={sidebarOpen}
             title={t('القائمة الجانبية')}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
             style={{ color: 'var(--text)' }}>
             <Menu className="h-5 w-5" />
           </button>
 
           {/* Logo — اللوجو الوحيد في الموقع */}
-          <Link to="/" className="flex shrink-0 items-center gap-2" aria-label={t(cms?.identity?.site_name || 'صحتي')}>
+          <Link to="/" className="flex min-h-11 shrink-0 items-center gap-2" aria-label={t(cms?.identity?.site_name || 'صحتي')}>
             {cms?.identity?.logo_url ? (
-              <img src={cms.identity.logo_url} alt="" className="h-9 w-9 rounded-xl object-contain" />
+              <img src={cms.identity.logo_url} alt={t('شعار صحتي')} className="h-9 w-9 rounded-xl object-contain" />
             ) : (
-              <img src="/icons/icon.svg?v=2" alt="" className="h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
+              <img src="/icons/icon.svg?v=2" alt={t('شعار صحتي')} className="h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
             )}
             <span className="whitespace-nowrap text-base font-bold sm:text-lg" style={{ color: 'var(--text)' }}>{t(cms?.identity?.site_name || 'صحتي')}</span>
           </Link>
@@ -312,7 +312,7 @@ export default function Navbar() {
           <button type="button" onClick={() => setInstallOpen(true)}
             aria-label={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
             title={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-2 text-sm font-bold transition-colors lg:px-3"
+            className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-bold transition-colors lg:px-3"
             style={pwaInstalled
               ? { color: 'var(--success)' }
               : { background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
@@ -330,7 +330,7 @@ export default function Navbar() {
           <button type="button" onClick={() => setDarkMode(value => !value)}
             aria-label={darkMode ? t('تفعيل الوضع الفاتح') : t('تفعيل الوضع الداكن')}
             title={darkMode ? t('الوضع الفاتح') : t('الوضع الداكن')}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
             style={{ color: 'var(--text-muted)' }}>
             {darkMode ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
           </button>
@@ -344,7 +344,7 @@ export default function Navbar() {
                 aria-label={t('حسابي')}
                 aria-haspopup="menu"
                 aria-expanded={userMenuOpen}
-                className="flex h-9 items-center gap-2 rounded-xl text-sm font-medium transition-colors hover:bg-(--surface-2) lg:border lg:px-3"
+                className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-xl text-sm font-medium transition-colors hover:bg-(--surface-2) lg:border lg:px-3"
                 style={{ color: 'var(--text)', borderColor: 'var(--border)' }}
               >
                 {user?.profile?.profile_image_url ? (
@@ -372,10 +372,10 @@ export default function Navbar() {
             </div>
           ) : (
             <div className="hidden shrink-0 items-center gap-2 lg:flex">
-              <Link to="/login" className="rounded-xl px-4 py-2 text-sm font-medium transition-colors hover:bg-(--surface-2)" style={{ color: 'var(--text)' }}>
+              <Link to="/login" className="inline-flex min-h-11 items-center rounded-xl px-4 py-2 text-sm font-medium transition-colors hover:bg-(--surface-2)" style={{ color: 'var(--text)' }}>
                 {t('تسجيل الدخول')}
               </Link>
-              <Link to="/register" className="rounded-xl px-5 py-2 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90"
+              <Link to="/register" className="inline-flex min-h-11 items-center rounded-xl px-5 py-2 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90"
                 style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, var(--brand) 100%)', color: 'var(--brand-contrast)' }}>
                 {t('إنشاء حساب')}
               </Link>
@@ -410,7 +410,7 @@ export default function Navbar() {
               const result = await switchRole(user.real_role)
               if (result.success) navigate('/admin')
             }}
-            className="inline-flex min-h-9 items-center rounded-full px-3 py-1 text-sm font-black"
+            className="inline-flex min-h-11 items-center rounded-full px-3 py-1 text-sm font-black"
             style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
             {t('رجوع لدور المدير')}
           </button>

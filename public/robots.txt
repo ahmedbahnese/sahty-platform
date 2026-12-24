@@ -24,5 +24,7 @@ Disallow: /forgot-password
 Disallow: /pending
 Disallow: /nursing$
 Disallow: /provider$
+Disallow: /provider/
+Disallow: /orders
 
 Sitemap: https://sahty-platform.vercel.app/sitemap.xml

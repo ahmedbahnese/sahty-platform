@@ -515,26 +515,103 @@ def cancel_appointment(current_user, appointment_id, confirmed=False,
 
 
 # ── فهم نية الحجز/الحالة/الإلغاء من رسالة الشات ───────────────────────
+# قاعدة التوجيه: حجز موعد عام = شرح مختصر + زر صفحة الحجز فقط، بلا
+# عرض أطباء تلقائيًا. لا يظهر طبيب إلا لو طلبه المستخدم بالاسم،
+# فيظهر هو وحده (أو من يطابق الاسم المذكور). طلبات المعمل/الأشعة/
+# الصيدلية تُفحص قبل هذا المسار في routes/ai.py فلا تصل هنا أصلًا.
 
 _BOOKING_RE = re.compile(
-    r'احجز|حجز موعد|عاوز دكتور|عايز دكتور|ابحث عن دكتور|دور على دكتور|'
-    r'موعد مع دكتور|اكشف عند|book|appointment with')
+    r'احجز|حجز موعد|حجز عند|موعد مع|عاوز دكتور|عايز دكتور|محتاج دكتور|'
+    r'ابحث عن دكتور|دور على دكتور|اكشف عند|عاوز طبيب|عايز طبيب|'
+    r'مين دكتور|فين دكتور|مين طبيب|'
+    r'\bbook(?:ing)?\b.{0,25}\b(?:appointment|doctor)\b|'
+    r'\bappointment\b|\bsee a doctor\b|\bfind a doctor\b|'
+    r'\bneed a doctor\b|\bwant a doctor\b')
 _STATUS_RE = re.compile(
-    r'حاله (حجزي|موعدي|الحجز)|مواعيدي|حجوزاتي|رقم حجزي|my appointment')
-_CANCEL_RE = re.compile(r'الغي|إلغاء|الغاء|cancel')
+    r'حاله (حجزي|موعدي|الحجز)|مواعيدي|حجوزاتي|رقم حجزي|'
+    r'\bmy appointments?\b|\bappointment status\b')
+_CANCEL_RE = re.compile(r'الغي|إلغاء|الغاء|\bcancel\b')
+# كلمات بعد «دكتور» ليست اسمًا: تخصص/صفة/حرف جر — لا تُعامل كاسم مفقود
+_NOT_A_NAME = {
+    'جلديه', 'قلب', 'اطفال', 'باطنه', 'عظام', 'نساء', 'اسنان', 'عيون',
+    'نفسي', 'نفسيه', 'عام', 'باطني', 'استشاري', 'اخصائي', 'متخصص',
+    'شاطر', 'كويس', 'ممتاز', 'قريب', 'مناسب', 'في', 'عند', 'مع',
+    'كويسه', 'شاطره', 'جراحه', 'اعصاب', 'مسالك', 'كلي', 'سكر', 'غدد',
+    'صدر', 'انف', 'اذن', 'حلق', 'تجميل', 'ليزر', 'اوعيه', 'دمويه',
+    'for', 'in', 'near', 'with', 'a', 'an', 'the', 'good', 'best',
+}
 
 
-def booking_chat_reply(current_user, message):
-    """رد حتمي لنية حجز/حالة/إلغاء، أو None لباقي الرسائل.
+def _is_english(text):
+    return bool(re.search(r'[a-z]', text)) \
+        and not re.search(r'[\u0600-\u06FF]', text)
 
-    البحث والمواعيد من الأدوات الحقيقية؛ الإنشاء/الإلغاء لا يحدثان من
-    نص الشات وحده — الواجهة تعرض التأكيد ثم تستدعي الأداة.
+
+def find_doctors_by_name(message):
+    """أطباء ظاهرون للعامة طابق اسمهم ما ذكره المستخدم صراحة.
+
+    الاسم الكامل أولًا؛ وإن لم يوجد، الاسم الأول/الأخير بعد
+    «دكتور/طبيب/doctor/dr» أو بعد «عند/مع/with» في سياق حجز.
+    لا بحث بالتخصص ولا عرض عام هنا.
+    """
+    text = _norm(message)
+    if not text:
+        return []
+    doctors = public_doctors_query().all()
+    strong, weak = [], []
+    for doctor in doctors:
+        first = _norm(doctor.first_name)
+        last = _norm(doctor.last_name)
+        if not first:
+            continue
+        full = f'{first} {last}'.strip()
+        if last and re.search(rf'(?:^|\s){re.escape(full)}(?:\s|$)', text):
+            strong.append(doctor)
+            continue
+        for name in {first, last} - {''}:
+            if re.search(
+                    rf'(?:دكتور|طبيب|doctor|dr|عند|مع|with)\s+'
+                    rf'{re.escape(name)}(?:\s|$)', text):
+                weak.append(doctor)
+                break
+    return strong or weak
+
+
+def _named_doctor_requested(message):
+    """هل سمّى المستخدم طبيبًا (حتى لو غير مسجل)؟ يرجع الاسم أو None."""
+    text = _norm(message)
+    match = re.search(
+        r'(?:دكتور|طبيب|doctor|dr)\s+([^\s]+)(?:\s+([^\s]+))?', text)
+    if not match:
+        return None
+    first = match.group(1)
+    if first in _NOT_A_NAME or first.isdigit():
+        return None
+    # تخصص فعلي مسجل بعد «دكتور» ليس اسمًا («دكتور جلدية»)
+    specialty_words = set()
+    for spec in actual_specialties():
+        specialty_words.update(_norm(spec).split())
+    if first in specialty_words:
+        return None
+    second = match.group(2)
+    if second and second not in _NOT_A_NAME \
+            and second not in specialty_words:
+        return f'{first} {second}'
+    return first
+
+
+def appointment_management_reply(current_user, message):
+    """إلغاء/حالة موعد قائم بأدوات حقيقية، أو None لغير ذلك.
+
+    يُفحص قبل طلبات الخدمات حتى لا يبتلع «الغي موعد الأشعة» شرحُ
+    طلب الأشعة. الإلغاء لا يحدث إلا بتأكيد صريح في الواجهة.
     """
     text = _norm(message)
     if not text:
         return None
     numbers = re.findall(r'\d+', text)
-    if _CANCEL_RE.search(text) and ('حجز' in text or 'موعد' in text):
+    if _CANCEL_RE.search(text) and re.search(
+            r'حجز|موعد|\bappointment\b|\bbooking\b', text):
         if current_user is None:
             return _reply('عشان ألغي حجزك لازم تسجل دخولك أولًا، '
                           'ولم يتم إلغاء أي شيء.', login=True)
@@ -558,7 +635,8 @@ def booking_chat_reply(current_user, message):
         if current_user is None:
             return _reply('عشان أعرض حالة حجوزاتك لازم تسجل دخولك أولًا.',
                           login=True)
-        if numbers and ('حاله' in text or 'رقم' in text):
+        if numbers and ('حاله' in text or 'رقم' in text
+                        or 'status' in text):
             try:
                 status = get_appointment_status(current_user, numbers[-1])
             except BookingError as exc:
@@ -574,7 +652,7 @@ def booking_chat_reply(current_user, message):
         mine = list_my_appointments(current_user)
         if not mine['appointments']:
             return _reply('لا توجد حجوزات قادمة مسجلة في حسابك حاليًا.',
-                          actions=('appointments', 'doctors'))
+                          actions=('appointments',))
         lines = ['حجوزاتك القادمة:']
         for appt in mine['appointments']:
             doctor = appt.get('doctor') or {}
@@ -584,43 +662,98 @@ def booking_chat_reply(current_user, message):
         return _reply('\n'.join(lines),
                       booking={'kind': 'my_appointments', **mine},
                       actions=('appointments',))
-    if _BOOKING_RE.search(text):
-        suggestion = suggest_specialty(message)
-        specialty = suggestion['specialty'] if suggestion else ''
-        area = extract_area(message)
-        result = search_doctors(specialty=specialty, area=area)
-        # منطقة بلا نتائج: صرّح ووسّع البحث بدل نتيجة فارغة صامتة
-        widened = False
-        if area and not result['doctors']:
-            result = search_doctors(specialty=specialty)
-            widened = True
-        if result['bookable_count']:
-            first = next(d for d in result['doctors'] if d['bookable'])
-            slots = get_doctor_availability(first['id'], days=14)['slots'][:12]
-            body = ('وجدت أطباء قابلين للحجز الإلكتروني'
-                    + (f' في تخصص {specialty}' if specialty else '')
-                    + (f' بمنطقة {area}' if area and not widened else '')
-                    + '. اختر الطبيب والموعد، وراجع الرسوم المسجلة، '
-                      'ثم أكّد الحجز — لن يُنشأ أي حجز قبل تأكيدك.')
-            booking = {'kind': 'search', **result,
-                       'slots_by_doctor': {str(first['id']): slots}}
-        else:
-            body = result['message'] or CONTACT_CLINIC_MESSAGE
-            if widened:
-                body = (f'لا أطباء مسجلين بمنطقة {area} في الدليل حاليًا. '
-                        + body)
-            booking = {'kind': 'search', **result, 'slots_by_doctor': {}}
-        reply = _reply(body, booking=booking,
-                       actions=('doctors', 'directory'))
-        if suggestion:
-            reply['suggested_specialty'] = suggestion
-        return reply
     return None
+
+
+def booking_chat_reply(current_user, message):
+    """حجز موعد: صفحة الحجز مباشرة بلا عرض أطباء، إلا طبيب بالاسم.
+
+    الإنشاء لا يحدث من نص الشات وحده — الواجهة تعرض التأكيد ثم
+    تستدعي أداة الحجز الحقيقية.
+    """
+    text = _norm(message)
+    # «دكتور أحمد سمير» وحدها طلب طبيب بالاسم؛ جملة أطول كلام عام
+    bare_named = bool(re.fullmatch(
+        r'(?:دكتور|طبيب|doctor|dr)(?: \S+){1,3}', text))
+    if not text or not (_BOOKING_RE.search(text) or bare_named):
+        return None
+    english = _is_english(text)
+    named = find_doctors_by_name(message)
+    if named:
+        payloads = [_doctor_payload(d) for d in named]
+        bookable = [d for d in payloads if d['bookable']]
+        slots_by_doctor = {}
+        if bookable:
+            slots = get_doctor_availability(
+                bookable[0]['id'], days=14)['slots'][:12]
+            slots_by_doctor = {str(bookable[0]['id']): slots}
+        if len(payloads) == 1:
+            doctor = payloads[0]
+            if english:
+                body = (f"This is the doctor you asked for by name: "
+                        f"{doctor['name']}"
+                        + (f" — {doctor['specialization']}"
+                           if doctor.get('specialization') else '')
+                        + ('. Pick a time and confirm — no booking '
+                           'is created before your confirmation.'
+                           if doctor['bookable'] else
+                           '. Online booking is not available for '
+                           'this doctor right now — contact the '
+                           'clinic directly.'))
+            else:
+                body = (f"ده الطبيب اللي طلبته بالاسم: {doctor['name']}"
+                        + (f" — {doctor['specialization']}"
+                           if doctor.get('specialization') else '')
+                        + ('. اختر الموعد المناسب وراجع الرسوم '
+                           'المسجلة ثم أكّد الحجز — لن يُنشأ أي حجز '
+                           'قبل تأكيدك.'
+                           if doctor['bookable'] else
+                           '. الحجز الإلكتروني غير متاح له حاليًا '
+                           '— تواصل مع العيادة مباشرة.'))
+            action = {'key': 'doctors', 'label': 'صفحة الطبيب',
+                      'path': f"/doctors/{doctor['id']}"}
+        else:
+            body = ('More than one registered doctor matches that '
+                    'name — pick the one you mean. No booking is '
+                    'created before your confirmation.'
+                    if english else
+                    'فيه أكتر من طبيب مسجل بنفس الاسم — اختر '
+                    'المقصود منهم. لن يُنشأ أي حجز قبل تأكيدك.')
+            action = {'key': 'booking', 'label': 'حجز موعد',
+                      'path': '/doctors'}
+        reply = _reply(body, booking={
+            'kind': 'search', 'doctors': payloads,
+            'total': len(payloads),
+            'bookable_count': len(bookable),
+            'slots_by_doctor': slots_by_doctor})
+        reply['actions'] = [action]
+        return reply
+    requested_name = _named_doctor_requested(message)
+    if requested_name:
+        body = ('I could not find a registered doctor with that '
+                'name on Sahty right now, so I will not show other '
+                'doctors instead. Open the booking page to search '
+                'by name or specialty — no booking has been made.'
+                if english else
+                'مش لاقي طبيبًا مسجلًا بالاسم ده في صحتي حاليًا، '
+                'ومش هعرض أطباء تانيين بدلًا منه. افتح صفحة الحجز '
+                'وابحث بالاسم أو التخصص — لسه ما اتعملش حجز.')
+        return _reply(body, actions=('booking',))
+    body = ('To book an appointment, open the booking page, '
+            'choose the specialty, doctor and time that suit you, '
+            'and review the registered fee before confirming. '
+            'No booking has been made yet.'
+            if english else
+            'لحجز موعد: افتح صفحة الحجز، اختر التخصص والطبيب '
+            'والموعد المناسب، وراجع الرسوم المسجلة قبل التأكيد. '
+            'لسه ما اتعملش حجز.')
+    return _reply(body, actions=('booking',))
 
 
 def _reply(text, booking=None, actions=(), login=False):
     catalog = {
         'doctors': ('الأطباء', '/doctors'),
+        'booking': ('حجز موعد', '/doctors'),
         'directory': ('الدليل الطبي', '/directory'),
         'appointments': ('مواعيدي', '/appointments'),
         'login': ('تسجيل الدخول', '/login'),

@@ -184,7 +184,7 @@ export default function NotificationBell() {
         ref={buttonRef}
         type="button"
         onClick={openDropdown}
-        className="relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+        className="relative flex h-11 w-11 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
         style={{ color: 'var(--text-muted)' }}
         aria-label={t('الإشعارات')}
         aria-expanded={open}

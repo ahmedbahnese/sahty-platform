@@ -1103,6 +1103,10 @@ _ACTION_CATALOG = {
     'record': ('فتح الملف الطبي', '/medical-record'),
     'directory': ('فتح الدليل الطبي', '/directory'),
     'doctors': ('الأطباء والحجز', '/doctors'),
+    'booking': ('حجز موعد', '/doctors'),
+    'labs_directory': ('معامل التحاليل', '/labs-directory'),
+    'pharmacies': ('الصيدليات', '/pharmacies'),
+    'radiology_centers': ('مراكز الأشعة', '/radiology-centers'),
     'appointments': ('مواعيدي', '/appointments'),
     'emergency': ('الطوارئ (123)', '/emergency'),
     'settings': ('إعدادات الحساب', '/account-settings'),
@@ -1137,108 +1141,293 @@ def _norm_chat(text):
     return re.sub(r'\s+', ' ', text).strip()
 
 
+# ── نيات الخدمات (معمل/أشعة/صيدلية) عربي/إنجليزي ───────────────────
+# القاعدة: اسم الخدمة وحده لا يكفي في سؤال معلوماتي/نتيجة («عندي تحليل
+# سكر عالي»، «ما هي الأشعة؟») — لازم فعل طلب (عاوز/محتاج/أطلب/أحجز/
+# أعمل/ازاي/want/need/order/book...) قريب من اسم الخدمة، أو تسمية
+# قصيرة للخدمة نفسها («أشعة مقطعية»). و«احجز» مع خدمة = طلب الخدمة،
+# لا حجز طبيب: «احجز أشعة» للأشعة و«احجز تحليل» للمعمل.
+_REQ_VERB = (
+    r'(?:عاوز|عايز|عاوزه|عايزه|محتاج|محتاجه|اريد|ابغي|بدي|اطلب|طلب|'
+    r'احجز|حجز|اعمل|اعملي|اشتري|اجيب|جيب|هات|افتح|وديني|ساعدني|'
+    r'ابحث|دور|ازاي|كيف|ممكن|لو سمحت|'
+    r'want|need|order|book|get|buy|schedule|request|find|looking for|'
+    r'how|where|please)')
+_ORDER_VERB = (
+    r'(?:اطلب|طلب|احجز|حجز|اعمل|اشتري|اجيب|order|book|buy|get|schedule)')
+_LAB_NOUN = (
+    r'(?:معامل|معمل|مختبر|تحاليل|تحليل|سحب عينه|'
+    r'\blabs?\b|\blaboratory\b|\bblood tests?\b|\blab tests?\b|'
+    r'\bblood work\b)')
+_RAD_NOUN = (
+    r'(?:اشعه|سونار|رنين|مقطعيه|اكس راي|ماموجرام|دوبلر|'
+    r'\bx ?rays?\b|\bmri\b|\bct scan\b|\bultrasound\b|\bradiology\b|'
+    r'\bimaging\b|\bmammogram\b|\bscan\b)')
+_PHARM_NOUN = (
+    r'(?:صيدليه|دواء|ادويه|روشته|'
+    r'\bpharmacy\b|\bmedicine\b|\bmedications?\b|\bdrugs?\b|'
+    r'\bprescription\b|\brefill\b)')
+_SERVICE_NOUNS = (
+    ('lab_requests', _LAB_NOUN),
+    ('radiology', _RAD_NOUN),
+    ('pharmacy_order', _PHARM_NOUN),
+)
+# سؤال معلوماتي/نتيجة/تحليل صورة مرفوعة — لا زر طلب ولا توجيه خدمة
+_INFO_GUARD = re.compile(
+    r'نتيجه|نتايج|نتايجي|لخص|ملخص|تحاليلي|اشعاتي|روشتتي|'
+    r'عندي (تحليل|اشعه|دواء|روشته)|تحليلي|اشعتي|'
+    r'كتب لي|كتبلي|قالي|قال لي|وصف لي|ما هي|ما هو|ايه هو|ايه هي|'
+    r'يعني ايه|اعراض|اثار جانبيه|اضرار|حللي|حلل لي|فسر|'
+    r'\bresults?\b|\bsymptoms?\b|\bside effects?\b|\bwhat is\b|'
+    r'\bexplain\b')
+# كتابة/قراءة ملف طبي — ليست طلب خدمة («ضيف دواء لملفي»، «ادويتي»)
+_RECORD_GUARD = re.compile(
+    r'ملفي|ادويتي|حساسيتي|امراضي|مسجل عندي|ضيف|اضف|سجل لي|عدل|امسح|'
+    # نفي/تناول قائم كتابةُ ملف لا طلب خدمة («مش باخد أدوية»)
+    r'مش باخد|معنديش|مباخدش|مش عندي|باخد|اتناول|'
+    r'\bmy record\b|\bmy medications\b|\bnot taking\b')
+# أقرب مكان (دليل فئة) لا طلب: «فين أقرب معمل؟» ≠ «فين أطلب تحليل؟»
+_PLACE_NOUNS = (
+    ('labs_directory', r'(?:معامل|معمل|مختبر|\blabs?\b|\blaboratory\b)'),
+    ('radiology_centers',
+     r'(?:مركز اشعه|مراكز اشعه|\bradiology cent(?:er|re)s?\b)'),
+    ('pharmacies', r'(?:صيدليه|صيدليات|\bpharmacy\b|\bpharmacies\b)'),
+)
+_NEAR_RE = re.compile(r'اقرب|فين|وين|\bnearest\b|\bwhere\b|\bnear me\b')
+
+
+def _service_intent(text):
+    """نية طلب خدمة محددة من نص مُطبَّع: (key, موضع) أو None.
+
+    عند ذكر أكثر من خدمة تُختار الأسبق ذكرًا في الرسالة.
+    """
+    if _INFO_GUARD.search(text) or _RECORD_GUARD.search(text):
+        return None
+    best = None
+    for key, noun in _SERVICE_NOUNS:
+        patterns = (
+            rf'{_REQ_VERB}.{{0,30}}?{noun}',
+            rf'{noun}.{{0,20}}?{_ORDER_VERB}',
+        )
+        for pattern in patterns:
+            match = re.search(pattern, text)
+            if match and (best is None or match.start() < best[1]):
+                best = (key, match.start())
+        # تسمية قصيرة للخدمة نفسها («أشعة مقطعية»، «تحليل سكر»)
+        if len(text.split()) <= 4:
+            match = re.search(noun, text)
+            if match and (best is None or match.start() < best[1]):
+                best = (key, match.start())
+    return best
+
+
+def _place_intent(text):
+    """سؤال أقرب مكان بلا فعل طلب → صفحة فئة المكان نفسها."""
+    if re.search(_ORDER_VERB, text):
+        return None
+    # صيغة جمع = قائمة الفئة نفسها حتى بلا «أقرب/فين»
+    if not _NEAR_RE.search(text) and not re.search(
+            r'معامل|صيدليات|مراكز اشعه|\bpharmacies\b', text):
+        return None
+    for key, noun in _PLACE_NOUNS:
+        if re.search(noun, text):
+            return key
+    return None
+
+
+_BOOKING_INTENT_RE = re.compile(
+    r'احجز|حجز موعد|حجز عند|موعد مع|عاوز دكتور|عايز دكتور|محتاج دكتور|'
+    r'ابحث عن دكتور|دور على دكتور|اكشف عند|عاوز طبيب|عايز طبيب|'
+    r'مين دكتور|فين دكتور|'
+    r'\bbook(?:ing)?\b.{0,25}\b(?:appointment|doctor)\b|'
+    r'\bappointment\b|\bsee a doctor\b|\bfind a doctor\b|'
+    r'\bneed a doctor\b|\bwant a doctor\b')
+
+
 # ترتيب الفحص مهم: الأخص قبل الأعم (طبيب نفسي قبل طبيب، بنك الدم قبل الدليل)
 _ACTION_PATTERNS = [
-    ('emergency', r'طوارئ|اسعاف|\b123\b|حاله طارئه|انقاذ'),
-    ('mental_health', r'صحه نفسيه|طبيب نفسي|دعم نفسي|معالج نفسي'),
-    ('blood_bank', r'بنك الدم|بنوك الدم|تبرع بالدم|متبرع'),
-    ('symptom_checker', r'فاحص الاعراض|فحص الاعراض|شخص اعراضي|تشخيص الاعراض'),
+    ('emergency', r'طوارئ|اسعاف|\b123\b|حاله طارئه|انقاذ|'
+                  r'\bemergency\b|\bambulance\b'),
+    ('mental_health', r'صحه نفسيه|طبيب نفسي|دعم نفسي|معالج نفسي|'
+                      r'\bmental health\b|\bpsychiatrist\b'),
+    ('blood_bank', r'بنك الدم|بنوك الدم|تبرع بالدم|متبرع|\bblood bank\b'),
+    ('symptom_checker', r'فاحص الاعراض|فحص الاعراض|شخص اعراضي|'
+                        r'تشخيص الاعراض|\bsymptom checker\b'),
     ('home_care', r'رعايه منزليه|تمريض منزلي|ممرض في البيت|ممرضه في البيت|'
-                r'زياره تمريضيه|طلب تمريض|حقنه في البيت|تضميد في البيت'),
-    ('ai_assistant', r'تحليل صوره|حللي صوره|حلل صوره|تحليل اشعه بالذكاء|حللي الاشعه|لياقه|تغذيه|دايت|'
+                r'زياره تمريضيه|طلب تمريض|حقنه في البيت|تضميد في البيت|'
+                r'\bhome care\b|\bnurse at home\b|\bhome nursing\b'),
+    # «تحليل صورة دم» تحليل معمل لا تحليل صورة بالذكاء
+    ('ai_assistant', r'حللي صوره|حلل صوره|تحليل صوره (?!دم)|'
+                     r'تحليل اشعه بالذكاء|حللي الاشعه|لياقه|تغذيه|دايت|'
                      r'برنامج غذائي|انقاص الوزن|تخسيس'),
-    ('lab_requests', r'طلب تحاليل|اطلب تحليل|اعمل تحليل|محتاج تحليل|سحب عينه'),
-    ('radiology', r'طلب اشعه|اطلب اشعه|اعمل اشعه|محتاج اشعه|فحص اشعه'),
-    ('pharmacy_order', r'طلب دواء|اطلب دواء|عاوز دواء|عايز دواء|محتاج دواء'),
-    ('my_orders', r'طلباتي|حاله طلبي|تابع طلبي'),
-    ('maternity_child', r'امومه|طفوله|حمل|حامل|متابعه الحمل'),
-    ('family_health', r'صحه الاسره|افراد الاسره|اسرتي|عائلتي|اطفالي'),
-    ('consultations', r'استشاره عن بعد|استشارات عن بعد|مكالمه فيديو'),
-    ('vaccinations', r'تطعيماتي|جدول التطعيم|التطعيمات'),
-    ('appointments', r'مواعيدي|حجوزاتي|موعدي القادم'),
+    ('my_orders', r'طلباتي|حاله طلبي|تابع طلبي|'
+                  r'\bmy orders\b|\border status\b'),
+    ('maternity_child', r'امومه|طفوله|حمل|حامل|متابعه الحمل|\bmaternity\b'),
+    ('family_health', r'صحه الاسره|افراد الاسره|اسرتي|عائلتي|اطفالي|'
+                      r'\bfamily health\b'),
+    ('consultations', r'استشاره عن بعد|استشارات عن بعد|مكالمه فيديو|'
+                      r'\bvideo consultation\b|\bonline consultation\b'),
+    ('vaccinations', r'تطعيماتي|جدول التطعيم|التطعيمات|'
+                     r'\bvaccinations?\b|\bvaccines?\b'),
+    ('appointments', r'مواعيدي|حجوزاتي|موعدي القادم|'
+                     r'\bmy appointments?\b'),
     ('record', r'ملفي|الملف الطبي|افتح الملف|عاوز الملف|عايز الملف|'
                r'حساسيتي|ادويتي|امراضي المزمنه|سني كام|عمري كام|'
-               r'(ايه|ما هي|شنو).{0,20}(حساسيه|ادويه|امراض).{0,15}(عندي|مسجل)'),
-    ('settings', r'اعدادات|صوره شخصيه|صورتي الشخصيه|كلمه السر|كلمه المرور|حسابي'),
-    ('directory', r'الدليل|دليل المنشات|منشات طبيه|مستشفيات|صيدليات|'
-                  r'معامل تحاليل|مراكز اشعه|اقرب (مستشفي|صيدليه|معمل|مركز)|'
-                  r'فين (مستشفي|صيدليه|معمل|مركز اشعه)'),
-    ('doctors', r'دكتور|طبيب|اطباء|احجز|حجز موعد|عاوز احجز|عايز احجز'),
-    ('services', r'خدمات الموقع|ايه الخدمات|الخدمات المتاحه'),
-    ('login', r'تسجيل الدخول|اسجل دخول|سجل دخول'),
+               r'(ايه|ما هي|شنو).{0,20}(حساسيه|ادويه|امراض).{0,15}(عندي|مسجل)|'
+               r'\bmedical record\b|\bmy record\b'),
+    ('settings', r'اعدادات|صوره شخصيه|صورتي الشخصيه|كلمه السر|كلمه المرور|'
+                 r'حسابي|\baccount settings\b|\bpassword\b'),
+    ('directory', r'الدليل|دليل المنشات|منشات طبيه|مستشفيات|'
+                  r'اقرب (مستشفي|مركز)|فين (مستشفي|مركز)|'
+                  r'\bdirectory\b|\bhospitals\b'),
+    ('services', r'خدمات الموقع|ايه الخدمات|الخدمات المتاحه|'
+                 r'\bservices\b'),
+    ('login', r'تسجيل الدخول|اسجل دخول|سجل دخول|\blog ?in\b|\bsign in\b'),
 ]
 
 
 def _detect_actions(message):
-    """أزرار الأقسام اللي طلبها المستخدم فعلاً بس — لا زر لمحادثة عادية."""
+    """أزرار الأقسام اللي طلبها المستخدم فعلاً بس — لا زر لمحادثة عادية.
+
+    خدمة محددة (معمل/أشعة/صيدلية) أو حجز موعد = وجهتها هي وحدها،
+    بلا زر أطباء/دليل عام يزاحمها؛ وذكر «دكتور» في كلام عام بلا نية
+    حجز/طلب لا يصنع زرًا.
+    """
     text = _norm_chat(message)
     if not text:
         return []
+    if _MY_ORDERS_RE.search(text):
+        return [_action('my_orders')]
+    if re.search(r'(الغي|الغاء|\bcancel\b).{0,20}'
+                 r'(موعد|حجز|\bappointment\b)', text):
+        return [_action('appointments')]
+    place = _place_intent(text)
+    if place:
+        return [_action(place)]
+    service = _service_intent(text)
+    if service:
+        return [_action(service[0])]
     found = []
     for key, pattern in _ACTION_PATTERNS:
         if re.search(pattern, text):
             found.append(key)
     # «طبيب نفسي» قسم واحد مش اتنين، إلا لو طلب حجز صريح معاه
-    if 'mental_health' in found and 'doctors' in found \
-            and not re.search(r'احجز|حجز', text):
-        found.remove('doctors')
-    # خدمة محددة (تمريض/تحاليل/أشعة/أمومة) تكفي وحدها من غير أزرار عامة
-    if any(k in found for k in ('home_care', 'lab_requests', 'radiology',
-                                'pharmacy_order', 'my_orders',
-                                'family_health', 'maternity_child')) \
-            and not re.search(r'احجز|حجز|الدليل', text):
-        found = [k for k in found if k not in ('doctors', 'directory')]
+    if 'mental_health' in found and not re.search(r'احجز|حجز', text):
+        return [_action(k) for k in found[:3]]
+    if _BOOKING_INTENT_RE.search(text) \
+            and not any(k in found for k in ('mental_health', 'emergency')):
+        return [_action('booking')]
+    # خدمة محددة تكفي وحدها من غير أزرار عامة
+    if any(k in found for k in ('home_care', 'my_orders',
+                                'family_health', 'maternity_child')):
+        found = [k for k in found if k not in ('directory',)]
     if 'ai_assistant' in found and re.search(r'صوره|اشعه بالذكاء', text):
         found = [k for k in found if k != 'radiology']
     return [_action(k) for k in found[:3]]
-
 
 # مساعدة عمل أي طلب: شرح مختصر + زر وجهة واحدة صحيحة فقط،
 # بلا ادعاء إتمام بلا نجاح مسجل (إنشاء الطلب يحتاج عناصر وجهة
 # وتأكيد المريض في صفحة الطلب نفسها؛ الحجز والملف لهما أدوات
 # حقيقية قائمة). غموض نوع الطلب = سؤال توضيحي بلا زر.
-_ORDER_HELP = [
-    ('pharmacy_order',
-     r'طلب دواء|اطلب دواء|اطلب الدواء|عاوز دواء|عايز دواء|'
-     r'محتاج دواء|صيدليه|روشته',
-     'لطلب دواء: افتح صفحة طلب الدواء، ابحث عن الدواء أو ارفع '
-     'الروشتة من تفاصيل الطلب بعد الإرسال، اختر صيدلية مسجلة '
-     'معتمدة وطريقة الاستلام أو التوصيل، راجع السعر التقديري '
-     'ثم أكّد الإرسال. لسه ما اتعملش طلب — الإتمام بتأكيدك '
-     'في الصفحة.'),
-    ('lab_requests',
-     r'طلب تحاليل|اطلب تحليل|عاوز اعمل تحليل|عايز اعمل تحليل|'
-     r'محتاج تحليل|سحب عينه في البيت|تحاليل منزليه',
-     'لطلب تحاليل: افتح صفحة طلب التحاليل، اختر التحليل، ثم '
-     'معملًا مسجلًا معتمدًا يقدمه فعلًا، وطريقة السحب (بالمعمل '
-     'أو منزلي إن توفرت)، أجب أسئلة التحضير، راجع السعر '
-     'التقديري ثم أكّد الإرسال. لسه ما اتعملش طلب.'),
-    ('radiology',
-     r'طلب اشعه|اطلب اشعه|عاوز اعمل اشعه|عايز اعمل اشعه|'
-     r'محتاج اشعه|فحص اشعه|سونار|رنين مغناطيسي|اشعه مقطعيه',
-     'لطلب أشعة: افتح صفحة طلب الأشعة، اختر الفحص، ثم مركزًا '
-     'مسجلًا معتمدًا يقدمه فعلًا، أجب أسئلة ما قبل الفحص '
-     '(ومع سؤال الكلى تقدر ترفع تحليل وظائف الكلى مع الطلب)، '
-     'راجع السعر التقديري ثم أكّد الإرسال. الرفع وحده ليس '
-     'اعتمادًا، والموعد لا يتأكد قبل مراجعة المركز عند اشتراط '
-     'البروتوكول. لسه ما اتعملش طلب.'),
-    ('home_care',
-     r'رعايه منزليه|تمريض منزلي|ممرض في البيت|ممرضه في البيت|'
-     r'زياره تمريضيه|طلب تمريض|حقنه في البيت|تضميد في البيت',
-     'لطلب رعاية منزلية: افتح صفحة الطلب، اختر نوع الخدمة '
-     'والمحافظة والمدينة من القائمة، واكتب وصفًا لازمًا '
-     'والعنوان التفصيلي (لا يظهر إلا للمقدم المقبول)، ثم '
-     'أكّد الإرسال وقارن عروض المقدمين واقبل عرضًا واحدًا — '
-     'السعر النهائي بالعرض المقبول فقط. لسه ما اتعملش طلب.'),
-    ('my_orders',
-     r'طلباتي|حاله طلبي|تابع طلبي|طلبات الادويه|طلبات التحاليل|'
-     r'طلبات الاشعه',
-     'طلباتك وحالتها وعروض الرعاية المنزلية في صفحة طلباتي — '
-     'افتحها واختر الطلب لمتابعة السعر والموعد والمرفقات.'),
-]
+# «احجز» مع اسم خدمة طلبُ خدمة لا حجز طبيب، فلا يُستبعد هنا؛
+# حجز الطبيب الصريح بلا خدمة يمر لأدوات الحجز بعده.
+_ORDER_HELP_BODIES = {
+    'pharmacy_order': (
+        'لطلب دواء: افتح صفحة طلب الدواء، ابحث عن الدواء أو ارفع '
+        'الروشتة من تفاصيل الطلب بعد الإرسال، اختر صيدلية مسجلة '
+        'معتمدة وطريقة الاستلام أو التوصيل، راجع السعر التقديري '
+        'ثم أكّد الإرسال. لسه ما اتعملش طلب — الإتمام بتأكيدك '
+        'في الصفحة.',
+        'To order medicine: open the medicine order page, search '
+        'for the medicine or upload the prescription, choose a '
+        'registered approved pharmacy and pickup or delivery, '
+        'review the estimated price, then confirm. No order has '
+        'been placed yet — it is completed only by your '
+        'confirmation on that page.'),
+    'lab_requests': (
+        'لطلب تحاليل: افتح صفحة طلب التحاليل، اختر التحليل، ثم '
+        'معملًا مسجلًا معتمدًا يقدمه فعلًا، وطريقة السحب (بالمعمل '
+        'أو منزلي إن توفرت)، أجب أسئلة التحضير، راجع السعر '
+        'التقديري ثم أكّد الإرسال. لسه ما اتعملش طلب.',
+        'To order lab tests: open the lab order page, choose the '
+        'test, then a registered approved lab that actually offers '
+        'it and the sample method (at the lab or at home if '
+        'available), answer the preparation questions, review the '
+        'estimated price, then confirm. No order has been placed '
+        'yet.'),
+    'radiology': (
+        'لطلب أشعة: افتح صفحة طلب الأشعة، اختر الفحص، ثم مركزًا '
+        'مسجلًا معتمدًا يقدمه فعلًا، أجب أسئلة ما قبل الفحص '
+        '(ومع سؤال الكلى تقدر ترفع تحليل وظائف الكلى مع الطلب)، '
+        'راجع السعر التقديري ثم أكّد الإرسال. الرفع وحده ليس '
+        'اعتمادًا، والموعد لا يتأكد قبل مراجعة المركز عند اشتراط '
+        'البروتوكول. لسه ما اتعملش طلب.',
+        'To order imaging: open the radiology order page, choose '
+        'the scan, then a registered approved centre that actually '
+        'offers it, answer the pre-scan questions (you can upload '
+        'a kidney-function test with the order when asked), review '
+        'the estimated price, then confirm. Uploading alone is not '
+        'approval. No order has been placed yet.'),
+    'home_care': (
+        'لطلب رعاية منزلية: افتح صفحة الطلب، اختر نوع الخدمة '
+        'والمحافظة والمدينة من القائمة، واكتب وصفًا لازمًا '
+        'والعنوان التفصيلي (لا يظهر إلا للمقدم المقبول)، ثم '
+        'أكّد الإرسال وقارن عروض المقدمين واقبل عرضًا واحدًا — '
+        'السعر النهائي بالعرض المقبول فقط. لسه ما اتعملش طلب.',
+        'To order home care: open the order page, choose the '
+        'service, governorate and city, add the needed description '
+        'and detailed address (shown only to the accepted '
+        'provider), then confirm and compare provider offers — '
+        'the final price is the accepted offer only. No order has '
+        'been placed yet.'),
+    'my_orders': (
+        'طلباتك وحالتها وعروض الرعاية المنزلية في صفحة طلباتي — '
+        'افتحها واختر الطلب لمتابعة السعر والموعد والمرفقات.',
+        'Your orders, their status and home-care offers are on '
+        'the My Orders page — open it and pick an order to follow '
+        'its price, appointment and attachments.'),
+    'labs_directory': (
+        'معامل التحاليل المسجلة في صفحة معامل التحاليل — افتحها '
+        'واختر المعمل المناسب، ولو عاوز تطلب تحليلًا بعينه '
+        'قولي اسمه وأوجّهك لصفحة طلب التحاليل.',
+        'Registered labs are on the labs page — open it and pick '
+        'a lab, or tell me the test name and I will point you to '
+        'the lab order page.'),
+    'radiology_centers': (
+        'مراكز الأشعة المسجلة في صفحة مراكز الأشعة — افتحها '
+        'واختر المركز المناسب، ولو عاوز تطلب فحصًا بعينه قولي '
+        'اسمه وأوجّهك لصفحة طلب الأشعة.',
+        'Registered radiology centres are on the radiology '
+        'centres page — open it and pick a centre, or tell me '
+        'the scan name and I will point you to the radiology '
+        'order page.'),
+    'pharmacies': (
+        'الصيدليات المسجلة في صفحة الصيدليات — افتحها واختر '
+        'الصيدلية المناسبة، ولو عاوز تطلب دواءً بعينه قولي '
+        'اسمه وأوجّهك لصفحة طلب الدواء.',
+        'Registered pharmacies are on the pharmacies page — open '
+        'it and pick one, or tell me the medicine name and I '
+        'will point you to the medicine order page.'),
+}
+_HOME_CARE_RE = re.compile(
+    r'رعايه منزليه|تمريض منزلي|ممرض في البيت|ممرضه في البيت|'
+    r'زياره تمريضيه|طلب تمريض|حقنه في البيت|تضميد في البيت|'
+    r'\bhome care\b|\bnurse at home\b|\bhome nursing\b')
+_MY_ORDERS_RE = re.compile(
+    r'طلباتي|حاله طلبي|تابع طلبي|طلبات الادويه|طلبات التحاليل|'
+    r'طلبات الاشعه|حاله طلب (التحليل|الاشعه|الدواء)|'
+    r'\bmy orders\b|\border status\b')
 _ORDER_INTENT_RE = re.compile(
     r'عاوز اعمل طلب|عايز اعمل طلب|اعمل طلب|عمل طلب|اطلب|'
-    r'كيف اطلب|ازاي اطلب|طريقه الطلب|ساعدني اطلب|محتاج اطلب')
+    r'كيف اطلب|ازاي اطلب|طريقه الطلب|ساعدني اطلب|محتاج اطلب|'
+    r'\bplace an order\b|\bwant to order\b|\bneed to order\b|'
+    r'\bhow (?:do i|to) order\b')
+
+
+def _is_english_message(message):
+    text = str(message or '')
+    return bool(re.search(r'[A-Za-z]', text)) \
+        and not re.search(r'[\u0600-\u06FF]', text)
 
 
 def _order_help_reply(message):
@@ -1247,29 +1436,54 @@ def _order_help_reply(message):
     text = _norm_chat(message)
     if not text:
         return None
-    # حجز طبيب له أدواته الحقيقية القائمة — لا يبتلعه شرح الطلبات
-    if re.search(r'احجز|حجز موعد|عند دكتور|عند طبيب', text):
+    english = _is_english_message(message)
+
+    def reply(key):
+        body = _ORDER_HELP_BODIES[key][1 if english else 0]
+        return {'success': True, 'response': body,
+                'actions': [_action(key)],
+                'open_record': False, 'record_grounded': False,
+                'record_state': 'not_requested',
+                'record_sections': [], 'order_help': key}
+
+    # إلغاء/حالة موعد طبيب لأدوات الحجز، لا لشرح الطلبات
+    if re.search(r'(الغي|الغاء|إلغاء|\bcancel\b).{0,20}'
+                 r'(موعد|حجز|\bappointment\b|\bbooking\b)', text):
         return None
-    for key, pattern, body in _ORDER_HELP:
-        if re.search(pattern, text):
-            return {'success': True, 'response': body,
-                    'actions': [_action(key)],
-                    'open_record': False, 'record_grounded': False,
-                    'record_state': 'not_requested',
-                    'record_sections': [], 'order_help': key}
+    if _MY_ORDERS_RE.search(text):
+        return reply('my_orders')
+    if _HOME_CARE_RE.search(text) and not _RECORD_GUARD.search(text):
+        return reply('home_care')
+    place = _place_intent(text)
+    if place:
+        return reply(place)
+    service = _service_intent(text)
+    if service:
+        return reply(service[0])
+    if re.search(r'(?:اطلب|طلب|\border\b).{0,15}(?:علاج|\btreatment\b)',
+                 text):
+        return reply('pharmacy_order')
+    # حجز طبيب صريح بلا خدمة: لأدوات الحجز، لا سؤال توضيح طلبات
+    if _BOOKING_INTENT_RE.search(text):
+        return None
     if _ORDER_INTENT_RE.search(text):
         return {'success': True,
-                'response': 'تمام، أقدر أساعدك تعمل الطلب. '
-                            'طلب إيه بالظبط: دواء، ولا تحاليل، '
-                            'ولا أشعة، ولا رعاية منزلية، ولا '
-                            'حجز عند دكتور؟ قولي النوع وأشرح '
-                            'لك الخطوات وأفتح لك الصفحة الصحيحة.',
+                'response': (
+                    'Sure — what exactly do you want to order: '
+                    'medicine, lab tests, imaging, home care, or '
+                    'a doctor appointment? Tell me the type and '
+                    'I will explain the steps and point you to '
+                    'the right page.' if english else
+                    'تمام، أقدر أساعدك تعمل الطلب. '
+                    'طلب إيه بالظبط: دواء، ولا تحاليل، '
+                    'ولا أشعة، ولا رعاية منزلية، ولا '
+                    'حجز عند دكتور؟ قولي النوع وأشرح '
+                    'لك الخطوات وأفتح لك الصفحة الصحيحة.'),
                 'actions': [], 'open_record': False,
                 'record_grounded': False,
                 'record_state': 'not_requested',
                 'record_sections': [], 'order_help': 'clarify'}
     return None
-
 
 _GREETING_REPLIES = [
     (r'^(السلام عليكم|سلام عليكم|وعليكم السلام)',
@@ -1288,6 +1502,8 @@ _GREETING_REPLIES = [
      'أهلاً بيك 🌿 عامل إيه؟ أقدر أساعدك في إيه النهاردة؟'),
     (r'^(تمام|كويس|الحمد لله|بخير)\b',
      'الحمد لله، يدوم عليك الصحة 🌿 أقدر أساعدك في إيه؟'),
+    (r'^(good morning|good afternoon|good evening)\b',
+     'Hello 🌿 How are you? How can I help you today?'),
 ]
 
 
@@ -1648,7 +1864,8 @@ _DOSAGE_PATTERNS = (
     r'كام (قرص|حبه|حبايه) (اخد|ادي|في اليوم)',
     r'(ادي|اديله|اديها|اخد) جرعه قد ايه',
     r'جرعه .{0,30}(ايه|كام|قد ايه|المفروض|المناسبه|لطفل|لرضيع|لابني|لبنتي|ليا)',
-    r'(عاوز|عايز|اكتبلي|حددلي|قولي) (جرعه|روشته|علاج|دواء)',
+    r'(اكتبلي|حددلي|قولي|اكتب لي) (جرعه|روشته|علاج|دواء)|'
+    r'(عاوز|عايز) جرعه',
     r'وصفه طبيه ليا|اكتب روشته',
     r'how many (tablets|pills) should i take|what dose should i',
 )
@@ -1762,15 +1979,21 @@ def _chat_message_response(current_user, message, history):
     pending = _resolve_pending_clarification(message, history)
     if pending:
         return _execute_record_request(current_user, pending, message)
-    # حجز/حالة/إلغاء أطباء بأدوات backend حقيقية — حتمي قبل النموذج
-    # والحصة، والإنشاء/الإلغاء لا يحدثان إلا بتأكيد صريح في الواجهة.
-    from src.services.assistant_booking import booking_chat_reply
-    booking_reply = booking_chat_reply(current_user, message)
-    if booking_reply:
-        return booking_reply
+    # ترتيب النيات حتمي قبل النموذج والحصة: إلغاء/حالة موعد قائم
+    # أولًا، ثم طلب خدمة محددة (معمل/أشعة/صيدلية — «احجز أشعة» طلب
+    # أشعة لا حجز طبيب)، ثم حجز موعد/طبيب بالاسم. الإنشاء/الإلغاء
+    # لا يحدثان إلا بتأكيد صريح في الواجهة.
+    from src.services.assistant_booking import (
+        appointment_management_reply, booking_chat_reply)
+    management_reply = appointment_management_reply(current_user, message)
+    if management_reply:
+        return management_reply
     order_help = _order_help_reply(message)
     if order_help:
         return order_help
+    booking_reply = booking_chat_reply(current_user, message)
+    if booking_reply:
+        return booking_reply
     proposal = _detect_record_proposal(message)
     if proposal:
         return _execute_record_request(current_user, proposal, message)
@@ -1796,12 +2019,9 @@ def _chat_message_response(current_user, message, history):
             _consume_quota(current_user, 'chat')
         # زر القسم حسب طلب المستخدم بس — مش في كل رسالة
         result['actions'] = _detect_actions(message)
-        # شريحة تخصص مقترح من الرسالة الحالية وبتخصص فعلي مسجل فقط
-        if result.get('success'):
-            from src.services.assistant_booking import suggest_specialty
-            suggestion = suggest_specialty(message)
-            if suggestion:
-                result['suggested_specialty'] = suggestion
+        # لا عرض أطباء تلقائيًا من سؤال عام/أعراض — الطبيب يظهر
+        # فقط لو طلبه المستخدم بالاسم (مسار الحجز أعلاه).
+        result.pop('suggested_specialty', None)
         result['open_record'] = any(
             a['key'] == 'record' for a in result['actions'])
         _ensure_error(result)

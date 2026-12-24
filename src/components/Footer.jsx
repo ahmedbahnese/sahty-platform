@@ -25,7 +25,7 @@ export default function Footer() {
   const developerParts = (cmsFooter?.developer || settings.footer_developer || DEFAULT_SETTINGS.footer_developer).split('|').map((s) => s.trim())
   const developerName = developerParts[0] || DEFAULT_SETTINGS.footer_developer
   const developerLinkText = developerParts[1] || 'تواصل مع المطور'
-  const linkClass = 'inline-flex items-center gap-1.5 whitespace-nowrap transition-colors hover:opacity-80'
+  const linkClass = 'inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap px-1 transition-colors hover:opacity-80'
   return (
     <footer
       className="border-t pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0"
@@ -71,12 +71,12 @@ export default function Footer() {
           .filter(([, url]) => url).map(([label, url]) => (
             <a key={label} href={url} target="_blank" rel="noopener noreferrer" className={`${linkClass} font-bold`} aria-label={label}>{label}</a>
           ))}
-        <a href={facebookUrl} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label={t('صفحة صحتي على فيسبوك')}>
+        <a href={facebookUrl} target="_blank" rel="noopener noreferrer" className={`${linkClass} min-w-11 justify-center`} aria-label={t('صفحة صحتي على فيسبوك')}>
           <Facebook className="h-4 w-4" />
         </a>
         <span className="whitespace-nowrap text-xs">
           {t(developerName)} |{' '}
-          <a href={`mailto:${contactEmail}`} className="transition-colors hover:opacity-80" style={{ color: 'var(--brand)' }}>
+          <a href={`mailto:${contactEmail}`} className="inline-flex min-h-11 items-center px-1 transition-colors hover:opacity-80" style={{ color: 'var(--brand)' }}>
             {t(developerLinkText)}
           </a>
         </span>

@@ -213,16 +213,36 @@ function AppContent() {
         ? t('صحتي - منصة طبية شاملة للرعاية الصحية: ابحث عن الأطباء والمستشفيات والصيدليات ومعامل التحاليل ومراكز الأشعة في القاهرة والإسكندرية والبحيرة')
         : '')
     setMeta('meta[name="robots"]', 'content', isPrivate || page?.index === false ? 'noindex,nofollow' : 'index,follow')
-    setMeta('meta[property="og:title"]', 'content', page?.title
+    const ogTitle = page?.title
       ? t(page.title)
-      : isHome ? t('صحتي - منصة طبية شاملة للرعاية الصحية') : '')
-    setMeta('meta[property="og:description"]', 'content', page?.description
+      : isHome ? t('صحتي - منصة طبية شاملة للرعاية الصحية') : ''
+    const ogDescription = page?.description
       ? t(page.description)
       : isHome
         ? t('ابحث عن الأطباء والمستشفيات والصيدليات ومعامل التحاليل ومراكز الأشعة، واحفظ ملفك الطبي، واستخدم المساعد الذكي وفحص الأعراض')
-        : '')
-    setMeta('meta[property="og:image"]', 'content', page?.og_image
-      || (isHome ? `${window.location.origin}/og-image.png` : ''))
+        : ''
+    const ogImage = page?.og_image
+      || (isHome ? `${window.location.origin}/og-image.png` : '')
+    const ogUrl = page?.canonical
+      ? (page.canonical.startsWith('http') ? page.canonical : window.location.origin + page.canonical)
+      : isHome ? `${window.location.origin}/` : ''
+    setMeta('meta[property="og:title"]', 'content', ogTitle)
+    setMeta('meta[property="og:description"]', 'content', ogDescription)
+    setMeta('meta[property="og:image"]', 'content', ogImage)
+    setMeta('meta[property="og:url"]', 'content', ogUrl)
+    setMeta('meta[property="og:image:secure_url"]', 'content',
+      ogImage && ogImage.startsWith('https://') ? ogImage : '')
+    setMeta('meta[property="og:image:alt"]', 'content', ogImage ? ogTitle : '')
+    // أبعاد/نوع الصورة الافتراضية فقط؛ صورة CMS مخصصة أبعادها غير معروفة
+    setMeta('meta[property="og:image:type"]', 'content', !page?.og_image && isHome ? 'image/png' : '')
+    setMeta('meta[property="og:image:width"]', 'content', !page?.og_image && isHome ? '1200' : '')
+    setMeta('meta[property="og:image:height"]', 'content', !page?.og_image && isHome ? '630' : '')
+    setMeta('meta[name="twitter:card"]', 'content', ogImage ? 'summary_large_image' : 'summary')
+    setMeta('meta[name="twitter:title"]', 'content', ogTitle)
+    setMeta('meta[name="twitter:description"]', 'content', ogDescription)
+    setMeta('meta[name="twitter:image"]', 'content', ogImage)
+    setMeta('meta[name="twitter:image:alt"]', 'content', ogImage ? ogTitle : '')
+    setMeta('meta[name="twitter:url"]', 'content', ogUrl)
     let canonical = document.head.querySelector('link[rel="canonical"]')
     const canonicalPath = page?.canonical || (isHome ? '/' : '')
     if (canonicalPath) {

@@ -141,12 +141,12 @@ export default function LoginPage() {
           <div className="text-center mb-8">
             <div className="flex justify-center mb-4">
               <div className="bg-info-surface p-3 rounded-full">
-                <Heart className="h-8 w-8 text-brand" />
+                <Heart className="h-8 w-8 text-brand" aria-hidden="true" />
               </div>
             </div>
-            <h2 className="text-3xl font-bold text-ink">
+            <h1 className="text-3xl font-bold text-ink">
               {t('تسجيل الدخول')}
-            </h2>
+            </h1>
             <p className="mt-2 text-ink-muted">
               {t('ادخل بحسابك للمتابعة')}
             </p>
@@ -173,13 +173,14 @@ export default function LoginPage() {
                   id="identifier"
                   name="identifier"
                   type="text"
+                  autoComplete="username"
                   required
                   value={formData.identifier}
                   onChange={handleChange}
                   className="pl-10"
                   placeholder={t('أدخل اسم المستخدم أو الهاتف أو البريد')}
                 />
-                <UserRound className="h-5 w-5 text-ink-muted absolute left-3 top-1/2 transform -translate-y-1/2" />
+                <UserRound aria-hidden="true" className="h-5 w-5 text-ink-muted absolute left-3 top-1/2 transform -translate-y-1/2" />
               </div>
             </div>
 
@@ -191,39 +192,42 @@ export default function LoginPage() {
                 <Input
                   id="password"
                   name="password"
+                  autoComplete="current-password"
                   type={showPassword ? 'text' : 'password'}
                   required
                   value={formData.password}
                   onChange={handleChange}
-                  className="pl-10 pr-10"
+                  className="pl-10 pr-12"
                   placeholder={t('أدخل كلمة المرور')}
                 />
-                <Lock className="h-5 w-5 text-ink-muted absolute left-3 top-1/2 transform -translate-y-1/2" />
+                <Lock aria-hidden="true" className="h-5 w-5 text-ink-muted absolute left-3 top-1/2 transform -translate-y-1/2" />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-ink-muted hover:text-ink-muted"
+                  aria-label={showPassword ? t('إخفاء كلمة المرور') : t('إظهار كلمة المرور')}
+                  aria-pressed={showPassword}
+                  className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-ink-muted hover:text-ink"
                 >
-                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                  {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
                 </button>
               </div>
             </div>
 
             <div className="flex items-center justify-between">
-              <div className="flex items-center">
+              <div className="flex min-h-11 items-center">
                 <input
                   id="remember-me"
                   name="remember-me"
                   type="checkbox"
-                  className="h-4 w-4 text-brand focus:ring-brand border-line rounded"
+                  className="h-5 w-5 shrink-0 text-brand focus:ring-brand border-line rounded"
                 />
-                <label htmlFor="remember-me" className="mr-2 block text-sm text-ink">
+                <label htmlFor="remember-me" className="mr-2 flex min-h-11 cursor-pointer items-center px-1 text-sm text-ink">
                   {t('تذكرني')}
                 </label>
               </div>
 
               <div className="text-sm">
-                <Link to="/forgot-password" className="font-medium text-brand hover:opacity-80">
+                <Link to="/forgot-password" className="inline-flex min-h-11 items-center px-1 font-medium text-brand hover:opacity-80">
                   {t('نسيت كلمة المرور؟')}
                 </Link>
               </div>
@@ -231,7 +235,7 @@ export default function LoginPage() {
 
             <Button
               type="submit"
-              className="w-full bg-brand text-brand-contrast hover:bg-brand hover:opacity-90"
+              className="min-h-11 w-full bg-brand text-brand-contrast hover:bg-brand hover:opacity-90"
               disabled={loading}
             >
               {loading ? t('جاري تسجيل الدخول...') : t('تسجيل الدخول')}
@@ -239,7 +243,7 @@ export default function LoginPage() {
 
             {/* إعادة إرسال التأكيد: سطر مستقل تحت زر الدخول (المرحلة 6) */}
             <p className="text-center text-sm">
-              <button type="button" onClick={resendConfirmation} className="font-medium text-brand hover:opacity-80">
+              <button type="button" onClick={resendConfirmation} className="inline-flex min-h-11 items-center px-2 font-medium text-brand hover:opacity-80">
                 {t('إعادة إرسال رسالة تأكيد البريد')}
               </button>
             </p>
@@ -263,7 +267,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => { if (returnTo) sessionStorage.setItem('sahty_return_to', returnTo); startOAuthSignIn('google') }}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 font-semibold text-ink transition hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-brand"
+                  className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 font-semibold text-ink transition hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-brand"
                 >
                   <GoogleIcon />
                   {t('الدخول بجوجل')}
@@ -272,7 +276,7 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={() => { if (returnTo) sessionStorage.setItem('sahty_return_to', returnTo); startOAuthSignIn('azure') }}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 font-semibold text-ink transition hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-brand"
+                    className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 font-semibold text-ink transition hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-brand"
                   >
                     <MicrosoftIcon />
                     {t('الدخول بميكروسوفت')}
@@ -287,7 +291,7 @@ export default function LoginPage() {
           <div className="mt-6 text-center">
             <p className="text-ink-muted">
               {t('حساب جديد؟')}{' '}
-              <Link to="/register" className="font-medium text-brand hover:opacity-80">
+              <Link to="/register" className="inline-flex min-h-11 items-center px-1 font-medium text-brand hover:opacity-80">
                 {t('إنشاء حساب جديد')}
               </Link>
             </p>
@@ -296,7 +300,7 @@ export default function LoginPage() {
 
         {/* روابط إضافية */}
         <div className="text-center">
-          <Link to="/" className="text-brand hover:opacity-80 text-sm">
+          <Link to="/" className="inline-flex min-h-11 items-center px-2 text-brand hover:opacity-80 text-sm">
             {t('العودة إلى الصفحة الرئيسية')}
           </Link>
         </div>

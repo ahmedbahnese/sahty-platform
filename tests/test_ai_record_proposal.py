@@ -385,7 +385,7 @@ def test_actions_only_for_requested_section():
     keys = lambda m: [a['key'] for a in _detect_actions(m)]
     assert keys('عاوز الدليل الطبي') == ['directory']
     assert keys('افتح الملف الطبي') == ['record']
-    assert keys('عاوز احجز عند دكتور') == ['doctors']
+    assert keys('عاوز احجز عند دكتور') == ['booking']
     assert keys('محتاج اسعاف بسرعة') == ['emergency']
     assert keys('عاوز اغير صورتي الشخصية') == ['settings']
     assert keys('عاوز طبيب نفسي') == ['mental_health']

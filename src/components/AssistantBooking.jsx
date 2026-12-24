@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarCheck, MapPin, Phone, Stethoscope, X } from 'lucide-react'
+import { CalendarCheck, MapPin, Phone } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 
-// حجز الأطباء داخل المساعد + شريحة التخصص المقترح.
+// حجز الأطباء داخل المساعد: لا يُعرض طبيب إلا لو طلبه المستخدم
+// بالاسم (حمولة booking من الخادم)، أو مواعيده هو القائمة.
 // كل البيانات من أدوات backend الحقيقية (/api/ai/booking/*):
-// أطباء فعليون، رسوم مسجلة فقط، مواعيد حقيقية، ولا إنشاء/إلغاء
-// قبل تأكيد صريح من المريض (الخادم يرفض بلا confirmed=true).
+// رسوم مسجلة فقط، مواعيد حقيقية، ولا إنشاء/إلغاء قبل تأكيد صريح
+// من المريض (الخادم يرفض بلا confirmed=true).
 
 const authHeaders = () => {
   const token = localStorage.getItem('token')
@@ -31,27 +32,6 @@ function formatWhen(iso, lang) {
   return date.toLocaleString(
     lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn',
     { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-}
-
-export function SuggestedSpecialtyChip({ suggestion, onSearch, onRemove }) {
-  const { t } = useLanguage()
-  if (!suggestion?.specialty) return null
-  return (
-    <span className="mt-2 inline-flex max-w-full items-center gap-1 rounded-full border border-blue-300 bg-blue-50 py-1 pe-1 ps-3 text-xs font-bold text-blue-800">
-      <Stethoscope className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <button type="button" onClick={() => onSearch(suggestion.specialty)}
-        title={t('ابحث عن أطباء هذا التخصص')}
-        aria-label={t('ابحث عن أطباء {specialty}', { specialty: t(suggestion.specialty) })}
-        className="min-h-8 text-start hover:underline">
-        {t('التخصص المقترح: {specialty} — ابحث واحجز', { specialty: t(suggestion.specialty) })}
-      </button>
-      <button type="button" onClick={onRemove}
-        title={t('إزالة الاقتراح')} aria-label={t('إزالة اقتراح التخصص')}
-        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-blue-700 hover:bg-blue-100">
-        <X className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-    </span>
-  )
 }
 
 function DoctorCard({ doctor, slots, onSlots, onBooked }) {
@@ -258,21 +238,3 @@ export default function AssistantBooking({ booking, onUpdate }) {
   )
 }
 
-// بحث الشريحة من خارج المكوّن: يحدّث الرسالة نفسها بنتائج الأداة.
-export async function searchSpecialtyIntoMessage(specialty, onUpdate, t) {
-  const data = await callBooking('/api/ai/booking/search', {
-    method: 'POST', body: JSON.stringify({ specialty }),
-  })
-  const first = (data.doctors || []).find(d => d.bookable)
-  let slotsByDoctor = {}
-  if (first) {
-    const avail = await callBooking(`/api/ai/booking/doctors/${first.id}/availability?days=14`)
-    slotsByDoctor = { [String(first.id)]: (avail.slots || []).slice(0, 12) }
-  }
-  onUpdate({
-    booking: { kind: 'search', ...data, slots_by_doctor: slotsByDoctor },
-    content: data.bookable_count
-      ? t('أطباء {specialty} القابلون للحجز الإلكتروني — اختر الطبيب والموعد ثم أكّد الحجز.', { specialty: t(specialty) })
-      : (data.message || t('لا يوجد طبيب قابل للحجز الإلكتروني حاليًا — تواصل مع العيادة أو تصفح الدليل.')),
-  })
-}

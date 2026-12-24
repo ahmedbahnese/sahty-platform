@@ -56,7 +56,7 @@ export default function LanguageSwitcher() {
         aria-expanded={open}
         aria-label={t('اللغة / Language')}
         title={t('اللغة / Language')}
-        className="flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+        className="flex h-11 w-11 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
         style={{ color: 'var(--text-muted)' }}
       >
         <Globe className="h-5 w-5" aria-hidden="true" />
@@ -85,7 +85,7 @@ export default function LanguageSwitcher() {
                 role="menuitemradio"
                 aria-checked={current}
                 onClick={() => choose(option.code)}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-sm font-bold transition-colors hover:bg-(--surface-2)"
+                className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2.5 text-sm font-bold transition-colors hover:bg-(--surface-2)"
                 style={current
                   ? { background: 'var(--surface-2)', color: 'var(--text)' }
                   : { color: 'var(--text-muted)' }}

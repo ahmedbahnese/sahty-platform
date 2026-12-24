@@ -24,7 +24,7 @@ export default function SplashScreen({ onDone }) {
       <div className="relative flex items-center justify-center mb-6">
         <div className="absolute w-28 h-28 rounded-full bg-white/10 animate-ping" style={{ animationDuration: '1.2s' }} />
         <div className="absolute w-20 h-20 rounded-full bg-white/15" />
-        <img src="/icons/icon.svg?v=2" alt="" className="w-16 h-16 rounded-2xl shadow-2xl" />
+        <img src="/icons/icon.svg?v=2" alt={t('شعار صحتي')} className="w-16 h-16 rounded-2xl shadow-2xl" />
       </div>
 
       {/* Brand name */}

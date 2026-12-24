@@ -39,10 +39,11 @@ def _patient(user):
 
 
 def _doctor(*, specialty='قلب وأوعية دموية', fee=350, schedule=True,
-            address='شارع التسعين، التجمع الخامس', verified=True):
+            address='شارع التسعين، التجمع الخامس', verified=True,
+            first_name='طبيب', last_name='اختبار'):
     user, _ = _user('doctor')
     doctor = Doctor(
-        user_id=user.id, first_name='طبيب', last_name='اختبار',
+        user_id=user.id, first_name=first_name, last_name=last_name,
         phone='01066664444', email=user.email,
         license_number=f'LIC-{uuid.uuid4().hex[:10]}',
         specialization=specialty, is_verified=verified, is_active=True,
@@ -154,19 +155,35 @@ def test_no_bookable_doctor_is_stated_not_invented(client):
     assert avail['slots'] == [] and avail['bookable'] is False
 
 
-def test_chat_booking_and_specialty_chip(client):
+def test_chat_booking_no_auto_doctors_named_only(client):
+    # حجز عام/بتخصص: صفحة الحجز بزر واحد، بلا عرض أطباء تلقائيًا
     _doctor(specialty='جلدية وتجميل وليزر', fee=None, schedule=False)
+    named = _doctor(specialty='قلب وأوعية دموية',
+                    first_name='أحمد', last_name='سمير')
+    _doctor(specialty='قلب وأوعية دموية',
+            first_name='محمود', last_name='حسن')
     patient_user, headers = _user()
     _patient(patient_user)
+    for message in ('عايز احجز مع دكتور جلدية في التجمع الخامس',
+                    'عاوز أحجز موعد', 'book an appointment'):
+        reply = client.post('/api/ai/voice-assistant', headers=headers,
+                            json={'message': message}).get_json()
+        assert not reply.get('booking'), message
+        assert 'suggested_specialty' not in reply, message
+        assert [(a['key'], a['path']) for a in reply['actions']] == [
+            ('booking', '/doctors')], message
+    # طبيب بالاسم: يظهر هو وحده
     reply = client.post('/api/ai/voice-assistant', headers=headers, json={
-        'message': 'عايز احجز مع دكتور جلدية في التجمع الخامس'}).get_json()
-    assert reply['booking']['kind'] == 'search'
-    assert reply['suggested_specialty']['specialty'] == 'جلدية وتجميل وليزر'
-    # سؤال أعراض: شريحة من الرسالة الحالية وبتخصص فعلي فقط
-    from src.services.assistant_booking import suggest_specialty
-    assert suggest_specialty('عندي طفح وحبوب في الجلد') == {
-        'specialty': 'جلدية وتجميل وليزر'}
-    assert suggest_specialty('الجو حلو النهاردة') is None
+        'message': 'عاوز أحجز مع دكتور أحمد سمير'}).get_json()
+    assert [d['id'] for d in reply['booking']['doctors']] == [named.id]
+    assert [(a['key'], a['path']) for a in reply['actions']] == [
+        ('doctors', f'/doctors/{named.id}')]
+    # اسم غير مسجل: لا عرض بديل
+    reply = client.post('/api/ai/voice-assistant', headers=headers, json={
+        'message': 'عاوز أحجز مع دكتور زيدان غريب'}).get_json()
+    assert not reply.get('booking')
+    assert [(a['key'], a['path']) for a in reply['actions']] == [
+        ('booking', '/doctors')]
 
 
 def test_doctor_filters_are_actual_only(client):
@@ -183,12 +200,15 @@ def test_frontend_batch3_surfaces():
         return open(os.path.join(ROOT, rel), encoding='utf-8').read()
     booking = read('src/components/AssistantBooking.jsx')
     assert 'confirmed: true' in booking
-    assert 'إزالة اقتراح التخصص' in booking
+    # لا شريحة تخصص تعرض أطباء تلقائيًا في أي واجهة مساعد
+    assert 'SuggestedSpecialtyChip' not in booking
+    assert 'searchSpecialtyIntoMessage' not in booking
     floating = read('src/components/FloatingAIChat.jsx')
-    assert 'suggestedSpecialty: null' in floating  # مسح قديم عند سؤال جديد
     assert 'AssistantBooking' in floating
+    assert 'suggestedSpecialty' not in floating
     page = read('src/pages/AIAssistantPage.jsx')
-    assert 'AssistantBooking' in page and 'SuggestedSpecialtyChip' in page
+    assert 'AssistantBooking' in page
+    assert 'suggestedSpecialty' not in page
     actions = read('src/components/RecordActionButtons.jsx')
     assert 'optimisticDelete' in actions and 'title={editLabel}' in actions
     record = read('src/pages/MedicalRecordPage.jsx')

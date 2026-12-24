@@ -180,9 +180,9 @@ export default function HomePage() {
       <section className="home-hero relative mx-auto max-w-7xl overflow-hidden rounded-b-[2rem] px-4 py-10 sm:px-8 sm:py-16 lg:mt-6 lg:rounded-[2rem] lg:px-12 lg:py-24"
         style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, color-mix(in srgb, var(--brand-ink) 65%, var(--brand)) 40%, color-mix(in srgb, var(--brand-ink) 40%, var(--brand)) 100%)' }}>
         {cms?.identity?.hero_image_url && (
-          <img src={cms.identity.hero_image_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />
+          <img src={cms.identity.hero_image_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-25" />
         )}
-        <div className="absolute inset-0 opacity-10">
+        <div className="absolute inset-0 opacity-10" aria-hidden="true">
           <div className="absolute top-20 left-20 w-64 h-64 rounded-full bg-blue-400 blur-3xl"></div>
           <div className="absolute bottom-10 right-10 w-96 h-96 rounded-full bg-indigo-300 blur-3xl"></div>
         </div>
@@ -249,7 +249,7 @@ export default function HomePage() {
         <UnifiedSearch />
         <div className="mt-7 flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-slate-900">{t(sectionCfg('specialties')?.title || 'ابحث حسب التخصص')}</h2>
-          <Link to="/doctors" className="text-xs font-bold text-indigo-600">{t('عرض الكل')}</Link>
+          <Link to="/doctors" className="inline-flex min-h-11 items-center px-2 text-xs font-bold text-indigo-600">{t('عرض الكل')}</Link>
         </div>
         <div className="mt-4 grid grid-cols-4 gap-3 sm:grid-cols-7">
           {[
