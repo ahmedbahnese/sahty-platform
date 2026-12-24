@@ -150,11 +150,11 @@ function DeletionPendingPage({ user }) {
       <section className="w-full rounded-3xl border border-line bg-surface p-6 shadow-sm">
         <h1 className="text-2xl font-black text-ink">{t('حسابك في انتظار الحذف')}</h1>
         <p className="mt-3 leading-7 text-ink-muted">
-          {t('توقفت لوحة التحكم والخدمات فور تسجيل طلب الحذف. يمكنك استعادة حسابك وكل بياناتك كما كانت خلال مهلة 30 يومًا، وبعدها يُحذف الحساب وملفاته نهائيًا ولا يمكن الرجوع.')}
+          {t('توقفت لوحة التحكم والخدمات فور تسجيل طلب الحذف. يمكنك استعادة حسابك وكل بياناتك كما كانت خلال مهلة 30 يومًا، وبعدها لا يمكن الاستعادة ويُحذف الحساب وملفاته عند تنفيذ خطوة الحذف النهائي (غير المفعّلة إنتاجيًا بعد).')}
         </p>
         {purgeAfter && (
           <p className="mt-2 font-bold text-ink">
-            {t('الحذف النهائي بعد:')}{' '}
+            {t('انتهاء مهلة الاستعادة:')}{' '}
             {new Date(purgeAfter).toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar-EG')}
           </p>
         )}

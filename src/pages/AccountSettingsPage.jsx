@@ -193,7 +193,7 @@ export default function AccountSettingsPage() {
   const submitDelete = async (event) => {
     event.preventDefault()
     if (!deleteWordOk) return
-    if (!window.confirm(t('متأكد؟ ستتوقف الخدمات فورًا، ويمكنك استعادة حسابك خلال 30 يومًا، وبعدها حذف نهائي لا رجوع فيه.'))) return
+    if (!window.confirm(t('متأكد؟ ستتوقف الخدمات فورًا، ويمكنك استعادة حسابك خلال 30 يومًا، وبعدها لا يمكن الاستعادة ويُحذف الحساب وملفاته نهائيًا عند تنفيذ خطوة الحذف النهائي.'))) return
     setBusy(true)
     try {
       const response = await fetch('/api/auth/account', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify(user?.has_local_password === false ? { confirm_word: deleteWord } : { password: deletePassword }) })
@@ -469,7 +469,7 @@ export default function AccountSettingsPage() {
                 <Trash2 className="h-5 w-5" /> {t('منطقة الخطر')} — {t('حذف الحساب بمهلة 30 يومًا')}
               </h2>
               <p className="mt-1 text-sm leading-relaxed" style={{ color: 'var(--danger)' }}>
-                {t('عند طلب الحذف تتوقف لوحة التحكم والخدمات فورًا، ويمكنك الدخول واستعادة حسابك وكل بياناتك كما كانت خلال 30 يومًا. بعد المهلة يُحذف الحساب وملفاته نهائيًا ولا يمكن الرجوع. اكتب كلمة المرور للتأكيد.')}
+                {t('عند طلب الحذف تتوقف لوحة التحكم والخدمات فورًا، ويمكنك الدخول واستعادة حسابك وكل بياناتك كما كانت خلال 30 يومًا. بعد المهلة لا يمكن الاستعادة. خطوة الحذف النهائي تحذف ملفاتك وملفك الطبي وبياناتك الشخصية، وتبقى السجلات المرتبطة بطرف آخر (كموعد أو طلب) بلا بيانات تعريفية. هذه الخطوة غير مفعّلة إنتاجيًا بعد، وحتى تنفيذها يبقى حسابك موقوفًا ولا تصل إليه الخدمات. اكتب كلمة المرور للتأكيد.')}
               </p>
               <form className="mt-4 grid gap-4" onSubmit={submitDelete}>
                 <label className="block text-sm font-semibold" style={{ color: 'var(--danger)' }}>
