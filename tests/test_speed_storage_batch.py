@@ -22,7 +22,7 @@ def test_precache_core_only():
     assert 'index|react-vendor' in vite
     assert 'English dictionary are excluded' in vite
     sw = read('public/sw.js')
-    assert 'sahty-shell-v9' in sw
+    assert 'sahty-shell-v10' in sw
     assert "'/api/facilities', '/api/facilities/metadata', '/api/doctors'" in sw
 
 
