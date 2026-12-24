@@ -52,3 +52,12 @@ export function groupByDate(items, dateKey = 'reading_date', timeKey = 'reading_
   }
   return groups
 }
+
+// قيمة قراءة للعرض: الضغط بصيغة 140/80 بلا مسافات، والفارغ شرطة.
+export function formatReadingValue(field, value) {
+  if (value === null || value === undefined || value === '') return '—'
+  if (field?.key === 'blood_pressure') {
+    return String(value).replace(/\s*\/\s*/g, '/')
+  }
+  return value
+}

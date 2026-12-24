@@ -4,13 +4,13 @@ import { useLanguage } from '../contexts/LanguageContext'
 
 const CARDS = [
   {
-    to: '/doctors?specialization=' + encodeURIComponent('طب النساء والتوليد'),
+    to: '/doctors?specialization=' + encodeURIComponent('نساء وتوليد'),
     icon: Stethoscope,
     title: 'أطباء النساء والتوليد ومتابعة الحمل',
     desc: 'ابحث عن طبيب نساء وتوليد واحجز موعد متابعة الحمل أو الكشف.',
   },
   {
-    to: '/doctors?specialization=' + encodeURIComponent('طب الأطفال'),
+    to: '/doctors?specialization=' + encodeURIComponent('أطفال'),
     icon: Baby,
     title: 'أطباء الأطفال',
     desc: 'ابحث عن طبيب أطفال واحجز موعدًا لطفلك.',

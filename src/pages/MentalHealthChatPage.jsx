@@ -15,7 +15,7 @@ function ReferralCard() {
       <p className="font-bold text-violet-900 dark:text-violet-100">{t('يستحسن فحصك عند طبيب نفسي حقيقي')}</p>
       <p className="mt-1 text-sm text-violet-700 dark:text-violet-200">{t('احجز موعداً حضورياً أو استشارة عن بُعد بغرفة فيديو.')}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Link to="/doctors?specialization=%D8%B7%D8%A8%20%D9%86%D9%81%D8%B3%D9%8A" className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-sm font-bold text-white">
+        <Link to="/doctors?specialization=%D9%86%D9%81%D8%B3%D9%8A%D8%A9" className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-sm font-bold text-white">
           <Calendar size={16} /> {t('احجز موعد حضوري')}
         </Link>
         <Link to="/consultations" className="flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-sm font-bold text-violet-700 border border-violet-300 dark:bg-slate-900 dark:text-violet-200">

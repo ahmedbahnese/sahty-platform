@@ -9,7 +9,7 @@ export default function MentalHealthPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/doctors?specialization=' + encodeURIComponent('طب نفسي') + '&per_page=1')
+    fetch('/api/doctors?specialization=' + encodeURIComponent('نفسية') + '&per_page=1')
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (!cancelled && data) setPsychCount(data.total || 0) })
       .catch(() => {})
@@ -42,7 +42,7 @@ export default function MentalHealthPage() {
 
         {/* المساران */}
         <div className="mt-10 grid gap-6 md:grid-cols-2">
-          <Link to="/doctors?specialization=%D8%B7%D8%A8%20%D9%86%D9%81%D8%B3%D9%8A" className="group rounded-2xl border border-slate-200 bg-white p-7 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-700 dark:bg-slate-900">
+          <Link to="/doctors?specialization=%D9%86%D9%81%D8%B3%D9%8A%D8%A9" className="group rounded-2xl border border-slate-200 bg-white p-7 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600 text-white transition group-hover:scale-110">
               <Calendar className="h-6 w-6" />
             </div>

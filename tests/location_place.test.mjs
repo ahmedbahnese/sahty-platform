@@ -36,9 +36,9 @@ test('doctors symptom banner opens the symptom checker and quick chips analyse t
   const src = readFileSync(new URL('../src/pages/DoctorsPage.jsx', import.meta.url), 'utf8')
   assert.match(src, /<Link to="\/symptom-checker"/)
   assert.match(src, /handleSymptomAnalyze\(s\)/)
-  // التخصص المكتشف باسم كامل يطابق قائمة التخصصات فلا يصفّي لفراغ
-  assert.match(src, /specialty: 'طب القلب'/)
-  assert.doesNotMatch(src, /specialty: 'قلب'/)
+  // التخصص المكتشف بالاسم الموحد القصير يطابق قائمة التخصصات فلا يصفّي لفراغ
+  assert.match(src, /specialty: 'قلب'/)
+  assert.doesNotMatch(src, /specialty: 'طب القلب'/)
 })
 
 test('medication add form opens in the floating DetailDrawer', () => {

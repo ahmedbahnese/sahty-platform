@@ -21,6 +21,8 @@ doctor_bp = Blueprint('doctor', __name__, url_prefix='/api/doctors')
 PROFILE_UPLOAD_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'static', 'uploads', 'doctor_profiles'))
 ALLOWED_PROFILE_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
 
+from src.services.specialty_canonical import (
+    canonical_specialties, canonical_specialty, specialty_groups)
 from src.services.doctor_visibility import (
     CONTACT_CLINIC_MESSAGE, is_bookable_doctor, is_demo_doctor as _is_demo_doctor,
     is_public_doctor, public_doctors_query)
@@ -59,8 +61,9 @@ def list_doctors():
             Doctor.specialization.ilike(f'%{search}%'),
             Doctor.clinic_name.ilike(f'%{search}%'),
         ))
-    if specialization:
-        query = query.filter(Doctor.specialization.ilike(f'%{specialization}%'))
+    # الفلترة بالاسم الموحد القصير (قلب/باطنة...) تشمل كل صيغ
+    # الاسم المسجل الطويلة، وطلب صيغة طويلة قديمة يعمل أيضًا.
+    wanted_specialty = canonical_specialty(specialization) if specialization else ''
     if city:
         query = query.filter(or_(
             Doctor.clinic_address.ilike(f'%{city}%'),
@@ -71,9 +74,13 @@ def list_doctors():
     if verified_only:
         query = query.filter_by(is_verified=True)
 
-    total = query.count()
-    doctors = query.order_by(Doctor.rating.desc(), Doctor.is_verified.desc())\
-        .offset((page - 1) * per_page).limit(per_page).all()
+    ordered = query.order_by(
+        Doctor.rating.desc(), Doctor.is_verified.desc()).all()
+    if wanted_specialty:
+        ordered = [d for d in ordered
+                   if canonical_specialty(d.specialization) == wanted_specialty]
+    total = len(ordered)
+    doctors = ordered[(page - 1) * per_page: page * per_page]
 
     return jsonify({
         'doctors':  [_doctor_summary(d) for d in doctors],
@@ -86,12 +93,12 @@ def list_doctors():
 
 @doctor_bp.route('/filters', methods=['GET'])
 def doctor_filters():
-    """فلاتر فعلية فقط: تخصصات ومناطق الأطباء الظاهرين للعامة كما هي
-    مسجلة — لا مدينة/تخصص ثابت بلا طبيب، ولا «عيادة افتراضية» مدينة
-    (هي خيار استشارة عن بُعد منفصل)."""
+    """فلاتر فعلية فقط: تخصصات موحدة قصيرة بلا تكرار لصيغ الاسم
+    المسجل الطويلة، ومناطق الأطباء الظاهرين للعامة — لا تخصص ثابت
+    بلا طبيب. specialty_groups يوثق الصيغ الأصلية لكل اسم موحد."""
     doctors = public_doctors_query().all()
-    specialties = sorted({(d.specialization or '').strip()
-                          for d in doctors if (d.specialization or '').strip()})
+    raw_specialties = [(d.specialization or '').strip() for d in doctors]
+    specialties = canonical_specialties(raw_specialties)
     from src.services.assistant_booking import _AREA_WORDS
     haystacks = [' '.join(filter(None, [
         d.clinic_address, d.hospital_affiliation, d.clinic_name]))
@@ -103,6 +110,7 @@ def doctor_filters():
              if not any(a != other and a in other for other in areas)]
     return jsonify({
         'specialties': specialties,
+        'specialty_groups': specialty_groups(raw_specialties),
         'areas': areas,
         'telemedicine_count': sum(
             1 for d in doctors if d.available_for_telemedicine),

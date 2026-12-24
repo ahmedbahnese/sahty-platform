@@ -161,7 +161,7 @@ export default function FitnessNutritionPage() {
           <p className="text-sm leading-7" style={{ color: 'var(--text-muted)' }}>
             {t('لو عندك مرض مزمن أو هدف علاجي أو أعراض مستمرة، احجز مع طبيب تغذية بدل الاعتماد على النصائح العامة.')}
           </p>
-          <Link to={'/doctors?specialization=' + encodeURIComponent('التغذية')}
+          <Link to={'/doctors?specialization=' + encodeURIComponent('تغذية')}
             className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-2xl px-4 py-3 font-black transition active:scale-[0.99]"
             style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
             <CalendarCheck className="h-5 w-5" />

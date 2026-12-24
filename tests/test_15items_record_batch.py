@@ -205,9 +205,14 @@ def test_vaccination_selection_and_bulk_ui():
 
 
 def test_vital_table_rowspan_and_12h():
-    section = (ROOT / 'src/components/VitalSignsSection.jsx').read_text()
+    section = (ROOT / 'src/components/ReadingTable.jsx').read_text()
     assert 'rowSpan={g.readings.length}' in section
     assert 'formatTime12h(r.reading_time)' in section
+    assert 'whitespace-nowrap' in section
+    vitals = (ROOT / 'src/components/VitalSignsSection.jsx').read_text()
+    for header in ("shortLabel: 'T'", "shortLabel: 'RR'", "shortLabel: 'HR'",
+                   "shortLabel: 'BP'", "shortLabel: 'SPO2'", "shortLabel: 'RBS'"):
+        assert header in vitals
     lib = (ROOT / 'src/lib/vitalSigns.js').read_text()
     assert "'AM'" in lib and "'PM'" in lib
     assert 'timeMinutes' in lib

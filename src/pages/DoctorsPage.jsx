@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import SpecialtyIcon from '../components/SpecialtyIcon'
+import SpecialtyCapsules from '../components/SpecialtyCapsules'
 import { accuracyQuality, formatDistance } from '../lib/location'
 import {
   Search, Star, MapPin, Clock, Calendar, Filter, Phone,
@@ -12,19 +13,19 @@ import {
 
 // خريطة الأعراض → التخصصات
 const SYMPTOM_MAP = [
-  { keywords: ['ألم صدر', 'ضغط', 'قلب', 'نبض', 'ذبحة', 'خفقان', 'ضيق تنفس'], specialty: 'طب القلب' },
-  { keywords: ['صداع', 'دوار', 'دوخة', 'صرع', 'تنميل', 'شلل', 'أعصاب', 'رعشة'], specialty: 'طب الأعصاب' },
-  { keywords: ['كحة', 'سعال', 'رئة', 'ربو', 'تنفس', 'بلغم', 'التهاب حلق'], specialty: 'طب الصدر والجهاز التنفسي' },
-  { keywords: ['بطن', 'معدة', 'إسهال', 'إمساك', 'قولون', 'كبد', 'غثيان', 'قيء', 'حرقة'], specialty: 'طب الجهاز الهضمي' },
-  { keywords: ['مفصل', 'عظم', 'كسر', 'ظهر', 'خصر', 'ركبة', 'كتف', 'فقرات', 'روماتيزم'], specialty: 'طب العظام' },
-  { keywords: ['عين', 'نظر', 'بصر', 'نظارة', 'التهاب عين', 'إبصار'], specialty: 'طب العيون' },
-  { keywords: ['طفل', 'رضيع', 'مولود', 'نمو', 'تطعيم', 'أطفال'], specialty: 'طب الأطفال' },
-  { keywords: ['جلد', 'حبوب', 'بشرة', 'طفح', 'أكزيما', 'صدفية', 'شعر'], specialty: 'الأمراض الجلدية' },
-  { keywords: ['ولادة', 'حمل', 'دورة', 'رحم', 'مبيض', 'نساء', 'أمومة'], specialty: 'طب النساء والتوليد' },
-  { keywords: ['كلى', 'بول', 'مثانة', 'تبول', 'حصوة'], specialty: 'طب المسالك البولية' },
-  { keywords: ['سكر', 'سكري', 'غدة', 'هرمون', 'درقية', 'إنسولين', 'وزن'], specialty: 'الغدد الصماء والسكري' },
-  { keywords: ['نفس', 'اكتئاب', 'قلق', 'توتر', 'وسواس', 'نفسي'], specialty: 'طب نفسي' },
-  { keywords: ['أسنان', 'ضرس', 'لثة', 'تسوس', 'فم'], specialty: 'طب الأسنان' },
+  { keywords: ['ألم صدر', 'ضغط', 'قلب', 'نبض', 'ذبحة', 'خفقان', 'ضيق تنفس'], specialty: 'قلب' },
+  { keywords: ['صداع', 'دوار', 'دوخة', 'صرع', 'تنميل', 'شلل', 'أعصاب', 'رعشة'], specialty: 'مخ وأعصاب' },
+  { keywords: ['كحة', 'سعال', 'رئة', 'ربو', 'تنفس', 'بلغم', 'التهاب حلق'], specialty: 'صدرية' },
+  { keywords: ['بطن', 'معدة', 'إسهال', 'إمساك', 'قولون', 'كبد', 'غثيان', 'قيء', 'حرقة'], specialty: 'جهاز هضمي' },
+  { keywords: ['مفصل', 'عظم', 'كسر', 'ظهر', 'خصر', 'ركبة', 'كتف', 'فقرات', 'روماتيزم'], specialty: 'عظام' },
+  { keywords: ['عين', 'نظر', 'بصر', 'نظارة', 'التهاب عين', 'إبصار'], specialty: 'عيون' },
+  { keywords: ['طفل', 'رضيع', 'مولود', 'نمو', 'تطعيم', 'أطفال'], specialty: 'أطفال' },
+  { keywords: ['جلد', 'حبوب', 'بشرة', 'طفح', 'أكزيما', 'صدفية', 'شعر'], specialty: 'جلدية' },
+  { keywords: ['ولادة', 'حمل', 'دورة', 'رحم', 'مبيض', 'نساء', 'أمومة'], specialty: 'نساء وتوليد' },
+  { keywords: ['كلى', 'بول', 'مثانة', 'تبول', 'حصوة'], specialty: 'كلى ومسالك' },
+  { keywords: ['سكر', 'سكري', 'غدة', 'هرمون', 'درقية', 'إنسولين', 'وزن'], specialty: 'سكر وغدد' },
+  { keywords: ['نفس', 'اكتئاب', 'قلق', 'توتر', 'وسواس', 'نفسي'], specialty: 'نفسية' },
+  { keywords: ['أسنان', 'ضرس', 'لثة', 'تسوس', 'فم'], specialty: 'أسنان' },
   { keywords: ['أنف', 'أذن', 'حلق', 'سمع', 'صوت', 'لوزتين', 'جيوب أنفية'], specialty: 'أنف وأذن وحنجرة' },
 ]
 
@@ -64,7 +65,14 @@ export default function DoctorsPage() {
   useEffect(() => {
     fetch('/api/doctors/filters').then(r => (r.ok ? r.json() : null)).then(d => {
       if (!d) return
-      setActualSpecs(Array.isArray(d.specialties) ? d.specialties : [])
+      const specs = Array.isArray(d.specialties) ? d.specialties : []
+      setActualSpecs(specs)
+      // رابط قديم بصيغة طويلة يتحول لاسمه الموحد فيظهر مختارًا
+      setSelectedSpec(prev => {
+        if (!prev || specs.includes(prev)) return prev
+        const aliases = { 'طب نفسي': 'نفسية', 'التغذية': 'تغذية' }
+        return aliases[prev] || specs.find(spec => prev.includes(spec)) || prev
+      })
       setActualAreas(Array.isArray(d.areas) ? d.areas : [])
     }).catch(() => {})
   }, [])
@@ -124,9 +132,8 @@ export default function DoctorsPage() {
 
   const handleSymptomAnalyze = (text = symptoms) => {
     const canonical = detectSpecialty(text)
-    const token = (canonical || '').replace('طب ', '').split(' ')[0]
-    const result = canonical
-      ? (actualSpecs.find(spec => spec.includes(token)) || null)
+    const result = canonical && actualSpecs.includes(canonical)
+      ? canonical
       : null
     setDetectedSpec(result)
     setSymptomNoMatch(!result && !!text.trim())
@@ -293,29 +300,13 @@ export default function DoctorsPage() {
           )}
         </div>
 
-        {/* التخصصات المتاحة بالشكل القديم: بطاقة بأيقونة مختلفة
-            لكل تخصص (قلب/صدرية/باطنة/عظام...) واسمها تحتها —
-            والتخصصات الفعلية المسجلة فقط */}
+        {/* التخصصات المتاحة كبسولات صغيرة أيقونة واسم، أول 7
+            و«المزيد» يظهر الباقي — أسماء موحدة بلا تكرار صيغ */}
         {actualSpecs.length > 0 && (
         <div className="mb-6">
           <h3 className="text-sm font-semibold text-gray-700 mb-3">{t('التخصصات المتاحة')}</h3>
-          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            {actualSpecs.map(name => (
-              <button key={name} type="button"
-                onClick={() => { setSelectedSpec(selectedSpec === name ? '' : name); setDetectedSpec(null) }}
-                aria-pressed={selectedSpec === name}
-                title={t(name)}
-                className="group flex min-h-24 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border bg-surface px-2 py-3 text-center transition-all"
-                style={{
-                  borderColor: selectedSpec === name ? 'var(--brand)' : 'var(--border)',
-                  background: selectedSpec === name ? 'var(--tone-blue-surface)' : 'var(--surface)',
-                  color: selectedSpec === name ? 'var(--brand)' : 'var(--text)',
-                }}>
-                <SpecialtyIcon name={name} tile tileClassName="h-12 w-12 shadow-sm transition group-hover:-translate-y-0.5" className="h-6 w-6" />
-                <span className="w-full break-words text-xs font-bold leading-5">{t(name)}</span>
-              </button>
-            ))}
-          </div>
+          <SpecialtyCapsules items={actualSpecs} selected={selectedSpec} t={t}
+            onSelect={name => { setSelectedSpec(name); setDetectedSpec(null) }} />
         </div>
         )}
 

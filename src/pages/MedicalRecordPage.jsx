@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { loadTranslator, useLanguage } from '../contexts/LanguageContext'
 import { printMedicalDocument } from '../lib/printDocument'
-import { formatTime12h, groupByDate } from '../lib/vitalSigns'
+import { formatReadingValue, formatTime12h, groupByDate } from '../lib/vitalSigns'
 import {
   labCategoryLabel, labPreparation, referenceDose, routeLabel, sampleLabel,
 } from '../lib/dictionaryOrders'
@@ -10,6 +10,7 @@ import AgeDobField from '../components/AgeDobField'
 import DictionaryAutocomplete from '../components/orders/DictionaryAutocomplete'
 import { drugBadges } from '../components/DrugDictionarySearch'
 import VitalSignsSection, { VITAL_FIELDS, groupVitalSigns } from '../components/VitalSignsSection'
+import BloodGasTable, { ABG_FIELDS } from '../components/BloodGasTable'
 import { EditDeleteButtons, optimisticDelete } from '../components/RecordActionButtons'
 import VisitLogSection, { visitLine } from '../components/VisitLogSection'
 import MedicalDocumentsSection from '../components/MedicalDocumentsSection'
@@ -2215,16 +2216,23 @@ function MedicalReportModal({ api, open, onClose }) {
     { title: rt('الأشعة والتصوير الطبي'), emptyText: rt('لا توجد أشعة مكتملة مسجلة'),
       items: (summary.radiology || []).map(r => ({ title: [rt(scanTypeLabels[r.scan_type] || r.scan_type || ''), r.body_part].filter(Boolean).join(' — '), meta: fmt(r.scan_date), body: [r.findings, r.impression].filter(Boolean).join(' · ') })) },
     { title: rt('العلامات الحيوية'), emptyText: rt('لا توجد قراءات علامات حيوية مسجلة'),
-      table: { headers: [rt('التاريخ'), rt('الوقت'), ...VITAL_FIELDS.map(f => `${rt(f.label)}${f.unit ? ` (${rt(f.unit)})` : ''}`), rt('ملاحظات')],
+      table: { nowrap: true, align: ['start', 'start', ...VITAL_FIELDS.map(() => 'center'), 'start'],
+        headers: [rt('التاريخ'), rt('الوقت'), ...VITAL_FIELDS.map(f => f.shortLabel), rt('ملاحظات')],
         rows: groupVitalSigns(summary.vital_signs || []).flatMap(g =>
           g.readings.map((r, i) => [
             ...(i === 0 ? [{ text: fmt(g.date), rowSpan: g.readings.length }] : []),
             formatTime12h(r.reading_time),
-            ...VITAL_FIELDS.map(f => r[f.key] || '—'), r.notes || '—',
+            ...VITAL_FIELDS.map(f => formatReadingValue(f, r[f.key])), r.notes || '—',
           ])) } },
     { title: rt('غازات الدم'), emptyText: rt('لا توجد قراءات غازات دم مسجلة'),
-      items: groupByDate(summary.blood_gas || []).flatMap(g =>
-        g.readings.map(r => ({ title: ['pH', 'pCO2', 'HCO3', 'O2', 'SpO2', 'K', 'Lactate'].map((k, i) => [r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i] ? `${k} ${[r.ph, r.pco2, r.hco3, r.o2, r.spo2, r.k, r.lactate][i]}` : null).filter(Boolean).join(' · ') || '—', meta: [fmt(r.reading_date), formatTime12h(r.reading_time), r.mode].filter(Boolean).join(' · '), body: r.notes || '' }))) },
+      table: { nowrap: true, align: ['start', 'start', 'start', ...ABG_FIELDS.map(() => 'center'), 'start'],
+        headers: [rt('التاريخ'), rt('الوقت'), 'Mode', ...ABG_FIELDS.map(f => f.label), rt('ملاحظات')],
+        rows: groupByDate(summary.blood_gas || []).flatMap(g =>
+          g.readings.map((r, i) => [
+            ...(i === 0 ? [{ text: fmt(g.date), rowSpan: g.readings.length }] : []),
+            formatTime12h(r.reading_time), r.mode || '—',
+            ...ABG_FIELDS.map(f => r[f.key] || '—'), r.notes || '—',
+          ])) } },
     { title: rt('رسم القلب'), emptyText: rt('لا توجد رسومات قلب مسجلة'),
       items: (summary.ecg_records || []).map(r => ({ title: r.findings || rt('رسم قلب'), meta: fmt(r.ecg_date), body: [r.facility, r.ordering_doctor, r.notes].filter(Boolean).join(' · ') })) },
     { title: rt('زيارات الطبيب'), emptyText: rt('لا توجد زيارات طبية مكتملة مسجلة'),
@@ -2337,13 +2345,47 @@ function MedicalReportModal({ api, open, onClose }) {
             {sections.map(s => (
               <div key={s.title} className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
                 <h3 className="mb-2 font-bold">{s.title}</h3>
-                {(s.items?.length || s.table?.rows?.length) ? (
+                {s.table?.rows?.length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-max border-collapse text-sm">
+                      <thead>
+                        <tr style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>
+                          {s.table.headers.map((h, hi) => (
+                            <th key={hi} className="whitespace-nowrap px-3 py-2.5 font-semibold"
+                              style={{ textAlign: s.table.align?.[hi] || 'start' }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {s.table.rows.map((row, ri) => row.group ? (
+                          <tr key={ri}><td colSpan={s.table.headers.length}
+                            className="px-3 py-2.5 text-base font-extrabold"
+                            style={{ background: 'var(--surface-2)', color: 'var(--text)', borderTop: '3px solid var(--brand)' }}>
+                            {row.group}</td></tr>
+                        ) : (
+                          <tr key={ri} style={{ borderBottom: '1px solid var(--border)' }}>
+                            {row.map((cell, ci) => {
+                              const isDate = cell && typeof cell === 'object' && cell.rowSpan
+                              return (
+                                <td key={ci} rowSpan={isDate ? cell.rowSpan : undefined}
+                                  className={`whitespace-nowrap px-3 py-2.5 ${isDate ? 'align-top text-base font-extrabold' : 'font-medium'} ${s.table.align?.[ci] === 'center' ? 'text-center font-mono' : ''}`}
+                                  style={isDate ? {
+                                    background: 'var(--surface-2)', color: 'var(--text)',
+                                    borderTop: '3px solid var(--brand)',
+                                  } : { color: 'var(--text)' }}>
+                                  {reportCellText(cell)}
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : s.items?.length ? (
                   <ul className="space-y-1 text-sm">
-                    {(s.items || s.table.rows.map(r => r.group
-                      ? { title: r.group, group: true }
-                      : { title: r.map(reportCellText).join(' · ') })).map((i, idx) => (
-                      <li key={idx} className={i.group ? 'mt-2 border-t-2 pt-1.5 text-base font-extrabold' : ''}
-                        style={i.group ? { borderColor: 'var(--brand)' } : undefined}>
+                    {s.items.map((i, idx) => (
+                      <li key={idx}>
                         {i.title}{i.meta ? ` — ${i.meta}` : ''}{i.body ? ` · ${i.body}` : ''}
                       </li>
                     ))}
@@ -2383,16 +2425,6 @@ function MedicalReportModal({ api, open, onClose }) {
 // ══════════════════════════════════════════════
 // غازات الدم (ABG)
 // ══════════════════════════════════════════════
-const ABG_FIELDS = [
-  { key: 'ph',      label: 'pH',     normal: '7.35-7.45' },
-  { key: 'pco2',    label: 'pCO₂',   normal: '35-45 mmHg' },
-  { key: 'hco3',    label: 'HCO₃',   normal: '22-26 mEq/L' },
-  { key: 'o2',      label: 'O₂',     normal: '80-100 mmHg' },
-  { key: 'spo2',    label: 'SpO₂',   normal: '95-100%' },
-  { key: 'k',       label: 'K⁺',     normal: '3.5-5.0' },
-  { key: 'lactate', label: 'Lactate', normal: '< 2 mmol/L' },
-]
-
 function BloodGasTab({ api }) {
   const { t } = useLanguage()
   const [items, setItems]     = useState([])
@@ -2446,54 +2478,17 @@ function BloodGasTab({ api }) {
           <p>{t('لا توجد قراءات غازات دم بعد')}</p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="bg-blue-50 text-blue-800">
-                <th className="text-right px-3 py-2.5 rounded-r-xl font-semibold">{t('التاريخ')}</th>
-                <th className="text-right px-3 py-2.5 font-semibold">{t('الوقت')}</th>
-                <th className="text-right px-3 py-2.5 font-semibold">Mode</th>
-                {ABG_FIELDS.map(f => <th key={f.key} className="text-center px-3 py-2.5 font-semibold">{f.label}</th>)}
-                <th className="text-center px-3 py-2.5 font-semibold rounded-l-xl">{t('صورة / إجراء')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {/* التاريخ مرة واحدة rowspan، والتوقيتات مرتبة 12 ساعة */}
-              {groupByDate(items).flatMap(g =>
-                g.readings.map((r, i) => (
-                  <tr key={r.id} className="hover:bg-gray-50 bg-white">
-                    {i === 0 && (
-                      <td rowSpan={g.readings.length}
-                        className="px-3 py-2.5 align-top font-extrabold text-gray-800 bg-blue-50/60">
-                        {g.date}
-                      </td>
-                    )}
-                    <td className="px-3 py-2.5 whitespace-nowrap">
-                      <span dir="ltr" className="font-bold text-gray-800">
-                        {formatTime12h(r.reading_time)}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-gray-600 text-xs">{r.mode || '—'}</td>
-                    {ABG_FIELDS.map(f => (
-                      <td key={f.key} className="px-3 py-2.5 text-center font-mono">
-                        <span className="font-medium text-gray-800">{r[f.key] || '—'}</span>
-                      </td>
-                    ))}
-                    <td className="px-3 py-2.5">
-                      <div className="flex items-center justify-center gap-1.5">
-                        {r.attachment_data && (
-                          <button onClick={() => setLightbox(r.attachment_data)} className="text-blue-500 hover:text-blue-700">
-                            <ZoomIn className="w-4 h-4" />
-                          </button>
-                        )}
-                        <EditDeleteButtons compact itemName={r.name || r.allergen || r.test_name || r.vaccine_name || r.scan_type || ''} onEdit={() => openEdit(r)} onDelete={() => remove(r.id)} />
-                      </div>
-                    </td>
-                  </tr>
-                )))}
-            </tbody>
-          </table>
-        </div>
+        <BloodGasTable items={items} t={t} renderActions={r => (
+          <span className="flex items-center justify-center gap-1.5">
+            {r.attachment_data && (
+              <button onClick={() => setLightbox(r.attachment_data)} aria-label={t('عرض الصورة')} title={t('عرض الصورة')}
+                className="text-blue-500 hover:text-blue-700">
+                <ZoomIn className="w-4 h-4" />
+              </button>
+            )}
+            <EditDeleteButtons compact onEdit={() => openEdit(r)} onDelete={() => remove(r.id)} />
+          </span>
+        )} />
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>

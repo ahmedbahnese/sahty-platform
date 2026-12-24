@@ -71,6 +71,9 @@ const PRINT_CSS = `
     text-align: start; padding: 6px 8px; border-bottom: 1.5px solid #bfdbfe;
   }
   #${ROOT_ID} td { padding: 6px 8px; border-bottom: 1px solid #eef2f7; vertical-align: top; overflow-wrap: anywhere; }
+  #${ROOT_ID} td.pd-center, #${ROOT_ID} th.pd-center { text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #${ROOT_ID} table.pd-nowrap th, #${ROOT_ID} table.pd-nowrap td { white-space: nowrap; font-size: 10.5px; padding: 5px 6px; }
+  #${ROOT_ID} td.pd-date { background: #f1f5f9; color: #111827; font-size: 13.5px; font-weight: 800; border-top: 3px solid #2563eb; white-space: nowrap; }
   #${ROOT_ID} td.pd-group-row { background: #eff6ff; color: #0f2444; font-size: 13.5px; font-weight: 800;
     border-top: 2.5px solid #2563eb; padding: 7px 8px; }
   #${ROOT_ID} .pd-item { border: 1px solid #eef2f7; border-radius: 8px; padding: 8px 11px; margin-bottom: 7px; break-inside: avoid; }
@@ -138,22 +141,31 @@ function sectionHtml(section) {
     parts.push('</div>')
   }
   if (section.table?.rows?.length) {
-    parts.push('<table><thead><tr>')
-    for (const h of section.table.headers) parts.push(`<th>${escapeHtml(h)}</th>`)
+    parts.push(`<table${section.table.nowrap ? ' class="pd-nowrap"' : ''}><thead><tr>`)
+    section.table.headers.forEach((h, hi) => parts.push(
+      `<th${section.table.align?.[hi] === 'center' ? ' class="pd-center"' : ''}>${escapeHtml(h)}</th>`))
     parts.push('</tr></thead><tbody>')
     for (const row of section.table.rows) {
       if (row.group) {
         parts.push(`<tr><td class="pd-group-row" colspan="${section.table.headers.length}">${escapeHtml(row.group)}</td></tr>`)
       } else {
         // الخلية نص، أو {text, rowSpan} لتاريخ يظهر مرة واحدة لكل يوم.
+        // محاذاة الأعمدة: القيم الرقمية في المنتصف كجدول العلامات،
+        // والتاريخ rowspan بخط عريض مرة واحدة لكل يوم — للعلامات
+        // وغازات الدم بتناسق كتابة واحد في الطباعة.
+        let col = section.table.headers.length - row.length
         parts.push('<tr>' + row.map(cell => {
-          if (cell && typeof cell === 'object') {
+          const align = section.table.align?.[col] === 'center' ? 'pd-center' : ''
+          if (cell && typeof cell === 'object' && cell.rowSpan) {
+            col += 1
             const span = Number(cell.rowSpan) > 1
               ? ` rowspan="${Math.floor(Number(cell.rowSpan))}"` : ''
-            const cls = cell.rowSpan ? ' class="pd-group-row"' : ''
-            return `<td${cls}${span}>${escapeHtml(cell.text || '—')}</td>`
+            return `<td class="pd-date"${span}>${escapeHtml(cell.text || '—')}</td>`
           }
-          return `<td>${escapeHtml(cell || '—')}</td>`
+          col += 1
+          const cls = align ? ` class="${align}"` : ''
+          const text = cell && typeof cell === 'object' ? cell.text : cell
+          return `<td${cls}>${escapeHtml(text || '—')}</td>`
         }).join('') + '</tr>')
       }
     }

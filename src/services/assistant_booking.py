@@ -33,6 +33,8 @@ from src.models.doctor import Doctor, DoctorAvailability
 from src.models.notification import Notification
 from src.models.patient import Patient
 from src.models.user import db
+from src.services.specialty_canonical import (
+    canonical_specialties, canonical_specialty)
 from src.services.doctor_visibility import (
     CONTACT_CLINIC_MESSAGE, has_availability_schedule, has_enabled_fee,
     is_bookable_doctor, is_directory_doctor, is_public_doctor,
@@ -108,10 +110,10 @@ _AREA_WORDS = (
 
 
 def actual_specialties():
-    """التخصصات الفعلية للأطباء الظاهرين للعامة، كما هي مسجلة."""
+    """تخصصات الأطباء الظاهرين بأسماء موحدة قصيرة بلا تكرار صيغ."""
     rows = public_doctors_query().with_entities(
         Doctor.specialization).distinct().all()
-    return sorted({(r[0] or '').strip() for r in rows if (r[0] or '').strip()})
+    return canonical_specialties([r[0] for r in rows])
 
 
 def suggest_specialty(message):
@@ -135,7 +137,8 @@ def suggest_specialty(message):
         if not score:
             continue
         for spec in specialties:
-            if any(m in spec for m in matchers) and score > best_score:
+            if any(m in spec or canonical_specialty(m) == spec
+                   for m in matchers) and score > best_score:
                 best, best_score = spec, score
     return {'specialty': best} if best else None
 
@@ -168,9 +171,7 @@ def _doctor_payload(doctor):
 def search_doctors(specialty='', area='', limit=10):
     """بحث تخصص/منطقة. القابلون للحجز أولًا، ثم أطباء التواصل/الدليل."""
     query = public_doctors_query()
-    if specialty:
-        # مطابقة مرنة: الاسم الفعلي الكامل أو أي جزء مميز منه
-        query = query.filter(Doctor.specialization.ilike(f'%{specialty}%'))
+    wanted = canonical_specialty(specialty) if specialty else ''
     if area:
         query = query.filter(or_(
             Doctor.clinic_address.ilike(f'%{area}%'),
@@ -178,7 +179,11 @@ def search_doctors(specialty='', area='', limit=10):
             Doctor.clinic_name.ilike(f'%{area}%'),
         ))
     doctors = query.order_by(
-        Doctor.rating.desc(), Doctor.is_verified.desc()).limit(50).all()
+        Doctor.rating.desc(), Doctor.is_verified.desc()).all()
+    if wanted:
+        doctors = [d for d in doctors
+                   if canonical_specialty(d.specialization) == wanted]
+    doctors = doctors[:50]
     payloads = [_doctor_payload(d) for d in doctors]
     payloads.sort(key=lambda d: (not d['bookable'],))
     bookable = [d for d in payloads if d['bookable']]

@@ -1,11 +1,12 @@
-import { Fragment, useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import { EditDeleteButtons, optimisticDelete } from './RecordActionButtons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Activity, Plus, Pencil, Trash2, Loader2, ZoomIn, Camera } from 'lucide-react'
-import { formatTime12h, groupVitalSigns } from '../lib/vitalSigns'
+import { formatReadingValue, formatTime12h, groupVitalSigns } from '../lib/vitalSigns'
+import ReadingTable from './ReadingTable'
 
 export { formatTime12h, groupVitalSigns }
 
@@ -13,71 +14,27 @@ export { formatTime12h, groupVitalSigns }
 // الدم — التاريخ والوقت ثم الحرارة والنبض والتنفس والضغط وتشبع
 // الأكسجين وسكر الدم. نفس المكوّن في ملف المريض وملف فرد الأسرة.
 export const VITAL_FIELDS = [
-  { key: 'temperature', label: 'الحرارة', unit: '°C', placeholder: '37.0' },
-  { key: 'heart_rate', label: 'النبض', unit: '/دقيقة', placeholder: '80' },
-  { key: 'respiratory_rate', label: 'التنفس', unit: '/دقيقة', placeholder: '16' },
-  { key: 'blood_pressure', label: 'الضغط', unit: '', placeholder: '120/80' },
-  { key: 'spo2', label: 'تشبع الأكسجين', unit: '%', placeholder: '98' },
-  { key: 'blood_sugar', label: 'سكر الدم', unit: 'mg/dL', placeholder: '110' },
+  { key: 'temperature', label: 'الحرارة', shortLabel: 'T', unit: '°C', placeholder: '37.0' },
+  { key: 'respiratory_rate', label: 'التنفس', shortLabel: 'RR', unit: '/دقيقة', placeholder: '16' },
+  { key: 'heart_rate', label: 'النبض', shortLabel: 'HR', unit: '/دقيقة', placeholder: '80' },
+  { key: 'blood_pressure', label: 'الضغط', shortLabel: 'BP', unit: '', placeholder: '140/80' },
+  { key: 'spo2', label: 'تشبع الأكسجين', shortLabel: 'SPO2', unit: '%', placeholder: '98' },
+  { key: 'blood_sugar', label: 'سكر الدم', shortLabel: 'RBS', unit: 'mg/dL', placeholder: '110' },
 ]
 
-export function vitalLine(r, t) {
+export function vitalLine(r, _t) {
   const parts = VITAL_FIELDS
     .filter(f => r[f.key])
-    .map(f => `${t(f.label)} ${r[f.key]}${f.unit ? ` ${f.unit}` : ''}`)
+    .map(f => `${f.shortLabel} ${formatReadingValue(f, r[f.key])}${f.unit ? ` ${f.unit}` : ''}`)
   return parts.join(' · ') || '—'
 }
 
-// جدول العلامات: التاريخ مرة واحدة بخلية rowspan لكل يوم، والقراءات
-// تحته مرتبة بالوقت، والوقت معروض 12 ساعة AM/PM كغازات الدم.
+// جدول العلامات: الشكل المرجعي الموحد — غازات الدم تستعمل
+// نفس الجدول وتناسق الكتابة عبر ReadingTable.
 export function VitalSignsTable({ items, t, fmtDate, renderActions }) {
-  const groups = groupVitalSigns(items)
   return (
-    <div className="overflow-x-auto print:overflow-visible">
-      <table className="w-full min-w-[720px] border-collapse text-sm print:min-w-0 print:text-xs">
-        <thead>
-          <tr style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>
-            <th className="px-3 py-2.5 text-start font-semibold">{t('التاريخ')}</th>
-            <th className="px-3 py-2.5 text-start font-semibold">{t('الوقت')}</th>
-            {VITAL_FIELDS.map(f => (
-              <th key={f.key} className="px-3 py-2.5 text-center font-semibold">
-                {t(f.label)}{f.unit ? <span className="font-normal" style={{ color: 'var(--text-muted)' }}> ({f.unit})</span> : null}
-              </th>
-            ))}
-            {renderActions && <th className="print:hidden px-3 py-2.5 text-center font-semibold">{t('إجراء')}</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {groups.map(g => (
-            <Fragment key={g.date}>
-              {g.readings.map((r, i) => (
-                <tr key={r.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                  {i === 0 && (
-                    <td rowSpan={g.readings.length}
-                      className="whitespace-nowrap px-3 py-2.5 align-top text-base font-extrabold"
-                      style={{
-                        color: 'var(--text)', background: 'var(--surface-2)',
-                        borderTop: '3px solid var(--brand)',
-                      }}>
-                      {fmtDate ? (fmtDate(g.date) || g.date) : g.date}
-                    </td>
-                  )}
-                  <td className="whitespace-nowrap px-3 py-2.5">
-                    <span className="font-bold" dir="ltr" style={{ color: 'var(--text)' }}>{formatTime12h(r.reading_time)}</span>
-                    {r.notes && <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{r.notes}</span>}
-                  </td>
-                  {VITAL_FIELDS.map(f => (
-                    <td key={f.key} className="px-3 py-2.5 text-center font-mono font-medium"
-                      style={{ color: 'var(--text)' }}>{r[f.key] || '—'}</td>
-                  ))}
-                  {renderActions && <td className="print:hidden px-3 py-2.5">{renderActions(r)}</td>}
-                </tr>
-              ))}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ReadingTable items={items} columns={VITAL_FIELDS} t={t}
+      fmtDate={fmtDate} renderActions={renderActions} />
   )
 }
 

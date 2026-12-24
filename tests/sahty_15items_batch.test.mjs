@@ -30,7 +30,7 @@ test('item1: each available specialty has its own icon and tone', () => {
   assert.equal(specialtyVisual('تخصص نادر جدًا').icon, 'cross')
   const doctors = read('../src/pages/DoctorsPage.jsx')
   assert.match(doctors, /التخصصات المتاحة/)
-  assert.match(doctors, /<SpecialtyIcon name=\{name\} tile/)
+  assert.match(doctors, /<SpecialtyCapsules items=\{actualSpecs\}/)
   assert.doesNotMatch(doctors, /<Stethoscope className="h-4 w-4" aria-hidden="true" \/>\s*\{t\(name\)\}/)
 })
 

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
-import { VitalSignsTable, formatTime12h } from '../components/VitalSignsSection'
+import { VitalSignsTable } from '../components/VitalSignsSection'
+import BloodGasTable from '../components/BloodGasTable'
 import { visitLine } from '../components/VisitLogSection'
 import {
   Activity, AlertTriangle, FileText, Loader2, Lock, Pill, RadioTower,
@@ -267,15 +268,16 @@ export default function PublicMedicalRecordPage() {
 
         {blood_gas.length > 0 && (
           <Section title="غازات الدم" icon={Activity}>
-            <div className="space-y-2">
-              {blood_gas.map((r, i) => (
-                <Row key={i} onOpen={setLightbox} attachment={r.attachment_data}
-                  title={[['pH', r.ph], ['pCO2', r.pco2], ['HCO3', r.hco3], ['O2', r.o2],
-                    ['SpO2', r.spo2], ['K', r.k], ['Lactate', r.lactate]]
-                    .filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ') || '—'}
-                  meta={join(fmt(r.reading_date), r.reading_time ? formatTime12h(r.reading_time) : '', r.mode)} body={r.notes} />
-              ))}
-            </div>
+            <BloodGasTable items={blood_gas} t={t} fmtDate={fmt}
+              renderActions={r => r.attachment_data ? (
+                <button type="button" onClick={() => setLightbox(r.attachment_data)}
+                  className="text-sm font-bold" style={{ color: 'var(--brand)' }}>
+                  {t('فتح الصورة')}
+                </button>
+              ) : null} />
+            {blood_gas.filter(r => r.attachment_data).map((r, i) => (
+              <Attachment key={i} src={r.attachment_data} label={t('صورة مرفقة')} onOpen={setLightbox} />
+            ))}
           </Section>
         )}
 

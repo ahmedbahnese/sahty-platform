@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react'
 import { loadTranslator, useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
 import { VitalSignsTable, VITAL_FIELDS, groupVitalSigns } from '../components/VitalSignsSection'
-import { formatTime12h, timeMinutes } from '../lib/vitalSigns'
+import { formatReadingValue, formatTime12h, groupByDate } from '../lib/vitalSigns'
+import BloodGasTable, { ABG_FIELDS } from '../components/BloodGasTable'
 import { printMedicalDocument } from '../lib/printDocument'
 import { visitLine } from '../components/VisitLogSection'
 import { MedicalRecordTabs, ReportLanguageDialog, useMedicalRecordApi } from './MedicalRecordPage'
@@ -43,6 +44,18 @@ const REPORT_FIELD_LABELS = {
   radiologist: 'طبيب الأشعة', reason: 'سبب الطلب', start_date: 'تاريخ البدء',
   end_date: 'تاريخ الانتهاء', next_due_date: 'موعد المتابعة',
 }
+
+// قراءات غازات دم فرد الأسرة من سجلاته لجدول موحد كالعلامات.
+const memberBloodGas = (report) => (report?.records || [])
+  .filter(r => r.record_type === 'blood_gas')
+  .map(r => ({
+    id: r.id,
+    reading_date: r.details?.reading_date || r.date,
+    reading_time: r.details?.reading_time,
+    mode: r.details?.mode,
+    notes: r.details?.notes || r.description,
+    ...Object.fromEntries(ABG_FIELDS.map(f => [f.key, r.details?.[f.key]])),
+  }))
 
 function MemberMedicalFile({ memberId }) {
   const api = useMedicalRecordApi(localStorage.getItem('token'),
@@ -400,14 +413,23 @@ export default function FamilyHealthPage() {
       { title: rt('التحاليل المخبرية'), emptyText: rt('لا توجد تحاليل مكتملة مسجلة'), items: byType(['test', 'lab']).map(item) },
       { title: rt('الأشعة والتصوير الطبي'), emptyText: rt('لا توجد أشعة مكتملة مسجلة'), items: byType(['radiology']).map(item) },
       { title: rt('العلامات الحيوية'), emptyText: rt('لا توجد قراءات علامات حيوية مسجلة'),
-        table: { headers: [rt('التاريخ'), rt('الوقت'), ...VITAL_FIELDS.map(f => `${rt(f.label)}${f.unit ? ` (${rt(f.unit)})` : ''}`), rt('ملاحظات')],
+        table: { nowrap: true, align: ['start', 'start', ...VITAL_FIELDS.map(() => 'center'), 'start'],
+          headers: [rt('التاريخ'), rt('الوقت'), ...VITAL_FIELDS.map(f => f.shortLabel), rt('ملاحظات')],
           rows: groupVitalSigns(memberReport.vital_signs || []).flatMap(g =>
             g.readings.map((r, i) => [
               ...(i === 0 ? [{ text: fmt(g.date), rowSpan: g.readings.length }] : []),
               formatTime12h(r.reading_time),
-              ...VITAL_FIELDS.map(f => r[f.key] || '—'), r.notes || '—',
+              ...VITAL_FIELDS.map(f => formatReadingValue(f, r[f.key])), r.notes || '—',
             ])) } },
-      { title: rt('غازات الدم'), emptyText: rt('لا توجد قراءات غازات دم مسجلة'), items: [...byType(['blood_gas'])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || timeMinutes(a.details?.reading_time) - timeMinutes(b.details?.reading_time)).map(item) },
+      { title: rt('غازات الدم'), emptyText: rt('لا توجد قراءات غازات دم مسجلة'),
+        table: { nowrap: true, align: ['start', 'start', 'start', ...ABG_FIELDS.map(() => 'center'), 'start'],
+          headers: [rt('التاريخ'), rt('الوقت'), 'Mode', ...ABG_FIELDS.map(f => f.label), rt('ملاحظات')],
+          rows: groupByDate(memberBloodGas(memberReport)).flatMap(g =>
+            g.readings.map((r, i) => [
+              ...(i === 0 ? [{ text: fmt(g.date), rowSpan: g.readings.length }] : []),
+              formatTime12h(r.reading_time), r.mode || '—',
+              ...ABG_FIELDS.map(f => r[f.key] || '—'), r.notes || '—',
+            ])) } },
       { title: rt('رسم القلب'), emptyText: rt('لا توجد رسومات قلب مسجلة'), items: byType(['ecg']).map(item) },
       { title: rt('سجل الزيارات'), emptyText: rt('لا توجد زيارات مسجلة بعد'),
         items: (memberReport.visit_log || []).map(r => ({
@@ -1243,8 +1265,14 @@ export default function FamilyHealthPage() {
                 <VitalSignsTable items={memberReport.vital_signs} t={t} />
               </div>
             )}
+            {memberBloodGas(memberReport).length > 0 && (
+              <div className="mt-5">
+                <h3 className="mb-2 font-bold">{rt('غازات الدم')}</h3>
+                <BloodGasTable items={memberBloodGas(memberReport)} t={t} />
+              </div>
+            )}
             <div className="mt-5 space-y-3">
-              {memberReport.records.filter(record => record.record_type !== 'vaccination' || (calcAge(memberReport.member.date_of_birth) !== null && calcAge(memberReport.member.date_of_birth) < 18)).length ? memberReport.records.filter(record => record.record_type !== 'vaccination' || (calcAge(memberReport.member.date_of_birth) !== null && calcAge(memberReport.member.date_of_birth) < 18)).map(record => (
+              {memberReport.records.filter(record => record.record_type !== 'blood_gas' && (record.record_type !== 'vaccination' || (calcAge(memberReport.member.date_of_birth) !== null && calcAge(memberReport.member.date_of_birth) < 18))).length ? memberReport.records.filter(record => record.record_type !== 'blood_gas' && (record.record_type !== 'vaccination' || (calcAge(memberReport.member.date_of_birth) !== null && calcAge(memberReport.member.date_of_birth) < 18))).map(record => (
                 <div key={record.id} className="rounded-xl border p-3 text-sm">
                   <div className="flex justify-between gap-3"><b>{record.title}</b><span className="text-gray-400">{record.date}</span></div>
                   {record.description && <p className="mt-1 text-gray-600">{record.description}</p>}
