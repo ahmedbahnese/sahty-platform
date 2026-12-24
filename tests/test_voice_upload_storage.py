@@ -23,7 +23,7 @@ from src.services.storage_service import (
 # ── مساعدات ──────────────────────────────────────────────
 def _guest_headers():
     ip = f"10.{random.randint(0, 250)}.{random.randint(0, 250)}.{random.randint(1, 250)}"
-    return {'X-Forwarded-For': ip}
+    return {'X-Real-IP': ip}
 
 
 class FakeAIService:
@@ -95,8 +95,13 @@ def _register_patient(client):
 
 
 def _chat_used(client, headers):
-    usage = client.get('/api/ai/usage', headers=headers).get_json()['usage']
-    return usage['chat']['used']
+    # الحدود والعدادات لا تخرج في /usage — نقرأ العداد من قاعدة البيانات.
+    from src.models.ai_usage import AIDailyUsage
+    from src.models.user import db
+    db.session.expire_all()
+    ip = headers.get('X-Real-IP') if headers else None
+    row = AIDailyUsage.query.filter_by(guest_key=f'ip:{ip}').first()
+    return row.chat_count if row else 0
 
 
 # ── analyze-voice ────────────────────────────────────────

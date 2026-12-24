@@ -82,8 +82,10 @@ def _cairo_next_midnight_iso():
 def _usage_key(current_user):
     if current_user is not None:
         return {'user_id': current_user.id}
-    forwarded = request.headers.get('X-Forwarded-For', '')
-    ip = forwarded.split(',')[0].strip() or request.remote_addr or 'unknown'
+    # X-Real-IP تضبطه المنصة ولا يستطيع العميل تزويره كأول قيمة في
+    # X-Forwarded-For؛ لا نثق بترويسة يرسلها العميل لمفتاح حصة الضيف.
+    ip = (request.headers.get('X-Real-IP', '').strip()
+          or request.remote_addr or 'unknown')
     return {'guest_key': f'ip:{ip}'}
 
 
@@ -128,8 +130,8 @@ def _usage_payload(current_user):
     row = _get_or_create_usage(current_user)
     out = {}
     for bucket, limit in AI_DAILY_LIMITS.items():
-        used = getattr(row, f'{bucket}_count')
-        out[bucket] = {'used': used, 'limit': limit, 'remaining': max(0, limit - used)}
+        # الحدود نفسها لا تخرج للواجهة (قرار أحمد) — التوفر فقط.
+        out[bucket] = {'available': getattr(row, f'{bucket}_count') < limit}
     out['resets_at'] = _cairo_next_midnight_iso()
     out['date'] = str(_cairo_today())
     return out
@@ -155,9 +157,16 @@ def _require_quota(current_user, bucket):
 
 
 def _consume_quota(current_user, bucket):
+    """زيادة ذرية مشروطة بالحد: UPDATE واحد لا قراءة-ثم-كتابة، فلا
+    تضيع زيادات متوازية ولا يتجاوز العداد الحد مهما تزامنت الطلبات."""
     row = _get_or_create_usage(current_user)
-    setattr(row, f'{bucket}_count', getattr(row, f'{bucket}_count') + 1)
+    column = getattr(AIDailyUsage, f'{bucket}_count')
+    updated = (db.session.query(AIDailyUsage)
+               .filter(AIDailyUsage.id == row.id,
+                       column < AI_DAILY_LIMITS[bucket])
+               .update({column: column + 1}, synchronize_session=False))
     db.session.commit()
+    return bool(updated)
 
 ALLOWED_IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'bmp', 'tiff', 'webp'}
 # mp4/aac: تسجيل سفاري/آيفون، mpeg: بعض مسجلات أندرويد
