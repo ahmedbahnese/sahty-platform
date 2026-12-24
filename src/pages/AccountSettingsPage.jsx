@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
+import ProfilePhotoEditor from '../components/ProfilePhotoEditor'
 import { ArrowRight, Check, Facebook, Globe, LockKeyhole, Moon, Phone, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, LogOut, Stethoscope, Clock3 } from 'lucide-react'
 import { OFFICIAL_FACEBOOK_URL } from '../lib/socialLinks'
 
@@ -26,22 +27,17 @@ export default function AccountSettingsPage() {
   const [phone, setPhone] = useState(user?.profile?.phone || '')
   const [personal, setPersonal] = useState({ first_name: user?.profile?.first_name || '', last_name: user?.profile?.last_name || '', date_of_birth: user?.profile?.date_of_birth || '', address: user?.profile?.address || '', email: user?.email || user?.profile?.email || '', gender: user?.profile?.gender || '', blood_type: user?.profile?.blood_type || '', height: user?.profile?.height || '', weight: user?.profile?.weight || '', emergency_contact_name: user?.profile?.emergency_contact_name || '', emergency_contact_phone: user?.profile?.emergency_contact_phone || '', insurance_provider: user?.profile?.insurance_provider || '', insurance_number: user?.profile?.insurance_number || '' })
   const [myPhoto, setMyPhoto] = useState(user?.profile?.profile_image_url || null)
-  const [photoNote, setPhotoNote] = useState(null)
 
-  const uploadMyPhoto = async event => {
-    const image = event.target.files?.[0]
-    if (!image) return
+  // حفظ الصورة المقصوصة عبر آلية صورة الملف الحالية نفسها؛ الفشل يرمي
+  // خطأ فيبقى المحرر مفتوحًا والصورة الحالية كما هي بلا فقد.
+  const uploadMyPhoto = async image => {
     const formData = new FormData()
     formData.append('image', image)
-    setPhotoNote(t('جارٍ الرفع...'))
-    try {
-      const response = await fetch('/api/auth/profile-image', { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, body: formData })
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.message || 'تعذر رفع الصورة')
-      setMyPhoto(data.profile_image_url)
-      setPhotoNote(null)
-      setMessage({ ok: true, text: 'تم تحديث الصورة الشخصية' })
-    } catch (error) { setPhotoNote(null); setMessage({ ok: false, text: error.message }) }
+    const response = await fetch('/api/auth/profile-image', { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, body: formData })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.message || 'تعذر رفع الصورة')
+    setMyPhoto(data.profile_image_url)
+    setMessage({ ok: true, text: 'تم تحديث الصورة الشخصية' })
   }
   const [passwords, setPasswords] = useState({ current_password: '', new_password: '', confirmation: '' })
   const [share, setShare] = useState(null)
@@ -276,19 +272,15 @@ export default function AccountSettingsPage() {
             )}
             <form onSubmit={savePersonal} className={`${cardClass} md:col-span-2`}>
               <h2 className={headingClass}><UserRound className="h-5 w-5 text-brand" /> {t('البيانات الشخصية')}</h2>
+              {/* بند 14: دائرة الصورة الشخصية بالمنتصف تحت العنوان مباشرة */}
+              <div className="mb-5">
+                <ProfilePhotoEditor photoUrl={myPhoto} fallbackLetter={personal.first_name} onSave={uploadMyPhoto} t={t} />
+              </div>
               <div className="grid gap-3 md:grid-cols-2">
                 <label className={labelClass}>{t('الاسم الأول')}<input value={personal.first_name} onChange={e => setPersonal(p => ({ ...p, first_name: e.target.value }))} className={inputClass} required /></label>
                 <label className={labelClass}>{t('اسم العائلة')}<input value={personal.last_name} onChange={e => setPersonal(p => ({ ...p, last_name: e.target.value }))} className={inputClass} required /></label>
                 <div className={labelClass}>{t('السن / تاريخ الميلاد')}<AgeDobField id="date_of_birth" value={personal.date_of_birth || ''} onChange={v => setPersonal(p => ({ ...p, date_of_birth: v }))} /></div>
                 <label className={labelClass}>{t('البريد الإلكتروني')}<input type="email" value={personal.email} onChange={e => setPersonal(p => ({ ...p, email: e.target.value }))} className={inputClass} required /></label>
-                <div className="flex items-center gap-4 md:col-span-2">
-                  {myPhoto ? <img src={myPhoto} alt={t('الصورة الشخصية')} className="h-20 w-20 shrink-0 rounded-full border border-line object-cover" /> : <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-surface-2 text-2xl font-bold text-brand">{(personal.first_name || 'U').charAt(0).toUpperCase()}</div>}
-                  <label className={`${labelClass} min-w-0`}>{t('الصورة الشخصية')}
-                    <input type="file" accept=".jpg,.jpeg,.png,.webp" onChange={uploadMyPhoto} className="mt-1 block w-full text-sm" />
-                    <span className="mt-1 block text-xs text-ink-muted">{t('هتتضغط تلقائياً لأصغر حجم مع الحفاظ على وضوحها')}</span>
-                    {photoNote && <span className="mt-1 block text-xs" style={{ color: 'var(--success)' }}>{photoNote}</span>}
-                  </label>
-                </div>
                 <label className={labelClass}>{t('النوع')}<select value={personal.gender} onChange={e => setPersonal(p => ({ ...p, gender: e.target.value }))} className={inputClass}><option value="">{t('غير محدد')}</option><option value="male">{t('ذكر')}</option><option value="female">{t('أنثى')}</option></select></label>
                 <label className={labelClass}>{t('فصيلة الدم')}<select value={personal.blood_type} onChange={e => setPersonal(p => ({ ...p, blood_type: e.target.value }))} className={inputClass}><option value="">{t('غير محدد')}</option>{['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => <option key={b} value={b}>{b}</option>)}</select></label>
                 <label className={labelClass}>{t('الطول (سم)')}<input type="number" value={personal.height} onChange={e => setPersonal(p => ({ ...p, height: e.target.value }))} className={inputClass} /></label>
