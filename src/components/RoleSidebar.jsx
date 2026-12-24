@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
   Activity,
@@ -511,53 +511,74 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
 // كل وجهات السايدبار لكل دور موصولة من البوتوم ناف (5 عناصر) + لوحة
 // الحساب + داشبورد الدور + الفوتر/بانر الطوارئ (عدّ آلي قبل/بعد)،
 // فحذف الدرج لا يفقد أي وجهة.
+// لو تعطل محتوى التخصيص لأي سبب، تفتح القائمة بروابط أساسية وزر
+// إعادة ضبط بدل أن يبدو زر القائمة ميتًا.
+class SidebarContentBoundary extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    const links = [
+      ['/', 'الرئيسية'], ['/dashboard', 'لوحة التحكم'], ['/directory', 'الدليل الطبي'],
+      ['/doctors', 'الأطباء'], ['/services', 'الخدمات'], ['/emergency', 'الطوارئ'],
+      ['/account-settings', 'الإعدادات'],
+    ]
+    return (
+      <div className="flex h-full flex-col bg-surface p-4 text-ink">
+        <p className="mb-3 text-sm font-bold">تعذر عرض القائمة المخصصة — دي روابط أساسية، أو أعد ضبط التخصيص:</p>
+        <nav className="space-y-1" aria-label="القائمة الأساسية">
+          {links.map(([path, label]) => (
+            <Link key={path} to={path} onClick={this.props.onClose}
+              className="block rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-muted hover:bg-surface-2 hover:text-brand">
+              {label}
+            </Link>
+          ))}
+        </nav>
+        <button type="button" className="mt-4 rounded-xl border border-line px-3 py-2 text-sm font-bold"
+          onClick={() => {
+            try {
+              Object.keys(localStorage).filter(k => k.startsWith('sahty-sidebar-'))
+                .forEach(k => localStorage.removeItem(k))
+            } catch { /* ignore */ }
+            this.setState({ failed: false })
+          }}>
+          إعادة ضبط تخصيص القائمة
+        </button>
+      </div>
+    )
+  }
+}
+
 export default function RoleSidebar({ drawerOpen = false, onDrawerClose }) {
   const closeRef = useRef(null)
-  // حركة غلق ناعمة: تبقى القائمة مرسومة حتى تنتهي حركة الخروج
-  const [mounted, setMounted] = useState(false)
-  const [closing, setClosing] = useState(false)
 
   useEffect(() => {
-    if (drawerOpen) {
-      setMounted(true)
-      setClosing(false)
-      const t = setTimeout(() => closeRef.current?.focus(), 30)
-      const onKey = (e) => { if (e.key === 'Escape') onDrawerClose?.() }
-      document.addEventListener('keydown', onKey)
-      return () => { clearTimeout(t); document.removeEventListener('keydown', onKey) }
-    }
-    if (mounted) {
-      setClosing(true)
-      const t = setTimeout(() => { setMounted(false); setClosing(false) }, 220)
-      return () => clearTimeout(t)
-    }
-    return undefined
-    // mounted مقصودة خارج الاعتماد حتى لا تعيد تشغيل الغلق
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!drawerOpen) return undefined
+    const t = setTimeout(() => closeRef.current?.focus(), 30)
+    const onKey = (e) => { if (e.key === 'Escape') onDrawerClose?.() }
+    document.addEventListener('keydown', onKey)
+    return () => { clearTimeout(t); document.removeEventListener('keydown', onKey) }
   }, [drawerOpen, onDrawerClose])
 
-  // القائمة عائمة فوق الموقع عند الفتح فقط: لا شريط ثابت يحجز مكانًا،
-  // فالموقع يظهر بالكامل بلا فراغ جانبي عند الفتح أو الغلق.
+  // الفتح فوري ومتزامن مع حالة الزر: لا حالة تركيب مؤجلة قد تتعارض
+  // مع إعادة رسم الشريط العلوي وتترك الزر بلا أثر ظاهر.
+  if (!drawerOpen) return null
   return (
-    <>
-      {mounted && (
-        // تبدأ تحت الشريط العلوي (64px) حتى يبقى زر «القائمة» ظاهرًا
-        // وقابلًا للضغط للإغلاق، والموقع بعرضه الكامل بلا فراغ جانبي.
-        <div className="fixed inset-x-0 bottom-0 top-[6.3125rem] z-[60] lg:top-16" role="dialog" aria-modal="true" aria-label="القائمة الجانبية" data-sidebar-drawer>
-          <button type="button" aria-label="إغلاق القائمة" onClick={onDrawerClose} data-sidebar-backdrop
-            className={`absolute inset-0 h-full w-full cursor-default ${closing ? 'sehaty-backdrop-closing' : 'sehaty-backdrop-anim'}`}
-            style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(2px)' }} />
-          <aside className={`sehaty-drawer-anim ${closing ? 'sehaty-drawer-closing' : ''} absolute bottom-3 top-2 w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-3xl`}
-            style={{ insetInlineStart: '0.75rem', background: 'var(--surface)', color: 'var(--text)' }}>
-            <button ref={closeRef} type="button" onClick={onDrawerClose} aria-label="إغلاق القائمة الجانبية"
-              className="absolute top-2 z-10 flex h-9 w-9 items-center justify-center rounded-xl hover:bg-(--surface-2)"
-              style={{ insetInlineEnd: 8, color: 'var(--text-muted)' }}>
-              <X className="h-5 w-5" />
-            </button>
-            <SidebarContent collapsed={false} onClose={onDrawerClose} floating />
-          </aside>
-        </div>
-      )}
-    </>
+    <div className="fixed inset-x-0 bottom-0 top-[6.3125rem] z-[60] lg:top-16" role="dialog" aria-modal="true" aria-label="القائمة الجانبية" data-sidebar-drawer>
+      <button type="button" aria-label="إغلاق القائمة" onClick={onDrawerClose} data-sidebar-backdrop
+        className="sehaty-backdrop-anim absolute inset-0 h-full w-full cursor-default"
+        style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(2px)' }} />
+      <aside className="sehaty-drawer-anim absolute bottom-3 top-2 w-[min(20rem,calc(100vw-1.5rem))] overflow-hidden rounded-3xl"
+        style={{ insetInlineStart: '0.75rem', background: 'var(--surface)', color: 'var(--text)' }}>
+        <button ref={closeRef} type="button" onClick={onDrawerClose} aria-label="إغلاق القائمة الجانبية"
+          className="absolute top-2 z-10 flex h-9 w-9 items-center justify-center rounded-xl hover:bg-(--surface-2)"
+          style={{ insetInlineEnd: 8, color: 'var(--text-muted)' }}>
+          <X className="h-5 w-5" />
+        </button>
+        <SidebarContentBoundary onClose={onDrawerClose}>
+          <SidebarContent collapsed={false} onClose={onDrawerClose} floating />
+        </SidebarContentBoundary>
+      </aside>
+    </div>
   )
 }

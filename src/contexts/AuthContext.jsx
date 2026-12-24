@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { translateText } from './LanguageContext'
+import { fetchWithTimeout } from '../lib/fetchWithTimeout'
 
 const AuthContext = createContext()
 
@@ -35,14 +36,14 @@ export function AuthProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const fetchUserProfile = async (tokenToUse) => {
+  const fetchUserProfile = async (tokenToUse, isRetry = false) => {
     const activeToken = tokenToUse || tokenRef.current
     if (!activeToken) {
       setLoading(false)
       return
     }
     try {
-      const response = await fetch(`${API_BASE}/auth/profile`, {
+      const response = await fetchWithTimeout(`${API_BASE}/auth/profile`, {
         headers: {
           'Authorization': `Bearer ${activeToken}`,
           'Content-Type': 'application/json'
@@ -59,8 +60,10 @@ export function AuthProvider({ children }) {
       }
       // أي خطأ آخر (500، network error) → نبقي المستخدم مسجلاً دخوله
     } catch {
-      // خطأ شبكة أو الخادم غير متاح — لا نسجّل خروج المستخدم
+      // خطأ شبكة/مهلة أو الخادم غير متاح — لا نسجّل خروج المستخدم،
+      // ونعيد المحاولة مرة في الخلفية حتى تعود الجلسة بلا تحديث يدوي.
       console.warn('تعذّر التحقق من الجلسة — الخادم غير متاح مؤقتاً')
+      if (!isRetry) setTimeout(() => fetchUserProfile(activeToken, true), 5000)
     } finally {
       setLoading(false)
     }

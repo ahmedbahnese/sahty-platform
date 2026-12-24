@@ -1,6 +1,6 @@
 /* Sahty service worker: instant installed-app opening + emergency push.
  *
- * v9 (2026-12-22): precache is the CORE SHELL only (entry, react
+ * v10 (2026-12-24): shell refresh precaches the new shell's assets BEFORE replacing index.html, so a cached shell never points at missing chunks (white screen / dead menu after deploys); asset and navigation fetches time out instead of hanging forever. v9 (2026-12-22): precache is the CORE SHELL only (entry, react
  * vendor, CSS, icons, Arabic font) — admin, rare pages and the
  * English dictionary no longer download on a first visit; each page
  * chunk loads on demand and is runtime-cached when actually opened,
@@ -20,8 +20,8 @@
  * call is network-only; offline it fails fast with a clear Arabic message
  * instead of serving anything stored.
  */
-const SHELL_CACHE = 'sahty-shell-v9'
-const DATA_CACHE = 'sahty-public-data-v9'
+const SHELL_CACHE = 'sahty-shell-v10'
+const DATA_CACHE = 'sahty-public-data-v10'
 const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
 const APP_SHELL = [
   '/',
@@ -70,7 +70,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      // Deleting every non-v9 cache also purges API responses the old
+      // Deleting every non-v10 cache also purges API responses the old
       // worker may have stored, including any patient data.
       .then(keys => Promise.all(keys.filter(key => !KEEP_CACHES.includes(key)).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
@@ -108,14 +108,33 @@ async function publicData(request) {
   }
 }
 
+function fetchWithTimeout(request, timeoutMs, options = {}) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  return fetch(request, { ...options, signal: controller.signal })
+    .finally(() => clearTimeout(timer))
+}
+
+// Cache every asset the new shell references BEFORE storing the shell
+// itself: replacing index.html first left the next open pointing at
+// hashed chunks that were never cached and may no longer exist on the
+// server — the white screen / dead buttons after a deploy.
+async function storeShellWithAssets(cache, response) {
+  const html = await response.clone().text()
+  const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1])
+  await Promise.all([...new Set(assets)].map(asset =>
+    cache.add(asset).catch(() => {})))
+  await cache.put('/index.html', response.clone())
+}
+
 async function navigation(request) {
   const cache = await caches.open(SHELL_CACHE)
   const shell = await cache.match('/index.html')
   // Refresh the shell in the background so the next open is current,
   // without making this open wait for the network.
-  const refresh = fetch(request)
-    .then(response => {
-      if (response.ok) return cache.put('/index.html', response.clone()).then(() => response)
+  const refresh = fetchWithTimeout(request, 8000)
+    .then(async response => {
+      if (response.ok) await storeShellWithAssets(cache, response)
       return response
     })
     .catch(() => null)
@@ -129,9 +148,17 @@ async function cacheFirst(request) {
   const cache = await caches.open(SHELL_CACHE)
   const hit = await cache.match(request)
   if (hit) return hit
-  const response = await fetch(request)
-  if (response.ok) cache.put(request, response.clone())
-  return response
+  try {
+    // A hanging chunk request must fail visibly (boot watchdog /
+    // preload recovery) instead of leaving a white screen forever.
+    const response = await fetchWithTimeout(request, 12000)
+    if (response.ok) cache.put(request, response.clone())
+    return response
+  } catch {
+    return new Response('تعذر تحميل جزء من التطبيق', {
+      status: 504, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    })
+  }
 }
 
 self.addEventListener('fetch', event => {
@@ -157,6 +184,10 @@ self.addEventListener('fetch', event => {
 
   // Hashed assets, icons, manifest: cache first (precached at install).
   event.respondWith(cacheFirst(event.request))
+})
+
+self.addEventListener('message', event => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting()
 })
 
 // Emergency push notification from the server.

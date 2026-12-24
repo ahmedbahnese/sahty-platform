@@ -54,6 +54,7 @@ export function sanitizeSettings(settings) {
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { translateText } from './LanguageContext'
+import { fetchWithTimeout } from '../lib/fetchWithTimeout'
 
 const SettingsContext = createContext(null)
 
@@ -145,7 +146,7 @@ export function SettingsProvider({ children }) {
 
   const fetchSettings = useCallback(async () => {
     try {
-      const response = await fetch('/api/public/settings')
+      const response = await fetchWithTimeout('/api/public/settings')
       if (!response.ok) return null
       const data = await response.json()
       // شكل الرد المتوقع: { settings: {...} } — ونقبل أيضاً جسماً مسطّحاً أو { data: {...} }.
@@ -162,8 +163,8 @@ export function SettingsProvider({ children }) {
       const preview = new URLSearchParams(window.location.search).get('cms_preview') === '1'
       const token = localStorage.getItem('token')
       const response = preview && token
-        ? await fetch('/api/admin/cms/preview', { headers: { Authorization: `Bearer ${token}` } })
-        : await fetch('/api/public/cms')
+        ? await fetchWithTimeout('/api/admin/cms/preview', { headers: { Authorization: `Bearer ${token}` } })
+        : await fetchWithTimeout('/api/public/cms')
       if (!response.ok) return null
       const data = await response.json()
       if (data?.cms) { setCms(data.cms); setCmsPreview(Boolean(data.preview)) }
@@ -207,7 +208,7 @@ export function SettingsProvider({ children }) {
     let cancelled = false
     const preview = new URLSearchParams(window.location.search).get('cms_preview') === '1'
     if (preview) fetchCms()
-    const bootstrap = preview ? fetchSettings() : fetch('/api/public/bootstrap')
+    const bootstrap = preview ? fetchSettings() : fetchWithTimeout('/api/public/bootstrap')
       .then(async (response) => {
         if (!response.ok) return fetchSettings()
         const data = await response.json()

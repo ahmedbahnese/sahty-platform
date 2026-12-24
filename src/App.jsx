@@ -68,8 +68,10 @@ const PROFESSIONAL_ROLES = ['doctor', 'pharmacy', 'lab', 'radiology_center', 'ho
 
 // ── Loading spinner ────────────────────────────────────────────────────────────
 function Spinner() {
+  const { t } = useLanguage()
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8" aria-hidden="true">
+    <div className="mx-auto max-w-7xl px-4 py-8" role="status" aria-label={t('جارٍ التحميل…')}>
+      <p className="mb-4 text-center text-sm font-bold" style={{ color: 'var(--text-muted)' }}>{t('جارٍ التحميل…')}</p>
       <div className="sehaty-skeleton mb-4 h-14" />
       <div className="sehaty-skeleton mb-4 h-40" />
       <div className="grid gap-4 sm:grid-cols-3">

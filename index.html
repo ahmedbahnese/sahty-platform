@@ -38,6 +38,41 @@
         if (localStorage.getItem('sahty-theme') === 'dark') document.documentElement.classList.add('dark');
       } catch (e) {}
     </script>
+    <script>
+      // حارس بدء التشغيل: لو لم يبدأ التطبيق خلال 9 ثوانٍ (فشل تحميل
+      // ملف برمجي، كاش قديم لا يطابق النسخة الجديدة، أو شبكة معلقة)
+      // تظهر رسالة عربية وزر إعادة بدل شاشة بيضاء معلقة للأبد.
+      // إعادة المحاولة تمسح كاش الواجهة فقط، لا تسجيل الدخول ولا البيانات.
+      window.__sahtyBootWatchdog = setTimeout(function () {
+        if (window.__sahtyBooted) return;
+        var root = document.getElementById('root');
+        if (!root || !root.querySelector('[data-sahty-boot]')) return;
+        var en = false;
+        try { en = localStorage.getItem('sahty-lang') === 'en'; } catch (e) {}
+        root.innerHTML =
+          '<main dir="' + (en ? 'ltr' : 'rtl') + '" style="min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:1rem;font-family:system-ui,sans-serif;text-align:center;color:#0f2444">' +
+          '<section style="max-width:26rem">' +
+          '<h1 style="font-size:1.5rem;font-weight:900;margin:0 0 .75rem">' + (en ? 'Sahty is taking too long to load' : 'صحتي بياخد وقت طويل في التحميل') + '</h1>' +
+          '<p style="line-height:1.9;margin:0 0 1.25rem">' + (en ? 'This can happen on a weak connection or right after an update. Your account and data are safe.' : 'ده ممكن يحصل مع ضعف الاتصال أو بعد تحديث الموقع مباشرة. حسابك وبياناتك في أمان.') + '</p>' +
+          '<button id="sahty-boot-retry" type="button" style="min-height:3rem;padding:.75rem 2rem;border-radius:.9rem;border:0;background:#2563eb;color:#fff;font-weight:900;font-size:1rem;cursor:pointer">' + (en ? 'Try again' : 'إعادة المحاولة') + '</button>' +
+          '</section></main>';
+        document.getElementById('sahty-boot-retry').addEventListener('click', function () {
+          var done = function () { window.location.reload(); };
+          var clear = ('caches' in window)
+            ? caches.keys().then(function (keys) {
+                return Promise.all(keys.filter(function (k) { return k.indexOf('sahty-') === 0; })
+                  .map(function (k) { return caches.delete(k); }));
+              })
+            : Promise.resolve();
+          clear.then(function () {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+              return navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); });
+            }
+          }).then(done, done);
+          setTimeout(done, 3000);
+        });
+      }, 9000);
+    </script>
     <style>
       html { background: #f5f9fc; }
       html.dark { background: #0b1220; }
@@ -85,9 +120,10 @@
   </head>
   <body>
     <div id="root">
-      <div aria-hidden="true" style="max-width:72rem;margin:0 auto;padding:1.5rem 1rem;font-family:system-ui,sans-serif">
+      <div data-sahty-boot aria-hidden="true" style="max-width:72rem;margin:0 auto;padding:1.5rem 1rem;font-family:system-ui,sans-serif">
         <div class="sehaty-boot-bar" style="height:3.5rem;border-radius:1rem;margin-bottom:1rem"></div>
         <div style="height:10rem;border-radius:1.5rem;background:linear-gradient(135deg,#0f2444,#1e4d8c);display:flex;align-items:center;justify-content:center;color:#fff;font-size:2rem;font-weight:900">صحتي</div>
+        <p style="text-align:center;font-weight:700;color:#475569;margin-top:1rem">جارٍ تحميل صحتي…</p>
         <div class="sehaty-boot-bar" style="height:3.5rem;border-radius:1rem;margin-top:1rem"></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1rem;margin-top:1rem">
           <div class="sehaty-boot-bar" style="height:7rem;border-radius:1rem"></div>

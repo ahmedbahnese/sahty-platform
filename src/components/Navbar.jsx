@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
@@ -47,6 +47,7 @@ export default function Navbar() {
   const desktopServicesRef = useRef(null)
   const mobileServicesRef = useRef(null)
   const sidebarButtonRef = useRef(null)
+  const closeSidebar = useCallback(() => { setSidebarOpen(false); sidebarButtonRef.current?.focus() }, [])
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
   const [installOpen, setInstallOpen] = useState(false)
   const { installed: pwaInstalled } = usePwaInstall()
@@ -392,8 +393,7 @@ export default function Navbar() {
       </div>
     </nav>
 
-    <RoleSidebar drawerOpen={sidebarOpen}
-      onDrawerClose={() => { setSidebarOpen(false); sidebarButtonRef.current?.focus() }} />
+    <RoleSidebar drawerOpen={sidebarOpen} onDrawerClose={closeSidebar} />
 
     {/* شريط الدور الحالي: يظهر لمدير المنصة فقط أثناء حساب دور آخر كامل،
         مع رجوع سريع لدور المدير. ألوان من متغيرات CSS فقط. */}

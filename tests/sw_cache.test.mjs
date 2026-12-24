@@ -75,7 +75,7 @@ test('install precaches core shell from the manifest', async () => {
   let done
   listeners.install({ waitUntil: promise => { done = promise } })
   await done
-  const shell = stores.get('sahty-shell-v9')
+  const shell = stores.get('sahty-shell-v10')
   assert.ok(shell.has(`${ORIGIN}/index.html`))
   assert.ok(shell.has(`${ORIGIN}/assets/index-abc.js`))
   assert.ok(shell.has(`${ORIGIN}/assets/DoctorsPage-def.js`))
@@ -84,17 +84,17 @@ test('install precaches core shell from the manifest', async () => {
 test('activate deletes old caches that may hold private API responses', async () => {
   const { listeners, stores } = loadWorker()
   stores.set('sahty-v5', new Map([[`${ORIGIN}/api/medical-record`, new Response('{}')]]))
-  stores.set('sahty-shell-v9', new Map())
+  stores.set('sahty-shell-v10', new Map())
   let done
   listeners.activate({ waitUntil: promise => { done = promise } })
   await done
   assert.equal(stores.has('sahty-v5'), false)
-  assert.equal(stores.has('sahty-shell-v9'), true)
+  assert.equal(stores.has('sahty-shell-v10'), true)
 })
 
 test('navigation opens instantly from cache without waiting for network', async () => {
   const { listeners, stores, fetched } = loadWorker()
-  stores.set('sahty-shell-v9', new Map([[`${ORIGIN}/index.html`, new Response('cached-shell')]]))
+  stores.set('sahty-shell-v10', new Map([[`${ORIGIN}/index.html`, new Response('cached-shell')]]))
   const response = await dispatchFetch(listeners, `${ORIGIN}/doctors`, 'navigate')
   assert.equal(await response.text(), 'cached-shell')
   assert.ok(fetched.length <= 1) // background refresh only, not blocking
@@ -118,7 +118,7 @@ test('public directory is stamped, cached, and served offline; location search i
   const worker = loadWorker()
   const fresh = await dispatchFetch(worker.listeners, `${ORIGIN}/api/facilities?type=Hospital`)
   assert.equal(fresh.status, 200)
-  const data = worker.stores.get('sahty-public-data-v9')
+  const data = worker.stores.get('sahty-public-data-v10')
   const stamped = data.get(`${ORIGIN}/api/facilities?type=Hospital`)
   assert.ok(stamped.headers.get('x-sahty-cached-at'))
 
@@ -130,6 +130,6 @@ test('page chunk loads on demand then runtime-caches for offline', async () => {
   const { listeners, stores } = loadWorker()
   const first = await dispatchFetch(listeners, `${ORIGIN}/assets/AdminDashboardPage-xyz.js`)
   assert.equal(first.status, 200)
-  const shell = stores.get('sahty-shell-v9')
+  const shell = stores.get('sahty-shell-v10')
   assert.ok(shell.has(`${ORIGIN}/assets/AdminDashboardPage-xyz.js`))
 })
