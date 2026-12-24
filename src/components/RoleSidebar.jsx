@@ -8,7 +8,17 @@ import {
   Beaker,
   Bot,
   CalendarDays,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
   ChevronLeft,
+  EyeOff,
+  GripVertical,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash2,
   ClipboardList,
   FileText,
   Heart,
@@ -26,6 +36,10 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import {
+  addGroup, defaultLayout, hideItem, moveGroupBy, moveGroupTo, moveItem,
+  moveItemBy, removeGroup, renameGroup, sanitizeLayout, showItem, toggleGroup,
+} from '../lib/sidebarCustomization'
 
 const ROLE_LABELS = {
   patient: 'حساب المريض',
@@ -188,20 +202,163 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
   const { t } = useLanguage()
   const location = useLocation()
   const [query, setQuery] = useState('')
-  const [showMore, setShowMore] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [newGroupTitle, setNewGroupTitle] = useState('')
+  const [dragKey, setDragKey] = useState(null)
   const role = user?.user_type || 'guest'
   const links = NAVIGATION[role] || NAVIGATION.patient
-  const filteredLinks = useMemo(
-    () => links.filter(([, , label]) => label.includes(query.trim()) || t(label).toLowerCase().includes(query.trim().toLowerCase())),
-    [links, query, t],
-  )
-  // أهم 6 عناصر ظاهرة (الدليل الطبي ثاني عنصر دائمًا) والباقي تحت «المزيد».
-  // البحث يظهر كل النتائج، ولا تُحذف أي صفحة أو رابط.
-  const visibleLinks = (query.trim() || showMore || collapsed) ? filteredLinks : filteredLinks.slice(0, 6)
+  const byKey = useMemo(() => Object.fromEntries(links.map(link => [link[0], link])), [links])
+  const allowedKeys = useMemo(() => links.map(link => link[0]), [links])
+  // تخصيص محفوظ لكل مستخدم ودور على هذا الجهاز (كاللغة والمظهر)؛
+  // يُنقّى ضد عناصر الدور فلا يظهر عنصر ممنوع بصلاحيات الدور أبدًا.
+  const storageKey = `sahty-sidebar-${user?.id || 'guest'}-${role}`
+  const [layout, setLayout] = useState(() => defaultLayout(allowedKeys))
 
+  useEffect(() => {
+    let saved = null
+    try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null') } catch { saved = null }
+    setLayout(sanitizeLayout(saved, allowedKeys))
+    setEditing(false)
+    // allowedKeys تتغير بهوية القائمة فقط عند تغير الدور/المستخدم
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey])
+
+  const update = (next) => {
+    setLayout(next)
+    try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* التخزين معطّل: يعمل للجلسة */ }
+  }
+
+  const matches = (key) => {
+    const label = byKey[key]?.[2] || ''
+    const q = query.trim().toLowerCase()
+    return !q || label.includes(query.trim()) || t(label).toLowerCase().includes(q)
+  }
+  const searching = Boolean(query.trim())
   const isActive = path => location.pathname === path.split('?')[0] || (path === '/admin' && location.pathname.startsWith('/admin/'))
   const name = [user?.profile?.first_name, user?.profile?.last_name].filter(Boolean).join(' ') || user?.email?.split('@')[0] || t('المستخدم')
   const initial = name.charAt(0).toUpperCase()
+
+  // سحب وإفلات باللمس والفأرة معًا (Pointer Events): المقبض وحده يبدأ
+  // السحب حتى لا يتعارض مع تمرير القائمة، والترتيب يتحدث أثناء السحب.
+  const startItemDrag = (event, key) => {
+    event.preventDefault()
+    setDragKey(key)
+    const onMove = (e) => {
+      const rows = [...document.querySelectorAll('[data-sidebar-item]')]
+      let target = null
+      for (const row of rows) {
+        const rect = row.getBoundingClientRect()
+        if (e.clientY < rect.top + rect.height / 2) { target = row; break }
+      }
+      setLayout(current => {
+        let next
+        if (target) {
+          const groupId = target.getAttribute('data-sidebar-group')
+          const group = current.groups.find(g => g.id === groupId)
+          if (!group) return current
+          let index = group.items.indexOf(target.getAttribute('data-sidebar-item'))
+          const from = current.groups.find(g => g.items.includes(key))
+          if (from?.id === groupId && from.items.indexOf(key) < index) index -= 1
+          next = moveItem(current, key, groupId, Math.max(0, index))
+        } else {
+          const last = current.groups[current.groups.length - 1]
+          next = moveItem(current, key, last.id, last.items.length)
+        }
+        try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* جلسة فقط */ }
+        return next
+      })
+    }
+    const onUp = () => {
+      setDragKey(null)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const startGroupDrag = (event, groupId) => {
+    event.preventDefault()
+    const onMove = (e) => {
+      const heads = [...document.querySelectorAll('[data-sidebar-group-head]')]
+      let index = heads.length - 1
+      for (let i = 0; i < heads.length; i += 1) {
+        const rect = heads[i].getBoundingClientRect()
+        if (e.clientY < rect.top + rect.height / 2) { index = i; break }
+      }
+      setLayout(current => {
+        const next = moveGroupTo(current, groupId, index)
+        try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* جلسة فقط */ }
+        return next
+      })
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const iconBtn = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-2 hover:text-brand disabled:opacity-35'
+
+  const renderLink = (key) => {
+    const link = byKey[key]
+    if (!link) return null
+    const [, path, label, Icon] = link
+    return (
+      <Link
+        key={key}
+        to={path}
+        onClick={onClose}
+        title={collapsed ? t(label) : undefined}
+        className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+          isActive(path) ? 'bg-info-surface text-brand shadow-sm' : 'text-ink-muted hover:bg-surface-2 hover:text-brand'
+        } ${collapsed ? 'justify-center' : ''}`}
+        aria-current={isActive(path) ? 'page' : undefined}
+      >
+        <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive(path) ? 'text-brand' : 'text-ink-muted'}`} />
+        {!collapsed && <span>{t(label)}</span>}
+      </Link>
+    )
+  }
+
+  const renderEditItem = (group, key) => {
+    const link = byKey[key]
+    if (!link) return null
+    const [, , label, Icon] = link
+    return (
+      <div
+        key={key}
+        data-sidebar-item={key}
+        data-sidebar-group={group.id}
+        className={`flex items-center gap-1 rounded-xl border border-line bg-surface px-1.5 py-1.5 ${dragKey === key ? 'opacity-60 shadow-md' : ''}`}
+      >
+        <button type="button" aria-label={`${t('سحب للترتيب')}: ${t(label)}`} title={t('سحب للترتيب')}
+          onPointerDown={e => startItemDrag(e, key)} style={{ touchAction: 'none' }}
+          className={`${iconBtn} cursor-grab active:cursor-grabbing`}>
+          <GripVertical className="h-4 w-4" />
+        </button>
+        <Icon className="h-4 w-4 shrink-0 text-ink-muted" />
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{t(label)}</span>
+        <select
+          aria-label={`${t('نقل إلى مجموعة')}: ${t(label)}`}
+          value={group.id}
+          onChange={e => update(moveItem(layout, key, e.target.value, Number.MAX_SAFE_INTEGER))}
+          className="max-w-24 shrink-0 rounded-lg border border-line bg-surface-2 px-1 py-1 text-[11px] text-ink"
+        >
+          {layout.groups.map(g => <option key={g.id} value={g.id}>{t(g.title)}</option>)}
+        </select>
+        <button type="button" className={iconBtn} aria-label={`${t('نقل لأعلى')}: ${t(label)}`} onClick={() => update(moveItemBy(layout, key, -1))}><ArrowUp className="h-4 w-4" /></button>
+        <button type="button" className={iconBtn} aria-label={`${t('نقل لأسفل')}: ${t(label)}`} onClick={() => update(moveItemBy(layout, key, 1))}><ArrowDown className="h-4 w-4" /></button>
+        <button type="button" className={iconBtn} aria-label={`${t('إخفاء من القائمة')}: ${t(label)}`} title={t('إخفاء من القائمة')} onClick={() => update(hideItem(layout, key))}><EyeOff className="h-4 w-4" /></button>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full flex-col bg-surface text-ink">
@@ -224,41 +381,115 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
               className="w-full rounded-xl border border-line bg-surface-2 py-2.5 pr-9 pl-3 text-sm text-ink outline-none transition focus:border-(--brand) focus:bg-surface"
             />
           </label>
+          <div className="mt-2 flex gap-2">
+            {editing ? (
+              <>
+                <button type="button" onClick={() => setEditing(false)}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-info-surface px-3 py-2 text-sm font-bold text-brand">
+                  <Check className="h-4 w-4" />{t('تم')}
+                </button>
+                <button type="button" onClick={() => update(defaultLayout(allowedKeys))}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-line px-3 py-2 text-sm font-bold text-ink-muted hover:bg-surface-2">
+                  <RotateCcw className="h-4 w-4" />{t('إعادة الافتراضي')}
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={() => setEditing(true)}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-sm font-bold text-ink-muted hover:bg-surface-2 hover:text-brand">
+                <SlidersHorizontal className="h-4 w-4" />{t('تخصيص القائمة')}
+              </button>
+            )}
+          </div>
+          {editing && <p className="mt-2 text-xs leading-5 text-ink-muted">{t('اسحب من المقبض أو استخدم الأسهم للترتيب، وأخفِ أو أضف عناصر، ورتّبها تحت عناوين رئيسية. الإخفاء من القائمة فقط ولا يحذف أي وظيفة.')}</p>}
         </div>
       )}
 
       <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label={t('التنقل الرئيسي')}>
         {!collapsed && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-ink-muted">{t(ROLE_LABELS[role] || (role === 'guest' ? 'القائمة الرئيسية' : roleLabel))}</p>}
-        <div className="space-y-1">
-          {visibleLinks.map(([key, path, label, Icon]) => (
-            <Link
-              key={key}
-              to={path}
-              onClick={onClose}
-              title={collapsed ? t(label) : undefined}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
-                isActive(path)
-                  ? 'bg-info-surface text-brand shadow-sm'
-                  : 'text-ink-muted hover:bg-surface-2 hover:text-brand'
-              } ${collapsed ? 'justify-center' : ''}`}
-              aria-current={isActive(path) ? 'page' : undefined}
-            >
-              <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive(path) ? 'text-brand' : 'text-ink-muted'}`} />
-              {!collapsed && <span>{t(label)}</span>}
-            </Link>
-          ))}
-          {filteredLinks.length === 0 && <p className="px-3 py-4 text-center text-xs text-ink-muted">{t('لا توجد نتائج')}</p>}
-          {!collapsed && !query.trim() && filteredLinks.length > 6 && (
-            <button
-              type="button"
-              onClick={() => setShowMore(v => !v)}
-              aria-expanded={showMore}
-              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line px-3 py-2.5 text-sm font-bold text-ink-muted hover:bg-surface-2"
-            >
-              {showMore ? t('عرض أقل') : t('المزيد ({count})', { count: filteredLinks.length - 6 })}
-            </button>
-          )}
-        </div>
+        {collapsed ? (
+          <div className="space-y-1">
+            {layout.groups.flatMap(g => g.items).map(renderLink)}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {layout.groups.map((group, groupIndex) => {
+              const visibleItems = group.items.filter(matches)
+              if (!editing && searching && visibleItems.length === 0) return null
+              if (!editing && group.items.length === 0) return null
+              const open = editing || searching || !group.collapsed
+              return (
+                <section key={group.id} aria-label={t(group.title)}>
+                  {editing ? (
+                    <div data-sidebar-group-head={group.id} className="mb-1 flex items-center gap-1 px-1">
+                      <button type="button" aria-label={`${t('سحب المجموعة للترتيب')}: ${t(group.title)}`} title={t('سحب المجموعة للترتيب')}
+                        onPointerDown={e => startGroupDrag(e, group.id)} style={{ touchAction: 'none' }}
+                        className={`${iconBtn} cursor-grab active:cursor-grabbing`}>
+                        <GripVertical className="h-4 w-4" />
+                      </button>
+                      <input
+                        value={group.title}
+                        aria-label={t('عنوان المجموعة الرئيسي')}
+                        onChange={e => update({ ...layout, groups: layout.groups.map(g => g.id === group.id ? { ...g, title: e.target.value.slice(0, 60) } : g) })}
+                        onBlur={e => { if (!e.target.value.trim()) update(renameGroup(layout, group.id, 'مجموعة')) }}
+                        className="min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-sm font-black text-ink"
+                      />
+                      <button type="button" className={iconBtn} disabled={groupIndex === 0} aria-label={`${t('نقل المجموعة لأعلى')}: ${t(group.title)}`} onClick={() => update(moveGroupBy(layout, group.id, -1))}><ArrowUp className="h-4 w-4" /></button>
+                      <button type="button" className={iconBtn} disabled={groupIndex === layout.groups.length - 1} aria-label={`${t('نقل المجموعة لأسفل')}: ${t(group.title)}`} onClick={() => update(moveGroupBy(layout, group.id, 1))}><ArrowDown className="h-4 w-4" /></button>
+                      <button type="button" className={iconBtn} disabled={layout.groups.length <= 1} aria-label={`${t('حذف المجموعة (تنتقل عناصرها لمجموعة أخرى)')}: ${t(group.title)}`} title={t('حذف المجموعة (تنتقل عناصرها لمجموعة أخرى)')} onClick={() => update(removeGroup(layout, group.id))}><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => update(toggleGroup(layout, group.id))} aria-expanded={open}
+                      className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-start hover:bg-surface-2">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-ink-muted">{t(group.title)}</span>
+                      <ChevronDown className={`h-4 w-4 text-ink-muted transition-transform ${open ? '' : '-rotate-90'}`} />
+                    </button>
+                  )}
+                  {open && (
+                    <div className={editing ? 'space-y-1 ps-2' : 'space-y-1 ps-1'}>
+                      {(editing ? group.items : visibleItems).map(key => editing ? renderEditItem(group, key) : renderLink(key))}
+                      {editing && group.items.length === 0 && <p className="px-2 py-2 text-xs text-ink-muted">{t('مجموعة فارغة — انقل إليها عناصر من قائمة «نقل إلى مجموعة»')}</p>}
+                    </div>
+                  )}
+                </section>
+              )
+            })}
+            {searching && !editing && layout.groups.every(g => g.items.filter(matches).length === 0) && (
+              <p className="px-3 py-4 text-center text-xs text-ink-muted">{t('لا توجد نتائج')}</p>
+            )}
+            {editing && (
+              <>
+                <section aria-label={t('عناصر متاحة للإضافة')} className="rounded-2xl border border-dashed border-line p-2">
+                  <p className="mb-1 px-1 text-[11px] font-black uppercase tracking-wider text-ink-muted">{t('عناصر متاحة للإضافة')}</p>
+                  {layout.hidden.length === 0
+                    ? <p className="px-1 py-1 text-xs text-ink-muted">{t('لا عناصر مخفية — كل عناصر دورك ظاهرة في القائمة')}</p>
+                    : layout.hidden.map(key => {
+                      const link = byKey[key]
+                      if (!link) return null
+                      const [, , label, Icon] = link
+                      return (
+                        <div key={key} className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-surface-2">
+                          <Icon className="h-4 w-4 shrink-0 text-ink-muted" />
+                          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-muted">{t(label)}</span>
+                          <button type="button" onClick={() => update(showItem(layout, key))}
+                            className="flex items-center gap-1 rounded-lg bg-info-surface px-2 py-1 text-xs font-bold text-brand">
+                            <Plus className="h-3.5 w-3.5" />{t('إضافة')}
+                          </button>
+                        </div>
+                      )
+                    })}
+                </section>
+                <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (newGroupTitle.trim()) { update(addGroup(layout, newGroupTitle)); setNewGroupTitle('') } }}>
+                  <input value={newGroupTitle} onChange={e => setNewGroupTitle(e.target.value)}
+                    placeholder={t('عنوان رئيسي جديد')} aria-label={t('عنوان رئيسي جديد')}
+                    className="min-w-0 flex-1 rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm text-ink outline-none focus:border-(--brand)" />
+                  <button type="submit" className="flex shrink-0 items-center gap-1 rounded-xl bg-info-surface px-3 py-2 text-sm font-bold text-brand">
+                    <Plus className="h-4 w-4" />{t('مجموعة')}
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
+        )}
       </nav>
 
       {!collapsed && user && (
