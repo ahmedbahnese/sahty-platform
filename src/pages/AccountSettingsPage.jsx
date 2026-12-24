@@ -337,11 +337,21 @@ export default function AccountSettingsPage() {
                 <p className="mt-1 text-sm leading-relaxed" style={{ color: 'var(--warning)' }}>
                   {share.enabled
                     ? t('من يمسح QR كارت الطوارئ يرى ملخص ملفك الطبي للقراءة فقط من غير تسجيل دخول (الاسم وفصيلة الدم والحساسية والأمراض والأدوية وجهة اتصال الطوارئ). التجديد أو الإلغاء يبطل الكارت المطبوع القديم فورًا.')
-                    : t('مشاركة الملف ملغاة: أي QR مطبوع لا يفتح ملفك حاليًا.')}
+                    : share.expired
+                      ? t('انتهت صلاحية رمز QR: الكارت المطبوع لا يفتح ملفك حاليًا. مدّد الصلاحية ليعود نفس الكارت للعمل، أو جدّد الرمز واطبع كارتًا جديدًا.')
+                      : t('مشاركة الملف ملغاة: أي QR مطبوع لا يفتح ملفك حاليًا.')}
                 </p>
+                {share.expires_at && !share.revoked && (
+                  <p className="mt-1 text-sm font-semibold" style={{ color: 'var(--warning)' }}>
+                    {t('صلاحية رمز QR حتى')}: {share.expires_at.slice(0, 10)}
+                  </p>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {share.enabled ? (
+                  {(share.enabled || share.expired) ? (
                     <>
+                      <button type="button" disabled={busy} onClick={() => changeShare('renew')}
+                        className="rounded-xl border bg-surface px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
+                        style={{ borderColor: 'var(--success)', color: 'var(--success)' }}>{t('تمديد الصلاحية (نفس الكارت)')}</button>
                       <button type="button" disabled={busy} onClick={() => changeShare('rotate', 'تجديد الرمز يبطل الكارت المطبوع الحالي فورًا وستحتاج طباعة كارت جديد. متأكد؟')}
                         className="rounded-xl border bg-surface px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
                         style={{ borderColor: 'var(--warning)', color: 'var(--warning)' }}>{t('تجديد رمز QR')}</button>

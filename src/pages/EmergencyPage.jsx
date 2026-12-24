@@ -58,6 +58,7 @@ export default function EmergencyPage() {
 
   /* QR */
   const [qrData, setQrData]         = useState(null)
+  const [shareAccessLog, setShareAccessLog] = useState([])
   const [qrLoading, setQrLoading]   = useState(false)
   const [qrEditing, setQrEditing]   = useState(false)
   const [qrEditForm, setQrEditForm] = useState({ blood_type:'', phone:'', ec_name:'', ec_phone:'' })
@@ -196,6 +197,8 @@ export default function EmergencyPage() {
     try {
       const res = await fetch(`${API}/emergency/qr`, { headers: hdr })
       if (res.ok) setQrData(await res.json())
+      const logRes = await fetch(`${API}/emergency/share-token/access-log`, { headers: hdr })
+      if (logRes.ok) setShareAccessLog((await logRes.json()).access_log || [])
     } finally { setQrLoading(false) }
     }, [isAuthenticated, hdr])
   /* ── Family contacts ── */
@@ -800,10 +803,24 @@ export default function EmergencyPage() {
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
                     <p>{qrData.share?.enabled
                       ? t('من يمسح QR الكارت يرى: الاسم وفصيلة الدم والحساسية والأمراض المزمنة والأدوية وجهة اتصال الطوارئ وملخص الملف — للقراءة فقط ومن غير رقم قومي.')
-                      : t('مشاركة الملف ملغاة حاليًا: أي QR مطبوع قديم لا يفتح ملفك، والبيانات الأساسية على الكارت نفسه فقط.')}</p>
+                      : qrData.share?.expired
+                        ? t('انتهت صلاحية رمز QR: الكارت المطبوع لا يفتح ملفك حاليًا. مدّد الصلاحية ليعود نفس الكارت للعمل، أو جدّد الرمز واطبع كارتًا جديدًا.')
+                        : t('مشاركة الملف ملغاة حاليًا: أي QR مطبوع قديم لا يفتح ملفك، والبيانات الأساسية على الكارت نفسه فقط.')}</p>
+                    {qrData.share?.expires_at && !qrData.share?.revoked && (
+                      <p className="mt-1 font-semibold">{t('صلاحية رمز QR حتى')}: {qrData.share.expires_at.slice(0, 10)}</p>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {qrData.share?.enabled ? (
+                      {(qrData.share?.enabled || qrData.share?.expired) ? (
                         <>
+                          <button disabled={busy} onClick={async () => {
+                            setBusy(true)
+                            try {
+                              const res = await fetch(`${API}/emergency/share-token/renew`, { method: 'POST', headers: hdr })
+                              const d = await res.json().catch(() => ({}))
+                              showToast(d.message || t('حدث خطأ'), res.ok ? 'success' : 'error')
+                              if (res.ok) loadQR()
+                            } finally { setBusy(false) }
+                          }} className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60">{t('تمديد الصلاحية (نفس الكارت)')}</button>
                           <button disabled={busy} onClick={async () => {
                             if (!window.confirm(t('تجديد الرمز يبطل الكارت المطبوع الحالي فورًا وستحتاج طباعة كارت جديد. متأكد؟'))) return
                             setBusy(true)
@@ -837,6 +854,19 @@ export default function EmergencyPage() {
                         }} className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60">{t('تفعيل مشاركة الملف برمز جديد')}</button>
                       )}
                     </div>
+                    {shareAccessLog.length > 0 && (
+                      <div className="mt-3 border-t border-amber-200 pt-2">
+                        <p className="font-semibold">{t('سجل وصول QR (وقت ونوع الحدث فقط)')}</p>
+                        <ul className="mt-1 space-y-0.5">
+                          {shareAccessLog.slice(0, 10).map((entry, i) => (
+                            <li key={i} className="flex justify-between gap-2">
+                              <span>{t(entry.event_type === 'viewed' ? 'تم فتح الملف بالكارت' : entry.event_type === 'denied_expired' ? 'محاولة بكارت منتهي الصلاحية' : 'محاولة بكارت ملغى')}</span>
+                              <span dir="ltr">{entry.created_at ? entry.created_at.slice(0, 16).replace('T', ' ') : ''}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex gap-2">

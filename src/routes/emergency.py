@@ -195,12 +195,13 @@ def _card_summary(patient):
 # ─────────────────────────────────────────────────────────
 
 def _share_payload(patient):
-    from src.services.emergency_share import current_token, get_or_create_share
+    from src.services.emergency_share import (
+        current_token, get_or_create_share, share_state)
     row = get_or_create_share(patient.id)
     token = current_token(row)
     public_url = f"{request.host_url.rstrip('/')}/public-record/{token}" if token else None
     return row, {
-        'enabled': token is not None,
+        **share_state(row),
         'public_url': public_url,
         'rotated_at': row.rotated_at.isoformat() if row.rotated_at else None,
     }
@@ -258,9 +259,10 @@ def get_share_token(current_user):
 def change_share_token(current_user, action):
     """تجديد/إلغاء/تفعيل رمز QR — القديم يبطل فورًا عند التجديد والإلغاء."""
     from src.services.emergency_share import (
-        enable_share, get_or_create_share, revoke_share, rotate_share,
+        enable_share, get_or_create_share, renew_share, revoke_share,
+        rotate_share,
     )
-    if action not in ('rotate', 'revoke', 'enable'):
+    if action not in ('rotate', 'revoke', 'enable', 'renew'):
         return jsonify({'message': 'إجراء غير معروف'}), 400
     patient = Patient.query.filter_by(user_id=current_user.id).first()
     if not patient:
@@ -270,6 +272,12 @@ def change_share_token(current_user, action):
         rotate_share(row)
     elif action == 'revoke':
         revoke_share(row)
+    elif action == 'renew':
+        # تمديد الصلاحية دون تغيير الرمز: الكارت المطبوع يبقى يعمل.
+        # الملغاة لا تُفعَّل بالتمديد.
+        if renew_share(row) is None:
+            return jsonify({
+                'message': 'مشاركة الملف ملغاة — فعّلها أولًا برمز جديد'}), 400
     else:
         enable_share(row)
     _row, share = _share_payload(patient)
@@ -277,8 +285,20 @@ def change_share_token(current_user, action):
         'rotate': 'تم تجديد رمز QR — الكارت القديم لم يعد يعمل، اطبع الكارت الجديد',
         'revoke': 'تم إلغاء مشاركة الملف — أي QR مطبوع لم يعد يفتح ملفك',
         'enable': 'تم تفعيل مشاركة الملف برمز QR جديد',
+        'renew': 'تم تمديد صلاحية رمز QR — نفس الكارت المطبوع يبقى يعمل',
     }
     return jsonify({'message': messages[action], 'share': share}), 200
+
+
+@emergency_bp.route('/emergency/share-token/access-log', methods=['GET'])
+@token_required
+def get_share_access_log(current_user):
+    """سجل وصول QR لصاحبه فقط: وقت ونوع حدث، بلا أي بيانات أخرى."""
+    from src.services.emergency_share import recent_access
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
+    return jsonify({'access_log': recent_access(patient.id)}), 200
 
 
 # ─────────────────────────────────────────────────────────

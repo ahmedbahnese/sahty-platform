@@ -107,4 +107,27 @@ class EmergencyShareToken(db.Model):
     version    = db.Column(db.Integer, nullable=False, default=1)
     revoked_at = db.Column(db.DateTime)
     rotated_at = db.Column(db.DateTime)
+    # انتهاء الصلاحية: بعده لا يفتح QR الملف حتى يمدّد المالك الصلاحية
+    # (التمديد لا يغيّر الرمز فالكارت المطبوع يبقى صالحًا) أو يجدّد الرمز.
+    # NULL = بطاقة قائمة قبل ميزة الانتهاء: مهلة معلنة ثابتة في الخدمة.
+    expires_at = db.Column(db.DateTime)
+    # إشعار المهلة المعلنة للبطاقات القائمة يُرسل مرة واحدة فقط.
+    expiry_notice_sent = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class EmergencyShareAccessLog(db.Model):
+    """سجل وصول QR كارت الطوارئ — وقت ونوع حدث فقط.
+
+    لا بيانات طبية ولا رمز ولا IP ولا وكيل مستخدم: المالك يرى متى
+    فُتح ملفه عبر الكارت أو رُفض وصول منتهٍ/ملغى، لا أكثر.
+    """
+    __tablename__ = 'emergency_share_access_logs'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patients.id'),
+                           nullable=False, index=True)
+    # viewed | denied_expired | denied_revoked
+    event_type = db.Column(db.String(30), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           nullable=False, index=True)
