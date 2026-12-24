@@ -80,15 +80,21 @@ def _save_attachment(file_storage, consultation_id):
     extension = original.rsplit(".", 1)[1].lower()
     if extension not in ALLOWED_EXTENSIONS:
         return None, "نوع الملف غير مدعوم"
-    content = file_storage.read()
-    if len(content) > MAX_ATTACHMENT_BYTES:
-        return None, "حجم الملف يتجاوز 25 ميجابايت"
-    folder = CONSULTATION_UPLOAD_DIR
-    os.makedirs(folder, exist_ok=True)
-    stored_name = f"{uuid.uuid4().hex}.{extension}"
-    file_storage.stream.seek(0)
-    file_storage.save(os.path.join(folder, stored_name))
-    return (stored_name, original, file_storage.mimetype, len(content)), None
+    from src.services.legacy_upload import save_legacy_upload
+    from src.services.storage_service import StorageError
+    try:
+        stored_ref, url = save_legacy_upload(
+            file_storage, 'consultations', ALLOWED_EXTENSIONS,
+            os.path.dirname(CONSULTATION_UPLOAD_DIR),
+            max_bytes=MAX_ATTACHMENT_BYTES,
+            local_dir=CONSULTATION_UPLOAD_DIR)
+    except StorageError as exc:
+        return None, str(exc)
+    if not stored_ref:
+        return None, "محتوى الملف لا يطابق نوعه أو حجمه غير صالح"
+    stored_name = url.rsplit('/', 1)[-1]
+    size = file_storage.stream.tell()
+    return (stored_name, original, file_storage.mimetype, size), None
 
 
 @consultation_bp.route("", methods=["GET", "POST"])

@@ -110,14 +110,13 @@ def _ensure_dir(subdir):
 
 
 def _save_file(file_storage, subdir):
-    if not file_storage or file_storage.filename == '':
+    from src.services.legacy_upload import save_legacy_upload
+    from src.services.storage_service import StorageError
+    try:
+        return save_legacy_upload(
+            file_storage, subdir, ALLOWED_IMG, UPLOAD_ROOT)
+    except StorageError:
         return None, None
-    ext = file_storage.filename.rsplit('.', 1)[-1].lower() if '.' in file_storage.filename else ''
-    if ext not in ALLOWED_IMG:
-        return None, None
-    unique = f"{uuid.uuid4().hex}.{ext}"
-    file_storage.save(os.path.join(_ensure_dir(subdir), unique))
-    return unique, f"/api/uploads/{subdir}/{unique}"
 
 
 

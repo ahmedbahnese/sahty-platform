@@ -60,21 +60,21 @@ def _allowed_file(filename):
 
 
 def _save_uploaded_file(file_storage, subdir):
-    """حفظ ملف مرفوع وإعادة (saved_name, relative_url)."""
-    if not file_storage or file_storage.filename == '':
+    """حفظ بفحص محتوى فعلي وفي B2 الخاص عند تهيئته (لا قرص مؤقت)."""
+    from src.services.legacy_upload import save_legacy_upload
+    from src.services.storage_service import StorageError
+    try:
+        return save_legacy_upload(
+            file_storage, subdir, ALLOWED_EXTENSIONS, UPLOAD_ROOT)
+    except StorageError:
         return None, None
-    if not _allowed_file(file_storage.filename):
-        return None, None
-    ext       = file_storage.filename.rsplit('.', 1)[1].lower()
-    unique    = f"{uuid.uuid4().hex}.{ext}"
-    folder    = _ensure_upload_dir(subdir)
-    file_storage.save(os.path.join(folder, unique))
-    return unique, f"/api/uploads/{subdir}/{unique}"
 
 
 def _normalize_upload_reference(path):
     """Normalize stored and requested paths to ``<subdir>/<filename>``."""
     normalized = posixpath.normpath(str(path or '').replace('\\', '/')).lstrip('/')
+    if normalized.startswith('b2:legacy/'):
+        normalized = normalized[len('b2:legacy/'):]
     for prefix in ('api/uploads/', 'uploads/'):
         if normalized.startswith(prefix):
             normalized = normalized[len(prefix):]
@@ -158,6 +158,13 @@ def _find_upload_record(filepath):
     for item in pharmacy_rows:
         if _upload_path_matches(item.prescription_image_path, 'prescription_images', requested):
             return item.patient_id, None, (), item.preferred_pharmacy_id
+
+    from src.models.consultation import Consultation, ConsultationAttachment
+    for att in ConsultationAttachment.query.all():
+        if _upload_path_matches(att.file_path, 'consultations', requested):
+            row = db.session.get(Consultation, att.consultation_id)
+            if row:
+                return None, row.patient_id, (row.doctor_id,), None
 
     return None
 
@@ -1556,6 +1563,22 @@ def _current_pharmacy_registration_id(current_user):
     return registration.id if registration else None
 
 
+def _send_upload(filepath):
+    """ملف محلي قديم كما هو، أو رابط B2 موقّع قصير بعد الصلاحية."""
+    local = os.path.join(UPLOAD_ROOT, filepath)
+    if os.path.isfile(local):
+        return send_from_directory(UPLOAD_ROOT, filepath)
+    from flask import redirect
+    from src.services.storage_service import get_storage_service
+    storage = get_storage_service()
+    if storage.is_configured:
+        url = storage.presigned_download_url(
+            f"legacy/{_normalize_upload_reference(filepath)}")
+        if url:
+            return redirect(url)
+    return jsonify({'message': 'الملف غير موجود'}), 404
+
+
 @lab_radiology_bp.route('/uploads/<path:filepath>', methods=['GET'])
 @token_required
 def serve_upload(current_user, filepath):
@@ -1577,7 +1600,7 @@ def serve_upload(current_user, filepath):
         owner[1],
         owner[2],
     ):
-        return send_from_directory(UPLOAD_ROOT, filepath)
+        return _send_upload(filepath)
     # الصيدلية المعنية بالطلب فقط: يطابق id تسجيل المزوّد الحالي
     # الصيدليةَ المختارة في الطلب. ملفات المعمل/الأشعة تحمل None
     # في owner[3] فتبقى مغلقة أمام أي صيدلية.
@@ -1585,5 +1608,5 @@ def serve_upload(current_user, filepath):
     if assigned_pharmacy_id is not None:
         current_pharmacy_id = _current_pharmacy_registration_id(current_user)
         if current_pharmacy_id and current_pharmacy_id == assigned_pharmacy_id:
-            return send_from_directory(UPLOAD_ROOT, filepath)
+            return _send_upload(filepath)
     return jsonify({'message': 'غير مصرح'}), 403

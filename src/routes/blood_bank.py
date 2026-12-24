@@ -28,14 +28,20 @@ def _save_transfusion_document(file_storage):
     extension = original.rsplit('.', 1)[1].lower()
     if extension not in ALLOWED_DOCUMENT_EXTENSIONS:
         return None, 'مستند طلب النقل يجب أن يكون PDF أو صورة'
-    content = file_storage.read()
-    if len(content) > MAX_DOCUMENT_BYTES:
-        return None, 'حجم المستند يتجاوز 25 ميجابايت'
-    os.makedirs(UPLOAD_ROOT, exist_ok=True)
-    stored = f'{uuid.uuid4().hex}.{extension}'
-    file_storage.stream.seek(0)
-    file_storage.save(os.path.join(UPLOAD_ROOT, stored))
-    return (f'blood_requests/{stored}', original), None
+    from src.services.legacy_upload import save_legacy_upload
+    from src.services.storage_service import StorageError
+    try:
+        stored_ref, url = save_legacy_upload(
+            file_storage, 'blood_requests', ALLOWED_DOCUMENT_EXTENSIONS,
+            os.path.dirname(UPLOAD_ROOT), max_bytes=MAX_DOCUMENT_BYTES,
+            local_dir=UPLOAD_ROOT)
+    except StorageError as exc:
+        return None, str(exc)
+    if not stored_ref:
+        return None, 'محتوى المستند لا يطابق نوعه أو حجمه غير صالح'
+    if stored_ref.startswith('b2:'):
+        return (stored_ref, original), None
+    return (f'blood_requests/{stored_ref}', original), None
 
 
 def _public_request_dict(blood_request):
