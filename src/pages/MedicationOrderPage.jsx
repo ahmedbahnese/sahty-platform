@@ -543,9 +543,13 @@ export default function MedicationOrderPage() {
                         {t('الأدوية المضافة')} ({medications.length})
                       </h4>
                       <button type="button"
-                        onClick={() => { setMedications([]); setAddedNote('') }}
+                        onClick={() => {
+                          if (!window.confirm(t('حذف الكل؟ ستُحذف كل الأدوية المضافة من القائمة.'))) return
+                          setMedications([]); setAddedNote('')
+                        }}
+                        aria-label={t('حذف الكل')}
                         className="min-h-11 rounded-lg border border-line px-3 text-xs font-bold text-danger">
-                        {t('تفريغ القائمة')}
+                        {t('حذف الكل')}
                       </button>
                     </div>
                     {medications.map((m, i) => (
@@ -556,9 +560,9 @@ export default function MedicationOrderPage() {
                             {m.name_en && <span dir="ltr" className="text-ink-muted">{m.name_en}</span>}
                           </p>
                           <button type="button" onClick={() => removeMed(i)}
-                            aria-label={t('شيل الدواء')}
+                            aria-label={t('حذف الدواء')}
                             className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs font-bold text-danger">
-                            <Trash2 size={14} /> {t('شيل')}
+                            <Trash2 size={14} /> {t('حذف')}
                           </button>
                         </div>
                         <p className="mt-1 text-xs text-ink-muted">

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
+import SpecialtyIcon from '../components/SpecialtyIcon'
 import { accuracyQuality, formatDistance } from '../lib/location'
 import {
   Search, Star, MapPin, Clock, Calendar, Filter, Phone,
@@ -292,23 +293,26 @@ export default function DoctorsPage() {
           )}
         </div>
 
-        {/* Specialization chips — التخصصات الفعلية المسجلة فقط */}
+        {/* التخصصات المتاحة بالشكل القديم: بطاقة بأيقونة مختلفة
+            لكل تخصص (قلب/صدرية/باطنة/عظام...) واسمها تحتها —
+            والتخصصات الفعلية المسجلة فقط */}
         {actualSpecs.length > 0 && (
         <div className="mb-6">
           <h3 className="text-sm font-semibold text-gray-700 mb-3">{t('التخصصات المتاحة')}</h3>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {actualSpecs.map(name => (
               <button key={name} type="button"
                 onClick={() => { setSelectedSpec(selectedSpec === name ? '' : name); setDetectedSpec(null) }}
                 aria-pressed={selectedSpec === name}
                 title={t(name)}
-                className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition-all ${
-                  selectedSpec === name
-                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                    : 'border-gray-200 bg-white hover:border-blue-200 text-gray-600'
-                }`}>
-                <Stethoscope className="h-4 w-4" aria-hidden="true" />
-                {t(name)}
+                className="group flex min-h-24 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border bg-surface px-2 py-3 text-center transition-all"
+                style={{
+                  borderColor: selectedSpec === name ? 'var(--brand)' : 'var(--border)',
+                  background: selectedSpec === name ? 'var(--tone-blue-surface)' : 'var(--surface)',
+                  color: selectedSpec === name ? 'var(--brand)' : 'var(--text)',
+                }}>
+                <SpecialtyIcon name={name} tile tileClassName="h-12 w-12 shadow-sm transition group-hover:-translate-y-0.5" className="h-6 w-6" />
+                <span className="w-full break-words text-xs font-bold leading-5">{t(name)}</span>
               </button>
             ))}
           </div>
@@ -364,9 +368,11 @@ export default function DoctorsPage() {
             <p className="text-gray-500 font-medium">{t('لا توجد أطباء بهذه المعايير')}</p>
             <p className="mt-2 text-sm text-gray-400">{t('جرّب تخصصًا موجودًا فعلًا في الدليل:')}</p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
-              {['قلب', 'أطفال', 'عيون', 'عظام', 'جلدية', 'باطنة'].map(spec => (
+              {['قلب', 'صدرية', 'باطنة', 'عظام', 'أطفال', 'عيون', 'جلدية'].map(spec => (
                 <button key={spec} onClick={() => { clearAll(); setSelectedSpec(spec) }}
-                  className="rounded-full bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100">
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full px-4 py-2 text-sm font-bold"
+                  style={{ background: 'var(--tone-blue-surface)', color: 'var(--brand)' }}>
+                  <SpecialtyIcon name={spec} className="h-4 w-4" />
                   {t(spec)}
                 </button>
               ))}

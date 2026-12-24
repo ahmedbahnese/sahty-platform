@@ -2,12 +2,26 @@ import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
   Activity,
+  AlarmClock,
   AlertTriangle,
   BarChart3,
+  Bell,
   Building2,
   Beaker,
   Bot,
   CalendarDays,
+  Clock,
+  Droplets,
+  FlaskConical,
+  HeartPulse,
+  LogIn,
+  Mail,
+  Package,
+  ScanLine,
+  ScrollText,
+  Star,
+  UserPlus,
+  BriefcaseMedical,
   ArrowDown,
   ArrowUp,
   Check,
@@ -63,24 +77,24 @@ const NAVIGATION = {
     ['symptom-checker', '/symptom-checker', 'فاحص الأعراض', Activity],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['emergency', '/emergency', 'الطوارئ', AlertTriangle],
-    ['login', '/login', 'تسجيل الدخول', Users],
-    ['register', '/register', 'إنشاء حساب', Settings],
+    ['login', '/login', 'تسجيل الدخول', LogIn],
+    ['register', '/register', 'إنشاء حساب', UserPlus],
   ],
   patient: [
-    ['dashboard', '/dashboard', 'لوحة التحكم', Home],
+    ['dashboard', '/dashboard', 'لوحة التحكم', LayoutDashboard],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['doctors', '/doctors', 'الأطباء', Stethoscope],
     ['appointments', '/appointments', 'المواعيد', CalendarDays],
     ['medical-record', '/medical-record', 'الملف الطبي', ClipboardList],
-    ['prescriptions', '/prescriptions', 'الصيدلية والأدوية', Pill],
-    ['medications', '/medications', 'تذكير ومتابعة الأدوية', Pill],
+    ['prescriptions', '/prescriptions', 'الصيدلية والأدوية', ScrollText],
+    ['medications', '/medications', 'تذكير ومتابعة الأدوية', AlarmClock],
     ['lab-requests', '/lab-requests', 'التحاليل', Beaker],
-    ['radiology', '/radiology', 'الأشعة', Activity],
+    ['radiology', '/radiology', 'الأشعة', ScanLine],
     ['family-health', '/family-health', 'صحة الأسرة', Users],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['emergency', '/emergency', 'الطوارئ', AlertTriangle],
     ['ai-assistant', '/ai-assistant', 'المساعد الذكي', Bot],
-    ['notifications', '/dashboard', 'الإشعارات', Activity],
+    ['notifications', '/dashboard', 'الإشعارات', Bell],
     ['settings', '/account-settings', 'الإعدادات', Settings],
   ],
   // لوحة الطبيب (مرحلة 3): بلا روابط قائمة الأطباء ولا الملف
@@ -90,16 +104,16 @@ const NAVIGATION = {
     ['provider', '/provider?tab=profile', 'بروفايل الطبيب', Stethoscope],
     ['provider-clinics', '/provider?tab=clinics', 'عياداتي', Building2],
     ['provider-services', '/provider?tab=services', 'خدماتي وأسعارها', ClipboardList],
-    ['provider-hours', '/provider?tab=hours', 'أيام وساعات العمل', CalendarDays],
+    ['provider-hours', '/provider?tab=hours', 'أيام وساعات العمل', Clock],
     ['provider-schedule', '/provider?tab=schedule', 'جدول المواعيد', CalendarDays],
     ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
-    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Activity],
+    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Star],
     ['doctor-patients', '/doctor/patients', 'مرضاي', Users],
     ['appointments', '/appointments', 'مواعيد المرضى', CalendarDays],
     ['consultations', '/consultations', 'استشارات الفيديو', Video],
     ['prescriptions', '/prescriptions', 'الوصفات الدوائية', Pill],
     ['lab-requests', '/lab-requests', 'التحاليل', Beaker],
-    ['radiology', '/radiology', 'الأشعة', Activity],
+    ['radiology', '/radiology', 'الأشعة', ScanLine],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['ai-assistant', '/ai-assistant', 'المساعد الذكي', Bot],
@@ -109,12 +123,12 @@ const NAVIGATION = {
   // الوظائف باقية في المنصة لأصحابها، لا تُحذف أي بيانات أو صفحة.
   nurse: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
-    ['provider', '/provider?tab=profile', 'بروفايل التمريض', Heart],
+    ['provider', '/provider?tab=profile', 'بروفايل التمريض', HeartPulse],
     ['provider-services', '/provider?tab=services', 'خدمات التمريض وأسعارها', ClipboardList],
-    ['provider-hours', '/provider?tab=hours', 'أيام وساعات العمل', CalendarDays],
+    ['provider-hours', '/provider?tab=hours', 'أيام وساعات العمل', Clock],
     ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات والحجوزات', Inbox],
-    ['nursing', '/nursing', 'طلبات التمريض', Heart],
-    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Activity],
+    ['nursing', '/nursing', 'طلبات التمريض', BriefcaseMedical],
+    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Star],
     ['consultations', '/consultations', 'الاستشارات', Video],
     ['blood-bank', '/blood-bank', 'بنك الدم', Heart],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
@@ -123,10 +137,10 @@ const NAVIGATION = {
   pharmacy: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
     ['provider', '/provider?tab=profile', 'بروفايل الصيدلية', Building2],
-    ['provider-services', '/provider?tab=services', 'المخزون والمنتجات', ClipboardList],
-    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', CalendarDays],
+    ['provider-services', '/provider?tab=services', 'المخزون والمنتجات', Package],
+    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', Clock],
     ['provider-inbox', '/provider?tab=inbox', 'صندوق طلبات الأدوية', Inbox],
-    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Activity],
+    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Star],
     ['medication-orders', '/medication-orders', 'الصيدلية والأدوية', Pill],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
@@ -135,10 +149,10 @@ const NAVIGATION = {
   lab: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
     ['provider', '/provider?tab=profile', 'بروفايل المعمل', Building2],
-    ['provider-services', '/provider?tab=services', 'أنواع التحاليل والمزارع', ClipboardList],
-    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', CalendarDays],
+    ['provider-services', '/provider?tab=services', 'أنواع التحاليل والمزارع', FlaskConical],
+    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', Clock],
     ['provider-inbox', '/provider?tab=inbox', 'صندوق طلبات التحاليل', Inbox],
-    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Activity],
+    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Star],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل والنتائج', Beaker],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
@@ -147,11 +161,11 @@ const NAVIGATION = {
   radiology_center: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
     ['provider', '/provider?tab=profile', 'بروفايل مركز الأشعة', Building2],
-    ['provider-services', '/provider?tab=services', 'أنواع الأشعة', ClipboardList],
-    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', CalendarDays],
+    ['provider-services', '/provider?tab=services', 'أنواع الأشعة', ScanLine],
+    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', Clock],
     ['provider-inbox', '/provider?tab=inbox', 'صندوق طلبات الأشعة', Inbox],
-    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Activity],
-    ['radiology', '/radiology', 'طلبات الأشعة والتقارير', Activity],
+    ['provider-reviews', '/provider?tab=reviews', 'تقييمات الخدمة', Star],
+    ['radiology', '/radiology', 'طلبات الأشعة والتقارير', FileText],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
@@ -161,12 +175,12 @@ const NAVIGATION = {
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
     ['provider', '/provider?tab=profile', 'بروفايل المستشفى', Building2],
     ['provider-requests', '/provider?tab=requests', 'استقبال الطلبات', Inbox],
-    ['provider-services', '/provider?tab=services', 'خدمات المستشفى', ClipboardList],
+    ['provider-services', '/provider?tab=services', 'خدمات المستشفى', Package],
     ['provider-staff', '/provider?tab=staff', 'المستخدمون والصلاحيات', Users],
     ['provider-hospital-settings', '/provider?tab=hospital-settings', 'إعدادات الإسعاف والطوارئ', ShieldCheck],
-    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Inbox],
+    ['provider-inbox', '/provider?tab=inbox', 'صندوق الطلبات', Mail],
     ['lab-requests', '/lab-requests', 'طلبات التحاليل', Beaker],
-    ['radiology', '/radiology', 'طلبات الأشعة', Activity],
+    ['radiology', '/radiology', 'طلبات الأشعة', ScanLine],
     ['directory', '/directory', 'الدليل الطبي', Building2],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
@@ -174,11 +188,11 @@ const NAVIGATION = {
   blood_bank: [
     ['dashboard', '/dashboard', 'لوحة التحكم', Home],
     ['provider', '/provider?tab=profile', 'بروفايل المخزون والفصائل', Building2],
-    ['provider-blood-inventory', '/provider?tab=blood-inventory', 'المخزون والفصائل', ClipboardList],
+    ['provider-blood-inventory', '/provider?tab=blood-inventory', 'المخزون والفصائل', Droplets],
     ['provider-blood-requests', '/provider?tab=blood-requests', 'طلبات الدم', Inbox],
     ['provider-blood-donors', '/provider?tab=blood-donors', 'طلبات المتبرعين', Users],
-    ['provider-services', '/provider?tab=services', 'أنواع الدم وأسعارها', ClipboardList],
-    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', CalendarDays],
+    ['provider-services', '/provider?tab=services', 'أنواع الدم وأسعارها', Package],
+    ['provider-hours', '/provider?tab=hours', 'ساعات العمل', Clock],
     ['settings', '/account-settings', 'إعدادات الحساب', Settings],
   ],
   admin: [
@@ -327,6 +341,20 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
     )
   }
 
+  // أثناء التخصيص/الاختيار يظهر شكل كل عنصر كما في القائمة
+  // (بلاطة أيقونة ملوّنة) واسمه كاملًا بلا قصّ، وأدوات النقل/
+  // الإخفاء في صف ثانٍ حتى لا تزحم الاسم على شاشة الهاتف.
+  const itemShape = (Icon, label) => (
+    <span className="flex min-w-0 flex-1 items-center gap-2.5">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+        style={{ background: 'var(--tone-blue-surface)', color: 'var(--brand)' }}
+        aria-hidden="true">
+        <Icon className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1 break-words text-sm font-bold leading-5 text-ink">{t(label)}</span>
+    </span>
+  )
+
   const renderEditItem = (group, key) => {
     const link = byKey[key]
     if (!link) return null
@@ -336,26 +364,29 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
         key={key}
         data-sidebar-item={key}
         data-sidebar-group={group.id}
-        className={`flex items-center gap-1 rounded-xl border border-line bg-surface px-1.5 py-1.5 ${dragKey === key ? 'opacity-60 shadow-md' : ''}`}
+        className={`rounded-xl border border-line bg-surface px-2 py-2 ${dragKey === key ? 'opacity-60 shadow-md' : ''}`}
       >
-        <button type="button" aria-label={`${t('سحب للترتيب')}: ${t(label)}`} title={t('سحب للترتيب')}
-          onPointerDown={e => startItemDrag(e, key)} style={{ touchAction: 'none' }}
-          className={`${iconBtn} cursor-grab active:cursor-grabbing`}>
-          <GripVertical className="h-4 w-4" />
-        </button>
-        <Icon className="h-4 w-4 shrink-0 text-ink-muted" />
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{t(label)}</span>
-        <select
-          aria-label={`${t('نقل إلى مجموعة')}: ${t(label)}`}
-          value={group.id}
-          onChange={e => update(moveItem(layout, key, e.target.value, Number.MAX_SAFE_INTEGER))}
-          className="max-w-24 shrink-0 rounded-lg border border-line bg-surface-2 px-1 py-1 text-[11px] text-ink"
-        >
-          {layout.groups.map(g => <option key={g.id} value={g.id}>{t(g.title)}</option>)}
-        </select>
-        <button type="button" className={iconBtn} aria-label={`${t('نقل لأعلى')}: ${t(label)}`} onClick={() => update(moveItemBy(layout, key, -1))}><ArrowUp className="h-4 w-4" /></button>
-        <button type="button" className={iconBtn} aria-label={`${t('نقل لأسفل')}: ${t(label)}`} onClick={() => update(moveItemBy(layout, key, 1))}><ArrowDown className="h-4 w-4" /></button>
-        <button type="button" className={iconBtn} aria-label={`${t('إخفاء من القائمة')}: ${t(label)}`} title={t('إخفاء من القائمة')} onClick={() => update(hideItem(layout, key))}><EyeOff className="h-4 w-4" /></button>
+        <div className="flex items-center gap-1.5">
+          <button type="button" aria-label={`${t('سحب للترتيب')}: ${t(label)}`} title={t('سحب للترتيب')}
+            onPointerDown={e => startItemDrag(e, key)} style={{ touchAction: 'none' }}
+            className={`${iconBtn} cursor-grab active:cursor-grabbing`}>
+            <GripVertical className="h-4 w-4" />
+          </button>
+          {itemShape(Icon, label)}
+          <button type="button" className={iconBtn} aria-label={`${t('إخفاء من القائمة')}: ${t(label)}`} title={t('إخفاء من القائمة')} onClick={() => update(hideItem(layout, key))}><EyeOff className="h-4 w-4" /></button>
+        </div>
+        <div className="mt-1.5 flex items-center gap-1 ps-9">
+          <select
+            aria-label={`${t('نقل إلى مجموعة')}: ${t(label)}`}
+            value={group.id}
+            onChange={e => update(moveItem(layout, key, e.target.value, Number.MAX_SAFE_INTEGER))}
+            className="min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-2 py-1 text-xs text-ink"
+          >
+            {layout.groups.map(g => <option key={g.id} value={g.id}>{t(g.title)}</option>)}
+          </select>
+          <button type="button" className={iconBtn} aria-label={`${t('نقل لأعلى')}: ${t(label)}`} onClick={() => update(moveItemBy(layout, key, -1))}><ArrowUp className="h-4 w-4" /></button>
+          <button type="button" className={iconBtn} aria-label={`${t('نقل لأسفل')}: ${t(label)}`} onClick={() => update(moveItemBy(layout, key, 1))}><ArrowDown className="h-4 w-4" /></button>
+        </div>
       </div>
     )
   }
@@ -468,8 +499,7 @@ function SidebarContent({ collapsed, onClose, floating = false }) {
                       const [, , label, Icon] = link
                       return (
                         <div key={key} className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-surface-2">
-                          <Icon className="h-4 w-4 shrink-0 text-ink-muted" />
-                          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-muted">{t(label)}</span>
+                          {itemShape(Icon, label)}
                           <button type="button" onClick={() => update(showItem(layout, key))}
                             className="flex items-center gap-1 rounded-lg bg-info-surface px-2 py-1 text-xs font-bold text-brand">
                             <Plus className="h-3.5 w-3.5" />{t('إضافة')}

@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import { ORDER_KINDS, formatDateTime, money, orderApi } from '../../lib/orderFlow'
+import LocationBar from '../../components/LocationBar'
+import { loadManualLocation } from '../../lib/location'
 
 const STEPS = ['items', 'provider', 'options', 'questions', 'review']
 const STEP_LABELS = {
@@ -29,6 +31,10 @@ export default function OrderFlowPage() {
   const [fulfillment, setFulfillment] = useState('pickup')
   const [address, setAddress] = useState('')
   const [addressDetails, setAddressDetails] = useState('')
+  // موقع الطلب: إدخال يدوي (محافظة/مدينة بالكتابة) و/أو تحديد
+  // GPS بموافقة — كلاهما يُحفظ مع الطلب في address_snapshot
+  const [manualLocation, setManualLocation] = useState(
+    () => loadManualLocation() || { governorate: '', city: '' })
   const [coords, setCoords] = useState(null)
   const [proposed, setProposed] = useState('')
   const [notes, setNotes] = useState('')
@@ -59,6 +65,9 @@ export default function OrderFlowPage() {
         setProvider(saved.provider || null)
         setFulfillment(saved.fulfillment || 'pickup')
         setAddress(saved.address || '')
+        setAddressDetails(saved.addressDetails || '')
+        if (saved.manualLocation) setManualLocation(saved.manualLocation)
+        if (saved.coords) setCoords(saved.coords)
         setProposed(saved.proposed || '')
         setNotes(saved.notes || '')
         setStep(Math.min(saved.step || 0, STEPS.length - 1))
@@ -73,6 +82,8 @@ export default function OrderFlowPage() {
           setProvider(saved.provider || null)
           setFulfillment(saved.fulfillment || 'pickup')
           setAddress(saved.address || '')
+          setAddressDetails(saved.addressDetails || '')
+          if (saved.manualLocation) setManualLocation(saved.manualLocation)
           setProposed(saved.proposed || '')
           setNotes(saved.notes || '')
         }).catch(() => {})
@@ -84,8 +95,13 @@ export default function OrderFlowPage() {
   }, [kind, token])
 
   useEffect(() => {
-    const payload = { items, provider, fulfillment, address, proposed, notes, step }
-    localStorage.setItem(draftKey, JSON.stringify(payload))
+    const payload = {
+      items, provider, fulfillment, address, addressDetails,
+      manualLocation, proposed, notes, step,
+    }
+    // إحداثيات GPS في المسودة المحلية فقط حتى تأكيد الإرسال؛
+    // مسودة الخادم بلا إحداثيات خام
+    localStorage.setItem(draftKey, JSON.stringify({ ...payload, coords }))
     const timer = setTimeout(() => {
       orderApi(token, `/orders/drafts/${kind}`, {
         method: 'PUT',
@@ -93,7 +109,8 @@ export default function OrderFlowPage() {
       }).catch(() => {})
     }, 800)
     return () => clearTimeout(timer)
-  }, [items, provider, fulfillment, address, proposed, notes, step, kind, token, draftKey])
+  }, [items, provider, fulfillment, address, addressDetails,
+    manualLocation, coords, proposed, notes, step, kind, token, draftKey])
 
   // بحث واحد عربي/إنجليزي debounce 300ms، حتى 10 ومزيد
   useEffect(() => {
@@ -219,9 +236,19 @@ export default function OrderFlowPage() {
           provider_registration_id: provider.registration_id,
           fulfillment, items, notes,
           proposed_datetime: proposed || null,
+          // الموقع بالتحديد أو الإدخال اليدوي يُحفظ مع الطلب نفسه
+          // حتى عند الاستلام/الحضور إن أرفقه المريض بموافقته
           address_snapshot: {
             address, address_details: addressDetails,
-            ...(coords && fulfillment !== 'pickup' ? {
+            governorate: manualLocation.governorate || '',
+            city: manualLocation.city || '',
+            place_name: [manualLocation.city,
+              manualLocation.governorate].filter(Boolean).join('، '),
+            source: coords
+              ? (manualLocation.governorate || manualLocation.city
+                ? 'gps+manual' : 'gps')
+              : 'manual',
+            ...(coords ? {
               latitude: coords.lat, longitude: coords.lng,
               accuracy_m: coords.accuracy, consent: true,
             } : {}),
@@ -277,6 +304,9 @@ export default function OrderFlowPage() {
               ? formatDateTime(order.appointment.confirmed_datetime, lang)
               : t('غير مؤكد بعد')}</div>
             <div>{t('الخطوة التالية')}: {t(order.next_step_ar)}</div>
+            {order.address_snapshot?.place_name || order.address_snapshot?.address ? (
+              <div>{t('الموقع المحفوظ مع الطلب')}: {[order.address_snapshot.place_name, order.address_snapshot.address].filter(Boolean).join(' — ')}</div>
+            ) : null}
             {kidneyMsg ? <div>{t(kidneyMsg)}</div> : null}
             <div>
               {success.notification?.notified
@@ -395,7 +425,9 @@ export default function OrderFlowPage() {
                 {item.name} × {item.quantity || 1}
                 {item.manual ? ` (${t('يدوي — مراجعة')})` : ''}
                 <button type="button" aria-label={t('حذف')}
-                  onClick={() => setItems(items.filter((_, i) => i !== index))}>×</button>
+                  className="min-h-11 rounded-lg px-2 font-bold"
+                  style={{ color: 'var(--danger)' }}
+                  onClick={() => setItems(items.filter((_, i) => i !== index))}>{t('حذف')}</button>
               </span>
             ))}
           </div>
@@ -408,6 +440,17 @@ export default function OrderFlowPage() {
             className="min-h-11 rounded-lg border border-line px-4">
             {t('استخدم موقعي لترتيب الأقرب (بموافقتي)')}
           </button>
+          {(coords || manualLocation.governorate || manualLocation.city) ? (
+            <p className="text-sm text-ink-muted">
+              {coords
+                ? `${t('موقع محدد بموافقتك بدقة تقريبية')} ${Math.round(coords.accuracy)} ${t('متر')}`
+                : ''}
+              {manualLocation.city || manualLocation.governorate
+                ? ` ${[manualLocation.city, manualLocation.governorate].filter(Boolean).join('، ')}`
+                : ''}
+              {' — '}{t('يُحفظ موقعك مع الطلب عند تأكيد الإرسال، ويمكنك حذفه من خطوة طريقة التنفيذ.')}
+            </p>
+          ) : null}
           {busy ? <div className="sehaty-skeleton h-16" aria-hidden="true" /> : null}
           {providers.map((row) => (
             <button key={row.registration_id} type="button"
@@ -454,28 +497,41 @@ export default function OrderFlowPage() {
               ))}
             </div>
           </fieldset>
-          {fulfillment !== 'pickup' ? (
-            <>
-              <label className="block text-sm font-bold">
-                {t('العنوان (لازم للجهة فقط)')}
-                <input value={address} onChange={(e) => setAddress(e.target.value)}
-                  className="mt-2 min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
-              </label>
-              <label className="block text-sm font-bold">
-                {t('تفاصيل العنوان')}
-                <input value={addressDetails}
-                  onChange={(e) => setAddressDetails(e.target.value)}
-                  className="mt-2 min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
-              </label>
-              <button type="button" onClick={useLocation}
-                className="min-h-11 rounded-lg border border-line px-4">
-                {t('إرفاق موقعي الدقيق بموافقتي')}
-              </button>
-              {coords ? <p className="text-sm text-ink-muted">
-                {t('تم تحديد الموقع بدقة تقريبية')} {Math.round(coords.accuracy)} {t('متر')}
-              </p> : null}
-            </>
-          ) : null}
+          <div className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+            <h2 className="font-bold text-ink">{t('موقع الطلب')}</h2>
+            <p className="text-sm text-ink-muted">
+              {t('حدّد موقعك أو اكتب محافظتك ومدينتك يدويًا — يُحفظ الموقع مع طلبك عند تأكيد الإرسال حتى عند الاستلام أو الحضور، ولا يظهر إلا لجهة الطلب.')}
+            </p>
+            <LocationBar showManual
+              onCoords={(best) => setCoords(best)}
+              onManual={(next) => setManualLocation(next)} />
+            {coords ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-ink">
+                  {t('تم تحديد الموقع بدقة تقريبية')} {Math.round(coords.accuracy)} {t('متر')}
+                  {' — '}{t('سيُحفظ مع الطلب بموافقتك.')}
+                </p>
+                <button type="button" onClick={() => setCoords(null)}
+                  className="min-h-11 rounded-lg border border-line px-3 text-sm font-bold"
+                  style={{ color: 'var(--danger)' }}>
+                  {t('حذف موقعي المحدد')}
+                </button>
+              </div>
+            ) : null}
+            <label className="block text-sm font-bold">
+              {fulfillment !== 'pickup'
+                ? t('العنوان (لازم للجهة فقط)')
+                : t('العنوان (اختياري عند الاستلام أو الحضور)')}
+              <input value={address} onChange={(e) => setAddress(e.target.value)}
+                className="mt-2 min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+            </label>
+            <label className="block text-sm font-bold">
+              {t('تفاصيل العنوان')}
+              <input value={addressDetails}
+                onChange={(e) => setAddressDetails(e.target.value)}
+                className="mt-2 min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+            </label>
+          </div>
           {kind !== 'pharmacy' ? (
             <label className="block text-sm font-bold">
               {t('موعد مقترح (غير مؤكد حتى تؤكده الجهة)')}
@@ -579,7 +635,13 @@ export default function OrderFlowPage() {
               <p>{t('الموعد')}: {proposed
                 ? `${formatDateTime(proposed, lang)} (${t('مقترح غير مؤكد')})`
                 : t('لم يُحدد — تؤكده الجهة')}</p>
-              {address ? <p>{t('العنوان')}: {address}</p> : null}
+              {(manualLocation.city || manualLocation.governorate) ? (
+                <p>{t('الموقع اليدوي المحفوظ مع الطلب')}: {[manualLocation.city, manualLocation.governorate].filter(Boolean).join('، ')}</p>
+              ) : null}
+              {coords ? (
+                <p>{t('موقع محدد بموافقتك يُحفظ مع الطلب بدقة تقريبية')} {Math.round(coords.accuracy)} {t('متر')}</p>
+              ) : null}
+              {address ? <p>{t('العنوان')}: {address}{addressDetails ? ` — ${addressDetails}` : ''}</p> : null}
               {kind === 'radiology' && kidneyFile ? (
                 <p>{t('تحليل وظائف الكلى المرفق مع الطلب')}: {kidneyFile.name}</p>
               ) : null}

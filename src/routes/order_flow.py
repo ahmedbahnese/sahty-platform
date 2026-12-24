@@ -336,12 +336,17 @@ def providers(current_user, kind):
             elif area:
                 continue  # منطقة خارج القائمة المغلقة: لا تخمين
             public = nurse_public_dict(nurse.user_id)
-            if q and q not in ' '.join([
+            if q:
+                # بحث بالكتابة باسم الممرض أو محافظة/مدينة تغطيته،
+                # بتطبيع الهمزات والتاء المربوطة كي لا يفشل «اسكندريه»
+                from src.services.home_care import normalize_area
+                haystack = normalize_area(' '.join([
                     public['name'] or '', public['city'] or '',
                     ' '.join(public['service_areas']),
                     ' '.join(f"{c['governorate']} {c['city']}"
-                             for c in public['coverage'])]).lower():
-                continue
+                             for c in public['coverage'])]))
+                if normalize_area(q) not in haystack:
+                    continue
             dist = distance_for_provider(nurse.user_id, coords)
             result.append({
                 'registration_id': None,
@@ -674,16 +679,20 @@ def _submit_home_care(current_user, data, idem_key):
         return _err('bad_location', 400,
                     'اكتب العنوان التفصيلي — لا يظهر إلا للمقدم '
                     'المقبول فقط.')
-    # إحداثيات موثقة بموافقة فقط تدخل اللقطة؛ غير ذلك تُحذف
-    address = {k: v for k, v in address.items()
-               if k not in ('latitude', 'longitude', 'accuracy_m')}
-    if quote.get('patient_coords'):
-        address.update({
-            'latitude': quote['patient_coords'][0],
-            'longitude': quote['patient_coords'][1],
-            'consent': True})
-    address.update({'governorate': quote['governorate'],
-                    'city': quote['city']})
+    # لقطة موقع منظفة بقائمة بيضاء: إحداثيات موثقة بموافقة فقط،
+    # ومحافظة/مدينة القائمة المغلقة + مصدر الموقع مع الطلب
+    address, address_err = _clean_address_snapshot(
+        dict(address, address=detailed,
+             governorate=quote['governorate'], city=quote['city'],
+             **({'latitude': quote['patient_coords'][0],
+                 'longitude': quote['patient_coords'][1],
+                 'consent': True}
+                if quote.get('patient_coords') else {})),
+        data)
+    if address_err:
+        return address_err
+    if not quote.get('patient_coords'):
+        address.pop('accuracy_m', None)
     description = (data.get('description') or '').strip()
     if not description:
         return _err('needs_info', 400,
@@ -789,6 +798,66 @@ def _submit_home_care(current_user, data, idem_key):
     }), 201
 
 
+
+
+_ADDRESS_TEXT_LIMITS = {
+    'address': 1000, 'address_details': 1000,
+    'governorate': 120, 'city': 120, 'place_name': 200,
+}
+_LOCATION_SOURCES = {'gps', 'manual', 'saved', 'gps+manual'}
+
+
+def _clean_address_snapshot(raw, data=None):
+    """لقطة موقع الطلب: الموقع بالتحديد (GPS بموافقة صريحة) أو
+    الإدخال اليدوي (محافظة/مدينة/عنوان) يُحفظ مع الطلب نفسه —
+    حتى عند الاستلام/الحضور إن أرفقه المريض. قائمة بيضاء بحدود
+    طول، إحداثيات صالحة داخل مصر فقط وبموافقة، وبلا موافقة
+    تُحذف الإحداثيات وحدها. يرجع (snapshot, error_response)."""
+    raw = raw if isinstance(raw, dict) else {}
+    data = data if isinstance(data, dict) else {}
+    snap = {}
+    for key, limit in _ADDRESS_TEXT_LIMITS.items():
+        value = raw.get(key)
+        if not (isinstance(value, str) and value.strip()):
+            value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            snap[key] = value.strip()[:limit]
+    if not snap.get('place_name') and (snap.get('city')
+                                       or snap.get('governorate')):
+        snap['place_name'] = '، '.join(
+            v for v in (snap.get('city'), snap.get('governorate'))
+            if v)
+    source = raw.get('source') or data.get('location_source')
+    if source in _LOCATION_SOURCES:
+        snap['source'] = source
+    lat = raw.get('latitude', data.get('latitude'))
+    lng = raw.get('longitude', data.get('longitude'))
+    consent = raw.get('consent') is True or \
+        data.get('location_consent') is True
+    if (lat is not None or lng is not None) and consent:
+        coords = of.valid_coords(lat, lng)
+        if coords is None:
+            return None, _err(
+                'bad_location', 400,
+                'إحداثيات الموقع المرفقة غير صالحة داخل مصر — '
+                'أعد تحديد موقعك أو اكتفِ بالإدخال اليدوي.')
+        snap['latitude'], snap['longitude'] = coords
+        snap['consent'] = True
+        try:
+            accuracy = float(raw.get('accuracy_m'))
+        except (TypeError, ValueError):
+            accuracy = None
+        if accuracy is not None and 0 <= accuracy <= 100000:
+            snap['accuracy_m'] = accuracy
+        if 'source' not in snap:
+            snap['source'] = ('gps+manual' if snap.get('governorate')
+                              or snap.get('city') else 'gps')
+    elif 'source' not in snap and (snap.get('governorate')
+                                   or snap.get('city')
+                                   or snap.get('address')):
+        snap['source'] = 'manual'
+    return snap, None
+
 # ── إرسال بعد تأكيد المريض ───────────────────────────────────
 @order_flow_bp.route('/orders/<kind>', methods=['POST'])
 @token_required
@@ -823,18 +892,17 @@ def submit(current_user, kind):
     if err:
         return err
     fulfillment = data.get('fulfillment') or 'pickup'
-    address = data.get('address_snapshot') or {}
-    if not isinstance(address, dict):
-        address = {}
+    # الموقع بالتحديد أو اليدوي يُحفظ مع الطلب (لقطة منظفة) —
+    # العنوان التفصيلي لازم للتوصيل/المنزلي فقط، والمحافظة/
+    # المدينة/الإحداثيات الموافق عليها تبقى حتى عند الاستلام.
+    address, address_err = _clean_address_snapshot(
+        data.get('address_snapshot'), data)
+    if address_err:
+        return address_err
     needs_address = fulfillment in ('delivery', 'home')
     if needs_address and not (address.get('address') or '').strip():
         return _err('bad_location', 400,
                     'اكتب عنوان التوصيل/السحب المنزلي أولًا.')
-    # إحداثيات خام فقط عند الحاجة وبموافقة صريحة
-    if not (needs_address and address.get('consent') is True):
-        address = {k: v for k, v in address.items()
-                   if k not in ('latitude', 'longitude',
-                                'accuracy_m')}
     proposed = _parse_dt(data.get('proposed_datetime'))
     if data.get('proposed_datetime') and proposed is None:
         return _err('appointment_unconfirmed', 400,
@@ -883,8 +951,10 @@ def submit(current_user, kind):
                 home_collection=fulfillment == 'home',
                 collection_address=address.get('address')
                 if fulfillment == 'home' else None,
-                collection_lat=address.get('latitude'),
-                collection_lng=address.get('longitude'),
+                collection_lat=(address.get('latitude')
+                                if fulfillment == 'home' else None),
+                collection_lng=(address.get('longitude')
+                                if fulfillment == 'home' else None),
                 status='requested', **common)
         elif kind == 'radiology':
             from src.models.lab_radiology import RadiologyRequest
@@ -1592,7 +1662,13 @@ def location(current_user):
     row.address = (data.get('address') or '')[:1000] or None
     row.address_details = (data.get('address_details')
                            or '')[:1000] or None
-    row.place_name = (data.get('place_name') or '')[:200] or None
+    row.governorate = (str(data.get('governorate') or '')
+                       .strip()[:120] or None)
+    row.city = str(data.get('city') or '').strip()[:120] or None
+    row.place_name = ((data.get('place_name') or '')[:200]
+                      or '، '.join(v for v in (row.city,
+                                                row.governorate)
+                                    if v) or None)
     db.session.commit()
     return jsonify({'location': row.to_dict()})
 

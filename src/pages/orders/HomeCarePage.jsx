@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import { formatDateTime, money, orderApi } from '../../lib/orderFlow'
+import { getAccuratePosition } from '../../lib/location'
 
 const CATEGORIES = [
   ['home_visit', 'زيارة تمريضية منزلية'],
@@ -31,6 +32,8 @@ export default function HomeCareOrderPage() {
   const [validity, setValidity] = useState(48)
   const [providers, setProviders] = useState(null)
   const [selected, setSelected] = useState(null)
+  // بحث اختيار الممرض بالكتابة: اسم الممرض أو محافظة/مدينة تغطيته
+  const [nurseQuery, setNurseQuery] = useState('')
   const [availability, setAvailability] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,10 +52,18 @@ export default function HomeCareOrderPage() {
       .catch(() => setAvailability(null))
   }, [token])
 
+  // المحافظة/المدينة كتابة باقتراحات القائمة المغلقة: لا تُرسل
+  // للمطابقة إلا قيمة كاملة من الاقتراحات (الخادم يطابق مغلقًا)
+  const governorateExact = Boolean(geoOptions?.governorates
+    ?.includes(governorate))
+  const cityExact = Boolean(governorateExact
+    && geoOptions?.cities_by_governorate?.[governorate]?.includes(city))
+
   const loadProviders = useCallback(() => {
     const params = new URLSearchParams({ category })
-    if (governorate) params.set('governorate', governorate)
-    if (city) params.set('city', city)
+    if (nurseQuery.trim()) params.set('q', nurseQuery.trim())
+    if (governorateExact) params.set('governorate', governorate)
+    if (cityExact) params.set('city', city)
     if (coords) {
       params.set('lat', coords.latitude)
       params.set('lng', coords.longitude)
@@ -63,10 +74,14 @@ export default function HomeCareOrderPage() {
         if (!d.available) setError(d.message || '')
       })
       .catch((err) => { setProviders([]); setError(err.message) })
-  }, [token, category, governorate, city, coords])
+  }, [token, category, nurseQuery, governorate, city,
+    governorateExact, cityExact, coords])
 
   useEffect(() => {
-    if (mode === 'direct') loadProviders()
+    if (mode !== 'direct') return undefined
+    // كتابة البحث/المحافظة: انتظار قصير حتى لا طلب مع كل حرف
+    const timer = setTimeout(loadProviders, 300)
+    return () => clearTimeout(timer)
   }, [mode, loadProviders])
 
   const locateMe = () => {
@@ -75,19 +90,17 @@ export default function HomeCareOrderPage() {
       return
     }
     setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocating(false)
+    getAccuratePosition()
+      .then((best) => {
         setCoords({
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
+          latitude: best.lat, longitude: best.lng,
+          accuracy_m: best.accuracy,
         })
-      },
-      () => {
-        setLocating(false)
+      })
+      .catch(() => {
         setError(t('تعذر تحديد موقعك — يمكنك المتابعة بالمحافظة والمدينة فقط.'))
-      },
-      { enableHighAccuracy: true, timeout: 15000 })
+      })
+      .finally(() => setLocating(false))
   }
 
   const submit = async () => {
@@ -103,6 +116,8 @@ export default function HomeCareOrderPage() {
           area_label: area.trim() || `${city}، ${governorate}`,
           address_snapshot: {
             address: address.trim(),
+            governorate, city,
+            source: coords ? 'gps+manual' : 'manual',
             ...(coords ? { ...coords, consent: true } : {}),
           },
           description: description.trim(),
@@ -117,7 +132,8 @@ export default function HomeCareOrderPage() {
   }
 
   const locked = availability && !availability.available
-  const canSubmit = !locked && governorate && city && address.trim()
+  const canSubmit = !locked && governorateExact && cityExact
+    && address.trim()
     && description.trim() && (mode === 'open' || selected)
 
   if (success) {
@@ -185,34 +201,50 @@ export default function HomeCareOrderPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block min-w-0 text-sm font-bold">
             {t('المحافظة')}
-            <select value={governorate}
+            <input type="text" list="home-care-governorates"
+              value={governorate}
               onChange={(e) => {
-                setGovernorate(e.target.value); setCity('')
-                setProviders(null); setSelected(null)
+                setGovernorate(e.target.value)
+                if (!geoOptions?.cities_by_governorate
+                  ?.[e.target.value]?.includes(city)) setCity('')
+                setSelected(null)
               }}
-              className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3">
-              <option value="">{t('اختر المحافظة')}</option>
+              placeholder={t('اكتب المحافظة…')}
+              aria-label={t('المحافظة')}
+              autoComplete="address-level1"
+              className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+            <datalist id="home-care-governorates">
               {(geoOptions?.governorates || []).map((gov) => (
-                <option key={gov} value={gov}>{t(gov)}</option>
+                <option key={gov} value={gov} />
               ))}
-            </select>
+            </datalist>
           </label>
           <label className="block min-w-0 text-sm font-bold">
             {t('المدينة')}
-            <select value={city}
+            <input type="text" list="home-care-cities"
+              value={city}
               onChange={(e) => {
                 setCity(e.target.value)
-                setProviders(null); setSelected(null)
+                setSelected(null)
               }}
-              className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3">
-              <option value="">{t('اختر المدينة')}</option>
+              placeholder={t('اكتب المدينة…')}
+              aria-label={t('المدينة')}
+              autoComplete="address-level2"
+              className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+            <datalist id="home-care-cities">
               {(geoOptions?.cities_by_governorate?.[governorate]
                 || []).map((value) => (
-                  <option key={value} value={value}>{t(value)}</option>
+                  <option key={value} value={value} />
                 ))}
-            </select>
+            </datalist>
           </label>
         </div>
+        {((governorate && !governorateExact)
+          || (city && governorateExact && !cityExact)) ? (
+          <p className="text-sm font-bold" style={{ color: 'var(--warning)' }}>
+            {t('اكتب واختر المحافظة والمدينة من الاقتراحات — مطابقة تغطية الممرضين تتم بقائمة محافظات ومدن محددة.')}
+          </p>
+        ) : null}
         <label className="block text-sm font-bold">
           {t('حي أو منطقة عامة (اختياري، تظهر للمقدمين قبل القبول)')}
           <input value={area} onChange={(e) => setArea(e.target.value)}
@@ -256,6 +288,24 @@ export default function HomeCareOrderPage() {
         ) : null}
         {mode === 'direct' ? (
           <div className="space-y-2">
+            <label className="block text-sm font-bold">
+              {t('اختر الممرض — ابحث بالاسم أو المحافظة')}
+              <input type="search" value={nurseQuery}
+                onChange={(e) => {
+                  setNurseQuery(e.target.value); setSelected(null)
+                }}
+                placeholder={t('اكتب اسم الممرض أو محافظته…')}
+                aria-label={t('ابحث باسم الممرض أو المحافظة')}
+                className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+            </label>
+            {nurseQuery.trim() ? (
+              <button type="button"
+                onClick={() => { setNurseQuery(''); setSelected(null) }}
+                className="min-h-11 rounded-lg border border-line px-3 text-sm font-bold"
+                style={{ color: 'var(--danger)' }}>
+                {t('حذف البحث')}
+              </button>
+            ) : null}
             {(providers || []).map((provider) => (
               <div key={provider.provider_user_id}
                 className="rounded-lg border border-line p-3">
@@ -294,7 +344,9 @@ export default function HomeCareOrderPage() {
             ))}
             {providers !== null && !providers.length ? (
               <p className="text-sm font-bold">
-                {t('لا مقدم معتمد يقدم هذه الخدمة حاليًا.')}
+                {nurseQuery.trim()
+                  ? t('لا ممرض مطابق لبحثك بالاسم أو المحافظة حاليًا — جرّب كتابة أخرى أو احذف البحث.')
+                  : t('لا مقدم معتمد يقدم هذه الخدمة حاليًا.')}
               </p>
             ) : null}
           </div>

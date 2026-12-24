@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight } from 'lucide-react'
+import LocationBar from '../../components/LocationBar'
+import { saveManualLocation } from '../../lib/location'
 import { useAuth } from '../../contexts/AuthContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import OrderTimeline from '../../components/orders/OrderTimeline'
@@ -176,8 +179,30 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
           <p>{t('مقترح')}: {formatDateTime(order.appointment.proposed_datetime, lang)}</p>
         ) : null}
         <p>{order.preparation?.text || t(order.preparation?.note || '')}</p>
-        {order.address_snapshot?.address ? (
-          <p>{t('العنوان')}: {order.address_snapshot.address}</p>
+        {order.address_snapshot ? (
+          <div className="space-y-1">
+            {(order.address_snapshot.place_name
+              || order.address_snapshot.city
+              || order.address_snapshot.governorate) ? (
+              <p>{t('الموقع المحفوظ مع الطلب')}: {order.address_snapshot.place_name
+                || [order.address_snapshot.city,
+                  order.address_snapshot.governorate]
+                  .filter(Boolean).join('، ')}</p>
+            ) : null}
+            {order.address_snapshot.address ? (
+              <p>{t('العنوان')}: {order.address_snapshot.address}
+                {order.address_snapshot.address_details
+                  ? ` — ${order.address_snapshot.address_details}` : ''}</p>
+            ) : null}
+            {order.address_snapshot.latitude != null ? (
+              <p>{t('موقع محدد بموافقتك محفوظ مع الطلب')}
+                {order.address_snapshot.accuracy_m != null
+                  ? ` — ${t('بدقة تقريبية')} ${Math.round(order.address_snapshot.accuracy_m)} ${t('متر')}`
+                  : ''}</p>
+            ) : (order.address_snapshot.source === 'manual' ? (
+              <p>{t('إدخال يدوي محفوظ مع الطلب.')}</p>
+            ) : null)}
+          </div>
         ) : null}
       </div>
 
@@ -397,53 +422,81 @@ function SavedLocation() {
   const { token } = useAuth()
   const { t } = useLanguage()
   const [loc, setLoc] = useState(null)
+  const [locLoaded, setLocLoaded] = useState(false)
   const [address, setAddress] = useState('')
+  const [manual, setManual] = useState({ governorate: '', city: '' })
   const [msg, setMsg] = useState('')
   useEffect(() => {
     orderApi(token, '/orders/location')
-      .then((d) => { setLoc(d.location); setAddress(d.location?.address || '') })
+      .then((d) => {
+        setLoc(d.location)
+        setAddress(d.location?.address || '')
+        const saved = {
+          governorate: d.location?.governorate || '',
+          city: d.location?.city || '',
+        }
+        setManual(saved)
+        // مزامنة إدخال الحساب اليدوي لجهازك كي تظهره LocationBar
+        if (saved.governorate || saved.city) saveManualLocation(saved)
+      })
       .catch(() => {})
+      .finally(() => setLocLoaded(true))
   }, [token])
-  const save = async (withCoords) => {
+
+  const save = async (overrides = {}) => {
+    const nextManual = overrides.manual || manual
+    const payload = {
+      address: overrides.address ?? address,
+      governorate: nextManual.governorate || '',
+      city: nextManual.city || '',
+      place_name: [nextManual.city, nextManual.governorate]
+        .filter(Boolean).join('، '),
+      ...(overrides.coords ? {
+        consent: true,
+        latitude: overrides.coords.lat,
+        longitude: overrides.coords.lng,
+        accuracy_m: overrides.coords.accuracy,
+      } : {}),
+    }
     try {
-      let payload = { address }
-      if (withCoords) {
-        const pos = await new Promise((resolve, reject) => {
-          if (!navigator.geolocation) reject(new Error('unsupported'))
-          else navigator.geolocation.getCurrentPosition(resolve, reject,
-            { enableHighAccuracy: true, timeout: 12000 })
-        })
-        payload = { ...payload, consent: true,
-          latitude: pos.coords.latitude, longitude: pos.coords.longitude,
-          accuracy_m: pos.coords.accuracy }
-      }
       const data = await orderApi(token, '/orders/location', {
         method: 'PUT', body: JSON.stringify(payload),
       })
-      setLoc(data.location); setMsg(t('حُفظ موقعك — يستخدم للترتيب والتوصيل فقط.'))
+      setLoc(data.location)
+      setMsg(t('حُفظ موقعك — يستخدم للترتيب والتوصيل فقط.'))
     } catch { setMsg(t('تعذر حفظ الموقع — العنوان اليدوي يكفي.')) }
   }
+
   return (
     <section className="mt-5 rounded-2xl border border-line bg-surface p-4">
       <h2 className="font-bold text-ink">{t('موقعي المحفوظ')}</h2>
       <p className="text-sm text-ink-muted">
         {t('اختياري وبموافقتك، للترتيب/المسافة/التوصيل فقط — لا سجل تحركات، وقابل للحذف.')}
+        {loc?.place_name ? ` ${t('المحفوظ')}: ${loc.place_name}.` : ''}
         {loc?.latitude ? ` ${t('إحداثيات محفوظة بدقة تقريبية')} ${Math.round(loc.accuracy_m || 0)} ${t('متر')}.` : ''}
       </p>
+      {locLoaded ? (
+        <div className="mt-3">
+          <LocationBar showManual
+            onCoords={(best) => save({ coords: best })}
+            onManual={(next) => { setManual(next); save({ manual: next }) }} />
+        </div>
+      ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         <input value={address} onChange={(e) => setAddress(e.target.value)}
           aria-label={t('عنواني')} placeholder={t('عنوان يدوي')}
           className="min-h-11 flex-1 rounded-lg border border-line bg-surface px-3" />
-        <button type="button" onClick={() => save(false)}
-          className="min-h-11 rounded-lg border border-line px-4">{t('حفظ العنوان')}</button>
-        <button type="button" onClick={() => save(true)}
+        <button type="button" onClick={() => save()}
           className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast">
-          {t('حفظ موقعي بموافقتي')}
+          {t('حفظ العنوان')}
         </button>
         {loc ? (
           <button type="button" onClick={async () => {
             await orderApi(token, '/orders/location', { method: 'DELETE' })
-            setLoc(null); setAddress(''); setMsg(t('حُذف موقعك المحفوظ.'))
+            setLoc(null); setAddress('')
+            setManual({ governorate: '', city: '' })
+            saveManualLocation(null)
+            setMsg(t('حُذف موقعك المحفوظ.'))
           }} className="min-h-11 rounded-lg border border-line px-4">{t('حذف')}</button>
         ) : null}
       </div>
@@ -454,6 +507,7 @@ function SavedLocation() {
 
 export default function MyOrdersPage() {
   const { kind, id } = useParams()
+  const navigate = useNavigate()
   const { token, user } = useAuth()
   const { t, lang } = useLanguage()
   const [filter, setFilter] = useState('all')
@@ -468,11 +522,14 @@ export default function MyOrdersPage() {
       .catch((err) => setError(err.message))
   }, [token, filter, kind, id])
 
+  const BackIcon = lang === 'ar' ? ArrowRight : ArrowLeft
   if (kind && id) {
     return (
       <div className="mx-auto w-full max-w-2xl px-4 py-6" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-        <Link to="/orders" className="mb-4 inline-flex min-h-11 items-center font-bold">
-          {t('← طلباتي')}
+        <Link to="/orders"
+          className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-surface px-4 font-bold text-ink">
+          <BackIcon className="h-5 w-5" aria-hidden="true" />
+          {t('رجوع إلى طلباتي')}
         </Link>
         <OrderDetail kind={kind} id={id} providerMode={user?.user_type === 'nurse'} />
       </div>
@@ -481,6 +538,13 @@ export default function MyOrdersPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-6" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      <button type="button"
+        onClick={() => (window.history.length > 1
+          ? navigate(-1) : navigate('/dashboard'))}
+        className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-surface px-4 font-bold text-ink">
+        <BackIcon className="h-5 w-5" aria-hidden="true" />
+        {t('رجوع')}
+      </button>
       <h1 className="text-xl font-bold text-ink">{t('طلباتي')}</h1>
       <div className="mt-4 flex flex-wrap gap-2">
         {Object.entries(ORDER_KINDS).map(([k, cfg]) => (

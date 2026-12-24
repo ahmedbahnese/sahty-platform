@@ -625,9 +625,13 @@ export default function RadiologyRequestsPage() {
                       {t('الفحوص المضافة')} ({selectedExams.length})
                     </h4>
                     <button type="button"
-                      onClick={() => { setSelectedExams([]); setAddedNote('') }}
+                      onClick={() => {
+                        if (!window.confirm(t('حذف الكل؟ ستُحذف كل الفحوص المضافة من القائمة.'))) return
+                        setSelectedExams([]); setAddedNote('')
+                      }}
+                      aria-label={t('حذف الكل')}
                       className="min-h-11 rounded-lg border border-line px-3 text-xs font-bold text-danger">
-                      {t('تفريغ القائمة')}
+                      {t('حذف الكل')}
                     </button>
                   </div>
                   {selectedExams.map((exam, i) => (
@@ -641,9 +645,9 @@ export default function RadiologyRequestsPage() {
                         <button type="button"
                           onClick={() => setSelectedExams(
                             exams => exams.filter((_, j) => j !== i))}
-                          aria-label={t('شيل الفحص')}
+                          aria-label={t('حذف الفحص')}
                           className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs font-bold text-danger">
-                          <XCircle size={14} /> {t('شيل')}
+                          <XCircle size={14} /> {t('حذف')}
                         </button>
                       </div>
                       <p className="mt-1 flex flex-wrap gap-1 text-xs text-ink-muted">
@@ -660,7 +664,7 @@ export default function RadiologyRequestsPage() {
                           {exam.uses_contrast ? t('بصبغة') : t('بدون صبغة')}
                         </span>
                         <span className="rounded-full bg-warning-surface px-2 py-0.5 font-bold text-warning">
-                          {t(exam.preparation || imagingPreparation(exam).text)}
+                          {t('التحضير')}: {t(exam.preparation || imagingPreparation(exam).text)}
                         </span>
                         {exam.manual && (
                           <span className="rounded-full bg-surface px-2 py-0.5 font-bold">

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
 import UnifiedSearch from '../components/UnifiedSearch'
+import SpecialtyIcon from '../components/SpecialtyIcon'
 import { 
   Heart, 
   Stethoscope, 
@@ -251,16 +252,25 @@ export default function HomePage() {
           <h2 className="text-lg font-extrabold text-slate-900">{t(sectionCfg('specialties')?.title || 'ابحث حسب التخصص')}</h2>
           <Link to="/doctors" className="inline-flex min-h-11 items-center px-2 text-xs font-bold text-indigo-600">{t('عرض الكل')}</Link>
         </div>
-        <div className="mt-4 grid grid-cols-4 gap-3 sm:grid-cols-7">
+        <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-9">
           {[
-            { label: 'عام', icon: Stethoscope, tone: 'bg-indigo-600 text-white', link: '/doctors' },
-            { label: 'قلب', icon: Heart, tone: 'bg-rose-50 text-rose-500', link: '/doctors?specialization=قلب' },
-            { label: 'أطفال', icon: Users, tone: 'bg-emerald-50 text-emerald-600', link: '/doctors?specialization=أطفال' },
-            { label: 'عيون', icon: Activity, tone: 'bg-amber-50 text-amber-600', link: '/doctors?specialization=عيون' },
-            { label: 'عظام', icon: Stethoscope, tone: 'bg-sky-50 text-sky-600', link: '/doctors?specialization=عظام' },
-            { label: 'جلدية', icon: Shield, tone: 'bg-purple-50 text-purple-600', link: '/doctors?specialization=جلدية' },
-            { label: 'أخرى', icon: ArrowRight, tone: 'bg-slate-100 text-slate-500', link: '/doctors' },
-          ].map(({ label, icon: Icon, tone, link }) => <Link key={label} to={link} className="group flex min-w-0 flex-col items-center gap-2"><span className={`flex h-14 w-14 items-center justify-center rounded-2xl shadow-sm transition group-hover:-translate-y-1 ${tone}`}><Icon className="h-6 w-6" /></span><span className="truncate text-[11px] font-bold text-slate-600">{t(label)}</span></Link>)}
+            { label: 'عام', link: '/doctors' },
+            { label: 'قلب', link: '/doctors?specialization=قلب' },
+            { label: 'صدرية', link: '/doctors?specialization=صدرية' },
+            { label: 'باطنة', link: '/doctors?specialization=باطنة' },
+            { label: 'عظام', link: '/doctors?specialization=عظام' },
+            { label: 'أطفال', link: '/doctors?specialization=أطفال' },
+            { label: 'عيون', link: '/doctors?specialization=عيون' },
+            { label: 'جلدية', link: '/doctors?specialization=جلدية' },
+            { label: 'أخرى', link: '/doctors' },
+          ].map(({ label, link }) => (
+            <Link key={label} to={link} className="group flex min-w-0 flex-col items-center gap-2">
+              {label === 'أخرى'
+                ? <span className="flex h-14 w-14 items-center justify-center rounded-2xl shadow-sm transition group-hover:-translate-y-1" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)' }}><ArrowRight className="h-6 w-6" /></span>
+                : <SpecialtyIcon name={label} tile tileClassName="h-14 w-14 shadow-sm transition group-hover:-translate-y-1" className="h-6 w-6" />}
+              <span className="truncate text-[11px] font-bold" style={{ color: 'var(--text-muted)' }}>{t(label)}</span>
+            </Link>
+          ))}
         </div>
       </section>
 

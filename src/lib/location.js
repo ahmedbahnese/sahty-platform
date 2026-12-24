@@ -130,6 +130,51 @@ export function saveManualLocation(choice) {
   } catch { /* ignore */ }
 }
 
+/** توحيد كتابة المكان للمطابقة: همزات/تاء مربوطة/مسافات زائدة. */
+export function normalizePlaceText(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[إأآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** الاسم الرسمي من الاقتراحات إن كتب المستخدم ما يطابقه، وإلا null. */
+export function matchPlaceOption(value, options) {
+  const wanted = normalizePlaceText(value)
+  if (!wanted || !Array.isArray(options)) return null
+  return options.find(option => normalizePlaceText(option) === wanted) || null
+}
+
+/**
+ * تجهيز الإدخال اليدوي بالكتابة للحفظ: يوحّد المحافظة/المدينة
+ * لاسم الاقتراح الرسمي عند المطابقة، ويستنتج المحافظة من مدينة
+ * فريدة في القائمة إن تُركت فارغة. كتابة حرة خارج الاقتراحات
+ * تُحفظ كما كتبها المستخدم (إدخال يدوي فعلي، لا رفض ولا اختراع).
+ */
+export function resolveManualLocation(choice, metadata = {}) {
+  const governorates = metadata.governorates || []
+  const byGovernorate = metadata.cities_by_governorate || {}
+  let governorate = String(choice?.governorate || '').trim()
+  let city = String(choice?.city || '').trim()
+  governorate = matchPlaceOption(governorate, governorates) || governorate
+  const knownCities = governorate && byGovernorate[governorate]
+    ? byGovernorate[governorate]
+    : (metadata.cities || [])
+  city = matchPlaceOption(city, knownCities) || city
+  if (!governorate && city) {
+    const hits = Object.entries(byGovernorate)
+      .filter(([, cities]) => matchPlaceOption(city, cities))
+    if (hits.length === 1) {
+      governorate = hits[0][0]
+      city = matchPlaceOption(city, hits[0][1]) || city
+    }
+  }
+  return { governorate, city }
+}
+
 // اسم المكان من reverse geocoding مجاني (OpenStreetMap/Nominatim) عند
 // طلب المستخدم تحديد موقعه فقط. الإحداثيات تُرسل لخدمة الخرائط لجلب
 // الاسم، ولا تُحفظ عندنا؛ النتيجة تُكاش على الجهاز بالذاكرة فقط.

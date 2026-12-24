@@ -132,6 +132,8 @@ class UserSavedLocation(db.Model):
     accuracy_m = db.Column(db.Float)
     address = db.Column(db.Text)
     address_details = db.Column(db.Text)
+    governorate = db.Column(db.String(120))
+    city = db.Column(db.String(120))
     place_name = db.Column(db.String(200))
     consent_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -143,6 +145,7 @@ class UserSavedLocation(db.Model):
             'latitude': self.latitude, 'longitude': self.longitude,
             'accuracy_m': self.accuracy_m, 'address': self.address,
             'address_details': self.address_details,
+            'governorate': self.governorate, 'city': self.city,
             'place_name': self.place_name,
             'consent_at': (self.consent_at.isoformat() + 'Z'
                            if self.consent_at else None),
@@ -181,6 +184,11 @@ _TABLE_COLUMNS = {
         'unified_from_status': 'VARCHAR(30)',
         'reason': 'TEXT',
         'metadata_json': 'TEXT',
+    },
+    # موقع محفوظ: محافظة/مدينة الإدخال اليدوي (إضافة فقط)
+    'user_saved_locations': {
+        'governorate': 'VARCHAR(120)',
+        'city': 'VARCHAR(120)',
     },
 }
 
