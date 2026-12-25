@@ -51,10 +51,11 @@ _DEMO_DOCTOR_PHONES = {'01012345678'}
 class ProviderStatusError(Exception):
     """خطأ بوابة حالة برسالة عربية وكود HTTP."""
 
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, missing=None):
         super().__init__(message)
         self.message = message
         self.status = status
+        self.missing = missing or []
 
 
 def normalize_provider_type(provider_type):
@@ -635,55 +636,70 @@ def set_accepting_orders(actor, owner_user_id, provider_type, accepting,
 
 def set_admin_role_published(actor, role, published,
                              license_number=None):
-    """نشر/إلغاء نشر سجل دور مدير المنصة — نفس قواعد المسار القائم
-    حرفيًا، من بوابة الكتابة الواحدة مع تدقيق دائم. بلا commit.
+    """نشر/إيقاف نشر سجل دور مدير المنصة صراحة (خيار ب).
+
+    النشر بوابة استكمال: بيانات حقيقية كاملة (اسم/هاتف/مدينة/
+    عنوان + عناصر أو خدمة وتغطية أو جدول ورسوم بحسب النوع) وإلا
+    400 بقائمة النواقص ولا يتغير شيء. إيقاف النشر متاح دائمًا.
+    علامة دور المدير لا تُمحو بالنشر، وكل نشر/إيقاف مدقَّق دائمًا
+    باسم الفاعل الفعلي. بلا commit — المستدعي يلتزم.
     يعيد dict الملف كما كان يعيده المسار."""
     role = normalize_provider_type(role)
     published = bool(published)
-    if role == 'doctor':
-        from src.models.doctor import Doctor
-        doctor = Doctor.query.filter_by(user_id=actor.id).first()
-        if not doctor:
-            raise ProviderStatusError('لا يوجد سجل طبيب', status=404)
-        if published:
-            license_number = (license_number or '').strip()
-            if not license_number or license_number.startswith(
-                    'ADMIN-ROLE-'):
-                raise ProviderStatusError(
-                    'أدخل رقم ترخيص حقيقي قبل نشر حساب الطبيب',
-                    status=400)
-            doctor.license_number = license_number
-        else:
-            doctor.license_number = f'ADMIN-ROLE-{actor.id}'
-        profile = doctor.to_dict()
-        target_id = doctor.id
-    elif role == 'nurse':
-        from src.models.professional import NurseProfile
-        nurse = NurseProfile.query.filter_by(user_id=actor.id).first()
-        if not nurse:
-            raise ProviderStatusError('لا يوجد سجل تمريض', status=404)
-        credentials = dict(nurse.credentials or {})
-        credentials['published'] = published
-        nurse.credentials = credentials
-        profile = nurse.to_dict()
-        target_id = nurse.id
-    elif role in PROVIDER_STATUS_TYPES:
-        reg = _registration(actor.id, role)
-        if not reg:
-            raise ProviderStatusError(
-                'لا يوجد سجل منشأة لهذا الدور', status=404)
-        if published and not (reg.phone and reg.address):
-            raise ProviderStatusError(
-                'املأ هاتف المنشأة وعنوانها الحقيقيين قبل النشر',
-                status=400)
-        details = dict(reg.details or {})
-        details['published'] = published
-        reg.details = details
-        profile = reg.to_dict()
-        target_id = reg.id
-    else:
+    if role not in PROVIDER_STATUS_TYPES:
         raise ProviderStatusError(
             'هذا الدور لا يحتاج نشرًا', status=400)
+    # وجود السجل أولًا (404) قبل بوابة الاستكمال (400)
+    if role == 'doctor':
+        from src.models.doctor import Doctor
+        record = Doctor.query.filter_by(user_id=actor.id).first()
+        if not record:
+            raise ProviderStatusError('لا يوجد سجل طبيب', status=404)
+    elif role == 'nurse':
+        from src.models.professional import NurseProfile
+        record = NurseProfile.query.filter_by(
+            user_id=actor.id).first()
+        if not record:
+            raise ProviderStatusError('لا يوجد سجل تمريض', status=404)
+    else:
+        record = _registration(actor.id, role)
+        if not record:
+            raise ProviderStatusError(
+                'لا يوجد سجل منشأة لهذا الدور', status=404)
+    if published:
+        from src.services.orderable import admin_role_missing
+        missing = admin_role_missing(
+            actor.id, role, license_number=license_number)
+        if missing:
+            labels = '، '.join(m['label_ar'] for m in missing)
+            raise ProviderStatusError(
+                f'لا يمكن النشر قبل استكمال: {labels}',
+                status=400, missing=missing)
+    from src.services.orderable import mark_admin_role_record
+    mark_admin_role_record(actor.id, role)
+    if role == 'doctor':
+        if published:
+            license_value = (license_number or '').strip() \
+                or record.license_number
+            record.license_number = license_value
+        else:
+            record.license_number = f'ADMIN-ROLE-{actor.id}'
+        profile = record.to_dict()
+        target_id = record.id
+    elif role == 'nurse':
+        credentials = dict(record.credentials or {})
+        credentials['admin_role_account'] = True
+        credentials['published'] = published
+        record.credentials = credentials
+        profile = record.to_dict()
+        target_id = record.id
+    else:
+        details = dict(record.details or {})
+        details['admin_role_account'] = True
+        details['published'] = published
+        record.details = details
+        profile = record.to_dict()
+        target_id = record.id
     audit_provider_event(
         actor, actor.id, role,
         'admin_role_published' if published

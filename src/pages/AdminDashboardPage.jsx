@@ -144,10 +144,37 @@ function loadErrorMessage(base, res, err) {
 }
 
 // ─── Overview Section ─────────────────────────────────────────────────────────
-function OverviewSection({ stats, loading }) {
+function OverviewSection({ stats, loading, token, onReload }) {
   const { t } = useLanguage()
   // النافذة العائمة المفتوحة: 'users' | 'active' | 'pending' | 'approved' | `provider:<key>`
   const [openWindow, setOpenWindow] = useState(null)
+  const [roleMsg, setRoleMsg] = useState(null)
+  const [roleBusy, setRoleBusy] = useState(null)
+  const [roleLicense, setRoleLicense] = useState('')
+  const breakdown = stats?.orderable_breakdown?.totals || {}
+  const toggleRolePublished = async (role) => {
+    const body = { role: role.provider_type, published: !role.published }
+    if (!role.published && role.provider_type === 'doctor') {
+      const license = roleLicense.trim()
+        || window.prompt(t('أدخل رقم الترخيص الحقيقي قبل النشر'))
+      if (!license) return
+      setRoleLicense(license)
+      body.license_number = license
+    }
+    setRoleBusy(role.provider_type)
+    try {
+      const res = await fetchWithTimeout('/api/auth/role-profile/publish', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json().catch(() => ({}))
+      setRoleMsg({ ok: res.ok, text: data.message || '' })
+      if (res.ok && onReload) onReload()
+    } catch {
+      setRoleMsg({ ok: false, text: t('تعذر الاتصال — حاول مرة أخرى') })
+    } finally { setRoleBusy(null) }
+  }
 
   if (loading) return <Skeleton />
 
@@ -292,8 +319,9 @@ function OverviewSection({ stats, loading }) {
         <StatCard label="إجمالي المستخدمين"        value={stats?.total_users}        icon={Users}         tone="blue"   onClick={() => setOpenWindow('users')} />
         <StatCard label="الحسابات النشطة"          value={stats?.active_users}       icon={UserCheck}     tone="green"  onClick={() => setOpenWindow('active')} />
         <StatCard label="طلبات بانتظار الاعتماد"   value={stats?.pending_approvals}  icon={Clock3}        tone="amber"  onClick={() => setOpenWindow('pending')} />
-        <StatCard label="إجمالي الجهات المعتمدة"
-          value={totalApproved}
+        <StatCard label="قابلة للطلب الآن"
+          value={breakdown.orderable_now ?? '—'}
+          sub="بنفس تعريف نماذج الطلب"
           icon={ShieldCheck} tone="purple" onClick={() => setOpenWindow('approved')} />
       </div>
 
@@ -326,6 +354,39 @@ function OverviewSection({ stats, loading }) {
             </div>
           )
         })}
+      </div>
+
+      {/* تفصيل المعتمدة بنفس تعريف «قابل للطلب» + أدوار المدير */}
+      <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <h3 className="text-base font-bold text-gray-900">{t('الجهات المعتمدة — تفصيل قابلية الطلب')}</h3>
+        <p className="mt-1 text-xs text-gray-400">{t('إجمالي المعتمدة {total}: خارجية {external} + أدوار مدير منشورة {pub} + أدوار مدير غير منشورة {unpub}. القابلة للطلب الآن هي ما تراه نماذج المرضى حرفيًا.', { total: breakdown.approved_total ?? totalApproved, external: breakdown.external ?? 0, pub: breakdown.admin_role_published ?? 0, unpub: breakdown.admin_role_unpublished ?? 0 })}</p>
+        <div className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+          <div className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span className="text-gray-500">{t('قابلة للطلب الآن')}</span><span className="font-bold text-emerald-600">{breakdown.orderable_now ?? 0}</span></div>
+          <div className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span className="text-gray-500">{t('موقوفة الاستقبال')}</span><span className="font-bold text-amber-600">{breakdown.accepting_stopped ?? 0}</span></div>
+          <div className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span className="text-gray-500">{t('بلا عناصر أو خدمة')}</span><span className="font-bold text-red-500">{breakdown.no_offering ?? 0}</span></div>
+        </div>
+        <h4 className="mt-5 text-sm font-bold text-gray-900">{t('أدوارك كمدير — نشر صريح لكل دور بعد استكمال بياناته')}</h4>
+        <p className="mt-1 text-xs text-gray-400">{t('كل دور حساب كامل يعمل داخل حسابك؛ لا يظهر للمرضى ولا يستقبل منهم إلا بعد نشره صراحة هنا.')}</p>
+        {roleMsg && <p role="alert" className={`mt-3 rounded-xl px-4 py-2.5 text-sm font-semibold ${roleMsg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>{t(roleMsg.text)}</p>}
+        <div className="mt-3 space-y-2">
+          {(stats?.admin_roles || []).map((role) => (
+            <div key={role.provider_type} className="flex flex-wrap items-center gap-2 rounded-xl bg-gray-50 px-4 py-3">
+              <span className="font-bold text-gray-800">{t(role.label_ar)}</span>
+              <span className="text-sm text-gray-500">{t(role.state_label_ar)}</span>
+              {role.missing?.length > 0 && (
+                <span className="text-xs text-amber-700">{t('النواقص:')} {role.missing.map((m) => t(m.label_ar)).join('، ')}</span>
+              )}
+              <span className="text-xs text-gray-400">{t('التالي:')} {t(role.next_action_ar)}</span>
+              {role.exists && (
+                <button type="button" disabled={roleBusy === role.provider_type}
+                  onClick={() => toggleRolePublished(role)}
+                  className="ms-auto min-h-11 rounded-xl bg-white px-3 py-2 text-sm font-bold text-blue-700 shadow-sm disabled:opacity-50">
+                  {t(role.published ? 'إيقاف النشر' : 'نشر صريح للعامة')}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Charts */}
@@ -1521,7 +1582,7 @@ export default function AdminDashboardPage() {
           {alert && <Alert message={alert.message} type={alert.type} onClose={() => setAlert(null)} />}
 
           {/* Content */}
-          {section === 'overview'  && <OverviewSection  stats={stats} loading={statsLoading} />}
+          {section === 'overview'  && <OverviewSection  stats={stats} loading={statsLoading} token={token} onReload={loadStats} />}
           {section === 'approvals' && <ApprovalsSection headers={headers} onMessage={showAlert} />}
           {section === 'users'     && <UsersSection     headers={headers} onMessage={showAlert} />}
           {section === 'doctors'   && <AdminDoctorsEditor headers={headers} onMessage={showAlert} />}

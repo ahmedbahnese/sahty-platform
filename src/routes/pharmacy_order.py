@@ -156,11 +156,12 @@ def list_pharmacy_providers(current_user):
         provider_type='pharmacy',
         status='approved',
     ).order_by(ProviderRegistration.legal_name.asc()).all()
-    # مصدر الحقيقة الواحد (Phase 2): ظاهر ويستقبل فعلًا فقط —
-    # موقوف الاستقبال/الحذف المعلق لا يظهر في قائمة الاختيار.
-    from src.services.provider_approval import provider_status_effective
-    rows = [r for r in rows
-            if provider_status_effective(r.user_id, 'pharmacy')['accepting_orders']]
+    # تعريف «قابل للطلب» الواحد: نفس قائمة نموذج الطلب حرفيًا —
+    # موقوف الاستقبال/غير المنشور لا يظهر في قائمة الاختيار.
+    from src.services.orderable import orderable_providers
+    _ids = {row['registration_id'] for row in
+            orderable_providers('pharmacy')['providers']}
+    rows = [r for r in rows if r.id in _ids]
 
     query = (request.args.get('q') or '').strip().lower()
     if query:
@@ -329,14 +330,12 @@ def create_pharmacy_order(current_user):
         reg = ProviderRegistration.query.filter_by(
             id=preferred_pharmacy_id, provider_type='pharmacy',
         ).first()
-        # طلب API مباشر لصيدلية غير ظاهرة/غير مستقبلة يرفضه الخادم
-        # 409 بنفس سبب الشارة (Phase 2) — لا طلب في الفراغ.
-        from src.services.provider_approval import (
-            provider_status_effective)
-        _status = (provider_status_effective(reg.user_id, 'pharmacy')
+        # طلب API مباشر لصيدلية غير قابلة للطلب يرفضه الخادم
+        # 409 بنفس سبب الشارة — لا طلب في الفراغ.
+        from src.services.orderable import orderable_state
+        _status = (orderable_state(reg.user_id, 'pharmacy')
                    if reg else None)
-        if not reg or not (_status['visible']
-                           and _status['accepting_orders']):
+        if not reg or not _status['orderable']:
             return jsonify({
                 'code': 'ORDER_NO_PROVIDER',
                 'message': ('الصيدلية المختارة غير متاحة لاستقبال '

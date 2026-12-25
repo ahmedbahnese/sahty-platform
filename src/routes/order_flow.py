@@ -209,36 +209,9 @@ def questions(current_user):
 
 # ── مقدمون يقدمون فعلًا ──────────────────────────────────────
 def _provider_offers(kind, reg, item_ids):
-    """أسعار/توافر الجهة لعناصرها فقط؛ None إن لا تقدم عنصرًا مطلوبًا."""
-    prices = {}
-    if not item_ids:
-        return prices
-    if kind == 'lab':
-        from src.models.lab_imaging import LabTestPrice
-        rows = LabTestPrice.query.filter(
-            LabTestPrice.lab_id == reg.id,
-            LabTestPrice.test_id.in_(item_ids),
-            LabTestPrice.in_stock.is_(True)).all()
-        prices = {r.test_id: r.price_egp for r in rows}
-    elif kind == 'radiology':
-        from src.models.lab_imaging import ImagingPrice
-        rows = ImagingPrice.query.filter(
-            ImagingPrice.center_id == reg.id,
-            ImagingPrice.exam_id.in_(item_ids),
-            ImagingPrice.available.is_(True)).all()
-        prices = {r.exam_id: r.price_egp for r in rows}
-    else:
-        from src.models.drugs import PharmacyDrug
-        rows = PharmacyDrug.query.filter(
-            or_(PharmacyDrug.provider_registration_id == reg.id,
-                PharmacyDrug.pharmacy_user_id == reg.user_id),
-            PharmacyDrug.drug_id.in_(item_ids),
-            PharmacyDrug.is_available.is_(True)).all()
-        prices = {r.drug_id: r.price_egp for r in rows}
-    if set(item_ids) - set(prices):
-        return None
-    return prices
-
+    """أسعار الجهة لعناصرها — من مصدر «قابل للطلب» الواحد."""
+    from src.services.orderable import item_prices_of
+    return item_prices_of(kind, reg, item_ids)
 
 def _fees_of(reg, fulfillment):
     """رسوم من بيانات الجهة نفسها فقط — فارغ يعني تؤكدها الجهة."""
@@ -257,40 +230,40 @@ def _fees_of(reg, fulfillment):
     return service, delivery
 
 
-def _eligible_registrations(kind):
+def _eligible_registrations(kind, item_ids=None):
+    """جهات قابلة للطلب بالتعريف الواحد — نفس ما تراه النماذج
+    وما تعدّه أرقام الإدارة."""
     from src.models.provider import ProviderRegistration
-    rows = ProviderRegistration.query.filter_by(
-        provider_type=of.CONFIGS[kind]['provider_type'],
-        status='approved').all()
-    return [r for r in rows
-            if of.eligible_provider(kind, r.id) is not None]
-
+    from src.services.orderable import orderable_providers
+    result = orderable_providers(kind, item_ids=item_ids)
+    ids = [row['registration_id'] for row in result['providers']
+           if row['registration_id']]
+    if not ids:
+        return []
+    rows = ProviderRegistration.query.filter(
+        ProviderRegistration.id.in_(ids)).all()
+    by_id = {r.id: r for r in rows}
+    return [by_id[i] for i in ids if i in by_id]
 
 @order_flow_bp.route('/orders/availability', methods=['GET'])
 @token_required
 def availability(current_user):
+    """توفر كل نموذج من تعريف «قابل للطلب» الواحد + رسالة قفل
+    واحدة وفصل الدليل (تواصل فقط) في كل رد."""
+    from src.services.orderable import (
+        DIRECTORY_CONTACT_ONLY_AR, REGISTERED_ORDERABLE_AR,
+        orderable_providers)
     out = {}
-    for kind in of.CONFIGS:
-        if kind == 'home_care':
-            from src.models.professional import NurseProfile
-            from src.services.home_care import (
-                receiving_eligible_nurse)
-            count = sum(1 for n in NurseProfile.query.filter_by(
-                is_active=True).all()
-                if receiving_eligible_nurse(n.user_id) is not None)
-            out[kind] = {
-                'available': bool(count), 'providers_count': count,
-                'message': None if count else of.ERRORS[
-                    'no_provider'][1],
-            }
-            continue
-        regs = _eligible_registrations(kind)
+    for kind in (*of.CONFIGS, 'doctor', 'hospital'):
+        result = orderable_providers(kind)
         out[kind] = {
-            'available': bool(regs), 'providers_count': len(regs),
-            'message': None if regs else of.ERRORS['no_provider'][1],
+            'available': result['available'],
+            'providers_count': len(result['providers']),
+            'message': result['message'],
+            'directory_note_ar': DIRECTORY_CONTACT_ONLY_AR,
+            'registered_label_ar': REGISTERED_ORDERABLE_AR,
         }
     return jsonify({'services': out})
-
 
 @order_flow_bp.route('/orders/providers/<kind>', methods=['GET'])
 @token_required
@@ -382,13 +355,17 @@ def providers(current_user, kind):
             })
         # مسافة ثم تقييم حقيقي ثم آخر نشاط ثم الأقدم
         result.sort(key=lambda p: p.pop('_sort'))
+        from src.services.orderable import (
+            DIRECTORY_CONTACT_ONLY_AR, LOCK_MESSAGE_AR,
+            REGISTERED_ORDERABLE_AR)
         return jsonify({
             'providers': result, 'available': bool(result),
-            'message': None if result else of.ERRORS[
-                'no_provider'][1],
+            'message': None if result else LOCK_MESSAGE_AR,
+            'directory_note_ar': DIRECTORY_CONTACT_ONLY_AR,
+            'registered_label_ar': REGISTERED_ORDERABLE_AR,
         })
     result = []
-    for reg in _eligible_registrations(kind):
+    for reg in _eligible_registrations(kind, item_ids):
         if q and q not in ' '.join(
                 [reg.legal_name or '', reg.city or '',
                  reg.address or '']).lower():
@@ -416,10 +393,15 @@ def providers(current_user, kind):
         })
     result.sort(key=lambda p: (p['distance_km'] is None,
                                p['distance_km'] or 0, p['name']))
+    from src.services.orderable import (
+        DIRECTORY_CONTACT_ONLY_AR, LOCK_MESSAGE_AR,
+        REGISTERED_ORDERABLE_AR)
     return jsonify({
         'providers': result,
         'available': bool(result),
-        'message': None if result else of.ERRORS['no_provider'][1],
+        'message': None if result else LOCK_MESSAGE_AR,
+        'directory_note_ar': DIRECTORY_CONTACT_ONLY_AR,
+        'registered_label_ar': REGISTERED_ORDERABLE_AR,
     })
 
 

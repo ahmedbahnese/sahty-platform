@@ -1455,6 +1455,11 @@ def _ensure_admin_role_profile(user, role):
             ))
         elif reg.status != 'approved':
             reg.status = 'approved'
+    if role != 'patient':
+        # علامة دور المدير محفوظة حتى بعد النشر (الطبيب يستبدل
+        # ترخيصه الداخلي برقمه الحقيقي عند النشر)
+        from src.services.orderable import mark_admin_role_record
+        mark_admin_role_record(user.id, role)
     # UserRole assignment so active_roles() reflects the full role too.
     if role not in ('patient',) + ADMIN_ROLES:
         role_row = Role.query.filter_by(name=role).first()
@@ -1529,21 +1534,43 @@ def switch_role(current_user):
     })
 
 
+@auth_bp.route('/role-profile/publish-state', methods=['GET'])
+@token_required
+def role_profile_publish_state(current_user):
+    """حالة نشر أدوار مدير المنصة ونواقص كل دور (خيار ب) — قراءة
+    فقط، بنفس كلمات لوحة الإدارة. ?role= لدور بعينه."""
+    if current_user.user_type not in ADMIN_ROLES:
+        return jsonify({'message': 'متاح لمدير المنصة فقط'}), 403
+    from src.services.orderable import (
+        ADMIN_ROLE_TYPES, admin_role_state, admin_roles_state)
+    role = (request.args.get('role') or '').strip()
+    if role:
+        if role not in ADMIN_ROLE_TYPES:
+            return jsonify({'message': 'دور غير معروف'}), 400
+        return jsonify({'role_state': admin_role_state(
+            current_user.id, role)})
+    return jsonify({'roles': admin_roles_state(current_user.id)})
+
+
 @auth_bp.route('/role-profile/publish', methods=['PUT'])
 @token_required
 def publish_role_profile(current_user):
-    """Publish/unpublish the admin's own switched-role record.
+    """نشر/إيقاف نشر سجل دور مدير المنصة صراحة (خيار ب).
 
-    Unpublished records work fully inside the role account but never show
-    in the public directory, booking or order choices. Publishing a doctor
-    requires entering the real license number.
-    """
-    role = getattr(g, 'current_role', current_user.user_type)
-    if current_user.user_type not in ADMIN_ROLES or role not in ADMIN_SWITCH_ROLES:
-        return jsonify({'message': 'متاح لمدير المنصة أثناء تبديل الدور فقط'}), 403
+    الدور الحالي المبدَّل إليه، أو role في الجسم من لوحة الإدارة —
+    سجل المدير نفسه فقط أبدًا حساب شخص آخر. النشر بعد استكمال
+    البيانات فقط: ناقص = 400 بقائمة النواقص ولا يتغير شيء.
+    إيقاف النشر متاح دائمًا. كل نشر/إيقاف مدقَّق."""
+    if current_user.user_type not in ADMIN_ROLES:
+        return jsonify({'message': 'متاح لمدير المنصة فقط'}), 403
     data = request.get_json(silent=True) or {}
+    role = (data.get('role') or '').strip() or getattr(
+        g, 'current_role', current_user.user_type)
+    if role not in ADMIN_SWITCH_ROLES or role == 'patient':
+        return jsonify({
+            'message': 'متاح لمدير المنصة لدور من أدواره فقط'}), 403
     published = bool(data.get('published'))
-    # بوابة الكتابة الواحدة (Phase 2) + تدقيق دائم بجانب سجل الإدارة.
+    from src.services.orderable import admin_role_state
     from src.services.provider_approval import (
         ProviderStatusError, set_admin_role_published)
     try:
@@ -1552,7 +1579,11 @@ def publish_role_profile(current_user):
             license_number=data.get('license_number'))
     except ProviderStatusError as exc:
         db.session.rollback()
-        return jsonify({'message': exc.message}), exc.status
+        return jsonify({
+            'message': exc.message,
+            'missing': exc.missing,
+            'role_state': admin_role_state(current_user.id, role),
+        }), exc.status
     db.session.add(AuditLog(
         user_id=current_user.id, user_email=current_user.email,
         user_type=current_user.user_type,
@@ -1567,8 +1598,8 @@ def publish_role_profile(current_user):
     return jsonify({
         'message': 'تم نشر سجل الدور للعامة' if published else 'أُلغي نشر سجل الدور — يعمل داخل حسابك فقط',
         'published': published, 'profile': profile,
+        'role_state': admin_role_state(current_user.id, role),
     })
-
 
 @auth_bp.route('/apply-role', methods=['POST'])
 @token_required

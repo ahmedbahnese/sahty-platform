@@ -11,7 +11,8 @@ import uuid
 from werkzeug.security import generate_password_hash
 
 from src.models.admin import AuditLog
-from src.models.doctor import Doctor
+from src.models.doctor import Doctor, DoctorAvailability
+from src.models.drugs import Drug, PharmacyDrug, ensure_drug_tables
 from src.models.lab_radiology import LabRequest
 from src.models.patient import Patient
 from src.models.professional import NurseProfile
@@ -181,8 +182,18 @@ def test_unpublished_admin_records_hidden_publicly_until_published(client):
         "/api/auth/role-profile/publish", json={"published": True},
         headers=_headers(pharmacy_token))
     assert denied.status_code == 400
+    # بوابة الاستكمال (خيار ب): مدينة + عنصر متاح فوق الهاتف/العنوان
     reg.phone = "01000000003"
     reg.address = "شارع حقيقي 1"
+    reg.city = "القاهرة"
+    ensure_drug_tables()
+    drug = Drug(name_ar="دواء اختبار", name_en="TestDrug",
+                dedupe_key="switch-" + uuid.uuid4().hex)
+    db.session.add(drug)
+    db.session.flush()
+    db.session.add(PharmacyDrug(
+        pharmacy_user_id=admin.id, provider_registration_id=reg.id,
+        drug_id=drug.id, price_egp=10, is_available=True))
     db.session.commit()
     published = client.put(
         "/api/auth/role-profile/publish", json={"published": True},
@@ -201,6 +212,17 @@ def test_unpublished_admin_records_hidden_publicly_until_published(client):
         "/api/auth/role-profile/publish", json={"published": True},
         headers=_headers(doctor_token))
     assert denied.status_code == 400
+    assert denied.get_json()["missing"]
+    # استكمال بيانات الطبيب: هاتف/عنوان/جدول/رسوم فوق الترخيص
+    import datetime as _dt
+    doctor.phone = "01000000004"
+    doctor.clinic_address = "عيادة حقيقية — القاهرة"
+    doctor.consultation_fee = 200
+    db.session.add(DoctorAvailability(
+        doctor_id=doctor.id, day_of_week=0,
+        start_time=_dt.time(10, 0), end_time=_dt.time(14, 0),
+        is_available=True))
+    db.session.commit()
     published = client.put(
         "/api/auth/role-profile/publish",
         json={"published": True, "license_number": f"LIC-{uuid.uuid4().hex[:8]}"},

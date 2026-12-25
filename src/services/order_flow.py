@@ -171,10 +171,11 @@ CONFIGS = {'lab': LAB_CONFIG, 'radiology': RADIOLOGY_CONFIG,
            'pharmacy': PHARMACY_CONFIG, 'home_care': HOME_CARE_CONFIG}
 
 ERRORS = {
+    # رسالة قفل واحدة من تعريف «قابل للطلب» (orderable)
     'no_provider': ('ORDER_NO_PROVIDER',
-                    'الخدمة غير متاحة للطلب حاليًا: لا توجد جهة '
-                    'مسجلة معتمدة تستقبل هذا الطلب. يمكنك استخدام '
-                    'الدليل للتواصل المباشر.'),
+                    'لا توجد جهة مسجلة معتمدة تستقبل هذا الطلب '
+                    'حاليًا. الدليل الطبي للتواصل المباشر فقط — '
+                    'لا يستقبل طلبات على صحتي.'),
     'no_item': ('ORDER_NO_ITEM', 'اختر عنصرًا واحدًا على الأقل أولًا.'),
     'bad_location': ('ORDER_BAD_LOCATION',
                      'الموقع غير صالح — أدخل العنوان يدويًا أو '
@@ -285,11 +286,21 @@ def is_demo_or_unpublished(reg):
 
 
 def eligible_provider(kind, reg_id):
-    """جهة مسجلة معتمدة نشطة تستقبل فعلًا — أو None (لا طلب في الفراغ).
-    home_care: reg_id هو user_id الممرض المؤهل المنشور بخدمة مفعّلة."""
+    """جهة قابلة للطلب بالتعريف الواحد (services/orderable) أو None
+    — لا طلب في الفراغ. home_care: reg_id هو user_id الممرض."""
+    from src.services.orderable import orderable_state
     if kind == 'home_care':
-        from src.services.home_care import eligible_nurse
-        return eligible_nurse(reg_id)
+        state = orderable_state(reg_id, 'nurse') \
+            if isinstance(reg_id, int) else None
+        if state is None:
+            try:
+                state = orderable_state(int(reg_id), 'nurse')
+            except (TypeError, ValueError):
+                return None
+        if not state['orderable']:
+            return None
+        from src.services.home_care import nurse_profile_of
+        return nurse_profile_of(state['user_id'])
     from src.models.provider import ProviderRegistration
     if not reg_id:
         return None
@@ -300,15 +311,9 @@ def eligible_provider(kind, reg_id):
     reg = db.session.get(ProviderRegistration, reg_id)
     if reg is None or reg.provider_type != CONFIGS[kind]['provider_type']:
         return None
-    # مصدر الحقيقة الواحد (Phase 2): معتمد + ظاهر + يستقبل فعلًا —
-    # يشمل التجريبي/دور المدير/الحذف المعلق/إيقاف الاستقبال.
-    from src.services.provider_approval import provider_status_effective
-    status = provider_status_effective(reg.user_id, reg.provider_type)
-    if not (status['approved'] and status['visible']
-            and status['accepting_orders']):
+    if not orderable_state(reg.user_id, reg.provider_type)['orderable']:
         return None
     return reg
-
 
 def patient_of(user):
     from src.models.patient import Patient

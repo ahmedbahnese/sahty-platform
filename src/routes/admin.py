@@ -699,6 +699,16 @@ def audit_logs(current_user):
     } for log in logs])
 
 
+def _orderable_breakdown():
+    from src.services.orderable import approved_breakdown
+    return approved_breakdown()
+
+
+def _admin_roles_state(user_id):
+    from src.services.orderable import admin_roles_state
+    return admin_roles_state(user_id)
+
+
 @admin_bp.route('/stats', methods=['GET'])
 @admin_only
 def stats(current_user):
@@ -728,6 +738,12 @@ def stats(current_user):
             status='approved').count(),
         'users_by_role': users_by_role,
         'providers': provider_counts,
+        # تفصيل «معتمد» بنفس تعريف «قابل للطلب» في النماذج:
+        # خارجية/أدوار مدير منشورة وغير منشورة (مجموعها = المعتمدة)
+        # + قابلة للطلب الآن/موقوفة/بلا عناصر، لكل نوع وللإجمالي.
+        'orderable_breakdown': _orderable_breakdown(),
+        # حالة نشر كل دور من أدوار المدير الحالي ونواقصه
+        'admin_roles': _admin_roles_state(current_user.id),
     })
 
 @admin_bp.route('/emergency-broadcast', methods=['POST'])

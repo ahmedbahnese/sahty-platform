@@ -145,7 +145,7 @@ export default function OrderFlowPage() {
       if (coords) { params.set('lat', coords.lat); params.set('lng', coords.lng) }
       const data = await orderApi(token, `/orders/providers/${kind}?${params}`)
       setProviders(data.providers || [])
-      if (!data.available) setError(data.message || t('لا توجد جهة متاحة.'))
+      if (!data.available) setError(data.message || t('لا توجد جهة مسجلة معتمدة تستقبل هذا الطلب حاليًا'))
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }, [itemIds, fulfillment, coords, kind, token, t])
 
@@ -349,7 +349,10 @@ export default function OrderFlowPage() {
       {unavailable ? (
         <section className="mt-5 rounded-2xl border border-line bg-surface p-5" role="alert">
           <p className="font-bold text-ink">
-            {t(availability.message || 'الخدمة غير متاحة للطلب حاليًا.')}
+            {t(availability.message || 'لا توجد جهة مسجلة معتمدة تستقبل هذا الطلب حاليًا')}
+          </p>
+          <p className="mt-1 text-sm text-ink-muted">
+            {t(availability.directory_note_ar || 'الدليل الطبي للتواصل المباشر فقط — لا يستقبل طلبات على صحتي')}
           </p>
           <button type="button" disabled aria-disabled="true"
             className="mt-4 min-h-11 rounded-lg bg-surface-2 px-4 font-bold text-ink-muted">
@@ -357,7 +360,7 @@ export default function OrderFlowPage() {
           </button>
           <Link to={config.directory}
             className="ms-3 inline-flex min-h-11 items-center rounded-lg border border-line px-4">
-            {t('الدليل للتواصل المباشر')}
+            {t('الدليل الطبي للتواصل فقط')}
           </Link>
         </section>
       ) : null}
@@ -436,6 +439,8 @@ export default function OrderFlowPage() {
 
       {!unavailable && step === 1 ? (
         <section className="mt-5 space-y-3">
+          <h2 className="font-bold text-ink">{t('جهات مسجلة تستقبل الطلب على صحتي')}</h2>
+          <p className="text-sm text-ink-muted">{t('الدليل الطبي للتواصل المباشر فقط — لا يستقبل طلبات على صحتي')}</p>
           <button type="button" onClick={useLocation}
             className="min-h-11 rounded-lg border border-line px-4">
             {t('استخدم موقعي لترتيب الأقرب (بموافقتي)')}
@@ -473,7 +478,8 @@ export default function OrderFlowPage() {
           ))}
           {!busy && !providers.length ? (
             <p role="alert" className="rounded-lg bg-surface p-4 font-bold">
-              {t('لا توجد جهة مسجلة معتمدة تقدم هذه العناصر فعلًا حاليًا.')}
+              {t('لا توجد جهة مسجلة معتمدة تستقبل هذا الطلب حاليًا')}
+              <span className="mt-1 block text-sm font-normal text-ink-muted">{t('الدليل الطبي للتواصل المباشر فقط — لا يستقبل طلبات على صحتي')}</span>
             </p>
           ) : null}
         </section>

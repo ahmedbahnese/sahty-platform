@@ -144,14 +144,10 @@ def has_enabled_fee(doctor, service=None):
 
 
 def is_bookable_doctor(doctor):
-    """قابل للحجز الإلكتروني: معتمد يستقبل فعلًا (مصدر الحقيقة)
-    + جدول توفر + رسوم مفعّلة."""
+    """قابل للحجز = قابل للطلب بالتعريف الواحد
+    (services/orderable): معتمد ظاهر يستقبل + جدول + رسوم.
+    طبيب الدليل للتواصل فقط أبدًا."""
     if doctor is None or is_directory_doctor(doctor):
         return False
-    from src.services.provider_approval import provider_status_effective
-    status = provider_status_effective(doctor.user_id, 'doctor')
-    if not (status['visible'] and status['accepting_orders']):
-        return False
-    if not doctor.is_verified:
-        return False
-    return has_availability_schedule(doctor) and has_enabled_fee(doctor)
+    from src.services.orderable import orderable_state
+    return orderable_state(doctor.user_id, 'doctor')['orderable']

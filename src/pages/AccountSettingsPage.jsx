@@ -50,6 +50,17 @@ export default function AccountSettingsPage() {
   const [clinicLocations, setClinicLocations] = useState(user?.profile?.clinic_locations || [])
   const [profileImage, setProfileImage] = useState(null)
   const [availability, setAvailability] = useState([])
+  const [roleState, setRoleState] = useState(null)
+  const [roleLicense, setRoleLicense] = useState('')
+  useEffect(() => {
+    if (!isRealAdmin || !isRoleSwitched) return
+    let cancelled = false
+    fetch(`/api/auth/role-profile/publish-state?role=${encodeURIComponent(user.user_type)}`,
+      { headers: authHeaders() })
+      .then((r) => r.json()).then((d) => { if (!cancelled) setRoleState(d.role_state || null) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [isRealAdmin, isRoleSwitched, user?.user_type])
 
   const savePersonal = async event => {
     event.preventDefault()
@@ -420,32 +431,47 @@ export default function AccountSettingsPage() {
                     ? { background: 'var(--brand)', color: 'var(--brand-contrast)' }
                     : { background: 'var(--surface-2)', color: 'var(--brand)' }}>{t({ patient: 'مستخدم', doctor: 'طبيب', nurse: 'تمريض', pharmacy: 'صيدلية', lab: 'معمل', radiology_center: 'مركز أشعة', hospital: 'مستشفى', blood_bank: 'بنك دم', admin: 'مدير', super_admin: 'مدير' }[role] || role)}</button>)}</div>
                 {isRealAdmin && isRoleSwitched && ['doctor', 'nurse', 'pharmacy', 'lab', 'radiology_center', 'hospital', 'blood_bank'].includes(user.user_type) && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-ink-muted">
-                      {t((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.published))
-                        ? 'سجل الدور منشور للعامة' : 'سجل الدور غير منشور — يعمل داخل حسابك فقط')}
-                    </span>
-                    <button type="button" className="rounded-xl px-3 py-2 text-sm font-semibold"
-                      style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}
-                      onClick={async () => {
-                        const isPublished = Boolean(user.profile?.details?.published || user.profile?.credentials?.published
-                          || (user.user_type === 'doctor' && user.profile?.published))
-                        const body = { published: !isPublished }
-                        if (!isPublished && user.user_type === 'doctor') {
-                          const license = window.prompt(t('أدخل رقم الترخيص الحقيقي قبل النشر'))
-                          if (!license) return
-                          body.license_number = license
-                        }
-                        const response = await fetch('/api/auth/role-profile/publish', {
-                          method: 'PUT', headers: authHeaders(), body: JSON.stringify(body),
-                        })
-                        const data = await response.json().catch(() => ({}))
-                        setMessage({ ok: response.ok, text: data.message || '' })
-                        if (response.ok) window.location.reload()
-                      }}>
-                      {t((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.published))
-                        ? 'إلغاء نشر سجل الدور' : 'نشر سجل الدور للعامة')}
-                    </button>
+                  <div className="mt-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-ink-muted">
+                        {t(roleState?.state_label_ar
+                          || ((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.published))
+                            ? 'سجل الدور منشور للعامة' : 'سجل الدور غير منشور — يعمل داخل حسابك فقط'))}
+                      </span>
+                      <button type="button" className="min-h-11 rounded-xl px-3 py-2 text-sm font-semibold"
+                        style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}
+                        onClick={async () => {
+                          const isPublished = roleState
+                            ? roleState.published
+                            : Boolean(user.profile?.details?.published || user.profile?.credentials?.published
+                              || (user.user_type === 'doctor' && user.profile?.published))
+                          const body = { published: !isPublished, role: user.user_type }
+                          if (!isPublished && user.user_type === 'doctor') {
+                            const license = roleLicense.trim()
+                              || window.prompt(t('أدخل رقم الترخيص الحقيقي قبل النشر'))
+                            if (!license) return
+                            setRoleLicense(license)
+                            body.license_number = license
+                          }
+                          const response = await fetch('/api/auth/role-profile/publish', {
+                            method: 'PUT', headers: authHeaders(), body: JSON.stringify(body),
+                          })
+                          const data = await response.json().catch(() => ({}))
+                          setMessage({ ok: response.ok, text: data.message || '' })
+                          if (data.role_state) setRoleState(data.role_state)
+                          if (response.ok) window.location.reload()
+                        }}>
+                        {t((roleState ? roleState.published
+                          : (user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.published)))
+                          ? 'إيقاف نشر سجل الدور' : 'نشر صريح لسجل الدور للعامة')}
+                      </button>
+                    </div>
+                    {roleState?.missing?.length > 0 && (
+                      <p className="text-xs font-semibold" style={{ color: 'var(--warning, var(--brand))' }}>
+                        {t('النواقص قبل النشر:')} {roleState.missing.map((m) => t(m.label_ar)).join('، ')}
+                        {' — '}{t('التالي:')} {t(roleState.next_action_ar)}
+                      </p>
+                    )}
                   </div>
                 )}
                 {isRealAdmin && <p className="mt-2 text-xs text-ink-muted">{t('كل دور حساب كامل بسجله الخاص وصلاحياته. سجل المنشأة أو الطبيب لا يظهر للعامة إلا إذا نشرته بنفسك بعد ملء بياناته الحقيقية، وإدارة المنصة من دور المدير.')}</p>}

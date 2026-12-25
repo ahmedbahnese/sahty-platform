@@ -2065,16 +2065,16 @@ def create_hospital_request(current_user):
         user_id=hospital_user_id, provider_type='hospital').first()
     if not reg:
         return jsonify({'message': 'المستشفى غير معتمد على المنصة'}), 404
-    # مصدر الحقيقة الواحد: طلب لمستشفى غير ظاهر/غير مستقبل = 409
+    # تعريف «قابل للطلب» الواحد: طلب لمستشفى غير قابل = 409
     # بنفس سبب الشارة، لا طلب في الفراغ.
-    from src.services.provider_approval import provider_status_effective
-    _status = provider_status_effective(hospital_user_id, 'hospital')
-    if not (_status['visible'] and _status['accepting_orders']):
+    from src.services.orderable import orderable_state
+    _state = orderable_state(hospital_user_id, 'hospital')
+    if not _state['orderable']:
         return jsonify({
             'code': 'ORDER_NO_PROVIDER',
             'message': ('المستشفى لا يستقبل طلبات حاليًا — '
-                        + _status['reason_ar']),
-            'reason_code': _status['reason_code'],
+                        + _state['reason_ar']),
+            'reason_code': _state['reason_code'],
         }), 409
     patient_name = str(data.get('patient_name') or '').strip()[:200]
     contact_phone = str(data.get('contact_phone') or '').strip()[:30]

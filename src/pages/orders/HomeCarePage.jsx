@@ -219,9 +219,18 @@ export default function HomeCareOrderPage() {
         {t('قبل قبول عرض يرى المقدمون المنطقة والوقت التقريبي والوصف اللازم فقط — العنوان التفصيلي والتواصل للمقبول فقط. السعر النهائي بعرض تقبله أنت.')}
       </p>
       {locked ? (
-        <p role="alert" className="mt-4 rounded-lg bg-surface p-4 font-bold">
-          {t(availability.message)}
-        </p>
+        <div role="alert" className="mt-4 rounded-lg bg-surface p-4">
+          <p className="font-bold">
+            {t(availability.message || 'لا توجد جهة مسجلة معتمدة تستقبل هذا الطلب حاليًا')}
+          </p>
+          <p className="mt-1 text-sm text-ink-muted">
+            {t(availability.directory_note_ar || 'الدليل الطبي للتواصل المباشر فقط — لا يستقبل طلبات على صحتي')}
+          </p>
+          <button type="button" disabled aria-disabled="true"
+            className="mt-3 min-h-11 rounded-lg bg-surface-2 px-4 font-bold text-ink-muted">
+            {t('الطلب مقفول — لا جهة تستقبل')}
+          </button>
+        </div>
       ) : null}
       {error ? <p role="alert" className="mt-4 font-bold">{error}</p> : null}
 

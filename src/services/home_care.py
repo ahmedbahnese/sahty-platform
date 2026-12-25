@@ -853,13 +853,18 @@ def coverage_status_of(user_id):
 
 
 def receiving_eligible_nurse(user_id, category=None):
-    """يستقبل طلبات جديدة: معتمد نشط + خدمة فعلية + تغطية
-    هندسية مكتملة. قبل الاكتمال لا استقبال مهما كانت النصية."""
-    nurse = eligible_nurse(user_id, category)
-    if nurse is None or not coverage_complete(user_id):
+    """يستقبل طلبات جديدة = قابل للطلب بالتعريف الواحد
+    (services/orderable): معتمد ظاهر يستقبل + خدمة فعلية +
+    تغطية هندسية مكتملة. قبل الاكتمال لا استقبال."""
+    try:
+        user_id = int(user_id)
+    except (TypeError, ValueError):
         return None
-    return nurse
-
+    from src.services.orderable import orderable_state
+    if not orderable_state(
+            user_id, 'nurse', category=category)['orderable']:
+        return None
+    return nurse_profile_of(user_id)
 
 def replace_coverage(user_id, entries):
     """استبدال تغطية المقدم كاملة بتحقق خادمي ذري: أي خطأ يرفض

@@ -239,6 +239,11 @@ def book_appointment(current_user):
         # طبيب دليل للعرض فقط أو غير معتمد: لا حجز إلكتروني.
         return jsonify({'message': CONTACT_CLINIC_MESSAGE,
                         'bookable': False}), 400
+    # تعريف «قابل للطلب» الواحد (جدول + رسوم فوق الاعتماد/الظهور)
+    from src.services.orderable import orderable_state
+    if not orderable_state(doctor.user_id, 'doctor')['orderable']:
+        return jsonify({'message': CONTACT_CLINIC_MESSAGE,
+                        'bookable': False}), 400
 
     try:
         appt_date = datetime.fromisoformat(data['appointment_date'])

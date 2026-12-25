@@ -140,6 +140,10 @@ def consultations(current_user):
     if is_directory_doctor(doctor_profile) or not doctor_profile.is_verified:
         return jsonify({"message": CONTACT_CLINIC_MESSAGE,
                         "bookable": False}), 400
+    from src.services.orderable import orderable_state
+    if not orderable_state(doctor.id, 'doctor')['orderable']:
+        return jsonify({"message": CONTACT_CLINIC_MESSAGE,
+                        "bookable": False}), 400
     try:
         scheduled_at = datetime.fromisoformat(str(data["scheduled_at"]).replace("Z", "+00:00"))
     except ValueError:
