@@ -22,6 +22,9 @@ class User(db.Model):
     has_local_password = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
     # تفضيل المظهر المحفوظ مع الحساب: light/dark/system
     theme_preference = db.Column(db.String(10), nullable=True)
+    # real|directory — حساب الدليل عرض/تواصل فقط، لا دخول (Phase 5)
+    account_kind = db.Column(db.String(20), nullable=False,
+                             default='real', server_default='real')
     last_login = db.Column(db.DateTime)
     login_count = db.Column(db.Integer, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)

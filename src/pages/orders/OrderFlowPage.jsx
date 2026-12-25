@@ -36,6 +36,8 @@ export default function OrderFlowPage() {
   const [manualLocation, setManualLocation] = useState(
     () => loadManualLocation() || { governorate: '', city: '' })
   const [coords, setCoords] = useState(null)
+  const [savedLocation, setSavedLocation] = useState(null)
+  const [useSavedLocation, setUseSavedLocation] = useState(true)
   const [proposed, setProposed] = useState('')
   const [notes, setNotes] = useState('')
   const [questions, setQuestions] = useState([])
@@ -88,6 +90,9 @@ export default function OrderFlowPage() {
           setNotes(saved.notes || '')
         }).catch(() => {})
     }
+    orderApi(token, '/orders/location')
+      .then((data) => setSavedLocation(data.location || null))
+      .catch(() => setSavedLocation(null))
     orderApi(token, '/orders/availability')
       .then((data) => setAvailability(data.services?.[kind]))
       .catch(() => setAvailability(null))
@@ -210,7 +215,7 @@ export default function OrderFlowPage() {
     if (step === 1 && !provider) {
       setError(t('اختر جهة مسجلة معتمدة أولًا.')); return
     }
-    if (step === 2 && fulfillment !== 'pickup' && !address.trim()) {
+    if (step === 2 && fulfillment !== 'pickup' && !address.trim() && !(useSavedLocation && savedLocation?.address)) {
       setError(t('اكتب العنوان أولًا.')); return
     }
     if (step === 3) {
@@ -235,6 +240,8 @@ export default function OrderFlowPage() {
           idempotency_key: idempotencyKey.current,
           provider_registration_id: provider.registration_id,
           fulfillment, items, notes,
+          location_mode: (useSavedLocation && savedLocation)
+            ? 'account' : 'this_order',
           proposed_datetime: proposed || null,
           // الموقع بالتحديد أو الإدخال اليدوي يُحفظ مع الطلب نفسه
           // حتى عند الاستلام/الحضور إن أرفقه المريض بموافقته
@@ -506,8 +513,15 @@ export default function OrderFlowPage() {
           <div className="space-y-3 rounded-2xl border border-line bg-surface p-4">
             <h2 className="font-bold text-ink">{t('موقع الطلب')}</h2>
             <p className="text-sm text-ink-muted">
-              {t('حدّد موقعك أو اكتب محافظتك ومدينتك يدويًا — يُحفظ الموقع مع طلبك عند تأكيد الإرسال حتى عند الاستلام أو الحضور، ولا يظهر إلا لجهة الطلب.')}
+              {t('موقع حسابك المحفوظ هو الافتراضي. لو كتبت عنوانًا مختلفًا فهو لهذا الطلب فقط ولا يغيّر موقع حسابك.')}
             </p>
+            {savedLocation ? (
+              <label className="flex min-h-11 items-center gap-2 text-sm font-bold text-ink">
+                <input type="checkbox" checked={useSavedLocation}
+                  onChange={(e) => setUseSavedLocation(e.target.checked)} />
+                {t('استخدم موقع حسابي المحفوظ')}: {[savedLocation.city, savedLocation.governorate, savedLocation.address].filter(Boolean).join(' — ')}
+              </label>
+            ) : null}
             <LocationBar showManual
               onCoords={(best) => setCoords(best)}
               onManual={(next) => setManualLocation(next)} />

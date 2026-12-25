@@ -30,6 +30,8 @@ export default function HomeCareOrderPage() {
   const [coords, setCoords] = useState(null)
   const [locating, setLocating] = useState(false)
   const [address, setAddress] = useState('')
+  const [savedLocation, setSavedLocation] = useState(null)
+  const [useSavedLocation, setUseSavedLocation] = useState(true)
   const [description, setDescription] = useState('')
   const [scheduledAt, setScheduledAt] = useState('')
   const [validity, setValidity] = useState(48)
@@ -57,6 +59,18 @@ export default function HomeCareOrderPage() {
   useEffect(() => {
     orderApi(token, '/orders/home_care/coverage-options')
       .then(setGeoOptions).catch(() => setGeoOptions(null))
+  }, [token])
+
+  useEffect(() => {
+    orderApi(token, '/orders/location').then((d) => {
+      const loc = d.location || null
+      setSavedLocation(loc)
+      if (loc) {
+        setGovernorate((v) => v || loc.governorate || '')
+        setCity((v) => v || loc.city || '')
+        setAddress((v) => v || loc.address || '')
+      }
+    }).catch(() => setSavedLocation(null))
   }, [token])
 
   useEffect(() => {
@@ -125,6 +139,8 @@ export default function HomeCareOrderPage() {
         body: JSON.stringify({
           confirmed: true, idempotency_key: idem.current,
           dispatch_mode: mode, service_category: category,
+          location_mode: (useSavedLocation && savedLocation)
+            ? 'account' : 'this_order',
           governorate, city,
           area_label: area.trim() || `${city}، ${governorate}`,
           address_snapshot: {
@@ -258,6 +274,13 @@ export default function HomeCareOrderPage() {
             ))}
           </select>
         </label>
+        {savedLocation ? (
+          <label className="flex min-h-11 items-center gap-2 text-sm font-bold text-ink">
+            <input type="checkbox" checked={useSavedLocation}
+              onChange={(e) => setUseSavedLocation(e.target.checked)} />
+            {t('استخدم موقع حسابي المحفوظ (الافتراضي) — إلغاء التأشير يعني عنوانًا لهذا الطلب فقط')}
+          </label>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block min-w-0 text-sm font-bold">
             {t('المحافظة')}

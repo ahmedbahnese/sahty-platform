@@ -486,7 +486,7 @@ def quote(current_user):
     if not _kind_or_404(kind):
         return _err('no_item', 404, 'نوع طلب غير معروف.')
     if kind == 'home_care':
-        quote, err = _home_care_quote(data)
+        quote, err = _home_care_quote(data, current_user)
         if err:
             return err
         from src.services.home_care import nurse_public_dict
@@ -522,7 +522,7 @@ def quote(current_user):
 
 
 # ── home_care مرحلة 1: إنشاء مباشر/مفتوح ─────────────────────
-def _home_care_location(data):
+def _home_care_location(data, current_user=None):
     """محافظة/مدينة الطلب من القائمة المغلقة + إحداثيات عنوان
     موثقة بموافقة صريحة فقط. توافق: area_label مدينة فريدة في
     القائمة يستنتج محافظتها. يرجع (gov, city, coords, error)."""
@@ -536,11 +536,22 @@ def _home_care_location(data):
         gov, cty = governorate_of_city(area)
         governorate = governorate or gov
         city = city or cty
+    if (not governorate or not city) and current_user is not None \
+            and data.get('location_mode') != 'this_order':
+        from src.services.account_location import (
+            saved_location, saved_snapshot)
+        _saved = saved_snapshot(saved_location(current_user.id))
+        governorate = governorate or canonical_governorate(
+            _saved.get('governorate'))
+        city = city or (canonical_city(governorate, _saved.get('city'))
+                        if governorate else None)
+        if not data.get('address_snapshot') and _saved:
+            data = dict(data, address_snapshot=_saved)
     if not governorate or not city:
         return None, None, None, _err(
             'bad_location', 400,
             'اختر محافظة ومدينة من القائمة المغلقة لمطابقة '
-            'تغطية المقدمين.')
+            'تغطية المقدمين، أو احفظ موقع حسابك أولًا.')
     address = data.get('address_snapshot') or {}
     if not isinstance(address, dict):
         address = {}
@@ -563,7 +574,7 @@ def _home_care_location(data):
     return governorate, city, coords, None
 
 
-def _home_care_quote(data):
+def _home_care_quote(data, current_user=None):
     """تقديري موسوم من خدمة مقدم بعينه، أو لا سعر للمفتوح — النهائي
     بعرض مقبول فقط. المطابقة هندسية: خدمة فعلية + معتمد نشط +
     تغطية مكتملة تطابق محافظة/مدينة أو نطاق داخل نفس المحافظة."""
@@ -577,7 +588,8 @@ def _home_care_quote(data):
         return None, _err('no_item', 400, 'طريقة الطلب غير صالحة.')
     if category not in SERVICE_CATEGORIES:
         return None, _err('no_item', 400, 'تصنيف الخدمة غير صالح.')
-    governorate, city, coords, loc_err = _home_care_location(data)
+    governorate, city, coords, loc_err = _home_care_location(
+        data, current_user)
     if loc_err:
         return None, loc_err
     if mode == 'direct':
@@ -645,7 +657,7 @@ def _submit_home_care(current_user, data, idem_key):
         CANCELLATION_POLICY, CATEGORY_LABELS_AR,
         eligible_covering_nurses, nurse_public_dict,
         sorted_covering_nurses, start_dispatch)
-    quote, err = _home_care_quote(data)
+    quote, err = _home_care_quote(data, current_user)
     if err:
         return err
     service_type = (data.get('service_type') or '').strip()
@@ -660,6 +672,26 @@ def _submit_home_care(current_user, data, idem_key):
         address = {}
     detailed = (address.get('address') or data.get('address')
                 or '').strip()
+    # موقع الحساب افتراضيًا: بلا عنوان/محافظة في الطلب تُؤخذ من
+    # المحفوظ؛ المختلف يحتاج تأكيد «لهذا الطلب فقط» صراحة.
+    from src.services.account_location import (
+        resolve_order_location, saved_location, saved_snapshot)
+    _saved_snap = saved_snapshot(saved_location(current_user.id))
+    if not detailed and _saved_snap.get('address'):
+        detailed = _saved_snap['address'].strip()
+    _submitted_snap = dict(address)
+    if detailed:
+        _submitted_snap['address'] = detailed
+    _submitted_snap.setdefault('governorate', quote['governorate'])
+    _submitted_snap.setdefault('city', quote['city'])
+    if quote.get('patient_coords'):
+        _submitted_snap.update({
+            'latitude': quote['patient_coords'][0],
+            'longitude': quote['patient_coords'][1], 'consent': True})
+    _resolved_snap, _loc_err = resolve_order_location(
+        current_user.id, data, _submitted_snap)
+    if _loc_err:
+        return _err('bad_location', 400, _loc_err)
     if not detailed:
         return _err('bad_location', 400,
                     'اكتب العنوان التفصيلي — لا يظهر إلا للمقدم '
@@ -678,6 +710,8 @@ def _submit_home_care(current_user, data, idem_key):
         return address_err
     if not quote.get('patient_coords'):
         address.pop('accuracy_m', None)
+    address['location_mode'] = _resolved_snap.get(
+        'location_mode', 'this_order')
     description = (data.get('description') or '').strip()
     if not description:
         return _err('needs_info', 400,
@@ -910,6 +944,11 @@ def submit(current_user, kind):
         data.get('address_snapshot'), data)
     if address_err:
         return address_err
+    from src.services.account_location import resolve_order_location
+    address, location_err = resolve_order_location(
+        current_user.id, data, address)
+    if location_err:
+        return _err('bad_location', 400, location_err)
     needs_address = fulfillment in ('delivery', 'home')
     if needs_address and not (address.get('address') or '').strip():
         return _err('bad_location', 400,
@@ -1664,7 +1703,12 @@ def location(current_user):
     row = UserSavedLocation.query.filter_by(
         user_id=current_user.id).first()
     if request.method == 'GET':
-        return jsonify({'location': row.to_dict() if row else None})
+        from src.services.account_location import (
+            legacy_address_suggestion)
+        return jsonify({
+            'location': row.to_dict() if row else None,
+            'legacy_address_suggestion':
+                legacy_address_suggestion(current_user.id)})
     if request.method == 'DELETE':
         if row:
             db.session.delete(row)
@@ -1698,6 +1742,8 @@ def location(current_user):
                       or '، '.join(v for v in (row.city,
                                                 row.governorate)
                                     if v) or None)
+    from src.services.account_location import sync_patient_address
+    sync_patient_address(current_user.id, row.address)
     db.session.commit()
     return jsonify({'location': row.to_dict()})
 

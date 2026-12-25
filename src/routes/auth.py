@@ -24,6 +24,9 @@ from src.models.terms import (
     is_current_terms_version, is_terms_exempt, record_acceptance,
     record_internal_acceptance, terms_required_for, terms_status_payload,
 )
+from src.services.account_kind import (
+    directory_block_response, is_directory_account,
+    is_directory_email)
 import os
 import json
 import urllib.request
@@ -285,6 +288,8 @@ def token_required(f):
                 return jsonify({'message': 'جلسة غير صالحة'}), 401
             if not current_user.is_active:
                 return jsonify({'message': 'الحساب غير مفعل'}), 401
+            if is_directory_account(current_user):
+                return directory_block_response()
             requested_role = data.get('user_type') or current_user.user_type
             switched_role = data.get('switched_role') or data.get('preview_role')
             # Never trust the role claim by itself: a switched-role claim
@@ -381,6 +386,7 @@ def optional_token(f):
                     and (switch_ok if switched_role else requested_role in active_roles(user))
                     # بلا موافقة الشروط الحالية يُعامل كضيف في المسارات
                     # الاختيارية: لا ربط بملفه الطبي حتى يوافق.
+                    and not is_directory_account(user)
                     and not terms_required_for(user)
                 ):
                     current_user = user
@@ -550,6 +556,8 @@ def register():
         email = data['email'].strip().lower()
         if not _valid_email(email):
             return jsonify({'message': 'البريد الإلكتروني غير صالح'}), 400
+        if is_directory_email(email):
+            return directory_block_response()
         if email.rsplit('@', 1)[-1] in DISPOSABLE_EMAIL_DOMAINS:
             return jsonify({'message': 'استخدم بريدًا إلكترونيًا حقيقيًا تقدر تفتحه، لأننا هنبعتلك رابط تأكيد عليه'}), 400
         if _fake_phone(data.get('phone')):
@@ -918,6 +926,10 @@ def login():
             user = User.query.get(related.user_id) if related else None
         if not user or not check_password_hash(user.password_hash, password):
             return jsonify({'message': 'بيانات الدخول غير صحيحة'}), 401
+        if is_directory_account(user):
+            record_internal_acceptance(user)
+            db.session.commit()
+            return directory_block_response()
         if not user.is_active:
             if user.user_type in PUBLIC_ROLES - {'patient'}:
                 provider = ProviderRegistration.query.filter_by(user_id=user.id).first()
@@ -1049,6 +1061,9 @@ def supabase_login():
 
         user = User.query.filter(func.lower(User.email) == email).first()
         is_new = False
+        if is_directory_email(email) or (
+                user is not None and is_directory_account(user)):
+            return directory_block_response()
         if user is not None:
             if _is_privileged(user):
                 return jsonify({
@@ -1170,6 +1185,12 @@ def reset_password():
     email = (supa_user.get('email') or '').strip().lower()
     if not email or not supa_user.get('email_confirmed_at'):
         return jsonify({'message': 'انتهت صلاحية رابط الاسترجاع، اطلب رابطًا جديدًا'}), 401
+    _reset_user = User.query.filter(
+        func.lower(User.email) == email).first()
+    if is_directory_email(email) or (
+            _reset_user is not None
+            and is_directory_account(_reset_user)):
+        return directory_block_response()
     supabase_url = (os.environ.get('SUPABASE_URL') or '').rstrip('/')
     anon_key = os.environ.get('SUPABASE_ANON_KEY') or ''
     payload = json.dumps({'password': new_password}).encode('utf-8')
@@ -1306,6 +1327,20 @@ def get_profile(current_user):
                         if err:
                             return jsonify({'message': err}), 400
                     setattr(patient, field, value)
+                    if field == 'address':
+                        # موقع الحساب مصدر الحقيقة (Phase 5): تعديل
+                        # عنوان الملف يحدّث المحفوظ، لا مصدر ثانٍ.
+                        from src.models.order_flow import (
+                            UserSavedLocation)
+                        _loc = UserSavedLocation.query.filter_by(
+                            user_id=current_user.id).first()
+                        if _loc is None and value:
+                            _loc = UserSavedLocation(
+                                user_id=current_user.id)
+                            db.session.add(_loc)
+                        if _loc is not None:
+                            _loc.address = (str(value)[:1000]
+                                            if value else None)
                     if field == 'date_of_birth':
                         patient.dob_needs_confirmation = False
                     if field in ('first_name', 'last_name') and hasattr(current_user, field):

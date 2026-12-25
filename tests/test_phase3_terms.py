@@ -401,8 +401,14 @@ def test_directory_account_never_locked_and_recorded_internally(client):
         email=email, phone='', license_number=f'DIR-{user.id}',
         specialization='باطنة', is_verified=False, is_active=True))
     db.session.commit()
-    data = _login(client, user)
-    assert data['user']['terms_required'] is False
+    # Phase 5: الدليل معفى من قفل الشروط ومسجل داخليًا، لكنه
+    # ممنوع من الدخول أصلًا (عرض/تواصل فقط).
+    from src.models.terms import terms_required_for
+    assert terms_required_for(user) is False
+    res = client.post('/api/auth/login', json={
+        'email': user.email, 'password': 'password123'})
+    assert res.status_code == 403
+    assert res.get_json()['code'] == 'DIRECTORY_ACCOUNT'
     rows = _acceptances(user.id)
     assert len(rows) == 1
     assert rows[0].source == 'admin_directory_internal'

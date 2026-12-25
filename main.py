@@ -337,6 +337,8 @@ def _ensure_provider_location_columns():
         ensure_batch2_columns()
         ensure_medication_reminder_tables()
         ensure_terms_tables()
+        from src.services.account_kind import ensure_account_kind
+        ensure_account_kind()
 
 
 @app.before_request
