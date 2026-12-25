@@ -57,9 +57,14 @@ def _write_audit(admin, action, description, resource_id=None, resource='provide
 
 
 def _provider_admin_dict(registration):
+    from src.services.provider_approval import provider_status_effective
     from src.services.provider_documents import documents_summary
     data = registration.to_dict()
     data['needs_info'] = registration.status == 'more_information'
+    # نفس سبب شارة المزود حرفيًا (Phase 2) في قائمة الأدمن.
+    data['effective_status'] = provider_status_effective(
+        registration.user_id, registration.provider_type)
+    data['status_label_ar'] = data['effective_status']['status_label_ar']
     data.update(documents_summary(
         registration.user_id, registration.provider_type, registration))
     return data
@@ -97,6 +102,10 @@ def list_role_requests(current_user):
             user_id=item.user_id,
             provider_type=item.requested_role).first()
         data.update(documents_summary(item.user_id, item.requested_role, reg))
+        from src.services.provider_approval import (
+            provider_status_effective)
+        data['effective_status'] = provider_status_effective(
+            item.user_id, item.requested_role)
         out.append(data)
     return jsonify(out)
 
@@ -114,51 +123,24 @@ def review_role_request(current_user, request_id):
     if decision not in ('APPROVED', 'REJECTED', 'MORE_INFORMATION'):
         return jsonify({'message': 'حالة الطلب غير صالحة'}), 400
     review_note = str(data.get('review_note') or '').strip() or None
-    if decision == 'MORE_INFORMATION' and not review_note:
-        return jsonify({'message': (
-            'اكتب سبب طلب إعادة الرفع/الاستكمال ليظهر للمقدّم')}), 400
     registration = ProviderRegistration.query.filter_by(
         user_id=item.user_id, provider_type=item.requested_role).first()
-    if decision == 'APPROVED':
-        from src.services.provider_documents import approval_documents_block
-        block = approval_documents_block(
-            item.user_id, item.requested_role, registration)
-        if block:
-            return jsonify({'message': block}), 400
-
-    item.status = decision
-    item.reviewed_at = datetime.utcnow()
-    item.reviewed_by = current_user.id
-    item.rejection_reason = review_note if decision != 'APPROVED' else None
-    if registration is not None:
-        registration.status = (
-            'approved' if decision == 'APPROVED'
-            else 'more_information' if decision == 'MORE_INFORMATION'
-            else 'rejected')
-        registration.review_note = review_note
-        registration.reviewed_by = current_user.id
-        registration.reviewed_at = datetime.utcnow()
-
-    role = Role.query.filter_by(name=item.requested_role).first()
-    if not role:
-        role = Role(name=item.requested_role, label_ar=item.requested_role)
-        db.session.add(role)
-        db.session.flush()
-    user_role = UserRole.query.filter_by(user_id=item.user_id, role_id=role.id).first()
-    if not user_role:
-        user_role = UserRole(user_id=item.user_id, role_id=role.id)
-        db.session.add(user_role)
-    user_role.status = 'ACTIVE' if decision == 'APPROVED' else (
-        'PENDING_APPROVAL' if decision == 'MORE_INFORMATION' else 'REJECTED'
-    )
-    user_role.activated_at = datetime.utcnow() if decision == 'APPROVED' else None
+    # بوابة الكتابة الواحدة (Phase 2): القرار والمزامنة والتدقيق
+    # الدائم من خدمة واحدة؛ الإنشاء والإشعار يبقيان هنا.
+    from src.services.provider_approval import (
+        ProviderStatusError, apply_provider_decision)
+    try:
+        apply_provider_decision(
+            current_user, item.user_id, item.requested_role, decision,
+            review_note=review_note, registration=registration,
+            role_request=item, source='admin_role_request_review')
+    except ProviderStatusError as exc:
+        db.session.rollback()
+        return jsonify({'message': exc.message}), exc.status
 
     if decision == 'APPROVED' and item.requested_role == 'doctor':
         patient = Patient.query.filter_by(user_id=item.user_id).first()
         existing_doctor = Doctor.query.filter_by(user_id=item.user_id).first()
-        if existing_doctor:
-            existing_doctor.is_verified = True
-            existing_doctor.is_active = True
         if patient and not existing_doctor:
             credentials = item.credentials or {}
             db.session.add(Doctor(
@@ -172,13 +154,9 @@ def review_role_request(current_user, request_id):
                 is_verified=True,
                 is_active=True,
             ))
-    if item.requested_role == 'nurse':
-        # تفعيل السجل القائم عند الاعتماد (كان يبقى غير نشط للأبد)،
-        # وإيقافه عند الرفض/الاستكمال — لا استقبال قبل approved.
+    if item.requested_role == 'nurse' and decision == 'APPROVED':
         nurse = NurseProfile.query.filter_by(user_id=item.user_id).first()
-        if nurse is not None:
-            nurse.is_active = decision == 'APPROVED'
-        elif decision == 'APPROVED':
+        if nurse is None:
             patient = Patient.query.filter_by(user_id=item.user_id).first()
             credentials = item.credentials or {}
             db.session.add(NurseProfile(
@@ -191,27 +169,13 @@ def review_role_request(current_user, request_id):
                 credentials={'published': True},
                 is_active=True,
             ))
-    if item.requested_role == 'doctor' and decision != 'APPROVED':
-        existing_doctor = Doctor.query.filter_by(user_id=item.user_id).first()
-        if existing_doctor is not None:
-            existing_doctor.is_verified = False
-            existing_doctor.is_active = False
-    from src.services.provider_approval import sync_published
-    from src.services.provider_documents import mark_documents_reviewed
-    sync_published(item.user_id, item.requested_role,
-                   decision == 'APPROVED')
-    mark_documents_reviewed(
-        item.user_id, item.requested_role,
-        'approved' if decision == 'APPROVED'
-        else 'needs_info' if decision == 'MORE_INFORMATION' else 'rejected',
-        current_user.id, review_note)
     db.session.add(Notification(
         user_id=item.user_id,
         title='تم تحديث طلب الدور المهني',
         message=(
             'تم اعتماد طلبك ويمكنك التبديل إلى الدور الجديد.'
             if decision == 'APPROVED' else
-            f'مطلوب استكمال/إعادة رفع مستندات الاعتماد: {review_note}'
+            f'مطلوب استكمال / إعادة رفع مستندات الاعتماد: {review_note}'
             if decision == 'MORE_INFORMATION' else
             'تم رفض طلب الدور المهني.'),
         type='system',
@@ -234,29 +198,22 @@ def review_provider(current_user, registration_id):
     if decision not in ('approved', 'rejected', 'more_information'):
         return jsonify({'message': 'حالة الاعتماد غير صالحة'}), 400
     review_note = str(data.get('review_note') or '').strip() or None
-    if decision == 'more_information' and not review_note:
-        return jsonify({'message': (
-            'اكتب سبب طلب إعادة الرفع/الاستكمال ليظهر للمقدّم')}), 400
-    if decision == 'approved':
-        from src.services.provider_documents import approval_documents_block
-        block = approval_documents_block(
-            registration.user_id, registration.provider_type, registration)
-        if block:
-            return jsonify({'message': block}), 400
+    # بوابة الكتابة الواحدة (Phase 2) + تدقيق دائم لا يُحذف بعد 24 ساعة.
+    from src.services.provider_approval import (
+        ProviderStatusError, apply_provider_decision)
+    try:
+        apply_provider_decision(
+            current_user, registration.user_id,
+            registration.provider_type, decision,
+            review_note=review_note, registration=registration,
+            source='admin_provider_review', reactivate_owner=True)
+    except ProviderStatusError as exc:
+        db.session.rollback()
+        return jsonify({'message': exc.message}), exc.status
 
-    registration.status = decision
-    registration.review_note = review_note
-    registration.reviewed_by = current_user.id
-    registration.reviewed_at = datetime.utcnow()
-    # Professional approval never disables the base patient account.
-    registration.user.is_active = True
-
-    if registration.provider_type == 'doctor':
+    if registration.provider_type == 'doctor' and decision == 'approved':
         doctor = Doctor.query.filter_by(user_id=registration.user_id).first()
-        if doctor:
-            doctor.is_verified = decision == 'approved'
-            doctor.is_active = decision == 'approved'
-        elif decision == 'approved':
+        if not doctor:
             patient_row = Patient.query.filter_by(
                 user_id=registration.user_id).first()
             details = registration.details or {}
@@ -274,11 +231,9 @@ def review_provider(current_user, registration_id):
                 specialization=details.get('specialization') or '',
                 is_verified=True, is_active=True,
             ))
-    if registration.provider_type == 'nurse':
+    if registration.provider_type == 'nurse' and decision == 'approved':
         nurse = NurseProfile.query.filter_by(user_id=registration.user_id).first()
-        if nurse:
-            nurse.is_active = decision == 'approved'
-        elif decision == 'approved':
+        if not nurse:
             details = registration.details or {}
             db.session.add(NurseProfile(
                 user_id=registration.user_id,
@@ -287,51 +242,12 @@ def review_provider(current_user, registration_id):
                 license_number=registration.license_number
                 or f'LIC-{registration.user_id}',
                 credentials={'published': True}, is_active=True))
-    from src.services.provider_approval import sync_published
-    from src.services.provider_documents import mark_documents_reviewed
-    sync_published(registration.user_id, registration.provider_type,
-                   decision == 'approved')
-    mark_documents_reviewed(
-        registration.user_id, registration.provider_type,
-        'needs_info' if decision == 'more_information' else decision,
-        current_user.id, review_note)
-
-    role = Role.query.filter_by(name=registration.provider_type).first()
-    if not role:
-        role = Role(name=registration.provider_type, label_ar=registration.provider_type)
-        db.session.add(role)
-        db.session.flush()
-    user_role = UserRole.query.filter_by(
-        user_id=registration.user_id, role_id=role.id
-    ).first()
-    if not user_role:
-        user_role = UserRole(user_id=registration.user_id, role_id=role.id)
-        db.session.add(user_role)
-    user_role.status = (
-        'ACTIVE' if decision == 'approved'
-        else 'PENDING_APPROVAL' if decision == 'more_information'
-        else 'REJECTED'
-    )
-    user_role.activated_at = datetime.utcnow() if decision == 'approved' else None
-    role_request = ProfessionalRoleRequest.query.filter_by(
-        user_id=registration.user_id,
-        requested_role=registration.provider_type,
-    ).order_by(ProfessionalRoleRequest.submitted_at.desc()).first()
-    if role_request:
-        role_request.status = (
-            'APPROVED' if decision == 'approved'
-            else 'MORE_INFORMATION' if decision == 'more_information'
-            else 'REJECTED'
-        )
-        role_request.reviewed_at = datetime.utcnow()
-        role_request.reviewed_by = current_user.id
-        role_request.rejection_reason = registration.review_note if decision != 'approved' else None
     db.session.add(Notification(
         user_id=registration.user_id,
         title='تم تحديث طلب الدور المهني',
         message=(
             'تم اعتماد طلبك المهني.' if decision == 'approved'
-            else f'مطلوب استكمال/إعادة رفع مستندات الاعتماد: {review_note}' if decision == 'more_information'
+            else f'مطلوب استكمال / إعادة رفع مستندات الاعتماد: {review_note}' if decision == 'more_information'
             else 'تم رفض طلبك المهني.'
         ),
         type='system',
@@ -577,6 +493,14 @@ def create_user_by_super_admin(current_user):
             ))
         if role_name != 'patient':
             _ensure_active_role(user.id, role_name)
+        if role_name == 'doctor' or role_name in PROVIDER_ROLES:
+            # إنشاء معتمد مباشرة قرار اعتماد: تدقيق دائم (Phase 2).
+            from src.services.provider_approval import audit_provider_event
+            audit_provider_event(
+                current_user, user.id, role_name, 'approval_approved',
+                target_type='provider_registration',
+                detail={'from_status': None, 'to_status': 'approved',
+                        'source': 'super_admin_create'})
 
         _write_audit(
             current_user, 'admin_user_created',

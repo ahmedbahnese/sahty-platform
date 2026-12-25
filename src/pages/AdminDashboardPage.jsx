@@ -568,6 +568,13 @@ function ApprovalsSection({ headers, onMessage }) {
                         ? <a href={`https://www.google.com/maps?q=${provider.latitude},${provider.longitude}`} target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-600 hover:underline">🎯 {t('الموقع الدقيق محدد')}</a>
                         : <span className="font-medium text-amber-600">🎯 {t('الموقع الدقيق غير محدد')}</span>}
                     </div>
+                    {provider.effective_status?.reason_ar && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        {provider.effective_status.visible
+                          ? t('ظاهر للمرضى') : t('مش ظاهر للمرضى')}
+                        {' — '}{t(provider.effective_status.reason_ar)}
+                      </p>
+                    )}
                     {provider.review_note && (
                       <p className="mt-2 text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2">
                         <span className="font-medium">{t('ملاحظة الاعتماد:')}</span> {provider.review_note}
