@@ -1,6 +1,9 @@
 """دقة الموقع والقرب بالمسافة الفعلية: لا مدينة مستنتجة ولا مسافة مخترعة."""
 
+import io
 import uuid
+
+import pytest
 
 from src.geo import distance_km, parse_coords
 from src.models.egypt_healthcare import HealthcareDirectoryRecord
@@ -60,6 +63,24 @@ def test_directory_nearest_ignores_coords_outside_egypt(client):
     assert all(f['distance_km'] is None for f in res.get_json()['facilities'])
 
 
+class _FakeStorage:
+    is_configured = True
+
+    def upload_file(self, data, filename=None, content_type=None,
+                    prefix='uploads'):
+        return {'key': f'{prefix}/{uuid.uuid4().hex}', 'size': len(data),
+                'content_type': content_type, 'sha256': 'a' * 64}
+
+
+@pytest.fixture(autouse=True)
+def _fake_storage(monkeypatch):
+    fake = _FakeStorage()
+    monkeypatch.setattr(
+        'src.services.provider_documents.get_storage_service', lambda: fake)
+    monkeypatch.setattr(
+        'src.services.storage_service.get_storage_service', lambda: fake)
+
+
 def _register_pharmacy(client, **extra):
     email = f"loc-pharmacy-{uuid.uuid4().hex[:8]}@example.org"
     payload = {
@@ -67,9 +88,14 @@ def _register_pharmacy(client, **extra):
         'first_name': 'صيدلية', 'last_name': 'موقع', 'phone': '01098765432',
         'legal_name': 'صيدلية الموقع الدقيق', 'license_number': 'PH-LOC-1',
         'address': 'شارع مثال', 'city': 'القاهرة',
+        # مستندات اعتماد إلزامية (بند 4)
+        'doc_license': (io.BytesIO(b'\xff\xd8\xff' + b'x' * 50), 'l.jpg'),
+        'doc_id_front': (io.BytesIO(b'\x89PNG\r\n\x1a\n' + b'x' * 50), 'f.png'),
+        'doc_id_back': (io.BytesIO(b'%PDF-1.4\n' + b'x' * 50), 'b.pdf'),
     }
     payload.update(extra)
-    return client.post('/api/auth/register', json=payload), email
+    return client.post('/api/auth/register', data=payload,
+                       content_type='multipart/form-data'), email
 
 
 def test_register_pharmacy_with_precise_location(client):

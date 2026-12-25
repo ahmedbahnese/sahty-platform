@@ -325,7 +325,9 @@ def create_pharmacy_order(current_user):
         reg = ProviderRegistration.query.filter_by(
             id=preferred_pharmacy_id, provider_type='pharmacy', status='approved',
         ).first()
-        if not reg or _is_demo_registration(reg) or (
+        owner = User.query.get(reg.user_id) if reg else None
+        if not reg or not owner or not owner.is_active \
+                or _is_demo_registration(reg) or (
             _is_unpublished_admin_registration(reg) and reg.user_id != current_user.id):
             return jsonify({'message': 'الصيدلية المختارة غير متاحة لاستقبال الطلبات. اختر صيدلية حقيقية مسجلة على المنصة أو تواصل من الدليل.'}), 400
 

@@ -13,6 +13,9 @@ import {
 } from 'lucide-react'
 import { useNotifications } from '../contexts/NotificationContext'
 import FacilityLocationField from '../components/FacilityLocationField'
+import ProviderDocumentsField, {
+  appendProviderDocuments, providerDocumentError,
+} from '../components/ProviderDocumentsField'
 import AgeDobField from '../components/AgeDobField'
 import { isInEgypt } from '../lib/location'
 
@@ -520,6 +523,7 @@ export default function RegisterPage() {
     qualification: '',
   })
   const [facilityLocation, setFacilityLocation] = useState({ latitude: null, longitude: null, accuracy_m: null })
+  const [documentFiles, setDocumentFiles] = useState({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success] = useState('')
@@ -568,6 +572,15 @@ export default function RegisterPage() {
       setError(message)
       notifications.error(t(message), t('تعذر إنشاء الحساب'))
       return
+    }
+
+    if (PROFESSIONAL_TYPES.has(selectedRole)) {
+      const docError = providerDocumentError(documentFiles)
+      if (docError) {
+        setError(t(docError))
+        notifications.error(t(docError), t('مستندات الاعتماد مطلوبة'))
+        return
+      }
     }
 
     setLoading(true)
@@ -623,7 +636,17 @@ export default function RegisterPage() {
       payload.city = formData.city
     }
 
-    const result = await register(payload)
+    let submitPayload = payload
+    if (PROFESSIONAL_TYPES.has(selectedRole)) {
+      submitPayload = new FormData()
+      for (const [key, value] of Object.entries(payload)) {
+        if (value !== undefined && value !== null) {
+          submitPayload.append(key, value)
+        }
+      }
+      appendProviderDocuments(submitPayload, documentFiles)
+    }
+    const result = await register(submitPayload)
     setLoading(false)
 
     if (!result.success) {
@@ -645,7 +668,7 @@ export default function RegisterPage() {
       PROFESSIONAL_TYPES.has(selectedRole) ? t('تم إرسال طلب الاعتماد') : t('تم إنشاء الحساب'),
     )
     if (PROFESSIONAL_TYPES.has(selectedRole)) {
-      navigate('/pending')
+      navigate('/pending', { state: { providerType: selectedRole } })
     } else {
       navigate('/dashboard')
     }
@@ -758,6 +781,10 @@ export default function RegisterPage() {
 
           {['pharmacy', 'lab', 'radiology_center', 'hospital'].includes(selectedRole) && (
             <FacilityLocationField value={facilityLocation} onChange={setFacilityLocation} />
+          )}
+
+          {PROFESSIONAL_TYPES.has(selectedRole) && (
+            <ProviderDocumentsField files={documentFiles} onChange={setDocumentFiles} />
           )}
 
           {(selectedRole !== 'patient' || patientStep === 2) && (

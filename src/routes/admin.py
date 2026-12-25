@@ -56,17 +56,29 @@ def _write_audit(admin, action, description, resource_id=None, resource='provide
             db.session.rollback()
 
 
+def _provider_admin_dict(registration):
+    from src.services.provider_documents import documents_summary
+    data = registration.to_dict()
+    data['needs_info'] = registration.status == 'more_information'
+    data.update(documents_summary(
+        registration.user_id, registration.provider_type, registration))
+    return data
+
+
 @admin_bp.route('/providers', methods=['GET'])
 @admin_only
 def list_providers(current_user):
     status = request.args.get('status')
+    if status == 'needs_info':
+        status = 'more_information'
     provider_type = request.args.get('provider_type')
     query = ProviderRegistration.query.order_by(ProviderRegistration.created_at.desc())
     if status in ('pending', 'approved', 'rejected', 'more_information'):
         query = query.filter_by(status=status)
-    if provider_type in PROVIDER_ROLES:
+    # doctor + كل أنواع الجهات ومنها nurse (PROVIDER_ROLES) في الاعتماد.
+    if provider_type == 'doctor' or provider_type in PROVIDER_ROLES:
         query = query.filter_by(provider_type=provider_type)
-    return jsonify([registration.to_dict() for registration in query.all()])
+    return jsonify([_provider_admin_dict(r) for r in query.all()])
 
 
 @admin_bp.route('/role-requests', methods=['GET'])
@@ -76,7 +88,17 @@ def list_role_requests(current_user):
     query = ProfessionalRoleRequest.query.order_by(ProfessionalRoleRequest.submitted_at.desc())
     if status:
         query = query.filter_by(status=status)
-    return jsonify([item.to_dict() for item in query.all()])
+    from src.services.provider_documents import documents_summary
+    out = []
+    for item in query.all():
+        data = item.to_dict()
+        data['needs_info'] = item.status == 'MORE_INFORMATION'
+        reg = ProviderRegistration.query.filter_by(
+            user_id=item.user_id,
+            provider_type=item.requested_role).first()
+        data.update(documents_summary(item.user_id, item.requested_role, reg))
+        out.append(data)
+    return jsonify(out)
 
 
 @admin_bp.route('/role-requests/<int:request_id>/review', methods=['PATCH'])
@@ -85,15 +107,37 @@ def review_role_request(current_user, request_id):
     item = db.session.get(ProfessionalRoleRequest, request_id)
     if not item:
         return jsonify({'message': 'طلب الدور غير موجود'}), 404
-    decision = (request.get_json(silent=True) or {}).get('status')
+    data = request.get_json(silent=True) or {}
+    decision = data.get('status')
+    if decision == 'needs_info':
+        decision = 'MORE_INFORMATION'
     if decision not in ('APPROVED', 'REJECTED', 'MORE_INFORMATION'):
         return jsonify({'message': 'حالة الطلب غير صالحة'}), 400
+    review_note = str(data.get('review_note') or '').strip() or None
+    if decision == 'MORE_INFORMATION' and not review_note:
+        return jsonify({'message': (
+            'اكتب سبب طلب إعادة الرفع/الاستكمال ليظهر للمقدّم')}), 400
+    registration = ProviderRegistration.query.filter_by(
+        user_id=item.user_id, provider_type=item.requested_role).first()
+    if decision == 'APPROVED':
+        from src.services.provider_documents import approval_documents_block
+        block = approval_documents_block(
+            item.user_id, item.requested_role, registration)
+        if block:
+            return jsonify({'message': block}), 400
 
     item.status = decision
     item.reviewed_at = datetime.utcnow()
     item.reviewed_by = current_user.id
-    if decision == 'REJECTED':
-        item.rejection_reason = (request.get_json(silent=True) or {}).get('review_note') or None
+    item.rejection_reason = review_note if decision != 'APPROVED' else None
+    if registration is not None:
+        registration.status = (
+            'approved' if decision == 'APPROVED'
+            else 'more_information' if decision == 'MORE_INFORMATION'
+            else 'rejected')
+        registration.review_note = review_note
+        registration.reviewed_by = current_user.id
+        registration.reviewed_at = datetime.utcnow()
 
     role = Role.query.filter_by(name=item.requested_role).first()
     if not role:
@@ -128,24 +172,46 @@ def review_role_request(current_user, request_id):
                 is_verified=True,
                 is_active=True,
             ))
-    if decision == 'APPROVED' and item.requested_role == 'nurse':
-        patient = Patient.query.filter_by(user_id=item.user_id).first()
-        if patient and not NurseProfile.query.filter_by(user_id=item.user_id).first():
+    if item.requested_role == 'nurse':
+        # تفعيل السجل القائم عند الاعتماد (كان يبقى غير نشط للأبد)،
+        # وإيقافه عند الرفض/الاستكمال — لا استقبال قبل approved.
+        nurse = NurseProfile.query.filter_by(user_id=item.user_id).first()
+        if nurse is not None:
+            nurse.is_active = decision == 'APPROVED'
+        elif decision == 'APPROVED':
+            patient = Patient.query.filter_by(user_id=item.user_id).first()
             credentials = item.credentials or {}
             db.session.add(NurseProfile(
                 user_id=item.user_id,
-                full_name=credentials.get('full_name') or f'{patient.first_name} {patient.last_name}',
+                full_name=credentials.get('full_name') or (
+                    f'{patient.first_name} {patient.last_name}'
+                    if patient else ''),
                 qualification=credentials.get('qualification') or 'غير محدد',
                 license_number=credentials.get('license_number') or f'LIC-{item.user_id}',
+                credentials={'published': True},
                 is_active=True,
             ))
+    if item.requested_role == 'doctor' and decision != 'APPROVED':
+        existing_doctor = Doctor.query.filter_by(user_id=item.user_id).first()
+        if existing_doctor is not None:
+            existing_doctor.is_verified = False
+            existing_doctor.is_active = False
+    from src.services.provider_approval import sync_published
+    from src.services.provider_documents import mark_documents_reviewed
+    sync_published(item.user_id, item.requested_role,
+                   decision == 'APPROVED')
+    mark_documents_reviewed(
+        item.user_id, item.requested_role,
+        'approved' if decision == 'APPROVED'
+        else 'needs_info' if decision == 'MORE_INFORMATION' else 'rejected',
+        current_user.id, review_note)
     db.session.add(Notification(
         user_id=item.user_id,
         title='تم تحديث طلب الدور المهني',
         message=(
             'تم اعتماد طلبك ويمكنك التبديل إلى الدور الجديد.'
             if decision == 'APPROVED' else
-            'طلبك يحتاج معلومات إضافية قبل الاعتماد.'
+            f'مطلوب استكمال/إعادة رفع مستندات الاعتماد: {review_note}'
             if decision == 'MORE_INFORMATION' else
             'تم رفض طلب الدور المهني.'),
         type='system',
@@ -163,11 +229,23 @@ def review_provider(current_user, registration_id):
 
     data = request.get_json(silent=True) or {}
     decision = data.get('status')
+    if decision == 'needs_info':
+        decision = 'more_information'
     if decision not in ('approved', 'rejected', 'more_information'):
         return jsonify({'message': 'حالة الاعتماد غير صالحة'}), 400
+    review_note = str(data.get('review_note') or '').strip() or None
+    if decision == 'more_information' and not review_note:
+        return jsonify({'message': (
+            'اكتب سبب طلب إعادة الرفع/الاستكمال ليظهر للمقدّم')}), 400
+    if decision == 'approved':
+        from src.services.provider_documents import approval_documents_block
+        block = approval_documents_block(
+            registration.user_id, registration.provider_type, registration)
+        if block:
+            return jsonify({'message': block}), 400
 
     registration.status = decision
-    registration.review_note = (data.get('review_note') or '').strip() or None
+    registration.review_note = review_note
     registration.reviewed_by = current_user.id
     registration.reviewed_at = datetime.utcnow()
     # Professional approval never disables the base patient account.
@@ -200,6 +278,23 @@ def review_provider(current_user, registration_id):
         nurse = NurseProfile.query.filter_by(user_id=registration.user_id).first()
         if nurse:
             nurse.is_active = decision == 'approved'
+        elif decision == 'approved':
+            details = registration.details or {}
+            db.session.add(NurseProfile(
+                user_id=registration.user_id,
+                full_name=registration.legal_name or '',
+                qualification=details.get('qualification') or 'غير محدد',
+                license_number=registration.license_number
+                or f'LIC-{registration.user_id}',
+                credentials={'published': True}, is_active=True))
+    from src.services.provider_approval import sync_published
+    from src.services.provider_documents import mark_documents_reviewed
+    sync_published(registration.user_id, registration.provider_type,
+                   decision == 'approved')
+    mark_documents_reviewed(
+        registration.user_id, registration.provider_type,
+        'needs_info' if decision == 'more_information' else decision,
+        current_user.id, review_note)
 
     role = Role.query.filter_by(name=registration.provider_type).first()
     if not role:
@@ -236,7 +331,7 @@ def review_provider(current_user, registration_id):
         title='تم تحديث طلب الدور المهني',
         message=(
             'تم اعتماد طلبك المهني.' if decision == 'approved'
-            else 'يرجى استكمال المعلومات المطلوبة لطلبك المهني.' if decision == 'more_information'
+            else f'مطلوب استكمال/إعادة رفع مستندات الاعتماد: {review_note}' if decision == 'more_information'
             else 'تم رفض طلبك المهني.'
         ),
         type='system',
@@ -249,7 +344,7 @@ def review_provider(current_user, registration_id):
         f'تم {decision} طلب {registration.legal_name}',
         registration.id,
     )
-    return jsonify(registration.to_dict())
+    return jsonify(_provider_admin_dict(registration))
 
 
 @admin_bp.route('/users', methods=['GET'])

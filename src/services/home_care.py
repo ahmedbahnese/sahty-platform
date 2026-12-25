@@ -98,10 +98,10 @@ def active_services_of(user_id, category=None):
 
 
 def eligible_nurse(user_id, category=None):
-    """مقدم معتمد منشور نشط يقدم خدمة منزلية مفعّلة فعلًا — أو None
-    (لا طلب/عرض في الفراغ). نفس معيار /api/nursing/nurses القائم:
-    NurseProfile.is_active + published + حساب نشط + خدمة مفعّلة."""
-    from src.models.user import User
+    """مقدم معتمد نشط يقدم خدمة منزلية مفعّلة فعلًا — أو None
+    (لا طلب/عرض في الفراغ). نفس بوابة الأطباء حرفيًا: حساب نشط +
+    معتمد إن وُجد سجل اعتماد، وpublished ليس شرطًا مستقلًا
+    (سجل دور المدير غير المنشور وحده يبقى مخفيًا)."""
     try:
         user_id = int(user_id)
     except (TypeError, ValueError):
@@ -109,19 +109,15 @@ def eligible_nurse(user_id, category=None):
     nurse = nurse_profile_of(user_id)
     if nurse is None or not nurse.is_active:
         return None
+    from src.services.provider_approval import is_public_nurse
+    if not is_public_nurse(nurse):
+        return None
     creds = nurse.credentials if isinstance(nurse.credentials, dict) \
         else {}
-    if not creds.get('published', True):
-        return None
     if creds.get('accepting_orders') is False:
         return None
-    owner = db.session.get(User, user_id)
-    if owner is None or not owner.is_active:
-        return None
-    email = (owner.email or '').strip().lower()
     name = nurse.full_name or ''
-    if email.endswith(('@sahty.app', '@sehaty.com', '@example.com')) \
-            or 'تجريبي' in name or 'demo' in name.lower():
+    if 'تجريبي' in name or 'demo' in name.lower():
         return None
     if not active_services_of(user_id, category):
         return None

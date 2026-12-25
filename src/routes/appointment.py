@@ -551,6 +551,11 @@ def confirm_appointment(current_user, appt_id):
     doctor = Doctor.query.filter_by(user_id=current_user.id).first()
     if not doctor:
         return jsonify({'message': 'لم يتم العثور على ملف الطبيب'}), 404
+    from src.services.provider_approval import approval_state
+    _approved, _reason, _reg = approval_state(current_user.id, 'doctor')
+    if not doctor.is_verified or (_reg is not None and not _approved):
+        return jsonify({'message': (
+            f'لا يمكن تأكيد الحجوزات قبل الاعتماد — {_reason}')}), 403
 
     appt = Appointment.query.get_or_404(appt_id)
     if appt.doctor_id != doctor.id:

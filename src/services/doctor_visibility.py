@@ -52,7 +52,20 @@ def is_public_doctor(doctor):
             return False
     except Exception:
         pass
-    return bool(doctor.is_verified) or is_directory_doctor(doctor)
+    if is_directory_doctor(doctor):
+        return True
+    if not doctor.is_verified:
+        return False
+    # سجل اعتماد قائم غير معتمد يمنع الظهور/الحجز ولو is_verified
+    # قديمًا — لا استقبال قبل approved. بلا سجل: قدماء يعملون.
+    try:
+        from src.services.provider_approval import approval_state
+        approved, _reason, reg = approval_state(doctor.user_id, 'doctor')
+        if reg is not None and not approved:
+            return False
+    except Exception:
+        pass
+    return True
 
 
 def public_doctors_query():
@@ -73,6 +86,17 @@ def public_doctors_query():
             AccountDeletionRequest.status.in_(('pending', 'purging'))).all()]
         if pending_ids:
             query = query.filter(~Doctor.user_id.in_(pending_ids))
+    except Exception:
+        from src.models.user import db
+        db.session.rollback()
+    # سجل اعتماد طبيب قائم غير معتمد: مخفي ولو is_verified قديمًا.
+    try:
+        from src.models.provider import ProviderRegistration
+        blocked_ids = [r.user_id for r in ProviderRegistration.query.filter(
+            ProviderRegistration.provider_type == 'doctor',
+            ProviderRegistration.status != 'approved').all()]
+        if blocked_ids:
+            query = query.filter(~Doctor.user_id.in_(blocked_ids))
     except Exception:
         from src.models.user import db
         db.session.rollback()

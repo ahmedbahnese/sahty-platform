@@ -119,12 +119,26 @@ def test_nursing_services_categories_and_public_visibility(client):
     assert "license_number" not in mine[0]
 
 
-def test_unpublished_nurse_not_public(client):
+def test_unpublished_flag_alone_does_not_hide_approved_nurse(client):
+    # بند 1: نفس بوابة الأطباء — نشط + معتمد، وpublished ليس شرطًا
+    # مستقلًا. سجل دور المدير غير المنشور وحده يبقى مخفيًا.
     user, _nurse = _make_nurse(published=False)
     nurses = client.get("/api/nursing/nurses").get_json()["nurses"]
-    assert all(n["user_id"] != user.id for n in nurses)
+    assert any(n["user_id"] == user.id for n in nurses)
     assert client.get(
-        f"/api/provider/public/nurse/{user.id}").status_code == 404
+        f"/api/provider/public/nurse/{user.id}").status_code == 200
+
+    admin_user = _make_user("admin")
+    db.session.add(NurseProfile(
+        user_id=admin_user.id, full_name="مدير المنصة",
+        qualification="", license_number=f"ADMIN-ROLE-{admin_user.id}",
+        credentials={"admin_role_account": True, "published": False},
+        is_active=True))
+    db.session.commit()
+    nurses = client.get("/api/nursing/nurses").get_json()["nurses"]
+    assert all(n["user_id"] != admin_user.id for n in nurses)
+    assert client.get(
+        f"/api/provider/public/nurse/{admin_user.id}").status_code == 404
 
 
 def _nurse_with_service(client):

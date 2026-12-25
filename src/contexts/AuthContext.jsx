@@ -145,10 +145,12 @@ export function AuthProvider({ children }) {
 
   const register = async (userData) => {
     try {
+      // تسجيل مهني يصل FormData بالمستندات الإلزامية؛ المريض JSON.
+      const isForm = typeof FormData !== 'undefined' && userData instanceof FormData
       const response = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(userData)
+        headers: isForm ? {} : { 'Content-Type': 'application/json' },
+        body: isForm ? userData : JSON.stringify(userData)
       })
       const data = await response.json()
 
@@ -194,13 +196,18 @@ export function AuthProvider({ children }) {
 
   const applyRole = async (role, details = {}) => {
     try {
+      // details قد تكون FormData بالمستندات الإلزامية (طبيب/ممرض).
+      const isForm = typeof FormData !== 'undefined' && details instanceof FormData
+      if (isForm && !details.get('role')) details.append('role', role)
       const response = await fetch(`${API_BASE}/auth/apply-role`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${tokenRef.current}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ role, ...details }),
+        headers: isForm
+          ? { 'Authorization': `Bearer ${tokenRef.current}` }
+          : {
+            'Authorization': `Bearer ${tokenRef.current}`,
+            'Content-Type': 'application/json',
+          },
+        body: isForm ? details : JSON.stringify({ role, ...details }),
       })
       const data = await response.json()
       return response.ok

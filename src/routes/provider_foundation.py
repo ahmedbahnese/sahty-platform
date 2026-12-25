@@ -178,7 +178,7 @@ def _underlying_defaults(user_id, role):
         'location_accuracy_m': None, 'phones': [],
         'service_areas': [], 'contact_methods': {},
         'professional_details': {}, 'license_number': '',
-        'approved': False, 'published': False,
+        'approved': False, 'published': False, 'visibility': None,
         'verification': None, 'clinics': [],
     }
     if role == 'doctor':
@@ -221,6 +221,19 @@ def _underlying_defaults(user_id, role):
                     and not (doc.license_number or '').startswith('ADMIN-ROLE-')
                     and (doc.phone or '') != '01012345678'),
             )
+            from src.services.doctor_visibility import is_public_doctor
+            from src.services.provider_approval import approval_state
+            _approved, _reason, _reg = approval_state(user_id, 'doctor')
+            data['approved'] = bool(data['approved'] and (
+                _reg is None or _approved))
+            _visible = is_public_doctor(doc)
+            data['visibility'] = {
+                'visible': _visible, 'approved': data['approved'],
+                'published': data['published'],
+                'reason_ar': ('ظاهر للمرضى في البحث والحجز' if _visible
+                              else _reason if _reg is not None
+                              and not _approved else
+                              'مش ظاهر للعامة — راجع حالة الاعتماد/الحساب')}
     elif role == 'nurse':
         nurse = NurseProfile.query.filter_by(user_id=user_id).first()
         if nurse:
@@ -234,9 +247,13 @@ def _underlying_defaults(user_id, role):
                 contact_methods=creds.get('contact_methods') or {},
                 professional_details=creds.get('professional_details') or {},
                 license_number=nurse.license_number or '',
-                approved=bool(nurse.is_active),
-                published=bool(nurse.is_active and creds.get('published', True)),
             )
+            # نفس بوابة الأطباء حرفيًا + شارة سبب صريح للوحة الممرض؛
+            # published متزامن مع الاعتماد وليس شرطًا مستقلًا.
+            from src.services.provider_approval import nurse_visibility
+            _vis = nurse_visibility(user_id)
+            data.update(approved=_vis['approved'],
+                        published=_vis['published'], visibility=_vis)
     elif role in PROVIDER_ROLES:
         reg = ProviderRegistration.query.filter_by(
             user_id=user_id, provider_type=role).first()
@@ -279,6 +296,7 @@ def _merged_profile(user_id, role):
         merged['id'] = row.id
         merged['updated_at'] = saved['updated_at']
     merged['verification'] = defaults.get('verification')
+    merged['visibility'] = defaults.get('visibility')
     merged['clinics'] = defaults.get('clinics') or []
     merged['license_number'] = defaults.get('license_number') or ''
     # بيانات مهنية افتراضية من سجل الطبيب لا تضيع إن لم تُحفظ بعد
@@ -1005,7 +1023,11 @@ def public_profile(role, user_id):
     if role not in PROVIDER_FOUNDATION_ROLES:
         return jsonify({'message': 'دور غير صالح'}), 404
     profile = _merged_profile(user_id, role)
-    if not profile['approved'] or not profile['published']:
+    if role == 'nurse':
+        # بوابة الأطباء نفسها — published لا يحجب ممرضًا معتمدًا.
+        if not (profile.get('visibility') or {}).get('visible'):
+            return jsonify({'message': 'المقدّم غير متاح للعامة'}), 404
+    elif not profile['approved'] or not profile['published']:
         return jsonify({'message': 'المقدّم غير متاح للعامة'}), 404
     services = ProviderService.query.filter_by(
         user_id=user_id, role=role, is_active=True) \
@@ -1399,6 +1421,14 @@ def inbox_transition(current_user, entity_type, entity_id):
         return jsonify({
             'message': 'هذا الانتقال غير متاح لحالة الطلب الحالية — '
                        'أكمل الإجراء من صفحة الطلب الأصلية إن لزم'}), 400
+    if target in ('accepted', 'under_review'):
+        # لا استقبال/قبول قبل approved خادميًا (رفض/إلغاء يبقيان متاحين).
+        from src.services.provider_approval import approval_state
+        approved, reason, _reg = approval_state(
+            _owner_id(current_user, role), role)
+        if not approved:
+            return jsonify({'message': (
+                f'لا يمكن استقبال الطلبات قبل الاعتماد — {reason}')}), 403
     raw_target = TRANSITION_TARGETS[entity_type][target]
     previous = item.status
 
@@ -2001,7 +2031,8 @@ def create_hospital_request(current_user):
     reg = ProviderRegistration.query.filter_by(
         user_id=hospital_user_id, provider_type='hospital',
         status='approved').first()
-    if not reg:
+    owner = db.session.get(User, hospital_user_id)
+    if not reg or owner is None or not owner.is_active:
         return jsonify({'message': 'المستشفى غير معتمد على المنصة'}), 404
     patient_name = str(data.get('patient_name') or '').strip()[:200]
     contact_phone = str(data.get('contact_phone') or '').strip()[:30]

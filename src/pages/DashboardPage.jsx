@@ -11,6 +11,7 @@ import FloatingWindow from '../components/FloatingWindow'
 import PatientHubCard from '../components/PatientHubCard'
 import PatientHubSection from '../components/PatientHubSection'
 import FacilityLocationField from '../components/FacilityLocationField'
+import { ProviderDocumentsAutoPanel } from '../components/ProviderDocumentsPanel'
 import { isInEgypt } from '../lib/location'
 
 const roleDescriptions = {
@@ -1426,6 +1427,9 @@ export default function DashboardPage() {
         <div className="mb-6 flex flex-col justify-between gap-4 sm:mb-8 md:flex-row md:items-center">
           <div><p className="text-sm font-semibold text-blue-600">{t(roleLabel)}</p><h1 className="mt-1 text-2xl font-bold text-gray-900 sm:text-3xl">{t('مرحباً، {name}', { name })}</h1><p className="mt-1 text-gray-500">{t(roleDescriptions[role] || 'إدارة المنصة والصلاحيات')}</p></div>
           {isAdmin && <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800"><ShieldCheck className="h-5 w-5" /> {t('صلاحيات الإدارة مفعلة')}</div>}
+        </div>
+        <div className="mb-5 empty:mb-0">
+          <ProviderDocumentsAutoPanel />
         </div>
         {role && role !== 'patient' && (
           <Link to="/provider"

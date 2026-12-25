@@ -9,6 +9,9 @@ import LanguageSwitcher from './LanguageSwitcher'
 import { useLanguage } from '../contexts/LanguageContext'
 import { useSettings } from '../contexts/SettingsContext'
 import PwaInstallModal from './PwaInstallModal'
+import ProviderDocumentsField, {
+  appendProviderDocuments, providerDocumentError,
+} from './ProviderDocumentsField'
 import { usePwaInstall } from '../lib/pwaInstall'
 import {
   X,
@@ -59,6 +62,7 @@ export default function Navbar() {
   const [roleFormOpen, setRoleFormOpen] = useState(false)
   const [roleForm, setRoleForm] = useState({ role: 'doctor', full_name: '', license_number: '', qualification: '', specialization: '' })
   const [roleMessage, setRoleMessage] = useState(null)
+  const [roleDocumentFiles, setRoleDocumentFiles] = useState({})
   const location = useLocation()
   const { t } = useLanguage()
   const { cms } = useSettings()
@@ -136,7 +140,16 @@ export default function Navbar() {
 
   const submitRoleApplication = async (event) => {
     event.preventDefault()
-    const result = await applyRole(roleForm.role, roleForm)
+    const docError = providerDocumentError(roleDocumentFiles)
+    if (docError) {
+      setRoleMessage({ type: 'error', text: docError })
+      notifications.error(t(docError), t('مستندات الاعتماد مطلوبة'))
+      return
+    }
+    const body = new FormData()
+    for (const [key, value] of Object.entries(roleForm)) body.append(key, value)
+    appendProviderDocuments(body, roleDocumentFiles)
+    const result = await applyRole(roleForm.role, body)
     setRoleMessage({ type: result.success ? 'success' : 'error', text: result.message })
     if (result.success) {
       notifications.success(t(result.message || 'تم إرسال الطلب للمراجعة.'), t('تم إرسال الطلب'))
@@ -555,6 +568,9 @@ export default function Navbar() {
               {roleForm.role === 'doctor' && <label className="text-sm text-gray-700 sm:col-span-2">{t('التخصص')}
                 <input value={roleForm.specialization} onChange={e => setRoleForm(f => ({ ...f, specialization: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" />
               </label>}
+            </div>
+            <div className="mt-4 max-h-[45vh] overflow-y-auto">
+              <ProviderDocumentsField files={roleDocumentFiles} onChange={setRoleDocumentFiles} />
             </div>
             <div className="mt-6 flex justify-end gap-2">
               <button type="button" onClick={() => setRoleFormOpen(false)} className="rounded-lg px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{t('إلغاء')}</button>

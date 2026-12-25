@@ -475,6 +475,9 @@ app.register_blueprint(consultation_bp)
 app.register_blueprint(provider_foundation_bp)
 from src.routes.medical_documents import medical_documents_bp
 app.register_blueprint(medical_documents_bp, url_prefix='/api')
+from src.models.provider_document import ProviderDocument  # noqa: F401
+from src.routes.provider_documents import provider_documents_bp
+app.register_blueprint(provider_documents_bp, url_prefix='/api')
 from src.routes.drugs import drugs_bp
 app.register_blueprint(drugs_bp, url_prefix='/api')
 from src.routes.lab_imaging import lab_imaging_bp

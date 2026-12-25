@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import FacilityLocationField from '../components/FacilityLocationField'
 import HomeCareCoverage from '../components/HomeCareCoverage'
+import ProviderDocumentsPanel from '../components/ProviderDocumentsPanel'
 import { formatDate, formatDateTime } from '../lib/dateFormat'
 
 // الأساس المشترك لمقدّمي الخدمات (مرحلة 1): ملف مهني، خدمات،
@@ -417,8 +418,18 @@ function ProfileTab({ api, token, notify, fail, user }) {
             {t(form.role_label)}
             {' · '}
             {form.approved ? t('حساب معتمد') : t('بانتظار الاعتماد')}
-            {form.approved && !form.published ? ` · ${t('غير منشور للعامة بعد')}` : ''}
           </p>
+          {form.visibility && (
+            <p className="mt-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black"
+                style={form.visibility.visible
+                  ? { background: 'var(--success-surface)', color: 'var(--success)' }
+                  : { background: 'var(--warning-surface)', color: 'var(--warning)' }}>
+                {form.visibility.visible ? t('ظاهر للمرضى') : t('مش ظاهر للمرضى')}
+                {' — '}{t(form.visibility.reason_ar)}
+              </span>
+            </p>
+          )}
           {isDoctor && form.verification && (
             <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm font-semibold">
               <ShieldCheck className="h-4 w-4"
@@ -585,6 +596,7 @@ function ProfileTab({ api, token, notify, fail, user }) {
     {isNurse && (
       <HomeCareCoverage api={api} notify={notify} fail={fail} />
     )}
+    <ProviderDocumentsPanel providerType={form.role || user?.user_type} />
     </>
   )
 }

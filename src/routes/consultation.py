@@ -259,6 +259,13 @@ def accept_consultation(current_user, consultation_id):
         return jsonify({"message": "الاستشارة غير موجودة أو غير مسندة إليك"}), 404
     if row.status != "requested":
         return jsonify({"message": "لا يمكن تأكيد هذه الاستشارة في حالتها الحالية"}), 400
+    from src.services.provider_approval import approval_state
+    _approved, _reason, _reg = approval_state(current_user.id, 'doctor')
+    _profile = Doctor.query.filter_by(user_id=current_user.id).first()
+    if not _profile or not _profile.is_verified or (
+            _reg is not None and not _approved):
+        return jsonify({"message": (
+            f'لا يمكن قبول الاستشارات قبل الاعتماد — {_reason}')}), 403
     row.status = "accepted"
     from src.models.provider_foundation import record_request_event
     record_request_event("consultation", row.id, "accepted", changed_by=current_user, from_status="requested", provider_user_id=current_user.id, provider_role="doctor")

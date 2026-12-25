@@ -2,6 +2,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Clock, ShieldCheck, Mail, LogIn, CheckCircle, XCircle, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useLanguage } from '../contexts/LanguageContext'
+import ProviderDocumentsPanel from '../components/ProviderDocumentsPanel'
 
 const STATUS_INFO = {
   pending: {
@@ -19,6 +20,22 @@ const STATUS_INFO = {
     title: 'تم رفض الطلب',
     message:
       'للأسف تم رفض طلب تسجيلك. يُرجى التواصل مع الإدارة لمعرفة السبب أو تقديم طلب جديد بمعلومات صحيحة.',
+  },
+  needs_info: {
+    icon: AlertCircle,
+    iconClass: 'text-amber-500',
+    bgClass: 'bg-amber-50 border-amber-200',
+    title: 'مطلوب استكمال مستندات الاعتماد',
+    message:
+      'راجعت الإدارة طلبك وتحتاج استكمالًا أو إعادة رفع لمستندات الاعتماد. ارفع المستندات الثلاثة من جديد وسيعود طلبك للمراجعة.',
+  },
+  more_information: {
+    icon: AlertCircle,
+    iconClass: 'text-amber-500',
+    bgClass: 'bg-amber-50 border-amber-200',
+    title: 'مطلوب استكمال مستندات الاعتماد',
+    message:
+      'راجعت الإدارة طلبك وتحتاج استكمالًا أو إعادة رفع لمستندات الاعتماد. ارفع المستندات الثلاثة من جديد وسيعود طلبك للمراجعة.',
   },
   inactive: {
     icon: AlertCircle,
@@ -91,6 +108,10 @@ export default function PendingApprovalPage({ reviewNote }) {
                   ))}
                 </div>
               </div>
+            )}
+
+            {location.state?.providerType && (
+              <ProviderDocumentsPanel providerType={location.state.providerType} />
             )}
 
             {/* معلومات التواصل */}

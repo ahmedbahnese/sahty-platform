@@ -28,9 +28,11 @@ const PROVIDER_META = {
   pharmacy:        { label: 'الصيدليات',         icon: Pill,        color: 'emerald'},
   lab:             { label: 'المعامل',           icon: FlaskConical,color: 'amber'  },
   radiology_center:{ label: 'مراكز الأشعة',     icon: Radio,       color: 'purple' },
+  nurse:           { label: 'الممرضون',          icon: Heart,       color: 'teal'   },
+  blood_bank:      { label: 'بنوك الدم',         icon: Heart,       color: 'rose'   },
 }
 
-const STATUS_LABELS = { pending: 'قيد المراجعة', approved: 'معتمد', rejected: 'مرفوض', more_information: 'استكمال معلومات' }
+const STATUS_LABELS = { pending: 'قيد المراجعة', approved: 'معتمد', rejected: 'مرفوض', more_information: 'مطلوب استكمال/إعادة رفع (needs_info)' }
 const STATUS_COLORS = { pending: 'amber', approved: 'emerald', rejected: 'red', more_information: 'blue' }
 
 const PIE_COLORS = ['#3B82F6','#6366F1','#10B981','#F59E0B','#8B5CF6','#EF4444']
@@ -393,16 +395,75 @@ function ApprovalsSection({ headers, onMessage }) {
   useEffect(() => { load() }, [load])
 
   const review = async (id, status) => {
+    if (status === 'more_information' && !(reviewNote[id] || '').trim()) {
+      onMessage(t('اكتب سبب طلب إعادة الرفع/الاستكمال ليظهر للمقدّم'), 'error')
+      return false
+    }
     const res = await fetch(`/api/admin/providers/${id}/review`, {
       method: 'PATCH',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ status, review_note: reviewNote[id] || '' }),
     })
     const data = await res.json()
-    if (!res.ok) { onMessage(data.message || 'تعذر تحديث الطلب', 'error'); return }
-    onMessage(status === 'approved' ? t('✅ تم اعتماد الجهة وتفعيل حسابها') : t('❌ تم رفض الطلب'), status === 'approved' ? 'success' : 'info')
+    if (!res.ok) { onMessage(data.message || 'تعذر تحديث الطلب', 'error'); return false }
+    onMessage(
+      status === 'approved' ? t('✅ تم اعتماد الجهة وتفعيل حسابها')
+        : status === 'more_information' ? t('طُلب استكمال/إعادة رفع المستندات من المقدّم')
+          : t('❌ تم رفض الطلب'),
+      status === 'approved' ? 'success' : 'info')
     load()
+    return true
   }
+
+  const openDocument = async (doc, action) => {
+    const res = await fetch(`/api/provider-documents/${doc.id}/access`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.url) {
+      onMessage(data.message || t('تعذر فتح المستند الآن'), 'error')
+      return
+    }
+    window.open(data.url, '_blank', 'noopener,noreferrer')
+  }
+
+  const renderDocuments = (provider) => (
+    <div className="mt-3 rounded-lg bg-gray-50 px-3 py-2">
+      <p className="text-xs font-semibold text-gray-700">{t('مستندات الاعتماد')}</p>
+      {provider.admin_warning_ar && (
+        <p className="mt-1 text-xs font-medium text-amber-700">
+          ⚠️ {t(provider.admin_warning_ar)}
+        </p>
+      )}
+      {provider.documents?.length ? (
+        <ul className="mt-1.5 space-y-1.5">
+          {provider.documents.map((doc) => (
+            <li key={doc.id} className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+              <span className="font-medium">{t(doc.doc_label_ar)}</span>
+              <span>{t({ pending: 'قيد المراجعة', approved: 'معتمد', rejected: 'مرفوض', needs_reupload: 'مطلوب إعادة رفعه' }[doc.status] || doc.status)}</span>
+              <button type="button" onClick={() => openDocument(doc, 'preview')}
+                className="rounded-md bg-white px-2 py-1 font-semibold text-blue-700 ring-1 ring-gray-200 hover:bg-blue-50">
+                {t('معاينة')}
+              </button>
+              <button type="button" onClick={() => openDocument(doc, 'download')}
+                className="rounded-md bg-white px-2 py-1 font-semibold text-blue-700 ring-1 ring-gray-200 hover:bg-blue-50">
+                {t('تحميل')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-xs text-gray-500">{t('لا مستندات مرفوعة.')}</p>
+      )}
+      {provider.documents_required && !provider.documents_complete && (
+        <p className="mt-1 text-xs font-medium text-red-600">
+          {t('المستندات ناقصة — لا يمكن الاعتماد قبل اكتمالها.')}
+        </p>
+      )}
+    </div>
+  )
 
   const filtered = providers.filter(p =>
     !search || p.legal_name?.includes(search) || p.license_number?.includes(search) || p.city?.includes(search)
@@ -509,6 +570,7 @@ function ApprovalsSection({ headers, onMessage }) {
                         <span className="font-medium">{t('ملاحظة الاعتماد:')}</span> {provider.review_note}
                       </p>
                     )}
+                    {renderDocuments(provider)}
                     {provider.reviewed_at && (
                       <p className="mt-1 text-xs text-gray-400">
                         {t('تمت المراجعة: {date}', { date: new Date(provider.reviewed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}
@@ -518,11 +580,11 @@ function ApprovalsSection({ headers, onMessage }) {
                 </div>
 
                 {/* Actions */}
-                {statusFilter === 'pending' && (
+                {['pending', 'more_information'].includes(statusFilter) && (
                   <div className="flex flex-col gap-2 shrink-0 md:w-64">
                     <textarea
                       rows={2}
-                      placeholder={t('ملاحظة للجهة (اختياري)...')}
+                      placeholder={t('ملاحظة/سبب إعادة الرفع (إلزامي عند طلب الاستكمال)...')}
                       value={reviewNote[provider.id] || ''}
                       onChange={e => setReviewNote(prev => ({...prev, [provider.id]: e.target.value}))}
                       className="w-full rounded-lg border border-gray-200 p-2 text-sm resize-none outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
@@ -550,7 +612,7 @@ function ApprovalsSection({ headers, onMessage }) {
       {detailProvider && (() => {
         const meta = PROVIDER_META[detailProvider.provider_type] || {}
         const Icon = meta.icon || Building2
-        const isPending = detailProvider.status === 'pending'
+        const isPending = ['pending', 'more_information'].includes(detailProvider.status)
         return (
           <FloatingWindow
             title={detailProvider.legal_name}
@@ -560,7 +622,7 @@ function ApprovalsSection({ headers, onMessage }) {
               <div className="space-y-2">
                 <textarea
                   rows={2}
-                  placeholder={t('ملاحظة للجهة (اختياري)...')}
+                  placeholder={t('ملاحظة/سبب إعادة الرفع (إلزامي عند طلب الاستكمال)...')}
                   value={reviewNote[detailProvider.id] || ''}
                   onChange={e => setReviewNote(prev => ({ ...prev, [detailProvider.id]: e.target.value }))}
                   className="w-full rounded-lg border border-gray-200 p-2 text-sm resize-none outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
@@ -596,6 +658,7 @@ function ApprovalsSection({ headers, onMessage }) {
                   <span className="font-medium">{t('ملاحظة الاعتماد:')}</span> {detailProvider.review_note}
                 </p>
               )}
+              {renderDocuments(detailProvider)}
             </div>
           </FloatingWindow>
         )

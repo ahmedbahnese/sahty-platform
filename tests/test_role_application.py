@@ -1,6 +1,9 @@
 """Regression coverage for professional role applications."""
 
+import io
 import uuid
+
+import pytest
 
 from src.models.notification import Notification
 from src.models.professional import ProfessionalRoleRequest, Role, UserRole
@@ -27,17 +30,37 @@ def _register_patient(client):
     return response.get_json()["token"], User.query.filter_by(email=email).one()
 
 
+class _FakeStorage:
+    is_configured = True
+
+    def upload_file(self, data, filename=None, content_type=None,
+                    prefix="uploads"):
+        return {"key": f"{prefix}/{uuid.uuid4().hex}", "size": len(data),
+                "content_type": content_type, "sha256": "a" * 64}
+
+
+@pytest.fixture(autouse=True)
+def _fake_storage(monkeypatch):
+    fake = _FakeStorage()
+    monkeypatch.setattr(
+        "src.services.provider_documents.get_storage_service", lambda: fake)
+    monkeypatch.setattr(
+        "src.services.storage_service.get_storage_service", lambda: fake)
+
+
 def _role_application_payload():
+    # مستندات اعتماد إلزامية (بند 4): ترخيص + وجه/ظهر بطاقة
     return {
         "role": "doctor",
         "full_name": "Role Applicant",
         "license_number": "DOC-12345",
         "qualification": "MBBS",
         "specialization": "Internal Medicine",
-        "id_document": "id-document.png",
-        "professional_license": "license.png",
         "address": "1 Test Street",
         "city": "Cairo",
+        "doc_license": (io.BytesIO(b"\xff\xd8\xff" + b"x" * 50), "l.jpg"),
+        "doc_id_front": (io.BytesIO(b"\x89PNG\r\n\x1a\n" + b"x" * 50), "f.png"),
+        "doc_id_back": (io.BytesIO(b"%PDF-1.4\n" + b"x" * 50), "b.pdf"),
     }
 
 
@@ -46,7 +69,8 @@ def test_apply_role_creates_pending_workflow_and_system_notification(client):
 
     response = client.post(
         "/api/auth/apply-role",
-        json=_role_application_payload(),
+        data=_role_application_payload(),
+        content_type="multipart/form-data",
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -64,7 +88,7 @@ def test_apply_role_creates_pending_workflow_and_system_notification(client):
         user_id=user.id, requested_role="doctor"
     ).one()
     assert request_row.credentials["license_number"] == "DOC-12345"
-    assert request_row.documents["professional_license"] == "license.png"
+    assert request_row.documents == {"provider_documents": True}
 
     provider = ProviderRegistration.query.filter_by(user_id=user.id).one()
     assert provider.provider_type == "doctor"
@@ -90,19 +114,21 @@ def test_apply_role_rejects_duplicate_pending_request(client):
 
     first_response = client.post(
         "/api/auth/apply-role",
-        json=_role_application_payload(),
+        data=_role_application_payload(),
+        content_type="multipart/form-data",
         headers=headers,
     )
     assert first_response.status_code == 201
 
     duplicate_response = client.post(
         "/api/auth/apply-role",
-        json=_role_application_payload(),
+        data=_role_application_payload(),
+        content_type="multipart/form-data",
         headers=headers,
     )
 
     assert duplicate_response.status_code == 409
-    assert duplicate_response.get_json()["message"] == "يوجد طلب قيد المراجعة لهذا الدور"
+    assert "يوجد طلب قيد المراجعة لهذا الدور" in duplicate_response.get_json()["message"]
     assert ProfessionalRoleRequest.query.filter_by(
         user_id=user.id, requested_role="doctor"
     ).count() == 1

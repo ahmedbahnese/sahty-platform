@@ -223,10 +223,17 @@ def send_to_pharmacy(current_user, rx_id):
     # التحقق من صيدلية محددة
     if pharmacy_user_id:
         pharm_user = User.query.get(pharmacy_user_id)
-        if not pharm_user or pharm_user.user_type != 'pharmacy':
-            return jsonify({'message': 'الصيدلية المحددة غير صالحة'}), 400
+        from src.models.provider import ProviderRegistration
+        approved_pharmacy = ProviderRegistration.query.filter_by(
+            user_id=pharmacy_user_id, provider_type='pharmacy',
+            status='approved').first() if pharm_user else None
+        if not pharm_user or not pharm_user.is_active \
+                or approved_pharmacy is None:
+            return jsonify({'message': (
+                'الصيدلية المحددة غير معتمدة على المنصة — '
+                'لا يمكن إرسال الوصفة إليها')}), 400
         rx.pharmacy_user_id = pharmacy_user_id
-        pharmacy_name = pharm_user.email
+        pharmacy_name = approved_pharmacy.legal_name
 
     rx.pharmacy_name       = pharmacy_name
     rx.status              = 'sent_to_pharmacy'

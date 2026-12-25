@@ -7,6 +7,10 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { formatDateTime } from '../lib/dateFormat'
+import ProviderDocumentsField, {
+  appendProviderDocuments, providerDocumentError,
+} from '../components/ProviderDocumentsField'
+import ProviderDocumentsPanel from '../components/ProviderDocumentsPanel'
 
 // صفحة التمريض (مرحلة 2): المريض يطلب خدمة عامة أو يختار ممرضًا
 // وخدمة مفعّلة بسعرها المعلن، ويقيّم بعد الاكتمال. الممرض يدير
@@ -53,8 +57,9 @@ export default function NursingDashboardPage() {
     address: '', description: '', scheduled_at: '', patient_id: '',
   })
   const [roleForm, setRoleForm] = useState({
-    full_name: '', qualification: '', license_number: '', id_document: '',
+    full_name: '', qualification: '', license_number: '',
   })
+  const [roleDocumentFiles, setRoleDocumentFiles] = useState({})
   const [reviewForms, setReviewForms] = useState({})
   const headers = useMemo(() => ({
     Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
@@ -136,8 +141,19 @@ export default function NursingDashboardPage() {
 
   const requestNurseRole = async (event) => {
     event.preventDefault(); setMessage(''); setError('')
+    const docError = providerDocumentError(roleDocumentFiles)
+    if (docError) { setError(t(docError)); return }
     try {
-      const data = await post('/api/nursing/role-request', roleForm)
+      const body = new FormData()
+      for (const [key, value] of Object.entries(roleForm)) body.append(key, value)
+      appendProviderDocuments(body, roleDocumentFiles)
+      const response = await fetch('/api/nursing/role-request', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.message || t('تعذر تنفيذ الطلب'))
       setMessage(t(data.message || 'تم إرسال طلب الدور'))
     } catch (err) { setError(err.message) }
   }
@@ -332,11 +348,12 @@ export default function NursingDashboardPage() {
                     { ...roleForm, license_number: e.target.value })}
                   placeholder={t('رقم الترخيص *')}
                   className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
-                <input value={roleForm.id_document}
-                  onChange={(e) => setRoleForm(
-                    { ...roleForm, id_document: e.target.value })}
-                  placeholder={t('رقم/مرجع وثيقة الهوية')}
-                  className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+              </div>
+              <div className="mt-3">
+                <ProviderDocumentsField files={roleDocumentFiles} onChange={setRoleDocumentFiles} />
+              </div>
+              <div className="mt-3">
+                <ProviderDocumentsPanel providerType="nurse" />
               </div>
               <button style={primaryBtn}
                 className="mt-4 rounded-xl px-5 py-2.5 text-sm font-bold">

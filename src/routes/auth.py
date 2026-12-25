@@ -468,7 +468,11 @@ def _apply_facility_coords(provider, coords, accuracy):
 @auth_bp.route('/register', methods=['POST'])
 def register():
     try:
-        data = request.get_json(silent=True)
+        # تسجيل مهني يصل multipart بالمستندات الإلزامية؛ المريض JSON كما كان.
+        if request.files or request.form:
+            data = request.form.to_dict()
+        else:
+            data = request.get_json(silent=True)
         if not isinstance(data, dict):
             return jsonify({'message': 'بيانات الطلب يجب أن تكون JSON صحيحة'}), 400
         required_fields = ['email', 'password', 'user_type', 'first_name', 'last_name']
@@ -502,6 +506,21 @@ def register():
             return jsonify({'message': coords_error}), 400
         if User.query.filter_by(email=email).first():
             return jsonify({'message': 'البريد الإلكتروني مستخدم بالفعل'}), 400
+        # مستندات إلزامية لكل مقدّم (بند 4): ترخيص + وجه/ظهر بطاقة،
+        # JPG/PNG/PDF حتى 5MB — تُتحقق قبل إنشاء أي حساب (400 صريح).
+        provider_documents = None
+        if user_type != 'patient':
+            from src.services.provider_documents import (
+                ProviderDocumentError, read_document_files)
+            from src.services.storage_service import get_storage_service
+            try:
+                provider_documents = read_document_files(request.files)
+            except ProviderDocumentError as exc:
+                return jsonify({'message': exc.message}), exc.status
+            if not get_storage_service().is_configured:
+                return jsonify({'message': (
+                    'تخزين المستندات الخاص غير مهيأ حاليًا — لم يُنشأ '
+                    'الحساب. حاول لاحقًا أو تواصل مع الإدارة.')}), 503
         # Auto-generate a unique username — never fail the user over a collision
         base = (data.get('username') or email.split('@')[0]).strip() or 'user'
         username = base
@@ -571,8 +590,9 @@ def register():
                     'specialization': data.get('specialization'),
                     'website': data.get('website'),
                     'services': data.get('services'),
-                    'id_card_image': data.get('id_card_image'),
-                    'practice_license_image': data.get('practice_license_image'),
+                    # المستندات في B2 الخاص + جدول مراجع، لا base64 هنا.
+                    'documents_required': True,
+                    'published': False,
                 },
             )
             if facility_coords:
@@ -586,7 +606,7 @@ def register():
             db.session.add(UserRole(
                 user_id=new_user.id, role_id=role.id, status='PENDING_APPROVAL'
             ))
-            db.session.add(ProfessionalRoleRequest(
+            role_request = ProfessionalRoleRequest(
                 user_id=new_user.id,
                 requested_role=user_type,
                 credentials={
@@ -595,19 +615,28 @@ def register():
                     'specialization': data.get('specialization'),
                     'qualification': data.get('qualification'),
                 },
-                documents={
-                    'id_document': data.get('national_id_doc') or data.get('doc_national_id'),
-                    'professional_license': data.get('practice_license_image'),
-                },
-            ))
+                documents={'provider_documents': True},
+            )
+            db.session.add(role_request)
             if user_type == 'nurse':
                 db.session.add(NurseProfile(
                     user_id=new_user.id,
                     full_name=f'{data["first_name"]} {data["last_name"]}',
                     qualification=data.get('qualification') or 'غير محدد',
                     license_number=data.get('license_number') or f'PENDING-{new_user.id}',
-                    credentials={'id_document': data.get('national_id_doc')},
+                    credentials={'published': False},
                 ))
+            # رفع المستندات للخاص وربطها بالطلب قبل أي commit.
+            db.session.flush()
+            from src.services.provider_documents import (
+                ProviderDocumentError, store_documents)
+            try:
+                store_documents(
+                    new_user.id, user_type, provider_documents,
+                    registration=provider, role_request=role_request)
+            except ProviderDocumentError as exc:
+                db.session.rollback()
+                return jsonify({'message': exc.message}), exc.status
         db.session.commit()
         # رقم الحساب الجديد مسجل لفرد عائلة؟ طلب ربط بموافقة صاحبه.
         try:
@@ -1395,18 +1424,34 @@ def publish_role_profile(current_user):
 @token_required
 def apply_role(current_user):
     """Submit a professional role request without replacing the patient account."""
-    requested_role = (request.get_json(silent=True) or {}).get('role')
+    data = request.form.to_dict() if (request.files or request.form) \
+        else (request.get_json(silent=True) or {})
+    requested_role = data.get('role')
     if requested_role not in ('doctor', 'nurse'):
         return jsonify({'message': 'يمكن التقديم كطبيب أو تمريض فقط'}), 400
-
-    data = request.get_json(silent=True) or {}
-    existing = ProfessionalRoleRequest.query.filter_by(
-        user_id=current_user.id,
-        requested_role=requested_role,
-        status='PENDING_APPROVAL',
+    # مستندات إلزامية (بند 4) قبل أي إنشاء — 400 عند النقص/الصيغة/الحجم.
+    from src.services.provider_documents import (
+        ProviderDocumentError, read_document_files)
+    from src.services.storage_service import get_storage_service
+    try:
+        provider_documents = read_document_files(request.files)
+    except ProviderDocumentError as exc:
+        return jsonify({'message': exc.message}), exc.status
+    if not get_storage_service().is_configured:
+        return jsonify({'message': (
+            'تخزين المستندات الخاص غير مهيأ حاليًا — لم يُرسل الطلب. '
+            'حاول لاحقًا أو تواصل مع الإدارة.')}), 503
+    existing = ProfessionalRoleRequest.query.filter(
+        ProfessionalRoleRequest.user_id == current_user.id,
+        ProfessionalRoleRequest.requested_role == requested_role,
+        ProfessionalRoleRequest.status.in_(
+            ('PENDING_APPROVAL', 'MORE_INFORMATION')),
     ).first()
     if existing:
-        return jsonify({'message': 'يوجد طلب قيد المراجعة لهذا الدور'}), 409
+        return jsonify({'message': (
+            'يوجد طلب قيد المراجعة لهذا الدور — لاستكمال المستندات '
+            'استخدم إعادة الرفع من لوحتك'), 'needs_info': (
+                existing.status == 'MORE_INFORMATION')}), 409
 
     role = Role.query.filter_by(name=requested_role).first()
     if not role:
@@ -1434,16 +1479,16 @@ def apply_role(current_user):
             'qualification': data.get('qualification') or '',
             'specialization': data.get('specialization') or '',
         },
-        documents={
-            'id_document': data.get('id_document'),
-            'professional_license': data.get('professional_license'),
-        },
+        documents={'provider_documents': True},
     )
     db.session.add(request_row)
 
-    # The existing provider record is unique per user. Reuse it when possible;
-    # additional roles remain represented by ProfessionalRoleRequest/UserRole.
-    provider = ProviderRegistration.query.filter_by(user_id=current_user.id).first()
+    # سجل واحد لكل (مستخدم، نوع) — لا إعادة استخدام تسجيل نوع آخر.
+    provider = ProviderRegistration.query.filter_by(
+        user_id=current_user.id, provider_type=requested_role).first()
+    if provider is not None and provider.status == 'approved':
+        db.session.rollback()
+        return jsonify({'message': 'هذا الدور معتمد بالفعل'}), 409
     if not provider:
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         full_name = data.get('full_name') or (
@@ -1457,10 +1502,27 @@ def apply_role(current_user):
             phone=patient.phone if patient else '',
             address=data.get('address') or '',
             city=data.get('city') or '',
-            details={'qualification': data.get('qualification'), 'specialization': data.get('specialization')},
+            details={'qualification': data.get('qualification'),
+                     'specialization': data.get('specialization'),
+                     'documents_required': True, 'published': False},
             status='pending',
         )
         db.session.add(provider)
+    else:
+        details = dict(provider.details or {})
+        details.update(documents_required=True, published=False)
+        provider.details = details
+        provider.status = 'pending'
+        provider.review_note = None
+    db.session.flush()
+    try:
+        from src.services.provider_documents import store_documents
+        store_documents(current_user.id, requested_role,
+                        provider_documents, registration=provider,
+                        role_request=request_row)
+    except ProviderDocumentError as exc:
+        db.session.rollback()
+        return jsonify({'message': exc.message}), exc.status
 
     db.session.add(Notification(
         user_id=current_user.id,

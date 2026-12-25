@@ -8,6 +8,9 @@ import { readAuthCallback, updateSupabasePassword } from '../lib/supabaseAuth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import ProviderDocumentsField, {
+  appendProviderDocuments, providerDocumentError,
+} from '../components/ProviderDocumentsField'
 
 // صفحة استقبال العودة من Supabase Auth بعد الدخول بجوجل أو ميكروسوفت
 // أو الضغط على رابط تأكيد البريد. تستبدل الرمز بجلسة صحتي ثم تنتقل
@@ -50,6 +53,7 @@ export default function AuthCallbackPage() {
   const [completion, setCompletion] = useState({
     phone: '', accountType: 'patient', license_number: '', specialization: '', qualification: '', consent: false,
   })
+  const [documentFiles, setDocumentFiles] = useState({})
   const started = useRef(false)
 
   const goToDashboard = () => {
@@ -140,6 +144,10 @@ export default function AuthCallbackPage() {
       setError('اكتب رقم ترخيص مزاولة المهنة لإرسال طلب الاعتماد')
       return
     }
+    if (APPLY_ROLE_TYPES.has(completion.accountType)) {
+      const docError = providerDocumentError(documentFiles)
+      if (docError) { setError(docError); return }
+    }
     setSaving(true)
     try {
       const response = await fetch('/api/auth/profile', {
@@ -160,11 +168,12 @@ export default function AuthCallbackPage() {
         return
       }
       if (APPLY_ROLE_TYPES.has(completion.accountType)) {
-        const result = await applyRole(completion.accountType, {
-          license_number: completion.license_number.trim(),
-          specialization: completion.specialization.trim(),
-          qualification: completion.qualification.trim(),
-        })
+        const body = new FormData()
+        body.append('license_number', completion.license_number.trim())
+        body.append('specialization', completion.specialization.trim())
+        body.append('qualification', completion.qualification.trim())
+        appendProviderDocuments(body, documentFiles)
+        const result = await applyRole(completion.accountType, body)
         if (!result.success) {
           setError(result.message || 'حُفظ هاتفك، لكن تعذر إرسال طلب الاعتماد الآن')
           return
@@ -318,6 +327,7 @@ export default function AuthCallbackPage() {
                           />
                         </div>
                       )}
+                      <ProviderDocumentsField files={documentFiles} onChange={setDocumentFiles} />
                     </>
                   )}
                   <label className="flex items-center gap-2 text-sm text-ink">

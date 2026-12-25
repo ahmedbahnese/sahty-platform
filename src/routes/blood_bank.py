@@ -411,7 +411,11 @@ def forward_to_centers(current_user, request_id):
         note='أُرسل الطلب إلى مراكز بنك الدم بعد مراجعة المستند')
     blood_request.forwarded_to_centers_at = datetime.utcnow()
     blood_request.forwarded_by_user_id = current_user.id
-    for center in User.query.filter_by(user_type='blood_bank', is_active=True).limit(100).all():
+    from src.models.provider import ProviderRegistration
+    approved_ids = [r.user_id for r in ProviderRegistration.query.filter_by(
+        provider_type='blood_bank', status='approved').limit(100).all()]
+    for center in User.query.filter(
+            User.id.in_(approved_ids), User.is_active.is_(True)).all():
         db.session.add(Notification(
             user_id=center.id,
             title='طلب مكوّن دم جديد',

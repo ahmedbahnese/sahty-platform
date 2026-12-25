@@ -66,7 +66,8 @@ def _request_dict(item, viewer_id=None, viewer_role=None):
 
 @nursing_bp.route("/nurses", methods=["GET"])
 def public_nurses():
-    """ممرضون معتمدون منشورون + خدماتهم المفعّلة فقط + تقييماتهم.
+    """ممرضون بنفس بوابة الأطباء (نشط + معتمد إن وُجد، بلا شرط
+    published مستقل) + خدماتهم المفعّلة فقط + تقييماتهم.
 
     بلا رقم ترخيص ولا بيانات حساسة؛ حساب المدير التجريبي غير
     المنشور لا يظهر. السعر كما أدخله المزود أو «يحدد عند الطلب».
@@ -75,10 +76,11 @@ def public_nurses():
     from src.routes.provider_foundation import (
         _merged_profile, _public_reviews, _rating_summary)
     nurses = []
+    from src.services.provider_approval import is_public_nurse
     for nurse in NurseProfile.query.filter_by(is_active=True).all():
-        profile = _merged_profile(nurse.user_id, "nurse")
-        if not profile["approved"] or not profile["published"]:
+        if not is_public_nurse(nurse):
             continue
+        profile = _merged_profile(nurse.user_id, "nurse")
         services = ProviderService.query.filter_by(
             user_id=nurse.user_id, role="nurse", is_active=True) \
             .order_by(ProviderService.name).all()
@@ -103,42 +105,95 @@ def public_nurses():
 @nursing_bp.route("/role-request", methods=["POST"])
 @token_required
 def request_nurse_role(current_user):
-    data = request.get_json(silent=True) or {}
+    data = request.form.to_dict() if (request.files or request.form) \
+        else (request.get_json(silent=True) or {})
     required = ("full_name", "qualification", "license_number")
     if any(not data.get(field) for field in required):
         return jsonify({"message": "الاسم والمؤهل ورقم ترخيص التمريض مطلوبة"}), 400
-    existing = ProfessionalRoleRequest.query.filter_by(
-        user_id=current_user.id, requested_role="nurse", status="PENDING_APPROVAL"
+    # مستندات إلزامية (بند 4) قبل أي إنشاء — 400 عند النقص/الصيغة/الحجم.
+    from src.services.provider_documents import (
+        ProviderDocumentError, read_document_files, store_documents)
+    from src.services.storage_service import get_storage_service
+    try:
+        provider_documents = read_document_files(request.files)
+    except ProviderDocumentError as exc:
+        return jsonify({"message": exc.message}), exc.status
+    if not get_storage_service().is_configured:
+        return jsonify({"message": (
+            "تخزين المستندات الخاص غير مهيأ حاليًا — لم يُرسل الطلب. "
+            "حاول لاحقًا أو تواصل مع الإدارة.")}), 503
+    existing = ProfessionalRoleRequest.query.filter(
+        ProfessionalRoleRequest.user_id == current_user.id,
+        ProfessionalRoleRequest.requested_role == "nurse",
+        ProfessionalRoleRequest.status.in_(
+            ("PENDING_APPROVAL", "MORE_INFORMATION")),
     ).first()
     if existing:
-        return jsonify({"message": "يوجد طلب تمريض قيد المراجعة", "request": existing.to_dict()}), 409
+        return jsonify({"message": (
+            "يوجد طلب تمريض قيد المراجعة — لاستكمال المستندات استخدم "
+            "إعادة الرفع"), "request": existing.to_dict(),
+            "needs_info": existing.status == "MORE_INFORMATION"}), 409
     request_row = ProfessionalRoleRequest(
         user_id=current_user.id,
         requested_role="nurse",
-        documents={"id_document": data.get("id_document")},
+        documents={"provider_documents": True},
         credentials={
             "full_name": data["full_name"],
             "qualification": data["qualification"],
             "license_number": data["license_number"],
-            "additional": data.get("additional"),
         },
     )
     db.session.add(request_row)
     db.session.flush()
     nurse_profile = NurseProfile.query.filter_by(user_id=current_user.id).first()
     if nurse_profile:
+        if nurse_profile.is_active:
+            db.session.rollback()
+            return jsonify({"message": "أنت ممرض معتمد بالفعل"}), 409
         nurse_profile.full_name = data["full_name"]
         nurse_profile.qualification = data["qualification"]
         nurse_profile.license_number = data["license_number"]
-        nurse_profile.credentials = data.get("additional") or {}
+        creds = dict(nurse_profile.credentials or {})
+        creds["published"] = False
+        nurse_profile.credentials = creds
         nurse_profile.is_active = False
     else:
         db.session.add(NurseProfile(
             user_id=current_user.id, full_name=data["full_name"],
             qualification=data["qualification"], license_number=data["license_number"],
-            credentials=data.get("additional") or {}, is_active=False,
+            credentials={"published": False}, is_active=False,
         ))
-    _notify(current_user.id, "تم إرسال طلب التسجيل كممرض", "سيتم مراجعة مؤهلاتك وإخطارك بالنتيجة.")
+    # تسجيل جهة nurse حتى يظهر في تبويب «اعتماد الجهات» كغيره.
+    from src.models.patient import Patient
+    from src.models.provider import ProviderRegistration
+    registration = ProviderRegistration.query.filter_by(
+        user_id=current_user.id, provider_type="nurse").first()
+    if registration is None:
+        patient = Patient.query.filter_by(user_id=current_user.id).first()
+        registration = ProviderRegistration(
+            user_id=current_user.id, provider_type="nurse",
+            legal_name=data["full_name"],
+            license_number=data["license_number"],
+            phone=patient.phone if patient else "",
+            address=data.get("address") or "", city=data.get("city") or "",
+            details={"qualification": data["qualification"],
+                     "documents_required": True, "published": False},
+            status="pending")
+        db.session.add(registration)
+    else:
+        details = dict(registration.details or {})
+        details.update(documents_required=True, published=False)
+        registration.details = details
+        registration.status = "pending"
+        registration.review_note = None
+    db.session.flush()
+    try:
+        store_documents(current_user.id, "nurse", provider_documents,
+                        registration=registration, role_request=request_row)
+    except ProviderDocumentError as exc:
+        db.session.rollback()
+        return jsonify({"message": exc.message}), exc.status
+    _notify(current_user.id, "تم إرسال طلب التسجيل كممرض", "سيتم مراجعة مؤهلاتك ومستنداتك وإخطارك بالنتيجة.")
     db.session.commit()
     return jsonify({"message": "تم إرسال طلب التسجيل كممرض بنجاح", "request": request_row.to_dict()}), 201
 
@@ -181,10 +236,10 @@ def nursing_requests(current_user):
                 return jsonify({"message": "الممرض المطلوب غير صالح"}), 400
             nurse = NurseProfile.query.filter_by(
                 user_id=requested_nurse_id, is_active=True).first()
-            creds = nurse.credentials if nurse and isinstance(
-                nurse.credentials, dict) else {}
-            if not nurse or not creds.get("published", True):
-                return jsonify({"message": "الممرض غير متاح للطلبات"}), 404
+            from src.services.provider_approval import is_public_nurse
+            if not nurse or not is_public_nurse(nurse):
+                return jsonify({
+                    "message": "الممرض غير متاح للطلبات — غير معتمد بعد"}), 404
             if requested_nurse_id == current_user.id:
                 return jsonify({"message": "لا يمكنك طلب خدمة من نفسك"}), 400
             duration = None
@@ -272,7 +327,8 @@ def nursing_requests(current_user):
 @role_required("nurse")
 def accept_request(current_user, request_id):
     nurse = NurseProfile.query.filter_by(user_id=current_user.id, is_active=True).first()
-    if not nurse:
+    from src.services.provider_approval import is_public_nurse
+    if not nurse or not is_public_nurse(nurse):
         return jsonify({"message": "لا يمكن إلا للممرض المعتمد قبول الطلبات"}), 403
     item = db.session.get(NursingServiceRequest, request_id)
     if not item or item.status not in ("PENDING", "UNDER_REVIEW") or (
@@ -295,7 +351,8 @@ def accept_request(current_user, request_id):
 @role_required("nurse")
 def reject_request(current_user, request_id):
     nurse = NurseProfile.query.filter_by(user_id=current_user.id, is_active=True).first()
-    if not nurse:
+    from src.services.provider_approval import is_public_nurse
+    if not nurse or not is_public_nurse(nurse):
         return jsonify({"message": "الممرض غير معتمد"}), 403
     item = db.session.get(NursingServiceRequest, request_id)
     if not item or item.status not in ("PENDING", "UNDER_REVIEW") or (
