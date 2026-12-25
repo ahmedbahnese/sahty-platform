@@ -160,6 +160,12 @@ def documents_summary(user_id, provider_type, registration=None):
         'documents_complete': not missing,
         'documents_missing': missing,
         'documents_required': required,
+        # إعادة الرفع تظهر فقط بمستند مطلوب فعلًا: ناقص مطلوب أو
+        # مستند مرفوض/مطلوب إعادة رفعه — لا بمجرد حالة الاعتماد.
+        'reupload_required': bool(
+            (required and missing) or any(
+                row.status in ('needs_reupload', 'rejected')
+                for row in rows)),
         'legacy_approved_without_documents': legacy_without,
         'admin_warning_ar': (
             'تنبيه: مقدّم قديم معتمد قبل إلزام المستندات — يعمل كما هو '

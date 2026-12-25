@@ -277,6 +277,13 @@ def _underlying_defaults(user_id, role):
                     and not (details.get('admin_role_account')
                              and not details.get('published'))),
             )
+            from src.services.provider_approval import provider_visibility
+            _vis = provider_visibility(user_id, role)
+            data.update(approved=_vis['approved'],
+                        published=_vis['published'], visibility=_vis)
+    if role in PROVIDER_ROLES and data.get('visibility') is None:
+        from src.services.provider_approval import provider_visibility
+        data['visibility'] = provider_visibility(user_id, role)
     return data
 
 

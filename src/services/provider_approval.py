@@ -159,3 +159,63 @@ def is_public_nurse(nurse):
     if nurse is None:
         return False
     return nurse_visibility(nurse.user_id)['visible']
+
+
+def provider_visibility(user_id, provider_type):
+    """شارة ظهور موحدة لكل أنواع المقدمين بسبب واحد صريح.
+
+    الطبيب/الممرض يبقيان على بوابتهما القائمة حرفيًا؛ بقية الأنواع
+    (صيدلية/معمل/أشعة/مستشفى/بنك دم) من سجل الاعتماد وحده:
+    معتمد + حساب نشط + غير تجريبي/دور مدير غير منشور + غير موقوف
+    استقبال + لا حذف معلق. سبب واحد فقط يظهر في اللوحة.
+    """
+    if provider_type == 'nurse':
+        return nurse_visibility(user_id)
+    if provider_type == 'doctor':
+        from src.models.doctor import Doctor
+        from src.services.doctor_visibility import is_public_doctor
+        doc = Doctor.query.filter_by(user_id=user_id).first()
+        if doc is None:
+            return {'visible': False, 'approved': False,
+                    'published': False,
+                    'reason_ar': 'لا يوجد سجل طبيب لهذا الحساب بعد'}
+        approved, reason, _reg = approval_state(user_id, 'doctor')
+        visible = is_public_doctor(doc)
+        return {'visible': bool(visible), 'approved': bool(approved),
+                'published': bool(visible),
+                'reason_ar': ('ظاهر للمرضى في البحث والحجز' if visible
+                              else reason if not approved else
+                              'مش ظاهر للعامة — راجع حالة الاعتماد/الحساب')}
+    from src.models.user import User, db
+    approved, reason, reg = approval_state(user_id, provider_type)
+    if reg is None:
+        return {'visible': False, 'approved': False, 'published': False,
+                'reason_ar': reason}
+    details = reg.details if isinstance(reg.details, dict) else {}
+    published = bool(details.get('published', approved))
+    base = {'approved': bool(approved), 'published': published}
+    owner = db.session.get(User, user_id)
+    if owner is None or not owner.is_active:
+        return {**base, 'visible': False,
+                'reason_ar': 'الحساب غير نشط — فعّل حسابك أولًا'}
+    if details.get('admin_role_account') and not details.get('published'):
+        return {**base, 'visible': False,
+                'reason_ar': 'سجل دور مدير المنصة غير منشور للعامة'}
+    email = (owner.email or '').strip().lower()
+    if email.endswith(('@sahty.app', '@sehaty.com', '@example.com')):
+        return {**base, 'visible': False,
+                'reason_ar': 'حساب تجريبي/داخلي لا يظهر للعامة'}
+    try:
+        from src.services.account_deletion import pending_deletion
+        if pending_deletion(user_id):
+            return {**base, 'visible': False,
+                    'reason_ar': 'الحساب في انتظار الحذف — مخفي من النشر'}
+    except Exception:
+        pass
+    if not approved:
+        return {**base, 'visible': False, 'reason_ar': reason}
+    if details.get('accepting_orders') is False:
+        return {**base, 'visible': False,
+                'reason_ar': 'معتمد لكن موقوف استقبال الطلبات حاليًا'}
+    return {**base, 'visible': True,
+            'reason_ar': 'ظاهر للمرضى في البحث والطلبات'}

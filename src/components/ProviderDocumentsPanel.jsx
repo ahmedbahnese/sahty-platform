@@ -36,9 +36,12 @@ export default function ProviderDocumentsPanel({ providerType }) {
   useEffect(() => { load() }, [load])
 
   if (!providerType || !state) return null
-  const needsUpload = state.needs_info
-    || state.registration_status === 'rejected'
-    || (state.documents_required && !state.documents_complete)
+  // إعادة الرفع فقط بمستند مطلوب فعلًا (ناقص/مرفوض/مطلوب إعادة رفعه)
+  // — لا بمجرد حالة more_information أو رفض بلا مستند.
+  const needsUpload = state.reupload_required ?? (
+    (state.documents_required && !state.documents_complete)
+    || (state.documents || []).some(
+      (d) => ['needs_reupload', 'rejected'].includes(d.status)))
 
   const preview = async (doc) => {
     setError('')
@@ -92,12 +95,12 @@ export default function ProviderDocumentsPanel({ providerType }) {
       <h2 className="mb-2 flex items-center gap-2 text-lg font-black">
         <FileCheck2 className="h-5 w-5" /> {t('مستندات الاعتماد')}
       </h2>
-      {state.needs_info && (
+      {needsUpload && (
         <p role="alert" className="mb-3 flex items-start gap-2 rounded-xl px-4 py-3 text-sm font-semibold"
           style={{ background: 'var(--warning-surface)', color: 'var(--warning)' }}>
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            {t('مطلوب استكمال/إعادة رفع مستندات الاعتماد')}
+            {t('مطلوب استكمال / إعادة رفع')}
             {state.review_note ? `: ${state.review_note}` : ''}
           </span>
         </p>
@@ -160,9 +163,8 @@ export function ProviderDocumentsAutoPanel() {
     fetch('/api/provider-documents/mine', {
       headers: { Authorization: `Bearer ${token}` },
     }).then((r) => r.json()).then((data) => {
-      const attention = (data.registrations || []).filter((reg) => (
-        reg.needs_info || reg.registration_status === 'rejected'
-        || (reg.documents_required && !reg.documents_complete)))
+      const attention = (data.registrations || []).filter(
+        (reg) => reg.reupload_required)
       setTypes(attention.map((reg) => reg.provider_type))
     }).catch(() => setTypes([]))
   }, [token])

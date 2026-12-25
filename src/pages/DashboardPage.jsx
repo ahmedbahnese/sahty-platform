@@ -13,6 +13,7 @@ import PatientHubSection from '../components/PatientHubSection'
 import FacilityLocationField from '../components/FacilityLocationField'
 import { ProviderDocumentsAutoPanel } from '../components/ProviderDocumentsPanel'
 import { isInEgypt } from '../lib/location'
+import { APPROVAL_STATUS_LABELS } from '../lib/statusLabels'
 
 const roleDescriptions = {
   patient: 'إدارة مواعيدك وملفك الصحي',
@@ -776,7 +777,7 @@ function HubHero({ role, name, subtitle }) {
 const ACCREDITATION_STATUS = {
   approved: { label: 'معتمد', text: 'text-emerald-600', chip: 'bg-emerald-50 text-emerald-700' },
   pending: { label: 'قيد المراجعة', text: 'text-amber-600', chip: 'bg-amber-50 text-amber-700' },
-  more_information: { label: 'مطلوب معلومات إضافية', text: 'text-amber-600', chip: 'bg-amber-50 text-amber-700' },
+  more_information: { label: APPROVAL_STATUS_LABELS.more_information, text: 'text-amber-600', chip: 'bg-amber-50 text-amber-700' },
   rejected: { label: 'مرفوض', text: 'text-red-600', chip: 'bg-red-50 text-red-700' },
 }
 

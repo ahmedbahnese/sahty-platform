@@ -534,6 +534,9 @@ def create_lab_request(current_user):
     if _reg is None:
         _reg = _unique_approved_registration(
             data.get('lab_center_name'), 'lab', 'lab')
+    if _reg is None:
+        # Phase1 بند1: جهة دليل بالاسم بلا حساب معتمد لا تستقبل طلبًا.
+        return jsonify({'code': 'ORDER_NO_PROVIDER', 'message': 'الجهة المختارة موجودة في الدليل الطبي للتواصل فقط وليس لها حساب معتمد يستقبل الطلبات على صحتي. اختر معملًا مسجلًا معتمدًا أو تواصل مع الجهة مباشرة من الدليل.'}), 409
 
     # تعليمات التحضير
     prep_instructions = _get_preparation_instructions(tests or [{'name': test_name}])
@@ -713,7 +716,14 @@ def update_lab_request(current_user, req_id):
         item.preparation_instructions = json.dumps(
             _get_preparation_instructions(tests), ensure_ascii=False
         )
-    for field in ('urgency', 'clinical_notes', 'ordering_doctor', 'lab_center_name',
+    if 'lab_center_name' in data and (data['lab_center_name'] or '').strip() != (item.lab_center_name or '').strip():
+        _reg = _unique_approved_registration(
+            data.get('lab_center_name'), 'lab', 'lab')
+        if _reg is None:
+            return jsonify({'code': 'ORDER_NO_PROVIDER', 'message': 'لا يمكن نقل الطلب لجهة دليل بلا حساب معتمد يستقبل الطلبات. اختر معملًا مسجلًا معتمدًا.'}), 409
+        item.provider_registration_id = _reg.id
+        item.lab_center_name = _reg.legal_name
+    for field in ('urgency', 'clinical_notes', 'ordering_doctor',
                   'collection_address', 'collection_time',
                   'collection_staff_name'):
         if field in data:
@@ -1054,6 +1064,8 @@ def create_radiology_request(current_user):
         _reg = _unique_approved_registration(
             data.get('radiology_center_name'),
             'radiology_center', 'radiology')
+    if _reg is None:
+        return jsonify({'code': 'ORDER_NO_PROVIDER', 'message': 'الجهة المختارة موجودة في الدليل الطبي للتواصل فقط وليس لها حساب معتمد يستقبل الطلبات على صحتي. اختر مركز أشعة مسجلًا معتمدًا أو تواصل مع الجهة مباشرة من الدليل.'}), 409
 
     try:
         patient_weight = float(data['patient_weight']) if data.get('patient_weight') else None
@@ -1221,8 +1233,15 @@ def update_radiology_request(current_user, req_id):
     if item.status not in ('requested',):
         return jsonify({'message': 'لا يمكن تعديل طلب تمت معالجته'}), 400
     data = request.get_json(silent=True) or {}
+    if 'radiology_center_name' in data and (data['radiology_center_name'] or '').strip() != (item.radiology_center_name or '').strip():
+        _reg = _unique_approved_registration(
+            data.get('radiology_center_name'), 'radiology_center', 'radiology')
+        if _reg is None:
+            return jsonify({'code': 'ORDER_NO_PROVIDER', 'message': 'لا يمكن نقل الطلب لجهة دليل بلا حساب معتمد يستقبل الطلبات. اختر مركز أشعة مسجلًا معتمدًا.'}), 409
+        item.provider_registration_id = _reg.id
+        item.radiology_center_name = _reg.legal_name
     for field in ('scan_type', 'body_part', 'body_part_code', 'urgency', 'clinical_reason',
-                  'ordering_doctor', 'radiology_center_name'):
+                  'ordering_doctor'):
         if field in data and data[field] is not None:
             setattr(item, field, data[field])
     if 'patient_weight' in data:

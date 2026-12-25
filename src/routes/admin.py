@@ -781,6 +781,7 @@ def stats(current_user):
         provider_type: {
             'total': ProviderRegistration.query.filter_by(provider_type=provider_type).count(),
             'pending': ProviderRegistration.query.filter_by(provider_type=provider_type, status='pending').count(),
+            'more_information': ProviderRegistration.query.filter_by(provider_type=provider_type, status='more_information').count(),
             'approved': ProviderRegistration.query.filter_by(provider_type=provider_type, status='approved').count(),
             'rejected': ProviderRegistration.query.filter_by(provider_type=provider_type, status='rejected').count(),
         }
@@ -789,7 +790,13 @@ def stats(current_user):
     return jsonify({
         'total_users': User.query.count(),
         'active_users': User.query.filter_by(is_active=True).count(),
-        'pending_approvals': ProviderRegistration.query.filter_by(status='pending').count(),
+        # تعريف واحد: بانتظار الاعتماد = pending + more_information
+        # (نفس قائمة تبويب الاعتماد ونفس عدّ قاعدة البيانات).
+        'pending_approvals': ProviderRegistration.query.filter(
+            ProviderRegistration.status.in_(
+                ('pending', 'more_information'))).count(),
+        'approved_providers': ProviderRegistration.query.filter_by(
+            status='approved').count(),
         'users_by_role': users_by_role,
         'providers': provider_counts,
     })

@@ -20,6 +20,7 @@ import AdminSettingsPanel from '../components/AdminSettingsPanel'
 import AdminCmsPanel from '../components/AdminCmsPanel'
 import AdminDoctorsEditor from '../components/AdminDoctorsEditor'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
+import { APPROVAL_STATUS_LABELS } from '../lib/statusLabels'
 
 // ─── constants ────────────────────────────────────────────────────────────────
 const PROVIDER_META = {
@@ -32,7 +33,7 @@ const PROVIDER_META = {
   blood_bank:      { label: 'بنوك الدم',         icon: Heart,       color: 'rose'   },
 }
 
-const STATUS_LABELS = { pending: 'قيد المراجعة', approved: 'معتمد', rejected: 'مرفوض', more_information: 'مطلوب استكمال/إعادة رفع (needs_info)' }
+const STATUS_LABELS = APPROVAL_STATUS_LABELS
 const STATUS_COLORS = { pending: 'amber', approved: 'emerald', rejected: 'red', more_information: 'blue' }
 
 const PIE_COLORS = ['#3B82F6','#6366F1','#10B981','#F59E0B','#8B5CF6','#EF4444']
@@ -161,7 +162,7 @@ function OverviewSection({ stats, loading }) {
     rejected: v.rejected,
   }))
 
-  const totalApproved = Object.values(stats?.providers || {}).reduce((s,p)=>s+p.approved,0)
+  const totalApproved = stats?.approved_providers ?? '—'
   const activePct = stats?.total_users ? Math.round((stats.active_users || 0) / stats.total_users * 100) : 0
 
   // محتوى النوافذ العائمة — كلها من بيانات /api/admin/stats المحملة بالفعل

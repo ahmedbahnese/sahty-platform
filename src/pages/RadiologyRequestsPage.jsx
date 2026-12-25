@@ -732,6 +732,7 @@ export default function RadiologyRequestsPage() {
                 <option value="">{t('-- اختر مركز --')}</option>
                 {radiologyCenters.map(c => <option key={c.id} value={c.name_ar}>{c.name_ar}{c.city ? ` — ${c.city}` : ''}{c.distance_km != null ? ` · ${formatDistance(c.distance_km, t)}` : centersNearest ? ` · ${t('المسافة غير محددة — العنوان فقط')}` : ''}</option>)}
               </select>
+                <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{t('الدليل الطبي للتواصل فقط — الطلب يصل لجهة مسجلة معتمدة تستقبل الطلبات على صحتي.')}</p>
               {!radiologyCenters.length && <p className="text-xs text-amber-700 mt-1">{t('لا توجد مراكز أشعة متاحة في الدليل حالياً.')}</p>}
             </div>
 
