@@ -30,6 +30,8 @@ export default function HomeCareOrderPage() {
   const [description, setDescription] = useState('')
   const [scheduledAt, setScheduledAt] = useState('')
   const [validity, setValidity] = useState(48)
+  const [patientPrice, setPatientPrice] = useState('')
+  const [patientPriceNote, setPatientPriceNote] = useState('')
   const [providers, setProviders] = useState(null)
   const [selected, setSelected] = useState(null)
   // بحث اختيار الممرض بالكتابة: اسم الممرض أو محافظة/مدينة تغطيته
@@ -123,6 +125,10 @@ export default function HomeCareOrderPage() {
           description: description.trim(),
           scheduled_at: scheduledAt || null,
           offer_validity_hours: Number(validity) || 48,
+          patient_price_amount: patientPrice
+            ? Number(patientPrice) : null,
+          patient_price_currency: 'EGP',
+          patient_price_note: patientPriceNote.trim() || null,
           requested_nurse_id: selected?.provider_user_id || null,
           provider_service_id: selected?.service_id || null,
         }),
@@ -376,6 +382,26 @@ export default function HomeCareOrderPage() {
               className="mt-1 block min-h-11 w-28 rounded-lg border border-line bg-surface px-3" />
           </label>
         </div>
+        <div className="space-y-2 rounded-lg border border-line p-3">
+          <p className="text-sm font-bold">
+            {t('سعرك (اختياري) — سعر تقديري قابل للتفاوض، والنهائي بعرض تقبله أنت')}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input type="number" min="1" value={patientPrice}
+              onChange={(e) => setPatientPrice(e.target.value)}
+              placeholder={t('سعرك بالجنيه (اختياري)')}
+              aria-label={t('سعرك بالجنيه اختياري')}
+              className="min-h-11 rounded-lg border border-line bg-surface px-3" />
+            <input value={patientPriceNote}
+              onChange={(e) => setPatientPriceNote(e.target.value)}
+              placeholder={t('ملاحظة عن السعر (اختياري)')}
+              aria-label={t('ملاحظة عن السعر')}
+              className="min-h-11 flex-1 rounded-lg border border-line bg-surface px-3" />
+          </div>
+          <p className="text-sm text-ink-muted">
+            {t('المقدم يقدر يقبل سعرك كما هو أو يقترح سعر تاني بسبب — ولو سبته فارغًا هيقدم عرضه بسعره.')}
+          </p>
+        </div>
         <button type="button" disabled={busy || !canSubmit}
           onClick={submit}
           className="min-h-11 rounded-lg bg-brand px-5 font-bold text-brand-contrast disabled:opacity-50">
@@ -407,6 +433,10 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
   const [sort, setSort] = useState('price')
   const [compare, setCompare] = useState([])
   const [raisePrice, setRaisePrice] = useState('')
+  const [myPrice, setMyPrice] = useState('')
+  const [myPriceNote, setMyPriceNote] = useState('')
+  const [declineReason, setDeclineReason] = useState('')
+  const [declineNote, setDeclineNote] = useState('')
   const [range, setRange] = useState(null)
   const [editDesc, setEditDesc] = useState('')
   const [editWhen, setEditWhen] = useState('')
@@ -489,6 +519,50 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
       <p className="text-ink-muted">{t(order.cancellation?.policy_label_ar || '')}</p>
       {error ? <p role="alert" className="font-bold">{error}</p> : null}
       {msg ? <p role="status" className="font-bold">{msg}</p> : null}
+      {!providerMode && open
+        && order.provider_rejections?.count ? (
+          <div className="mt-3 space-y-2 rounded-lg border border-line p-3"
+            role="status">
+            <p className="font-bold">
+              {t(order.provider_rejections.message_ar)}
+              {` (${order.provider_rejections.count})`}
+            </p>
+            <p className="text-ink-muted">
+              {t('طلبك لسه مفتوح لباقي مقدمي الخدمة — تقدر تبعته لحد تاني أو تزوّد السعر.')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy}
+                onClick={() => act(
+                  `/orders/home_care/${order.id}/redispatch`)}
+                className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
+                {t('ابعت لحد تاني')}
+              </button>
+              <button type="button" disabled={busy}
+                onClick={() => {
+                  const el = document.getElementById(
+                    'home-care-raise-price')
+                  el?.scrollIntoView({ behavior: 'smooth' })
+                  el?.focus()
+                }}
+                className="min-h-11 rounded-lg border border-line px-4 font-bold">
+                {t('زوّد السعر')}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      <p className="mt-2 font-bold">
+        {t(order.price?.patient_price_label_ar
+          || order.patient_price?.patient_price_label_ar || '')}
+        {order.price?.patient_price_note
+          ? ` — ${order.price.patient_price_note}` : ''}
+      </p>
+      {order.price?.area_price_range ? (
+        <p className="text-ink-muted">
+          {order.price.area_price_range.available
+            ? `${t(order.price.area_price_range.message)}: ${money(order.price.area_price_range.min_egp)} — ${money(order.price.area_price_range.max_egp)}`
+            : t(order.price.area_price_range.message)}
+        </p>
+      ) : null}
 
       {!providerMode && open ? (
         <div className="mt-3 space-y-2 rounded-lg border border-line p-3">
@@ -511,7 +585,30 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
             </button>
           )}
           <div className="flex flex-wrap gap-2">
-            <input type="number" min="1" value={raisePrice}
+            <input type="number" min="1" value={myPrice}
+              onChange={(e) => setMyPrice(e.target.value)}
+              placeholder={t('حدد سعرك بالجنيه')}
+              aria-label={t('حدد سعرك بالجنيه')}
+              className="min-h-11 rounded-lg border border-line bg-surface px-3" />
+            <input value={myPriceNote}
+              onChange={(e) => setMyPriceNote(e.target.value)}
+              placeholder={t('ملاحظة عن السعر (اختياري)')}
+              aria-label={t('ملاحظة عن السعر')}
+              className="min-h-11 flex-1 rounded-lg border border-line bg-surface px-3" />
+            <button type="button" disabled={busy || !myPrice}
+              onClick={() => act(
+                `/orders/home_care/${order.id}/patient-price`, {
+                  patient_price_amount: Number(myPrice),
+                  patient_price_currency: 'EGP',
+                  patient_price_note: myPriceNote || null,
+                })}
+              className="min-h-11 rounded-lg border border-line px-4 font-bold disabled:opacity-50">
+              {t('احفظ سعري')}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input id="home-care-raise-price" type="number" min="1"
+              value={raisePrice}
               onChange={(e) => setRaisePrice(e.target.value)}
               placeholder={t('السعر الجديد بالجنيه')}
               aria-label={t('السعر الجديد بالجنيه')}
@@ -634,6 +731,15 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
             {t(offer.distance_label_ar || '')}
             {offer.eta ? ` ${t(offer.eta.eta_label_ar)}` : ''}
           </p>
+          {offer.offer_basis === 'counter' ? (
+            <p className="font-bold">
+              {t('سعر مضاد')} — {t('جولة')} {offer.counter_round}
+              {t(' من 3 — اقبله أو ارفضه أو زوّد سعرك، ورفضه لا يقفل الطلب')}
+            </p>
+          ) : null}
+          {offer.offer_basis === 'patient_price' ? (
+            <p className="font-bold">{t('المقدم قبل سعرك كما هو')}</p>
+          ) : null}
           {offer.note ? <p>{offer.note}</p> : null}
           {offer.price_change_reason
             ? <p>{t('سبب السعر')}: {offer.price_change_reason}</p> : null}
@@ -720,6 +826,21 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
       {providerMode && open && order.access_level === 'preview' ? (
         <div className="mt-3 space-y-2 rounded-lg border border-line p-3">
           <p className="font-bold">{t('أرسل العرض')}</p>
+          <p>
+            {t(order.price?.patient_price_label_ar || '')}
+            {order.price?.patient_price_note
+              ? ` — ${order.price.patient_price_note}` : ''}
+          </p>
+          <p className="text-ink-muted">
+            {t(order.price?.estimated_label || '')}
+          </p>
+          {order.price?.area_price_range ? (
+            <p className="text-ink-muted">
+              {order.price.area_price_range.available
+                ? `${t(order.price.area_price_range.message)}: ${money(order.price.area_price_range.min_egp)} — ${money(order.price.area_price_range.max_egp)}`
+                : t(order.price.area_price_range.message)}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <input type="number" min="1" value={price}
               onChange={(e) => setPrice(e.target.value)}
@@ -737,37 +858,100 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
               className="min-h-11 rounded-lg border border-line bg-surface px-3" />
           </div>
           <input value={reason} onChange={(e) => setReason(e.target.value)}
-            placeholder={t('سبب تعديل السعر عن التقديري (إلزامي عند الاختلاف)')}
+            placeholder={t('سبب السعر المختلف عن سعر المريض/التقديري (إلزامي عند الاختلاف)')}
             aria-label={t('سبب تعديل السعر')}
             className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
           <input value={note} onChange={(e) => setNote(e.target.value)}
             placeholder={t('ملاحظة للمريض (اختياري)')}
             aria-label={t('ملاحظة للمريض')}
             className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
-          <button type="button" disabled={busy || !price || !duration}
-            onClick={() => act(`/orders/home_care/${order.id}/offers`, {
-              price_egp: Number(price),
-              duration_minutes: Number(duration),
-              proposed_datetime: proposed || null,
-              price_change_reason: reason || null,
-              note: note || null,
-            })}
-            className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
-            {t('أرسل العرض')}
-          </button>
-          {order.dispatch_mode === 'direct' ? (
-            <button type="button" disabled={busy}
-              onClick={() => {
-                const why = window.prompt(t('سبب الاعتذار'))
-                if (why) {
-                  act(`/orders/home_care/${order.id}/decline`,
-                    { reason: why })
-                }
-              }}
-              className="ms-2 min-h-11 rounded-lg border border-line px-4 font-bold">
-              {t('اعتذار عن الطلب')}
+          <div className="flex flex-wrap gap-2">
+            {order.price?.patient_price_amount ? (
+              <>
+                <button type="button" disabled={busy || !duration}
+                  onClick={() => act(
+                    `/orders/home_care/${order.id}/offers`, {
+                      accept_patient_price: true,
+                      duration_minutes: Number(duration),
+                      proposed_datetime: proposed || null,
+                      note: note || null,
+                    })}
+                  className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
+                  {t('اقبل سعر المريض')}
+                  {` — ${money(order.price.patient_price_amount)}`}
+                </button>
+                <button type="button"
+                  disabled={busy || !price || !duration || !reason}
+                  onClick={() => act(
+                    `/orders/home_care/${order.id}/offers`, {
+                      counter: true,
+                      price_egp: Number(price),
+                      duration_minutes: Number(duration),
+                      proposed_datetime: proposed || null,
+                      price_change_reason: reason,
+                      note: note || null,
+                    })}
+                  className="min-h-11 rounded-lg border border-line px-4 font-bold disabled:opacity-50">
+                  {t('اقترح سعر تاني')}
+                </button>
+              </>
+            ) : (
+              <button type="button" disabled={busy || !price || !duration}
+                onClick={() => act(`/orders/home_care/${order.id}/offers`, {
+                  price_egp: Number(price),
+                  duration_minutes: Number(duration),
+                  proposed_datetime: proposed || null,
+                  price_change_reason: reason || null,
+                  note: note || null,
+                })}
+                className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
+                {t('أرسل العرض')}
+              </button>
+            )}
+          </div>
+          <div className="space-y-2 border-t border-line pt-3">
+            <label className="block text-sm font-bold">
+              {t('سبب الاعتذار (إلزامي من القائمة)')}
+              <select value={declineReason}
+                onChange={(e) => setDeclineReason(e.target.value)}
+                aria-label={t('سبب الاعتذار')}
+                className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3">
+                <option value="">{t('اختر سبب الاعتذار…')}</option>
+                <option value="unavailable_time">
+                  {t('غير متاح في هذا الموعد')}</option>
+                <option value="outside_area">
+                  {t('خارج منطقة تغطيتي')}</option>
+                <option value="price_not_suitable">
+                  {t('السعر غير مناسب لي')}</option>
+                <option value="service_not_suitable">
+                  {t('الخدمة لا تناسب تخصصي')}</option>
+                <option value="personal_emergency">
+                  {t('ظرف شخصي طارئ')}</option>
+                <option value="other">{t('سبب آخر')}</option>
+              </select>
+            </label>
+            {declineReason === 'other' ? (
+              <input value={declineNote}
+                onChange={(e) => setDeclineNote(e.target.value)}
+                placeholder={t('اكتب سبب الاعتذار')}
+                aria-label={t('اكتب سبب الاعتذار')}
+                className="min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+            ) : null}
+            <button type="button"
+              disabled={busy || !declineReason
+                || (declineReason === 'other' && !declineNote.trim())}
+              onClick={() => act(
+                `/orders/home_care/${order.id}/decline`, {
+                  reason_code: declineReason,
+                  note: declineNote || null,
+                })}
+              className="min-h-11 rounded-lg border border-line px-4 font-bold disabled:opacity-50">
+              {t('مش هقدر أخدم الطلب ده')}
             </button>
-          ) : null}
+            <p className="text-ink-muted">
+              {t('اعتذارك يرفض عرضك أنت فقط — الطلب يفضل مفتوحًا لباقي مقدمي الخدمة.')}
+            </p>
+          </div>
         </div>
       ) : null}
 

@@ -21,14 +21,22 @@ from datetime import datetime
 from src.models.user import db
 
 OFFER_STATUSES = ('pending', 'accepted', 'rejected', 'withdrawn',
-                  'expired', 'closed')
+                  'expired', 'closed', 'superseded')
+# أساس العرض: عرض مقدم عادي | قبول سعر المريض كما هو | سعر
+# مضاد مختلف عن سعر المريض | اعتذار مقدم بلا عرض سعر (بند 2/3)
+OFFER_BASES = ('provider_offer', 'patient_price', 'counter',
+               'provider_declined')
 
 
 class OrderOffer(db.Model):
     __tablename__ = 'order_offers'
-    __table_args__ = (db.UniqueConstraint(
-        'kind', 'order_id', 'provider_user_id',
-        name='uq_order_offer_provider'),)
+    # لا قيد فريد على (طلب, مقدم): تاريخ العروض/المضاد/الاعتذار
+    # صفوف متعددة، والنشط الواحد (pending) يفرضه كود الخدمة +
+    # فهرس فريد جزئي في الهجرة/الإنشاء الذاتي على Postgres.
+    __table_args__ = (
+        db.Index('ix_order_offers_order_status',
+                 'kind', 'order_id', 'status'),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     kind = db.Column(db.String(20), nullable=False, default='home_care',
@@ -40,8 +48,16 @@ class OrderOffer(db.Model):
         db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'),
         index=True)
     provider_service_id = db.Column(db.Integer)
-    # سعر صريح من المقدم نفسه فقط — لا سعر مخترع ولا تقديري هنا
-    price_egp = db.Column(db.Float, nullable=False)
+    # سعر صريح من المقدم نفسه فقط — لا سعر مخترع ولا تقديري هنا.
+    # nullable لصف اعتذار المقدم (rejected بلا عرض سعر أصلًا).
+    price_egp = db.Column(db.Float)
+    offer_basis = db.Column(db.String(30), default='provider_offer')
+    # سعر مضاد: العرض السابق الذي حل محله + رقم الجولة (حتى 3)
+    counter_of_offer_id = db.Column(db.Integer)
+    counter_round = db.Column(db.Integer, default=0)
+    # رفض: كود سبب من قائمة إلزامية + من قرر (patient|provider)
+    rejection_reason_code = db.Column(db.String(60))
+    decision_by_role = db.Column(db.String(20))
     duration_minutes = db.Column(db.Integer)
     proposed_datetime = db.Column(db.DateTime)
     note = db.Column(db.Text)
@@ -176,12 +192,24 @@ _NURSING_COLUMNS = {
     # الإنشاء — تعديل تغطية مقدم لا يغير طلبًا قائمًا)
     'governorate': 'VARCHAR(100)',
     'city': 'VARCHAR(150)',
+    # بند 3: سعر حدده المريض اختياريًا (patient_price_egp القديم
+    # يبقى مرآة توافق) — تقديري قابل للتفاوض، لا نهائي إلا بعرض
+    # مقبول، ولا تغيير بعد قبول عرض.
+    'patient_price_amount': 'FLOAT',
+    'patient_price_currency': "VARCHAR(3) DEFAULT 'EGP'",
+    'patient_price_note': 'TEXT',
+    'patient_price_set_at': 'TIMESTAMP',
 }
 
-# أعمدة مرحلة 2 على order_offers القائم (إضافة فقط)
+# أعمدة مرحلة 2 + بندي 2/3 على order_offers القائم (إضافة فقط)
 _OFFER_COLUMNS = {
     'version': 'INTEGER DEFAULT 1',
     'price_change_reason': 'TEXT',
+    'offer_basis': "VARCHAR(30) DEFAULT 'provider_offer'",
+    'counter_of_offer_id': 'INTEGER',
+    'counter_round': 'INTEGER DEFAULT 0',
+    'rejection_reason_code': 'VARCHAR(60)',
+    'decision_by_role': 'VARCHAR(20)',
 }
 
 _ready_engines = set()
@@ -229,6 +257,25 @@ def ensure_home_care_tables():
                         conn.execute(text(
                             f'ALTER TABLE {table} '
                             'ENABLE ROW LEVEL SECURITY'))
+                except Exception:
+                    pass
+            # بندي 2/3: تاريخ عروض متعدد الصفوف لكل مقدم (مضاد/
+            # اعتذار) — إسقاط القيد الفريد القديم، سعر الاعتذار
+            # بلا قيمة، ونشط واحد فقط بفهرس فريد جزئي.
+            for stmt in (
+                'ALTER TABLE order_offers DROP CONSTRAINT '
+                'IF EXISTS uq_order_offer_provider',
+                'ALTER TABLE order_offers ALTER COLUMN price_egp '
+                'DROP NOT NULL',
+                'CREATE UNIQUE INDEX IF NOT EXISTS '
+                'uq_order_offer_active_pending ON order_offers '
+                "(kind, order_id, provider_user_id) "
+                "WHERE status = 'pending' "
+                'AND provider_user_id IS NOT NULL',
+            ):
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text(stmt))
                 except Exception:
                     pass
         _ready_engines.add(engine_key)

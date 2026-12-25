@@ -84,6 +84,9 @@ def _maybe_expire(kind, item, actor=None):
                 and flow in ('submitted', 'under_review',
                              'needs_action')):
             close_pending_offers(item, 'انتهت صلاحية استقبال العروض')
+            # انتهاء النافذة ينهي التوزيع نفسه — لا دفعة منتظرة
+            item.dispatch_next_at = None
+            item.dispatch_status = 'expired'
             of.transition(kind, item, 'expired', actor,
                           reason='انتهت صلاحية استقبال العروض')
             changed = True
@@ -703,6 +706,26 @@ def _submit_home_care(current_user, data, idem_key):
     if (data.get('scheduled_at') or data.get('proposed_datetime')) \
             and scheduled is None:
         return _err('appointment_unconfirmed', 400, 'موعد غير صالح.')
+    # بند 3: سعر مريض اختياري عند الإنشاء بحدود — لا صفر/سالب،
+    # عملة EGP فقط، وتقديري قابل للتفاوض لا سعر نهائي.
+    patient_amount = data.get('patient_price_amount',
+                              data.get('patient_price_egp'))
+    patient_note = (data.get('patient_price_note') or '').strip()[:500] \
+        or None
+    if data.get('patient_price_currency') not in (None, '', 'EGP'):
+        return _err('price_changed', 400,
+                    'عملة سعر المريض جنيه مصري (EGP) فقط.')
+    if patient_amount is not None and patient_amount != '':
+        from types import SimpleNamespace
+
+        from src.services.home_care import validate_patient_price
+        patient_amount, price_err = validate_patient_price(
+            SimpleNamespace(price_snapshot=quote['estimated_egp']),
+            patient_amount)
+        if price_err:
+            return _err('price_changed', 400, price_err)
+    else:
+        patient_amount = None
     now = datetime.utcnow()
     # صلاحية استقبال العروض: اختيار المريض، وافتراضي معلن 48 ساعة
     try:
@@ -746,7 +769,13 @@ def _submit_home_care(current_user, data, idem_key):
         service_category=quote['service_category'],
         # سياسة إلغاء محفوظة داخل الطلب وقت التأكيد (مرحلة 2)
         cancellation_policy_json=json.dumps(
-            CANCELLATION_POLICY, ensure_ascii=False))
+            CANCELLATION_POLICY, ensure_ascii=False),
+        patient_price_amount=patient_amount,
+        patient_price_egp=patient_amount,
+        patient_price_currency='EGP',
+        patient_price_note=patient_note,
+        patient_price_set_at=now if patient_amount is not None
+        else None)
     try:
         db.session.add(item)
         db.session.flush()
@@ -1770,7 +1799,14 @@ def home_care_offers(current_user, order_id):
                 item.patient_id != current_user.id:
             offers = [o for o in offers
                       if o.provider_user_id == current_user.id]
-        return jsonify({'offers': [offer_dict(o, item=item) for o in offers]})
+        elif item.patient_id == current_user.id:
+            # اعتذار مقدم بلا اسم عند المريض — عدد فقط في الطلب
+            offers = [o for o in offers if not (
+                o.status == 'rejected' and getattr(
+                    o, 'decision_by_role', None) == 'provider')]
+        return jsonify({'offers': [
+            offer_dict(o, viewer=current_user, item=item)
+            for o in offers]})
     # تقديم/تحديث عرض: مقدم مؤهل، مباشر موجّه له أو مفتوح يغطيه
     if of.current_role(current_user) != 'nurse' or \
             item.patient_id == current_user.id:
@@ -1800,14 +1836,55 @@ def home_care_offers(current_user, order_id):
         return _err('invalid_transition', 409,
                     'الطلب لم يعد يستقبل عروضًا.')
     data = request.get_json(silent=True) or {}
-    try:
-        price = round(float(data.get('price_egp')), 2)
-    except (TypeError, ValueError):
-        return _err('price_changed', 400,
-                    'اكتب سعر عرضك الصريح بالجنيه.')
-    if price <= 0 or price > 1000000:
-        return _err('price_changed', 400,
-                    'السعر لازم يكون أكبر من صفر.')
+    from src.services.home_care import (
+        COUNTER_MAX_ROUNDS, patient_price_of)
+    patient_amount = patient_price_of(item)
+    accept_patient_price = data.get('accept_patient_price') is True \
+        or data.get('offer_basis') == 'patient_price'
+    wants_counter = data.get('counter') is True \
+        or data.get('offer_basis') == 'counter'
+    # بند 3: بسعر مريض محدد لا طريق ثالث — اقبل سعره كما هو
+    # (لا سعر غيره) أو اقترح سعرًا مختلفًا بسبب إلزامي (مضاد).
+    if accept_patient_price:
+        if patient_amount is None:
+            return _err('price_changed', 409,
+                        'المريض لم يحدد سعرًا — قدّم عرضك بسعرك.')
+        if data.get('price_egp') is not None:
+            try:
+                given = round(float(data['price_egp']), 2)
+            except (TypeError, ValueError):
+                given = None
+            if given != round(float(patient_amount), 2):
+                return _err(
+                    'price_changed', 400,
+                    'قبول سعر المريض يكون بسعره كما هو — '
+                    'لا سعر غيره. لسعر مختلف استخدم '
+                    '«اقترح سعر تاني».')
+        price = round(float(patient_amount), 2)
+        basis = 'patient_price'
+    else:
+        try:
+            price = round(float(data.get('price_egp')), 2)
+        except (TypeError, ValueError):
+            return _err('price_changed', 400,
+                        'اكتب سعر عرضك الصريح بالجنيه.')
+        if price <= 0 or price > 1000000:
+            return _err('price_changed', 400,
+                        'السعر لازم يكون أكبر من صفر.')
+        if patient_amount is not None:
+            if price == round(float(patient_amount), 2):
+                return _err(
+                    'price_changed', 400,
+                    'ده نفس سعر المريض — استخدم '
+                    '«اقبل سعر المريض».')
+            basis = 'counter'
+            wants_counter = True
+        elif wants_counter:
+            return _err('price_changed', 409,
+                        'المريض لم يحدد سعرًا — عرضك العادي '
+                        'هو البداية، لا سعر مضاد.')
+        else:
+            basis = 'provider_offer'
     duration = data.get('duration_minutes')
     if duration is None:
         return _err('needs_info', 400,
@@ -1821,6 +1898,11 @@ def home_care_offers(current_user, order_id):
         return _err('needs_info', 400, 'مدة غير صالحة.')
     price_change_reason = (
         data.get('price_change_reason') or '').strip()[:500] or None
+    if basis == 'counter' and not price_change_reason:
+        return _err(
+            'price_changed', 400,
+            'اكتب سبب السعر المختلف عن سعر المريض — '
+            'السبب إلزامي عند الاختلاف.')
     proposed = _parse_dt(data.get('proposed_datetime'))
     if data.get('proposed_datetime') and proposed is None:
         return _err('appointment_unconfirmed', 400, 'موعد غير صالح.')
@@ -1846,28 +1928,68 @@ def home_care_offers(current_user, order_id):
     if item.expires_at and expires_at and \
             expires_at > item.expires_at:
         expires_at = item.expires_at
-    offer = OrderOffer.query.filter_by(
+    mine = OrderOffer.query.filter_by(
         kind='home_care', order_id=item.id,
-        provider_user_id=current_user.id).first()
-    if offer is not None and offer.status == 'accepted':
+        provider_user_id=current_user.id).order_by(
+            OrderOffer.id.asc()).all()
+    if any(o.status == 'accepted' for o in mine):
         return _err('invalid_transition', 409, 'عرضك مقبول بالفعل.')
+    active = next((o for o in reversed(mine)
+                   if o.status == 'pending'), None)
     # سبب تعديل إلزامي عند مخالفة التقديري/سعر عرضك السابق
-    reference = (offer.price_egp if offer is not None
-                 and offer.status == 'pending'
-                 else item.patient_price_egp or item.price_snapshot)
-    if reference is not None and price != reference and \
-            not price_change_reason:
-        return _err(
-            'price_changed', 400,
-            'اكتب سبب تعديل السعر عن التقديري/السابق — '
-            'السبب إلزامي عند الاختلاف.')
-    if offer is None:
-        offer = OrderOffer(kind='home_care', order_id=item.id,
-                           provider_user_id=current_user.id,
-                           version=1)
+    # (العرض العادي بلا سعر مريض؛ المضاد سببه مفروض أعلاه)
+    if basis == 'provider_offer':
+        reference = (active.price_egp if active is not None
+                     else item.price_snapshot)
+        if reference is not None and price != reference and \
+                not price_change_reason:
+            return _err(
+                'price_changed', 400,
+                'اكتب سبب تعديل السعر عن التقديري/السابق — '
+                'السبب إلزامي عند الاختلاف.')
+    counter_round = 0
+    counter_of_id = None
+    if basis == 'counter':
+        counter_round = max(
+            [o.counter_round or 0 for o in mine] + [0]) + 1
+        if counter_round > COUNTER_MAX_ROUNDS:
+            return _err(
+                'price_changed', 409,
+                f'خلصت جولات السعر المضاد ({COUNTER_MAX_ROUNDS}) '
+                '— تقدر تقبل سعر المريض الحالي أو تعتذر عن '
+                'الطلب، والطلب يفضل مفتوحًا.')
+        counter_of_id = active.id if active is not None else (
+            mine[-1].id if mine and mine[-1].offer_basis
+            in ('counter', 'patient_price') else None)
+    if basis in ('counter', 'patient_price'):
+        # صف جديد دائمًا والسابق النشط superseded — نشط واحد
+        # فقط لكل مقدم، والتاريخ محفوظ جولة بجولة.
+        if active is not None:
+            active.status = 'superseded'
+            active.decided_at = now
+            active.decision_reason = 'استُبدل بعرض أحدث'
+            if basis == 'patient_price':
+                counter_of_id = active.id
+                counter_round = active.counter_round or 0
+        offer = OrderOffer(
+            kind='home_care', order_id=item.id,
+            provider_user_id=current_user.id,
+            version=max([o.version or 1 for o in mine] + [0]) + 1,
+            offer_basis=basis, counter_of_offer_id=counter_of_id,
+            counter_round=counter_round)
         db.session.add(offer)
-    elif offer.status == 'pending':
+    elif active is not None:
+        offer = active
         offer.version = (offer.version or 1) + 1
+        offer.offer_basis = basis
+    else:
+        # إعادة عرض بعد رفض/سحب/اعتذار: صف جديد والتاريخ باقٍ
+        offer = OrderOffer(
+            kind='home_care', order_id=item.id,
+            provider_user_id=current_user.id,
+            version=max([o.version or 1 for o in mine] + [0]) + 1,
+            offer_basis=basis, counter_round=0)
+        db.session.add(offer)
     offer.price_change_reason = price_change_reason
     offer.provider_service_id = service_id or item.provider_service_id
     offer.price_egp = price
@@ -1878,21 +2000,34 @@ def home_care_offers(current_user, order_id):
     offer.expires_at = expires_at
     offer.decided_at = None
     offer.decision_reason = None
-    of.record_event('home_care', item,
-                    of.flow_status_of('home_care', item),
-                    of.flow_status_of('home_care', item), current_user,
-                    reason='قدّم مقدم عرضًا بسعر وصلاحية')
+    offer.rejection_reason_code = None
+    offer.decision_by_role = None
+    of.record_event(
+        'home_care', item, of.flow_status_of('home_care', item),
+        of.flow_status_of('home_care', item), current_user,
+        reason={'counter': f'اقترح مقدم سعرًا مضادًا '
+                           f'(جولة {counter_round})',
+                'patient_price': 'قبل مقدم سعر المريض كما هو',
+                }.get(basis, 'قدّم مقدم عرضًا بسعر وصلاحية'))
     db.session.commit()
     notify = of.notify_order(
-        'home_care', item, 'offer_submitted', [item.patient_id],
-        'عرض رعاية منزلية جديد',
-        f'وصلك عرض لطلب HOME_CARE-{item.id} بسعر {price:g} جنيه '
-        '— قارن العروض واقبل واحدًا فقط.',
+        'home_care', item,
+        'counter_offer' if basis == 'counter' else 'offer_submitted',
+        [item.patient_id],
+        'سعر مضاد جديد' if basis == 'counter'
+        else 'عرض رعاية منزلية جديد',
+        (f'وصلك سعر مضاد لطلب HOME_CARE-{item.id} بسعر '
+         f'{price:g} جنيه (جولة {counter_round} من '
+         f'{COUNTER_MAX_ROUNDS}) — اقبله أو ارفضه أو زوّد سعرك، '
+         'ورفضه لا يقفل الطلب.'
+         if basis == 'counter' else
+         f'وصلك عرض لطلب HOME_CARE-{item.id} بسعر {price:g} جنيه '
+         '— قارن العروض واقبل واحدًا فقط.'),
         dedupe_suffix=f'offer{offer.id}-'
         + now.strftime('%Y%m%d%H%M%S%f'))
-    return jsonify({'offer': offer_dict(offer, item=item),
-                    'notification': notify}), 201
-
+    return jsonify({'offer': offer_dict(
+        offer, viewer=current_user, item=item),
+        'notification': notify}), 201
 
 @order_flow_bp.route(
     '/orders/home_care/<int:order_id>/offers/<int:offer_id>/accept',
@@ -2028,18 +2163,31 @@ def home_care_offer_reject(current_user, order_id, offer_id):
                     'العرض غير متاح للرفض.')
     reason = ((request.get_json(silent=True) or {}).get('reason')
               or '').strip()[:500] or None
+    # رفض المريض عرضًا/مضادًا يرفض العرض فقط — الطلب يبقى
+    # مفتوحًا والمقدم يقدر يقترح جولة تالية حتى الحد.
     offer.status = 'rejected'
     offer.decided_at = datetime.utcnow()
     offer.decision_reason = reason
+    offer.decision_by_role = 'patient'
+    of.record_event('home_care', item,
+                    of.flow_status_of('home_care', item),
+                    of.flow_status_of('home_care', item),
+                    current_user,
+                    reason='رفض المريض عرضًا — الطلب يبقى مفتوحًا')
     db.session.commit()
     notify = of.notify_order(
         'home_care', item, 'offer_rejected', [offer.provider_user_id],
         'رُفض عرضك',
         f'رُفض عرضك لطلب HOME_CARE-{item.id}'
-        + (f' — {reason}' if reason else '.'),
+        + (f' — {reason}' if reason else '.')
+        + ' الطلب لسه مفتوح.',
         dedupe_suffix=f'offer{offer.id}')
-    return jsonify({'offer': offer_dict(offer, item=item),
-                    'notification': notify})
+    return jsonify({'offer': offer_dict(
+        offer, viewer=current_user, item=item),
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user,
+                                    detail=True),
+        'notification': notify})
 
 
 @order_flow_bp.route(
@@ -2059,6 +2207,7 @@ def home_care_offer_withdraw(current_user, order_id, offer_id):
                     'العرض غير متاح للسحب.')
     offer.status = 'withdrawn'
     offer.decided_at = datetime.utcnow()
+    offer.decision_by_role = 'provider'
     db.session.commit()
     notify = of.notify_order(
         'home_care', item, 'offer_withdrawn', [item.patient_id],
@@ -2073,39 +2222,79 @@ def home_care_offer_withdraw(current_user, order_id, offer_id):
                      methods=['POST'])
 @token_required
 def home_care_decline(current_user, order_id):
-    """المقدم الموجّه له مباشرة يعتذر بسبب — يُغلق الطلب المباشر
-    (المفتوح: سحب العرض فقط، لا إغلاق على باقي المقدمين)."""
-    from src.services.home_care import close_pending_offers
+    """بند 2: «مش هقدر أخدم الطلب ده» — عرض المقدم وحده
+    rejected بسبب من قائمة إلزامية ووقت ومقدم، والطلب يبقى
+    submitted/under_review لباقي المقدمين: لا إغلاق ولا إلغاء
+    ولا دفعة توزيع جديدة بسبب اعتذار واحد. مباشر ومفتوح."""
+    from src.services.home_care import (
+        PROVIDER_DECLINE_REASONS, covers_order, decline_offer,
+        dispatch_recipients_of, eligible_nurse, offer_dict,
+        provider_rejections_of)
     item = _home_care_item_or_404(order_id)
-    if item is None or item.dispatch_mode != 'direct' or \
-            item.requested_nurse_id != current_user.id or \
-            item.nurse_id is not None:
+    if item is None or item.patient_id == current_user.id or \
+            of.current_role(current_user) != 'nurse' or \
+            item.dispatch_mode not in ('direct', 'open') or \
+            item.nurse_id is not None or \
+            of.flow_status_of('home_care', item) not in (
+                'submitted', 'under_review', 'needs_action'):
         return _err('forbidden', 404,
                     'الطلب غير متاح للاعتذار عنه.')
-    reason = ((request.get_json(silent=True) or {}).get('reason')
-              or '').strip()
-    if not reason:
-        return _err('needs_info', 400, 'اكتب سبب الاعتذار.')
-    error = of.transition('home_care', item, 'rejected', current_user,
-                          reason=reason[:500])
+    if item.dispatch_mode == 'direct' and \
+            item.requested_nurse_id != current_user.id:
+        return _err('forbidden', 404, 'هذا الطلب موجّه لمقدم آخر.')
+    if item.dispatch_mode == 'open' and \
+            current_user.id not in dispatch_recipients_of(item) \
+            and not (eligible_nurse(
+                current_user.id, item.service_category)
+                and covers_order(current_user.id, item)):
+        return _err('forbidden', 403,
+                    'محافظة/مدينة الطلب خارج تغطيتك الهندسية '
+                    'المعلنة.')
+    data = request.get_json(silent=True) or {}
+    reason_code = data.get('reason_code')
+    # توافق: سبب نصي مطابق لعنوان قائمة يُقبل ككوده
+    if reason_code not in PROVIDER_DECLINE_REASONS:
+        legacy = (data.get('reason') or '').strip()
+        reason_code = next(
+            (code for code, label in
+             PROVIDER_DECLINE_REASONS.items() if legacy == label),
+            reason_code)
+    flow_before = of.flow_status_of('home_care', item)
+    batch_before = (item.dispatch_batch, item.dispatch_next_at,
+                    item.dispatch_recipients_json)
+    offer, error = decline_offer(
+        item, current_user.id, reason_code,
+        note=data.get('note') or data.get('reason_note'))
     if error:
         db.session.rollback()
-        return jsonify(error), 409
-    close_pending_offers(item, 'اعتذر المقدم الموجّه له')
-    from src.models.professional import NursingRequestStatusHistory
-    db.session.add(NursingRequestStatusHistory(
-        request_id=item.id, status=item.status,
-        changed_by=current_user.id, note=reason[:500]))
+        return _err('needs_info', 400, error)
+    of.record_event(
+        'home_care', item, flow_before, flow_before, current_user,
+        reason='مقدم خدمة اعتذر عن الطلب — عرضه وحده مرفوض '
+               'والطلب يبقى مفتوحًا')
     db.session.commit()
+    # تأكيد بنيوي: لا حالة ولا دفعة تغيرت بسبب الاعتذار
+    assert of.flow_status_of('home_care', item) == flow_before
+    assert (item.dispatch_batch, item.dispatch_next_at,
+            item.dispatch_recipients_json) == batch_before
+    rejections = provider_rejections_of(item)
     notify = of.notify_order(
-        'home_care', item, 'declined', [item.patient_id],
-        'اعتذر المقدم',
-        f'اعتذر المقدم عن طلب HOME_CARE-{item.id} — {reason[:200]}',
-        dedupe_suffix='v1')
+        'home_care', item, 'offer_rejected', [item.patient_id],
+        'مقدم خدمة اعتذر عن الطلب',
+        f'{rejections["message_ar"]} لطلب '
+        f'HOME_CARE-{item.id} — طلبك لسه مفتوح لباقي مقدمي '
+        'الخدمة. ابعت لحد تاني أو زوّد السعر من صفحة الطلب.',
+        dedupe_suffix=f'decline{offer.id}-'
+        + offer.decided_at.strftime('%Y%m%d%H%M%S%f'))
     return jsonify({
+        'offer': offer_dict(offer, viewer=current_user, item=item),
         'order': of.serialize_order('home_care', item,
-                                    viewer=current_user, detail=True),
-        'notification': notify})
+                                    viewer=current_user,
+                                    detail=True),
+        'provider_rejections': rejections,
+        'notification': notify,
+        'message': 'اتسجل اعتذارك عن الطلب ده بس — الطلب '
+                   'يفضل مفتوحًا لباقي مقدمي الخدمة.'})
 
 
 # ── home_care مرحلة 2: رفع سعر/إلغاء/تعديل/وصول/تقرير ─────────
@@ -2125,9 +2314,11 @@ def home_care_price_range(current_user, order_id):
     if item is None:
         return _err('forbidden', 404, 'الطلب غير موجود أو ليس من طلباتك.')
     from src.services.home_care import area_price_range, price_raise_bounds
+    from src.services.home_care import patient_price_payload
     return jsonify({'range': area_price_range(item),
                     'bounds': price_raise_bounds(item),
                     'patient_price_egp': item.patient_price_egp,
+                    'patient_price': patient_price_payload(item),
                     'raise_count': item.price_raise_count or 0})
 
 
@@ -2168,8 +2359,10 @@ def home_care_price_raise(current_user, order_id):
             'price_changed', 400,
             f"السعر لازم يكون بين {bounds['min_egp']:g} و"
             f"{bounds['max_egp']:g} جنيه.")
-    old = item.patient_price_egp or item.price_snapshot
-    item.patient_price_egp = price
+    from src.services.home_care import patient_price_of, \
+        set_patient_price
+    old = patient_price_of(item) or item.price_snapshot
+    set_patient_price(item, price, now=now)
     item.price_raise_count = (item.price_raise_count or 0) + 1
     item.last_price_raise_at = now
     from src.models.order_flow import OrderPriceHistory
@@ -2201,6 +2394,172 @@ def home_care_price_raise(current_user, order_id):
         if notify['notified'] else
         'اتحفظ السعر الجديد، بس محتاج متابعة يدوية عشان يوصل '
         'لمقدمي الخدمة.'})
+
+
+@order_flow_bp.route('/orders/home_care/<int:order_id>/patient-price',
+                     methods=['POST'])
+@token_required
+def home_care_patient_price(current_user, order_id):
+    """بند 3: المريض يحدد/يعدّل/يرفع سعره قبل قبول عرض فقط —
+    حدود خادمية بلا صفر/سالب، EGP، ملاحظة ووقت. سعر تقديري
+    قابل للتفاوض: المقدم يقبله كما هو أو يقترح مضادًا،
+    والنهائي بعرض مقبول فقط. لا تغيير بعد قبول أبدًا."""
+    from src.models.home_care import OrderOffer
+    from src.services.home_care import (
+        dispatch_recipients_of, patient_price_of,
+        patient_price_payload, set_patient_price,
+        validate_patient_price)
+    item = _home_care_owner_item(current_user, order_id)
+    if item is None:
+        return _err('forbidden', 404,
+                    'الطلب غير موجود أو ليس من طلباتك.')
+    if item.nurse_id or item.accepted_offer_id or \
+            of.flow_status_of('home_care', item) not in (
+                'submitted', 'under_review', 'needs_action'):
+        return _err('invalid_transition', 409,
+                    'مش متاح تغيّر السعر بعد قبول عرض — '
+                    'السعر النهائي مقفل بالعرض المقبول.')
+    data = request.get_json(silent=True) or {}
+    if data.get('patient_price_currency') not in (None, '', 'EGP'):
+        return _err('price_changed', 400,
+                    'عملة سعر المريض جنيه مصري (EGP) فقط.')
+    amount, error = validate_patient_price(
+        item, data.get('patient_price_amount',
+                       data.get('price_egp')))
+    if error:
+        return _err('price_changed', 400, error)
+    old = patient_price_of(item)
+    now = datetime.utcnow()
+    set_patient_price(
+        item, amount,
+        note=(data.get('patient_price_note')
+              if 'patient_price_note' in data else None),
+        now=now)
+    from src.models.order_flow import OrderPriceHistory
+    db.session.add(OrderPriceHistory(
+        kind='home_care', order_id=item.id, old_total_egp=old,
+        new_total_egp=amount,
+        reason='حدّد المريض سعره التقديري القابل للتفاوض',
+        price_state='estimated',
+        changed_by_user_id=current_user.id,
+        approved_by_user_id=current_user.id, approved_at=now))
+    of.record_event('home_care', item,
+                    of.flow_status_of('home_care', item),
+                    of.flow_status_of('home_care', item),
+                    current_user,
+                    reason=f'سعر حدده المريض: {amount:g} جنيه '
+                           '(تقديري قابل للتفاوض)')
+    db.session.commit()
+    recipients = dispatch_recipients_of(item)
+    if item.dispatch_mode == 'direct' and item.requested_nurse_id:
+        recipients = [item.requested_nurse_id]
+    # أصحاب عروض/مضاد نشط يُخطرون بالسعر الجديد دائمًا
+    recipients = list({*recipients, *[
+        o.provider_user_id for o in OrderOffer.query.filter_by(
+            kind='home_care', order_id=item.id,
+            status='pending').all() if o.provider_user_id]})
+    notify = of.notify_order(
+        'home_care', item, 'patient_price_set', recipients,
+        'المريض حدّد سعرًا',
+        f'سعر حدده المريض لطلب HOME_CARE-{item.id}: '
+        f'{amount:g} جنيه — اقبله كما هو أو اقترح سعر تاني '
+        'بسبب.',
+        dedupe_suffix=now.strftime('%Y%m%d%H%M%S%f'))
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user,
+                                    detail=True),
+        'patient_price': patient_price_payload(item),
+        'notification': notify,
+        'message': 'اتحفظ سعرك التقديري — النهائي بعرض تقبله.'})
+
+
+@order_flow_bp.route('/orders/home_care/<int:order_id>/redispatch',
+                     methods=['POST'])
+@token_required
+def home_care_redispatch(current_user, order_id):
+    """بند 2 زر «ابعت لحد تاني»: إرسال لمغطّين جدد لم يصلهم
+    الطلب (أو إعادة تنبيه المغطّين غير المعتذرين)، وتحويل
+    المباشر المعتذر عنه لمفتوح. بلا مغطٍّ متاح: رفض صريح
+    والطلب يبقى مفتوحًا كما هو — لا إغلاق ولا ادعاء إرسال."""
+    from src.services.home_care import (
+        DISPATCH_BATCH_SIZE, declined_provider_ids,
+        dispatch_recipients_of, patient_coords_of,
+        sorted_covering_nurses)
+    item = _home_care_owner_item(current_user, order_id)
+    if item is None:
+        return _err('forbidden', 404,
+                    'الطلب غير موجود أو ليس من طلباتك.')
+    if item.nurse_id or of.flow_status_of(
+            'home_care', item) not in (
+                'submitted', 'under_review', 'needs_action'):
+        return _err('invalid_transition', 409,
+                    'الطلب لم يعد مفتوحًا للإرسال لمقدمين آخرين.')
+    declined = declined_provider_ids(item)
+    covering = [n.user_id for n in sorted_covering_nurses(
+        item.area_label, item.service_category,
+        exclude_user_id=current_user.id,
+        governorate=getattr(item, 'governorate', None),
+        city=getattr(item, 'city', None),
+        patient_coords=patient_coords_of(item))
+        if n.user_id not in declined]
+    if not covering:
+        return _err(
+            'no_provider', 409,
+            'مفيش مقدم خدمة معتمد تاني يغطي منطقتك دلوقتي — '
+            'طلبك لسه مفتوح، جرّب تزوّد السعر أو استنى مقدم '
+            'جديد.')
+    already = dispatch_recipients_of(item)
+    fresh = [uid for uid in covering if uid not in already]
+    now = datetime.utcnow()
+    if item.dispatch_mode == 'direct':
+        # الموجّه له اعتذر/لم يقبل: يتحول لمفتوح لمغطّي المنطقة
+        item.dispatch_mode = 'open'
+        item.requested_nurse_id = None
+        recipients = covering[:DISPATCH_BATCH_SIZE]
+        item.dispatch_recipients_json = json.dumps(recipients)
+        item.dispatch_batch = 1
+        item.dispatch_status = (
+            'batch_1' if len(covering) > len(recipients)
+            else 'all_covering')
+        item.dispatch_next_at = (
+            now + timedelta(minutes=20)
+            if item.dispatch_status == 'batch_1' else None)
+    elif fresh:
+        recipients = fresh[:DISPATCH_BATCH_SIZE]
+        item.dispatch_recipients_json = json.dumps(
+            already + recipients)
+        item.dispatch_batch = (item.dispatch_batch or 0) + 1
+        item.dispatch_status = f'batch_{item.dispatch_batch}'
+        item.dispatch_next_at = (
+            now + timedelta(minutes=20)
+            if len(fresh) > len(recipients) else None)
+    else:
+        recipients = covering[:DISPATCH_BATCH_SIZE]
+    of.record_event('home_care', item,
+                    of.flow_status_of('home_care', item),
+                    of.flow_status_of('home_care', item),
+                    current_user,
+                    reason='أرسل المريض الطلب لمقدمين آخرين')
+    db.session.commit()
+    notify = of.notify_order(
+        'home_care', item, 'submitted', recipients,
+        'طلب رعاية منزلية',
+        f'طلب رعاية منزلية مفتوح رقم HOME_CARE-{item.id} '
+        f'في منطقة {item.area_label} — قدّم عرضك بسعر ومدة '
+        'وصلاحية، أو اعتذر من صفحة الطلب.',
+        dedupe_suffix='redispatch-'
+        + now.strftime('%Y%m%d%H%M%S%f'))
+    return jsonify({
+        'order': of.serialize_order('home_care', item,
+                                    viewer=current_user,
+                                    detail=True),
+        'recipients_count': len(recipients),
+        'notification': notify,
+        'message': ('اتبعت طلبك لمقدمين تانيين في منطقتك.'
+                    if notify['notified'] else
+                    'اتسجل الإرسال لمقدمين تانيين، بس الإشعار '
+                    'محتاج متابعة — الطلب ظاهر لهم في لوحتهم.')})
 
 
 @order_flow_bp.route(

@@ -359,10 +359,38 @@ def reject_request(current_user, request_id):
             item.requested_nurse_id
             and item.requested_nurse_id != current_user.id):
         return jsonify({"message": "الطلب غير متاح للرفض"}), 404
-    if getattr(item, "dispatch_mode", None) == "open":
+    if getattr(item, "dispatch_mode", None) in ("open", "direct"):
+        # بند 2: اعتذار مقدم home_care يرفض عرضه وحده بسبب من
+        # قائمة إلزامية — الطلب يبقى مفتوحًا، لا REJECTED أبدًا
+        # بسبب اعتذار واحد (مباشر أو مفتوح).
+        from src.services import order_flow as of
+        from src.services.home_care import (
+            decline_offer, provider_rejections_of)
+        data = request.get_json(silent=True) or {}
+        offer, error = decline_offer(
+            item, current_user.id, data.get("reason_code"),
+            note=data.get("note"))
+        if error:
+            db.session.rollback()
+            return jsonify({"message": error}), 400
+        of.record_event(
+            "home_care", item, of.flow_status_of("home_care", item),
+            of.flow_status_of("home_care", item), current_user,
+            reason="مقدم خدمة اعتذر عن الطلب — عرضه وحده مرفوض "
+                   "والطلب يبقى مفتوحًا")
+        db.session.commit()
+        rejections = provider_rejections_of(item)
+        of.notify_order(
+            "home_care", item, "offer_rejected", [item.patient_id],
+            "مقدم خدمة اعتذر عن الطلب",
+            f"{rejections['message_ar']} — طلبك لسه مفتوح "
+            "لباقي مقدمي الخدمة. ابعت لحد تاني أو زوّد السعر "
+            "من صفحة الطلب.",
+            dedupe_suffix=f"decline{offer.id}")
         return jsonify({
-            "message": "طلب مفتوح بعروض: اسحب عرضك فقط — "
-                       "لا إغلاق على باقي المقدمين"}), 409
+            "message": "اتسجل اعتذارك — الطلب يفضل مفتوحًا "
+                       "لباقي مقدمي الخدمة.",
+            "request": item.to_dict()})
     note = (request.get_json(silent=True) or {}).get("reason")
     _change_status(item, "REJECTED", current_user.id, note)
     item.rejection_reason = note

@@ -32,15 +32,29 @@ OFFER_LABELS_AR = {
     'rejected': 'عرض مرفوض', 'withdrawn': 'سحبه المقدم',
     'expired': 'عرض منتهي الصلاحية',
     'closed': 'أُغلق لقبول عرض آخر أو إغلاق الطلب',
+    'superseded': 'استُبدل بعرض أحدث من نفس المقدم',
 }
 # انتقالات عرض مسموحة خادميًا — لا رجوع من حالة نهائية
 OFFER_TRANSITIONS = {
     'pending': {'accepted', 'rejected', 'withdrawn', 'expired',
-                'closed'},
+                'closed', 'superseded'},
     'accepted': set(), 'rejected': set(), 'withdrawn': set(),
-    'expired': set(), 'closed': set(),
+    'expired': set(), 'closed': set(), 'superseded': set(),
 }
 OPEN_FLOW_STATUSES = ('submitted', 'under_review', 'needs_action')
+# بند 2: أسباب اعتذار مقدم من قائمة إلزامية — الاعتذار يرفض
+# عرضه هو فقط، والطلب يبقى مفتوحًا لباقي المقدمين.
+PROVIDER_DECLINE_REASONS = {
+    'unavailable_time': 'غير متاح في هذا الموعد',
+    'outside_area': 'خارج منطقة تغطيتي',
+    'price_not_suitable': 'السعر غير مناسب لي',
+    'service_not_suitable': 'الخدمة لا تناسب تخصصي',
+    'personal_emergency': 'ظرف شخصي طارئ',
+    'other': 'سبب آخر',
+}
+# بند 3: جولات سعر مضاد لكل مقدم على الطلب الواحد
+COUNTER_MAX_ROUNDS = 3
+PATIENT_PRICE_MAX_EGP = 50000
 
 
 def normalize_area(value):
@@ -223,12 +237,34 @@ def nurse_phone_of(user_id):
 
 
 def offer_dict(offer, viewer=None, item=None):
+    # بند 2 خصوصية: المريض لا يرى اسم مقدم اعتذر عن طلبه —
+    # العدد والرسالة العامة فقط (provider_rejections في الطلب).
+    anonymize = (
+        offer.status == 'rejected'
+        and getattr(offer, 'decision_by_role', None) == 'provider'
+        and viewer is not None and item is not None
+        and item.patient_id == viewer.id)
     data = {
         'id': offer.id, 'order_id': offer.order_id,
-        'provider': nurse_public_dict(offer.provider_user_id),
+        'provider': ({'user_id': None, 'name': None,
+                      'qualification': None, 'city': None,
+                      'service_areas': [], 'coverage': [],
+                      'coverage_complete': None,
+                      'rating_summary': {'average': None, 'count': 0}}
+                     if anonymize else
+                     nurse_public_dict(offer.provider_user_id)),
         'provider_service_id': offer.provider_service_id,
         'price_egp': offer.price_egp,
-        'price_label': f'{offer.price_egp:g} جنيه',
+        'price_label': (f'{offer.price_egp:g} جنيه'
+                        if offer.price_egp is not None else None),
+        'offer_basis': getattr(offer, 'offer_basis', None)
+        or 'provider_offer',
+        'counter_of_offer_id': getattr(
+            offer, 'counter_of_offer_id', None),
+        'counter_round': getattr(offer, 'counter_round', None) or 0,
+        'rejection_reason_code': getattr(
+            offer, 'rejection_reason_code', None),
+        'decision_by_role': getattr(offer, 'decision_by_role', None),
         'duration_minutes': offer.duration_minutes,
         'proposed_datetime': (offer.proposed_datetime.isoformat() + 'Z'
                               if offer.proposed_datetime else None),
@@ -291,6 +327,187 @@ def close_pending_offers(item, reason, except_offer_id=None):
         offer.status = 'closed'
         offer.decided_at = now
         offer.decision_reason = reason
+
+
+def provider_rejections_of(item):
+    """اعتذارات مقدمين حالية: مقدم اعتذر ولا عرض نشط/مقبول له
+    الآن. المريض يرى العدد والرسالة فقط — بلا اسم ولا سبب مفصّل
+    يعرّف بصاحبه."""
+    from src.models.home_care import OrderOffer
+    rows = OrderOffer.query.filter_by(
+        kind=KIND, order_id=item.id, status='rejected',
+        decision_by_role='provider').all()
+    active = {o.provider_user_id for o in OrderOffer.query.filter(
+        OrderOffer.kind == KIND, OrderOffer.order_id == item.id,
+        OrderOffer.status.in_(('pending', 'accepted'))).all()}
+    declined = {o.provider_user_id for o in rows
+                if o.provider_user_id
+                and o.provider_user_id not in active}
+    count = len(declined)
+    return {
+        'count': count,
+        'message_ar': (
+            'مقدم خدمة اعتذر عن الطلب' if count == 1 else
+            f'{count} من مقدمي الخدمة اعتذروا عن الطلب'
+            if count else None),
+        # الطلب مفتوح ما لم يُقبل عرض/يلغِ المريض — الاعتذار
+        # وحده لا يقفل ولا يلغي أبدًا
+        'order_still_open': True,
+    }
+
+
+def declined_provider_ids(item):
+    from src.models.home_care import OrderOffer
+    active = {o.provider_user_id for o in OrderOffer.query.filter(
+        OrderOffer.kind == KIND, OrderOffer.order_id == item.id,
+        OrderOffer.status.in_(('pending', 'accepted'))).all()}
+    return {o.provider_user_id for o in OrderOffer.query.filter_by(
+        kind=KIND, order_id=item.id, status='rejected',
+        decision_by_role='provider').all()
+        if o.provider_user_id and o.provider_user_id not in active}
+
+
+def decline_offer(item, provider_user_id, reason_code, note=None,
+                  now=None):
+    """بند 2: «مش هقدر أخدم الطلب ده» — عرض المقدم وحده يصبح
+    rejected بسبب من قائمة إلزامية ووقت ومقدم، أو صف اعتذار
+    بلا سعر إن لم يعرض أصلًا. حالة الطلب ودفعات توزيعه لا
+    تُمس هنا أبدًا. يرجع (offer, error_ar)."""
+    from src.models.home_care import OrderOffer
+    if reason_code not in PROVIDER_DECLINE_REASONS:
+        return None, ('اختر سبب الاعتذار من القائمة — '
+                      'السبب إلزامي.')
+    note = (note or '').strip()[:500] or None
+    if reason_code == 'other' and not note:
+        return None, 'اكتب سبب الاعتذار الآخر.'
+    now = now or datetime.utcnow()
+    mine = OrderOffer.query.filter_by(
+        kind=KIND, order_id=item.id,
+        provider_user_id=provider_user_id).order_by(
+            OrderOffer.id.asc()).all()
+    if any(o.status == 'accepted' for o in mine):
+        return None, 'عرضك مقبول بالفعل — الاعتذار قبل القبول فقط.'
+    active = next((o for o in reversed(mine)
+                   if o.status == 'pending'), None)
+    if active is not None:
+        offer = active
+    elif mine and mine[-1].status == 'rejected' and \
+            mine[-1].decision_by_role == 'provider':
+        offer = mine[-1]  # اعتذار مكرر: نفس الصف، تحديث سبب/وقت
+    else:
+        offer = OrderOffer(
+            kind=KIND, order_id=item.id,
+            provider_user_id=provider_user_id, price_egp=None,
+            offer_basis='provider_declined',
+            version=max([o.version or 1 for o in mine] + [0]) + 1)
+        db.session.add(offer)
+    offer.status = 'rejected'
+    offer.decided_at = now
+    offer.decision_by_role = 'provider'
+    offer.rejection_reason_code = reason_code
+    offer.decision_reason = (
+        PROVIDER_DECLINE_REASONS[reason_code]
+        + (f' — {note}' if note else ''))
+    return offer, None
+
+
+def order_close_allowed(item, to_flow, actor=None):
+    """بند 2: إغلاق طلب home_care فقط بقبول عرض (اكتمال بعده)
+    أو إلغاء المريض نفسه أو كل العروض مغلقة بلا نشط وبلا دفعة
+    توزيع منتظرة. رفض/اعتذار مقدم واحد لا يغلق الطلب أبدًا."""
+    from src.models.home_care import OrderOffer
+    if to_flow == 'completed':
+        return bool(getattr(item, 'accepted_offer_id', None)
+                    or getattr(item, 'nurse_id', None))
+    if to_flow == 'cancelled' and actor is not None \
+            and getattr(actor, 'id', None) == item.patient_id:
+        return True
+    if getattr(item, 'accepted_offer_id', None) \
+            or getattr(item, 'nurse_id', None):
+        # اتفاق مقبول قائم: إغلاقه بمساراته (إلغاء متدرج/تقرير)
+        return to_flow in ('cancelled', 'completed')
+    # انتهاء نافذة العروض بالوقت إغلاق زمني لا بسبب رفض مقدم
+    if to_flow == 'expired' and getattr(item, 'expires_at', None) \
+            and item.expires_at < datetime.utcnow():
+        return True
+    offers = OrderOffer.query.filter_by(
+        kind=KIND, order_id=item.id).all()
+    if any(o.status == 'pending' for o in offers):
+        return False
+    # دفعة توزيع منتظرة = مقدمون لم يصلهم الطلب بعد
+    if getattr(item, 'dispatch_next_at', None) is not None:
+        return False
+    # «كل العروض مغلقة» تعني كل مستلم/موجّه له حسم موقفه فعلًا
+    # (اعتذر/أُغلق عرضه) — مستلم لم يرد بعد فرصة قائمة تمنع
+    # الإغلاق، فاعتذار واحد من عدة مقدمين لا يقفل أبدًا.
+    terminal = {o.provider_user_id for o in offers if o.status in (
+        'rejected', 'closed', 'withdrawn', 'expired', 'accepted')}
+    waiting = [uid for uid in dispatch_recipients_of(item)
+               if uid != item.patient_id and uid not in terminal]
+    if waiting:
+        return False
+    requested = getattr(item, 'requested_nurse_id', None)
+    if requested and requested not in terminal:
+        return False
+    return True
+
+
+def patient_price_of(item):
+    """سعر المريض الرسمي (بند 3) مع مرآة التوافق القديمة."""
+    amount = getattr(item, 'patient_price_amount', None)
+    if amount is None:
+        amount = getattr(item, 'patient_price_egp', None)
+    return amount
+
+
+def patient_price_payload(item):
+    amount = patient_price_of(item)
+    set_at = getattr(item, 'patient_price_set_at', None)
+    return {
+        'patient_price_amount': amount,
+        'patient_price_currency': (
+            getattr(item, 'patient_price_currency', None) or 'EGP'),
+        'patient_price_note': getattr(
+            item, 'patient_price_note', None),
+        'patient_price_set_at': (
+            set_at.isoformat() + 'Z' if set_at else None),
+        'patient_price_label_ar': (
+            f'سعر حدده المريض: {amount:g} جنيه — سعر تقديري قابل '
+            'للتفاوض، والنهائي بعرض مقبول فقط'
+            if amount is not None else
+            'المريض لم يحدد سعرًا — قدّم عرضك بسعرك'),
+    }
+
+
+def validate_patient_price(item, amount):
+    """حدود سعر المريض: موجب بلا صفر/سالب، وسقف ضد الخطأ
+    الكتابي (3 أضعاف التقديري المعلن إن وجد وإلا سقف ثابت).
+    يرجع (قيمة مقربة, خطأ عربي)."""
+    try:
+        value = round(float(amount), 2)
+    except (TypeError, ValueError):
+        return None, 'اكتب السعر بالجنيه أو اتركه فارغًا.'
+    if value <= 0:
+        return None, 'السعر لازم يكون أكبر من صفر — لا صفر ولا سالب.'
+    estimated = getattr(item, 'price_snapshot', None) \
+        if item is not None else None
+    cap = (round(float(estimated) * 3, 2) if estimated
+           else PATIENT_PRICE_MAX_EGP)
+    if value > cap:
+        return None, f'السعر أعلى من الحد المسموح ({cap:g} جنيه).'
+    return value, None
+
+
+def set_patient_price(item, amount, note=None, now=None):
+    """حفظ سعر المريض ومرآة التوافق معًا — لا نهائي ولا مقفل."""
+    now = now or datetime.utcnow()
+    item.patient_price_amount = amount
+    item.patient_price_egp = amount
+    item.patient_price_currency = 'EGP'
+    if note is not None:
+        item.patient_price_note = note.strip()[:500] or None
+    item.patient_price_set_at = now
+    return now
 
 
 def log_access(item, viewer, level, fields, context='detail'):
@@ -409,7 +626,7 @@ def price_raise_bounds(item):
     """حدود رفع سعر المريض خادميًا: أدنى = التقديري/الحالي، أقصى
     = 3 أضعاف الأساس (منع خطأ كتابي 200→20000). بلا أساس معلن:
     سقف ثابت معلن 50000 ولا رقم مخترع كسعر معتاد."""
-    base = getattr(item, 'patient_price_egp', None) or getattr(
+    base = patient_price_of(item) or getattr(
         item, 'price_snapshot', None)
     if base:
         return {'min_egp': round(float(base), 2),

@@ -274,9 +274,11 @@ def test_direct_estimated_label_decline_and_expiry(client):
     assert 'شارع سري' not in str(seen)
     declined = client.post(
         f"/api/orders/home_care/{order['id']}/decline",
-        headers=nurse_h, json={'reason': 'غير متاح في هذا الموعد'})
+        headers=nurse_h, json={'reason_code': 'unavailable_time'})
     assert declined.status_code == 200, declined.get_json()
-    assert declined.get_json()['order']['status'] == 'rejected'
+    # بند 2: اعتذار مقدم يرفض عرضه وحده — الطلب يبقى مفتوحًا
+    assert declined.get_json()['order']['status'] == 'submitted'
+    assert declined.get_json()['offer']['status'] == 'rejected'
 
     # انتهاء صلاحية عرض وطلب
     nurse2, _, _, nurse2_h = _nurse()
@@ -318,7 +320,8 @@ def test_offer_reject_withdraw_and_cancel_closes(client):
                          headers=nurse_h, json={'price_egp': 250, 'duration_minutes': 30})
     assert offer2.status_code == 201
     withdrawn = client.post(
-        f'/api/orders/home_care/{oid}/offers/{offer_id}/withdraw',
+        f"/api/orders/home_care/{oid}/offers/"
+        f"{offer2.get_json()['offer']['id']}/withdraw",
         headers=nurse_h, json={})
     assert withdrawn.status_code == 200
     assert withdrawn.get_json()['offer']['status'] == 'withdrawn'

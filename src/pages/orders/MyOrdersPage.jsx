@@ -35,6 +35,19 @@ export function OrderCard({ order }) {
       <p className="mt-1 text-sm text-ink-muted">
         {formatDateTime(order.created_at, lang)} — {t('الإجمالي')}: {money(order.price?.total_egp)}
       </p>
+      {order.kind === 'home_care' ? (
+        <p className="mt-1 text-sm text-ink">
+          {t(order.price?.patient_price_label_ar || '')}
+          {order.price?.area_price_range
+            ? ` — ${order.price.area_price_range.available
+              ? `${t(order.price.area_price_range.message)}: ${money(order.price.area_price_range.min_egp)} — ${money(order.price.area_price_range.max_egp)}`
+              : t(order.price.area_price_range.message)}`
+            : ''}
+          {order.provider_rejections?.count
+            ? ` — ${t(order.provider_rejections.message_ar)} (${order.provider_rejections.count})`
+            : ''}
+        </p>
+      ) : null}
       <p className="mt-1 text-sm font-bold text-ink">{t(order.next_step_ar)}</p>
     </Link>
   )

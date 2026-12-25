@@ -143,6 +143,12 @@ class NursingServiceRequest(db.Model):
     # تغطية هندسية home_care: محافظة/مدينة من قائمة مغلقة موحدة
     governorate = db.Column(db.String(100))
     city = db.Column(db.String(150))
+    # بند 3: سعر حدده المريض اختياريًا — patient_price_egp أعلاه
+    # مرآة توافق للرفع القديم، وهذه الحقول هي العرض الرسمي.
+    patient_price_amount = db.Column(db.Float)
+    patient_price_currency = db.Column(db.String(3), default="EGP")
+    patient_price_note = db.Column(db.Text)
+    patient_price_set_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 

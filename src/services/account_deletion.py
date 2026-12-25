@@ -186,6 +186,7 @@ def anonymize_account(user):
                  'description': None,
                  # مرحلة 2: تقرير/تغيير/مستلمو توزيع بلا بقاء شخصي
                  'visit_report_json': None,
+                 'patient_price_note': None,
                  'change_request_json': None,
                  'dispatch_recipients_json': None,
                  'governorate': None, 'city': None},

@@ -433,6 +433,28 @@ def transition(kind, item, to_flow, actor, reason=None, note=None,
     from_flow = flow_status_of(kind, item)
     if to_flow not in FLOW_STATUSES:
         return error_payload('invalid_transition')
+    # بند 2 home_care: لا كود يغلق الطلب بسبب رفض/اعتذار مقدم.
+    # الإغلاق فقط بقبول عرض/إلغاء مريض/كل العروض مغلقة بلا نشط
+    # وبلا دفعة توزيع — ومحاولة غير ذلك تُسجل ولا تنفذ.
+    if kind == 'home_care' and to_flow in (
+            'rejected', 'cancelled', 'expired', 'completed') \
+            and from_flow in ('submitted', 'under_review',
+                              'needs_action', 'accepted',
+                              'scheduled', 'in_progress', 'ready'):
+        from src.services.home_care import order_close_allowed
+        if not order_close_allowed(item, to_flow, actor):
+            record_event(
+                kind, item, from_flow, from_flow, actor,
+                reason='ORDER_CLOSE_NOT_ALLOWED: محاولة إغلاق '
+                       f'إلى {to_flow} مرفوضة — الطلب يبقى مفتوحًا '
+                       'حتى قبول عرض أو إلغاء المريض أو إغلاق كل '
+                       'العروض بلا نشط وبلا دفعة توزيع')
+            db.session.commit()
+            return {
+                'code': 'ORDER_CLOSE_NOT_ALLOWED',
+                'message': 'مش هينفع نقفل الطلب دلوقتي — اعتذار '
+                           'مقدم واحد لا يقفل الطلب، وهو لسه '
+                           'مفتوح لباقي مقدمي الخدمة.'}
     if not force and to_flow != from_flow and to_flow not in \
             ALLOWED_TRANSITIONS[kind].get(from_flow, set()):
         return error_payload(
@@ -472,6 +494,7 @@ def queue_notification(kind, item, event_type, recipient_user_id,
     # العاجل فقط — داخل التطبيق يُحفظ ولا يُدعى وصول Push.
     critical = event_type in (
         'offer_accepted', 'offer_closed', 'declined',
+        'offer_rejected', 'counter_offer',
         'transition:cancelled', 'provider_cancelled',
         'change_request', 'change_decided')
     if kind == 'home_care' and not critical:
@@ -703,7 +726,7 @@ def set_price(kind, item, breakdown, price_state, actor, reason=None,
         approved_at=datetime.utcnow() if approved_by else None))
 
 
-def timeline_of(kind, item):
+def timeline_of(kind, item, viewer=None):
     from src.models.provider_foundation import ProviderRequestEvent
     rows = ProviderRequestEvent.query.filter_by(
         entity_type=CONFIGS[kind]['entity_type'],
@@ -715,11 +738,19 @@ def timeline_of(kind, item):
         to_flow = row.unified_status if row.unified_status in \
             FLOW_STATUSES else LEGACY_TO_FLOW.get(kind, {}).get(
                 row.to_status, row.unified_status)
+        # بند 2 خصوصية: مريض home_care لا يرى اسم/بريد مقدم
+        # اعتذر أو قدّم عرضًا في الخط الزمني — «مقدم خدمة» فقط.
+        actor_name = row.changed_by_name or None
+        if kind == 'home_care' and viewer is not None \
+                and item.patient_id == viewer.id \
+                and row.changed_by_user_id not in (
+                    None, item.patient_id):
+            actor_name = 'مقدم خدمة'
         out.append({
             'from_status': getattr(row, 'unified_from_status', None),
             'to_status': to_flow,
             'to_status_label_ar': STATUS_LABELS_AR.get(to_flow, to_flow),
-            'actor_name': row.changed_by_name or None,
+            'actor_name': actor_name,
             'actor_role': row.provider_role,
             'reason': getattr(row, 'reason', None) or row.note or None,
             'created_at': (row.created_at.isoformat() + 'Z'
@@ -973,6 +1004,29 @@ def serialize_order(kind, item, viewer=None, detail=False):
             visit_report_of)
         data['price']['patient_price_egp'] = getattr(
             item, 'patient_price_egp', None)
+        # بند 3: سعر المريض الرسمي يظهر في البطاقة والتفاصيل
+        # للمقدم والمريض — أو «لم يحدد» صراحة بلا رقم مخترع.
+        from src.services.home_care import (
+            area_price_range, patient_price_payload,
+            provider_rejections_of)
+        data['price'].update(patient_price_payload(item))
+        data['patient_price'] = patient_price_payload(item)
+        # نطاق منطقة حقيقي أو رسالة نقص بيانات — للمقدم في
+        # البطاقة والتفاصيل المباشرة، وللمريض صاحب الطلب
+        if viewer is not None and (
+                current_role(viewer) == 'nurse'
+                or item.patient_id == viewer.id or is_admin(viewer)):
+            data['price']['area_price_range'] = area_price_range(item)
+        # بند 2: عدد الاعتذارات ورسالتها بلا اسم مقدم
+        data['provider_rejections'] = provider_rejections_of(item)
+        if data['provider_rejections']['count'] and flow in (
+                'submitted', 'under_review', 'needs_action') \
+                and viewer is not None \
+                and item.patient_id == viewer.id:
+            data['next_step_ar'] = (
+                data['provider_rejections']['message_ar']
+                + ' — طلبك لسه مفتوح لباقي مقدمي الخدمة. '
+                  'ابعت لحد تاني أو زوّد السعر.')
         data['price']['raise_bounds'] = price_raise_bounds(item)
         data['price']['raise_count'] = getattr(
             item, 'price_raise_count', None) or 0
@@ -1021,7 +1075,7 @@ def serialize_order(kind, item, viewer=None, detail=False):
             data['appointment']['proposed_datetime'] = None
             data['address_snapshot'] = None
     if detail:
-        data['timeline'] = timeline_of(kind, item)
+        data['timeline'] = timeline_of(kind, item, viewer=viewer)
         data['documents'] = documents_of(kind, item) if (
             kind != 'home_care' or access_level == 'full') else []
         data['price_history'] = price_history_of(kind, item)
@@ -1037,7 +1091,14 @@ def serialize_order(kind, item, viewer=None, detail=False):
                     item.patient_id != viewer.id:
                 offers = [o for o in offers
                           if o.provider_user_id == viewer.id]
-            data['offers'] = [offer_dict(o, item=item) for o in offers]
+            elif viewer is not None and item.patient_id == viewer.id:
+                # اعتذار مقدم لا يظهر كعرض باسم — عدده في
+                # provider_rejections فقط
+                offers = [o for o in offers if not (
+                    o.status == 'rejected' and getattr(
+                        o, 'decision_by_role', None) == 'provider')]
+            data['offers'] = [offer_dict(o, viewer=viewer, item=item)
+                              for o in offers]
             if access_level == 'full':
                 # تواصل الطرف الآخر بعد القبول فقط
                 if viewer is not None and item.nurse_id == viewer.id:
