@@ -429,13 +429,18 @@ def test_filter_restore_toc_orders_auth_users_before_dependents():
         '4; 0 0 TABLE DATA auth users supabase_auth_admin\n'
         '5; 0 0 TABLE DATA auth sessions supabase_auth_admin\n'
         '6; 0 0 TABLE DATA auth unknown_table supabase_auth_admin\n'
+        '7; 0 0 TABLE DATA auth schema_migrations supabase_auth_admin\n'
+        '8; 0 0 TABLE DATA auth instances supabase_auth_admin\n'
+        '9; 0 0 TABLE DATA auth audit_log_entries supabase_auth_admin\n'
     )
     filtered, kept, excluded = restore.filter_restore_toc(toc)
-    assert (kept, excluded) == (6, 0)
+    # جداول نظام auth غير القابلة للكتابة والمجهول مستبعدة
+    assert (kept, excluded) == (5, 4)
     names = [ln.split('TABLE DATA auth ')[1].split()[0]
              for ln in filtered.splitlines() if 'TABLE DATA auth' in ln]
     assert names == ['users', 'identities', 'sessions',
-                     'refresh_tokens', 'unknown_table']
+                     'refresh_tokens']
+    assert 'schema_migrations' not in filtered
     # مواضع auth لا تتغير بالنسبة لبقية الأسطر
     assert 'TABLE public doctors' in filtered.splitlines()[2]
 

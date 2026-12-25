@@ -224,6 +224,15 @@ def filter_restore_toc(toc_text):
             toc_type = parts[0]
             remainder = parts[1] if len(parts) > 1 else ''
         schema = remainder.split(None, 1)[0] if remainder else '-'
+        # بيانات auth بقائمة سماح فقط: جداول نظام Supabase مثل
+        # schema_migrations/instances/audit_log_entries مملوكة
+        # لـsupabase_auth_admin وغير قابلة كتابة بدور postgres عبر
+        # pooler، فإدخالها يفشل COPY. نبقي بيانات المستخدم فقط.
+        _AUTH_DATA_ALLOW = (
+            'users', 'identities', 'sessions', 'refresh_tokens',
+            'mfa_factors', 'mfa_challenges', 'mfa_amr_claims',
+            'flow_state', 'one_time_tokens',
+        )
         keep = False
         if toc_type == 'EXTENSION':
             keep = True
@@ -232,7 +241,11 @@ def filter_restore_toc(toc_text):
                 keep = True
             elif schema == 'auth' and toc_type in (
                     'TABLE DATA', 'SEQUENCE SET'):
-                keep = True
+                obj = remainder.split(None, 1)[1].split(None, 1)[0] \
+                    if len(remainder.split(None, 1)) > 1 else ''
+                if toc_type == 'SEQUENCE SET':
+                    obj = re.sub(r'_(id_)?seq$', '', obj)
+                keep = obj in _AUTH_DATA_ALLOW
         if keep:
             kept.append(line)
         else:
@@ -244,10 +257,7 @@ def filter_restore_toc(toc_text):
     _AUTH_DATA_ORDER = (
         'users', 'identities', 'sessions', 'refresh_tokens',
         'mfa_factors', 'mfa_challenges', 'mfa_amr_claims',
-        'sso_providers', 'sso_domains', 'saml_providers',
-        'saml_relay_states', 'flow_state', 'one_time_tokens',
-        'oauth_clients', 'oauth_authorizations', 'oauth_consents',
-        'audit_log_entries', 'instances', 'schema_migrations',
+        'flow_state', 'one_time_tokens',
     )
 
     def _auth_data_rank(line):
