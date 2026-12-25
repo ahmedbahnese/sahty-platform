@@ -6,6 +6,7 @@ import uuid
 
 from werkzeug.security import generate_password_hash
 
+from src.models.egypt_healthcare import HealthcareDirectoryRecord
 from src.models.lab_radiology import LabRequest, RadiologyRequest
 from src.models.patient import Patient
 from src.models.provider import ProviderRegistration
@@ -63,6 +64,10 @@ def test_lab_approved_provider_ok_directory_name_rejected(client):
     assert res.status_code == 201, res.get_json()
     assert res.get_json()['provider_registration_id'] == approved.id
     # مرفوض/API مباشر: اسم دليل فقط بلا حساب معتمد
+    db.session.add(HealthcareDirectoryRecord(
+        name_ar='معمل دليل بلا حساب', name_en='Directory Lab',
+        facility_type='Laboratory', governorate='القاهرة', city='القاهرة'))
+    db.session.commit()
     res = client.post('/api/lab-requests', headers=headers, json={
         'test_name': 'صورة دم', 'lab_center_name': 'معمل دليل بلا حساب'})
     assert res.status_code == 409, res.get_json()
@@ -87,6 +92,11 @@ def test_radiology_approved_ok_directory_name_rejected(client):
         'scan_type': 'xray', 'body_part': 'الصدر',
         'provider_registration_id': approved.id})
     assert res.status_code == 201, res.get_json()
+    db.session.add(HealthcareDirectoryRecord(
+        name_ar='مركز أشعة دليل بلا حساب', name_en='Directory Radiology',
+        facility_type='Radiology Center', governorate='القاهرة',
+        city='القاهرة'))
+    db.session.commit()
     res = client.post('/api/radiology-requests', headers=headers, json={
         'scan_type': 'xray', 'body_part': 'الصدر',
         'radiology_center_name': 'مركز أشعة دليل بلا حساب'})
