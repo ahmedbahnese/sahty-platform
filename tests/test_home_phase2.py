@@ -23,7 +23,8 @@ def test_home_highlights_and_quick_services_have_real_destinations():
                  "'/medical-record'", "'/doctors'", "'/directory'",
                  "'/orders/new/lab'", "'/orders/new/radiology'",
                  "'/orders/new/pharmacy'", "'/prescriptions'",
-                 "'/family-health'", "'/emergency'"):
+                 "'/family-health'", "'/emergency'",
+                 "'/orders/new/home_care'"):
         assert link in home or link in hero or link.replace("'", '"') in hero, link
     for title in ('مساعدك الذكي', 'الصحة النفسية', 'تذكير ومتابعة'):
         assert title in home or title in hero
@@ -44,6 +45,10 @@ def test_home_highlights_and_quick_services_have_real_destinations():
     assert '"/family-health"' in hero and '"/emergency"' in hero
     assert "title: 'صحة الأسرة'" not in home
     assert "title: 'الطوارئ'" not in home
+    # الزيارات المنزلية آخر بطاقات خدمات الرئيسية ومرة واحدة فقط
+    assert home.count("title: 'الزيارات المنزلية'") == 1
+    assert 'اطلب تمريضًا خاصًا أو خدمة رعاية في البيت' in home
+    assert home.index("title: 'أمان البيانات'") < home.index("title: 'الزيارات المنزلية'")
     index = _read('index.html')
     assert 'ضيف أفراد أسرتك ولكل فرد ملفه الطبي' in index
     assert 'كارت الطوارئ — يفتح ملفك الطبي وقت الحاجة' in index

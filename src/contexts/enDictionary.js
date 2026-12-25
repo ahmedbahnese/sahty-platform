@@ -22,6 +22,7 @@ export const EN = {
   'استشارة عن بُعد عندما يتيحها الطبيب المسجل في المنصة': 'A remote consultation when a registered doctor offers it',
   'مساعد معلوماتي يجيب عن أسئلتك الصحية العامة ويساعدك في فهم تقاريرك': 'An information assistant that answers general health questions and helps you understand your reports',
   'ملفك الطبي لا يظهر إلا لحسابك ومن تسمح له': 'Your medical record is visible only to your account and those you allow',
+  'اطلب تمريضًا خاصًا أو خدمة رعاية في البيت': 'Request private nursing or home care service',
   'بطاقة طوارئ وتنبيه لجهات اتصالك مع موقعك — وفي الخطر اتصل بـ 123': 'An emergency card and alerts to your contacts with your location — in danger, call 123',
   'تحليل مش في القايمة — كتابة حرة': 'Test not in the list — free text',
   'اختر لغة التقرير': 'Choose the report language',
