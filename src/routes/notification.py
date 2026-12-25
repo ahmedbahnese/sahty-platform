@@ -14,6 +14,8 @@ notification_bp = Blueprint('notification', __name__, url_prefix='/api/notificat
 @token_required
 def list_notifications(current_user):
     """جلب إشعارات المستخدم الحالي"""
+    from src.services.site_notifications import ensure_site_notifications
+    ensure_site_notifications(current_user)
     page      = max(request.args.get('page', 1, type=int) or 1, 1)
     per_page  = min(max(request.args.get('per_page', 20, type=int) or 20, 1), 50)
     unread_only = request.args.get('unread') == '1'
@@ -44,6 +46,8 @@ def list_notifications(current_user):
 @token_required
 def unread_count(current_user):
     """عدد الإشعارات غير المقروءة فقط (للـ polling)"""
+    from src.services.site_notifications import ensure_site_notifications
+    ensure_site_notifications(current_user)
     count = len(dedupe_notifications(
         Notification.query.filter_by(user_id=current_user.id, is_read=False)
         .order_by(Notification.created_at.desc()).all()))

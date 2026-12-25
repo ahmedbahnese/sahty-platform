@@ -36,6 +36,25 @@ class Notification(db.Model):
         role = getattr(self.user, 'user_type', None)
         q = f'?request={rid}' if rid else ''
 
+        if ref.startswith('med-rem:'):
+            return f'/medications?medication={rid}' if rid else '/medications'
+        if ref.startswith('appt-rem:'):
+            return f'/appointments?appointment={rid}' if rid else '/appointments'
+        if ref.startswith('rate:'):
+            entity = ref.split(':')[1] if ':' in ref else ''
+            if entity == 'appointment':
+                return f'/appointments?appointment={rid}&review=1'
+            if entity == 'consultation':
+                return f'/consultations/{rid}?review=1'
+            if entity == 'lab_request':
+                return f'/orders/lab/{rid}?review=1'
+            if entity == 'radiology_request':
+                return f'/orders/radiology/{rid}?review=1'
+            if entity == 'pharmacy_order':
+                return f'/orders/pharmacy/{rid}?review=1'
+            if entity == 'nursing_request':
+                return f'/nursing?request={rid}&review=1'
+            return '/dashboard'
         if ref == 'appointment':
             return f'/appointments?appointment={rid}' if rid else '/appointments'
         if ref == 'consultation':

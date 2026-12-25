@@ -439,6 +439,19 @@ def dispatch_due(now_utc=None, limit=200, push_sender=None):
         dose_param = event.dose_at_utc.strftime('%Y-%m-%dT%H:%M:%SZ')
         url = (f'/medications?dose_med={med.id}'
                f'&dose_at={dose_param}')
+        # إشعار داخل الموقع دائمًا، حتى بلا اشتراك Push أو عند فشله،
+        # بمرجع فريد قصير فلا يتكرر عند إعادة المحاولة.
+        marker = (f"med-rem:{med.id}:"
+                  f"{event.dose_at_utc.strftime('%y%m%d%H%M')}:"
+                  f"{event.alert_type}")
+        if not Notification.query.filter_by(
+                user_id=event.user_id,
+                reference_type=marker).first():
+            db.session.add(Notification(
+                user_id=event.user_id, title=title[:200], message=body,
+                type='medication', reference_id=med.id,
+                reference_type=marker))
+            db.session.commit()
         sent, error = sender(
             event.user_id, title, body, url, event.dedupe_key,
             require_interaction=event.alert_type in
@@ -448,18 +461,6 @@ def dispatch_due(now_utc=None, limit=200, push_sender=None):
             event.status = 'sent'
             event.sent_at = now_utc
             event.last_error = None
-            # نسخة داخل التطبيق بمرجع فريد قصير (عمود reference_type
-            # حدّه 50 حرفًا والعنوان 200 في PostgreSQL).
-            marker = (f"med-rem:{med.id}:"
-                      f"{event.dose_at_utc.strftime('%y%m%d%H%M')}:"
-                      f"{event.alert_type}")
-            if not Notification.query.filter_by(
-                    user_id=event.user_id,
-                    reference_type=marker).first():
-                db.session.add(Notification(
-                    user_id=event.user_id, title=title[:200], message=body,
-                    type='medication', reference_id=med.id,
-                    reference_type=marker))
             result['sent'] += 1
         else:
             event.status = 'failed'
