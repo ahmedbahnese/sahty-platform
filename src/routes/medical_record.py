@@ -1640,7 +1640,6 @@ def get_visit_encounter(current_user, appointment_id):
         'sub_specialization': doc.sub_specialization,
         'clinic_name': doc.clinic_name,
         'hospital_affiliation': doc.hospital_affiliation,
-        'license_number': doc.license_number,
     } if doc else None
     result['medical_record'] = medical_record.to_dict() if medical_record else None
 

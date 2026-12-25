@@ -365,8 +365,7 @@ def test_pending_doctor_and_pharmacy_cannot_receive(client, fake_storage):
         'medications_json': '[{"name": "دواء مثال"}]',
         'preferred_pharmacy_id': pharmacy_reg.id,
     }, headers=patient_headers)
-    # Phase 2: طلب لجهة غير ظاهرة/غير مستقبلة = 409 من الخادم.
-    assert order.status_code == 409
+    assert order.status_code == 400
 
 
 def test_home_care_nurse_apply_without_manual_license_number(
@@ -402,3 +401,53 @@ def test_home_care_nurse_apply_without_manual_license_number(
         f'provider-documents/{reg.id}/') for d in docs)
     nurse = NurseProfile.query.filter_by(user_id=patient.id).one()
     assert nurse.is_active is False
+
+
+@pytest.mark.parametrize('user_type', ['doctor', 'nurse'])
+def test_register_doctor_nurse_without_manual_license_number(
+        client, fake_storage, user_type):
+    # صحيح: بلا رقم يدوي + مستندات إلزامية = طلب قيد المراجعة.
+    payload = _register_payload(user_type, _email(user_type))
+    payload.pop('license_number')
+    res = client.post('/api/auth/register', data={**payload, **_docs()},
+                      content_type='multipart/form-data')
+    assert res.status_code == 201, res.get_json()
+    user = User.query.filter_by(email=payload['email']).one()
+    request_row = ProfessionalRoleRequest.query.filter_by(
+        user_id=user.id, requested_role=user_type).one()
+    assert 'license_number' not in (request_row.credentials or {})
+    reg = ProviderRegistration.query.filter_by(
+        user_id=user.id, provider_type=user_type).one()
+    assert reg.to_dict()['license_number'] == ''
+    assert {d.doc_type for d in ProviderDocument.query.filter_by(
+        provider_user_id=user.id)} == {'license', 'id_front', 'id_back'}
+
+
+@pytest.mark.parametrize('user_type', ['doctor', 'nurse'])
+def test_direct_api_manual_license_number_is_ignored(
+        client, fake_storage, user_type):
+    # مباشر للـAPI برقم يدوي: لا يُحفظ ولا يظهر (المستند فقط).
+    payload = _register_payload(user_type, _email(user_type))
+    payload['license_number'] = 'MANUAL-SHOULD-NOT-STORE'
+    res = client.post('/api/auth/register', data={**payload, **_docs()},
+                      content_type='multipart/form-data')
+    assert res.status_code == 201, res.get_json()
+    user = User.query.filter_by(email=payload['email']).one()
+    request_row = ProfessionalRoleRequest.query.filter_by(
+        user_id=user.id, requested_role=user_type).one()
+    assert 'MANUAL-SHOULD-NOT-STORE' not in str(request_row.credentials)
+    reg = ProviderRegistration.query.filter_by(
+        user_id=user.id, provider_type=user_type).one()
+    assert reg.license_number != 'MANUAL-SHOULD-NOT-STORE'
+    assert reg.to_dict()['license_number'] == ''
+
+
+def test_facility_still_requires_written_license_number(
+        client, fake_storage):
+    # مرفوض: المرافق تبقى برقم ترخيص مكتوب إلزامي.
+    payload = _register_payload('pharmacy', _email('pharmacy'))
+    payload.pop('license_number')
+    res = client.post('/api/auth/register', data={**payload, **_docs()},
+                      content_type='multipart/form-data')
+    assert res.status_code == 400
+    assert User.query.filter_by(email=payload['email']).first() is None

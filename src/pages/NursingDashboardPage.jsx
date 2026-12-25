@@ -57,7 +57,7 @@ export default function NursingDashboardPage() {
     address: '', description: '', scheduled_at: '', patient_id: '',
   })
   const [roleForm, setRoleForm] = useState({
-    full_name: '', qualification: '', license_number: '',
+    full_name: '', qualification: '',
   })
   const [roleDocumentFiles, setRoleDocumentFiles] = useState({})
   const [reviewForms, setReviewForms] = useState({})
@@ -342,11 +342,6 @@ export default function NursingDashboardPage() {
                   onChange={(e) => setRoleForm(
                     { ...roleForm, qualification: e.target.value })}
                   placeholder={t('المؤهل التمريضي *')}
-                  className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
-                <input required value={roleForm.license_number}
-                  onChange={(e) => setRoleForm(
-                    { ...roleForm, license_number: e.target.value })}
-                  placeholder={t('رقم الترخيص *')}
                   className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
               </div>
               <div className="mt-3">

@@ -51,7 +51,7 @@ export default function AuthCallbackPage() {
   const [needsCompletion, setNeedsCompletion] = useState(false)
   const [completionDone, setCompletionDone] = useState('')
   const [completion, setCompletion] = useState({
-    phone: '', accountType: 'patient', license_number: '', specialization: '', qualification: '', consent: false,
+    phone: '', accountType: 'patient', specialization: '', qualification: '', consent: false,
   })
   const [documentFiles, setDocumentFiles] = useState({})
   const started = useRef(false)
@@ -140,10 +140,6 @@ export default function AuthCallbackPage() {
       setError('وافق على شروط الاستخدام وسياسة الخصوصية أولًا')
       return
     }
-    if (APPLY_ROLE_TYPES.has(completion.accountType) && !completion.license_number.trim()) {
-      setError('اكتب رقم ترخيص مزاولة المهنة لإرسال طلب الاعتماد')
-      return
-    }
     if (APPLY_ROLE_TYPES.has(completion.accountType)) {
       const docError = providerDocumentError(documentFiles)
       if (docError) { setError(docError); return }
@@ -169,7 +165,6 @@ export default function AuthCallbackPage() {
       }
       if (APPLY_ROLE_TYPES.has(completion.accountType)) {
         const body = new FormData()
-        body.append('license_number', completion.license_number.trim())
         body.append('specialization', completion.specialization.trim())
         body.append('qualification', completion.qualification.trim())
         appendProviderDocuments(body, documentFiles)
@@ -296,16 +291,6 @@ export default function AuthCallbackPage() {
                   )}
                   {APPLY_ROLE_TYPES.has(completion.accountType) && (
                     <>
-                      <div>
-                        <Label htmlFor="complete-license">{t('رقم ترخيص مزاولة المهنة *')}</Label>
-                        <Input
-                          id="complete-license"
-                          required
-                          value={completion.license_number}
-                          onChange={(event) => setCompletion({ ...completion, license_number: event.target.value })}
-                          className="mt-1"
-                        />
-                      </div>
                       {completion.accountType === 'doctor' ? (
                         <div>
                           <Label htmlFor="complete-specialization">{t('التخصص')}</Label>

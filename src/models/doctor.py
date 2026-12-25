@@ -57,7 +57,8 @@ class Doctor(db.Model):
             'last_name': self.last_name,
             'phone': self.phone,
             'email': self.email,
-            'license_number': self.license_number,
+            'license_number': '',  # مخفي؛ الاعتماد بمستند الترخيص
+            'published': not (self.license_number or '').startswith('ADMIN-ROLE-'),
             'specialization': self.specialization,
             'sub_specialization': self.sub_specialization,
             'years_of_experience': self.years_of_experience,

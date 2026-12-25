@@ -79,7 +79,7 @@ def test_nurse_profile_areas_contact_and_professional(client):
     assert profile["service_areas"] == ["مدينة نصر", "مصر الجديدة"]
     assert profile["contact_methods"]["whatsapp"] == "01012345678"
     assert profile["professional_details"]["experience_years"] == 6
-    assert profile["license_number"] == nurse.license_number
+    assert profile["license_number"] == ""  # مخفي؛ الاعتماد بالمستند
     # سنوات خبرة غير صالحة تُرفض
     bad = client.put("/api/provider/profile", headers=_h(token), json={
         "professional_details": {"experience_years": 500}})

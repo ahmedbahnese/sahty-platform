@@ -64,7 +64,7 @@ export default function Navbar() {
   const avatarButtonRef = useRef(null)
   const notifications = useNotifications()
   const [roleFormOpen, setRoleFormOpen] = useState(false)
-  const [roleForm, setRoleForm] = useState({ role: 'doctor', full_name: '', license_number: '', qualification: '', specialization: '' })
+  const [roleForm, setRoleForm] = useState({ role: 'doctor', full_name: '', qualification: '', specialization: '' })
   const [roleMessage, setRoleMessage] = useState(null)
   const [roleDocumentFiles, setRoleDocumentFiles] = useState({})
   const location = useLocation()
@@ -583,9 +583,6 @@ export default function Navbar() {
               </label>
               <label className="text-sm text-gray-700 sm:col-span-2">{t('الاسم المهني')}
                 <input required value={roleForm.full_name} onChange={e => setRoleForm(f => ({ ...f, full_name: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" />
-              </label>
-              <label className="text-sm text-gray-700">{t('رقم الترخيص')}
-                <input required value={roleForm.license_number} onChange={e => setRoleForm(f => ({ ...f, license_number: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" />
               </label>
               <label className="text-sm text-gray-700">{t('المؤهل')}
                 <input required value={roleForm.qualification} onChange={e => setRoleForm(f => ({ ...f, qualification: e.target.value }))} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2" />

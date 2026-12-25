@@ -495,7 +495,11 @@ def register():
         if len(data['password']) < 8:
             return jsonify({'message': 'كلمة المرور يجب أن تكون 8 أحرف على الأقل'}), 400
         if user_type != 'patient':
+            # الطبيب والتمريض: لا رقم ترخيص يدوي — مستند الترخيص
+            # المرفوع هو الاعتماد. المرافق تبقى برقم ترخيص مكتوب.
             for field in ('legal_name', 'license_number', 'address', 'city'):
+                if user_type in ('doctor', 'nurse') and field == 'license_number':
+                    continue
                 if user_type != 'nurse' and not data.get(field):
                     return jsonify({'message': f'حقل {field} مطلوب للحساب المهني'}), 400
         from src.services.age import parse_dob
@@ -570,7 +574,7 @@ def register():
                 last_name=data['last_name'],
                 email=email,
                 phone=data.get('phone', ''),
-                license_number=data.get('license_number', f'LIC-{new_user.id}'),
+                license_number=f'PENDING-{new_user.id}',  # داخلي مخفي، لا إدخال يدوي
                 specialization=data.get('specialization', ''),
                 # قبل اعتماد الإدارة: مخفي من الدليل والحجز تمامًا.
                 is_verified=False, is_active=False,
@@ -581,7 +585,9 @@ def register():
                 user_id=new_user.id,
                 provider_type=user_type,
                 legal_name=data.get('legal_name') or f'{data["first_name"]} {data["last_name"]}',
-                license_number=data.get('license_number') or f'PENDING-{new_user.id}',
+                license_number=(f'PENDING-{new_user.id}'
+                                if user_type in ('doctor', 'nurse')
+                                else data.get('license_number')),
                 phone=data.get('phone', ''),
                 address=data.get('address', ''),
                 city=data.get('city', ''),
@@ -612,7 +618,8 @@ def register():
                 requested_role=user_type,
                 credentials={
                     'full_name': f'{data["first_name"]} {data["last_name"]}',
-                    'license_number': data.get('license_number'),
+                    **({} if user_type in ('doctor', 'nurse') else
+                       {'license_number': data.get('license_number')}),
                     'specialization': data.get('specialization'),
                     'qualification': data.get('qualification'),
                 },
@@ -624,7 +631,7 @@ def register():
                     user_id=new_user.id,
                     full_name=f'{data["first_name"]} {data["last_name"]}',
                     qualification=data.get('qualification') or 'غير محدد',
-                    license_number=data.get('license_number') or f'PENDING-{new_user.id}',
+                    license_number=f'PENDING-{new_user.id}',
                     credentials={'published': False},
                 ))
             # رفع المستندات للخاص وربطها بالطلب قبل أي commit.
@@ -654,7 +661,8 @@ def register():
                 description=f'تسجيل مستخدم جديد: {data["first_name"]} {data["last_name"]}',
                 new_values={
                     'user_type': user_type,
-                    'license_number': data.get('license_number'),
+                    **({} if user_type in ('doctor', 'nurse') else
+                       {'license_number': data.get('license_number')}),
                     'legal_name': data.get('legal_name'),
                 } if user_type != 'patient' else None,
                 ip_address=request.remote_addr,
@@ -1389,16 +1397,39 @@ def publish_role_profile(current_user):
         return jsonify({'message': 'متاح لمدير المنصة أثناء تبديل الدور فقط'}), 403
     data = request.get_json(silent=True) or {}
     published = bool(data.get('published'))
-    # بوابة الكتابة الواحدة (Phase 2) + تدقيق دائم بجانب سجل الإدارة.
-    from src.services.provider_approval import (
-        ProviderStatusError, set_admin_role_published)
-    try:
-        profile = set_admin_role_published(
-            current_user, role, published,
-            license_number=data.get('license_number'))
-    except ProviderStatusError as exc:
-        db.session.rollback()
-        return jsonify({'message': exc.message}), exc.status
+    if role == 'doctor':
+        doctor = Doctor.query.filter_by(user_id=current_user.id).first()
+        if not doctor:
+            return jsonify({'message': 'لا يوجد سجل طبيب'}), 404
+        if published:
+            license_number = (data.get('license_number') or '').strip()
+            if not license_number or license_number.startswith('ADMIN-ROLE-'):
+                return jsonify({'message': 'أدخل رقم ترخيص حقيقي قبل نشر حساب الطبيب'}), 400
+            doctor.license_number = license_number
+        else:
+            doctor.license_number = f'ADMIN-ROLE-{current_user.id}'
+        profile = doctor.to_dict()
+    elif role == 'nurse':
+        nurse = NurseProfile.query.filter_by(user_id=current_user.id).first()
+        if not nurse:
+            return jsonify({'message': 'لا يوجد سجل تمريض'}), 404
+        credentials = dict(nurse.credentials or {})
+        credentials['published'] = published
+        nurse.credentials = credentials
+        profile = nurse.to_dict()
+    elif role in PROVIDER_ROLES:
+        reg = ProviderRegistration.query.filter_by(
+            user_id=current_user.id, provider_type=role).first()
+        if not reg:
+            return jsonify({'message': 'لا يوجد سجل منشأة لهذا الدور'}), 404
+        if published and not (reg.phone and reg.address):
+            return jsonify({'message': 'املأ هاتف المنشأة وعنوانها الحقيقيين قبل النشر'}), 400
+        details = dict(reg.details or {})
+        details['published'] = published
+        reg.details = details
+        profile = reg.to_dict()
+    else:
+        return jsonify({'message': 'هذا الدور لا يحتاج نشرًا'}), 400
     db.session.add(AuditLog(
         user_id=current_user.id, user_email=current_user.email,
         user_type=current_user.user_type,
@@ -1471,7 +1502,6 @@ def apply_role(current_user):
         status='PENDING_APPROVAL',
         credentials={
             'full_name': data.get('full_name') or '',
-            'license_number': data.get('license_number') or '',
             'qualification': data.get('qualification') or '',
             'specialization': data.get('specialization') or '',
         },
@@ -1494,7 +1524,7 @@ def apply_role(current_user):
             user_id=current_user.id,
             provider_type=requested_role,
             legal_name=full_name,
-            license_number=data.get('license_number') or f'PENDING-{current_user.id}',
+            license_number=f'PENDING-{current_user.id}',
             phone=patient.phone if patient else '',
             address=data.get('address') or '',
             city=data.get('city') or '',

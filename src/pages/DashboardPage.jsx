@@ -319,7 +319,7 @@ function ProviderDashboard({ user, token }) {
       >
         <h3 className="text-lg font-bold text-gray-900">{t('بيانات الاعتماد')}</h3>
         <div className="mt-4 grid gap-4 text-sm text-gray-600 md:grid-cols-2">
-          <p><span className="font-semibold text-gray-900">{t('الترخيص:')}</span> {user.profile?.license_number || t('غير متاح')}</p>
+          {!['doctor', 'nurse'].includes(user.user_type) && <p><span className="font-semibold text-gray-900">{t('الترخيص:')}</span> {user.profile?.license_number || t('غير متاح')}</p>}
           <p><span className="font-semibold text-gray-900">{t('الحالة:')}</span> <span className="text-emerald-600">{t('معتمد')}</span></p>
           <p><span className="font-semibold text-gray-900">{t('العنوان:')}</span> {user.profile?.address || t('غير متاح')}</p>
           <p><span className="font-semibold text-gray-900">{t('المدينة:')}</span> {user.profile?.city || t('غير متاح')}</p>
@@ -357,7 +357,7 @@ function ProviderDashboard({ user, token }) {
           footer={<Link to="/account-settings" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح إعدادات الحساب ←')}</Link>}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الاسم')}</dt><dd className="font-semibold text-gray-900">{user.profile?.legal_name || user.profile?.first_name || user.email}</dd></div>
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الترخيص')}</dt><dd className="font-semibold text-gray-900">{user.profile?.license_number || t('غير متاح')}</dd></div>
+            {!['doctor', 'nurse'].includes(user.user_type) && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الترخيص')}</dt><dd className="font-semibold text-gray-900">{user.profile?.license_number || t('غير متاح')}</dd></div>}
             <div className="flex justify-between gap-4 rounded-xl bg-emerald-50 px-4 py-2.5"><dt className="text-emerald-800">{t('الحالة')}</dt><dd className="font-semibold text-emerald-700">{t('معتمد')}</dd></div>
             <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('العنوان')}</dt><dd className="font-semibold text-gray-900">{user.profile?.address || t('غير متاح')}</dd></div>
             <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المدينة')}</dt><dd className="font-semibold text-gray-900">{user.profile?.city || t('غير متاح')}</dd></div>
@@ -799,7 +799,7 @@ function ProviderAccreditation({ user, status, canEdit, licenseNumber, address, 
       >
         <h3 className="text-lg font-bold text-gray-900">{t('بيانات الاعتماد')}</h3>
         <div className="mt-4 grid gap-4 text-sm text-gray-600 md:grid-cols-2">
-          <p><span className="font-semibold text-gray-900">{t('الترخيص:')}</span> {licenseNumber || user.profile?.license_number || t('غير متاح')}</p>
+          {!['doctor', 'nurse'].includes(user.user_type) && <p><span className="font-semibold text-gray-900">{t('الترخيص:')}</span> {licenseNumber || user.profile?.license_number || t('غير متاح')}</p>}
           {meta && <p><span className="font-semibold text-gray-900">{t('الحالة:')}</span> <span className={meta.text}>{t(meta.label)}</span></p>}
           <p><span className="font-semibold text-gray-900">{t('العنوان:')}</span> {address || user.profile?.address || t('غير متاح')}</p>
           <p><span className="font-semibold text-gray-900">{t('المدينة:')}</span> {city || user.profile?.city || t('غير متاح')}</p>
@@ -812,7 +812,7 @@ function ProviderAccreditation({ user, status, canEdit, licenseNumber, address, 
           footer={<Link to="/account-settings" className="text-sm font-bold text-blue-600 hover:text-blue-800">{t('فتح إعدادات الحساب ←')}</Link>}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الاسم')}</dt><dd className="font-semibold text-gray-900">{name}</dd></div>
-            <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الترخيص')}</dt><dd className="font-semibold text-gray-900">{licenseNumber || user.profile?.license_number || t('غير متاح')}</dd></div>
+            {!['doctor', 'nurse'].includes(user.user_type) && <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('الترخيص')}</dt><dd className="font-semibold text-gray-900">{licenseNumber || user.profile?.license_number || t('غير متاح')}</dd></div>}
             {meta && <div className={`flex justify-between gap-4 rounded-xl px-4 py-2.5 ${meta.chip}`}><dt>{t('الحالة')}</dt><dd className="font-semibold">{t(meta.label)}</dd></div>}
             <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('العنوان')}</dt><dd className="font-semibold text-gray-900">{address || user.profile?.address || t('غير متاح')}</dd></div>
             <div className="flex justify-between gap-4 rounded-xl bg-gray-50 px-4 py-2.5"><dt className="text-gray-500">{t('المدينة')}</dt><dd className="font-semibold text-gray-900">{city || user.profile?.city || t('غير متاح')}</dd></div>

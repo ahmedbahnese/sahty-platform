@@ -76,7 +76,8 @@ class ProviderRegistration(db.Model):
             'provider_type': self.provider_type,
             'provider_label': PROVIDER_ROLES.get(self.provider_type, self.provider_type),
             'legal_name': self.legal_name,
-            'license_number': self.license_number,
+            'license_number': ('' if self.provider_type in ('doctor', 'nurse')
+                               else self.license_number),
             'phone': self.phone,
             'address': self.address,
             'city': self.city,

@@ -249,9 +249,6 @@ function EncounterModal({ appointmentId, token, open, onClose }) {
                   <p className="text-xs text-gray-500">{t('التوقيع الإلكتروني')}</p>
                   <p className="font-semibold text-gray-800 mt-1">{doc.name}</p>
                   <p className="text-xs text-gray-500">{doc.specialization}</p>
-                  {doc.license_number && (
-                    <p className="text-xs text-gray-400">{t('رقم الترخيص: {number}', { number: doc.license_number })}</p>
-                  )}
                 </div>
                 <div className="text-left text-xs text-gray-400">
                   <Shield size={14} className="inline ml-1" />

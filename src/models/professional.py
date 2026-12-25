@@ -37,6 +37,9 @@ class ProfessionalRoleRequest(db.Model):
     user = db.relationship("User", foreign_keys=[user_id])
 
     def to_dict(self):
+        credentials = dict(self.credentials or {})
+        if self.requested_role in ("doctor", "nurse"):
+            credentials.pop("license_number", None)  # قيمة قديمة مخفية
         return {
             "id": self.id,
             "user_id": self.user_id,
@@ -47,7 +50,7 @@ class ProfessionalRoleRequest(db.Model):
             "reviewed_by": self.reviewed_by,
             "rejection_reason": self.rejection_reason,
             "documents": self.documents or {},
-            "credentials": self.credentials or {},
+            "credentials": credentials,
             "applicant": {
                 "email": self.user.email,
                 "username": self.user.username,
@@ -73,7 +76,7 @@ class NurseProfile(db.Model):
             "user_id": self.user_id,
             "full_name": self.full_name,
             "qualification": self.qualification,
-            "license_number": self.license_number,
+            "license_number": "",  # مخفي؛ الاعتماد بالمستند
             "credentials": self.credentials or {},
             "availability": self.availability or {},
             "is_active": self.is_active,

@@ -422,14 +422,14 @@ export default function AccountSettingsPage() {
                 {isRealAdmin && isRoleSwitched && ['doctor', 'nurse', 'pharmacy', 'lab', 'radiology_center', 'hospital', 'blood_bank'].includes(user.user_type) && (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-ink-muted">
-                      {t((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.license_number && !String(user.profile.license_number).startsWith('ADMIN-ROLE-')))
+                      {t((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.published))
                         ? 'سجل الدور منشور للعامة' : 'سجل الدور غير منشور — يعمل داخل حسابك فقط')}
                     </span>
                     <button type="button" className="rounded-xl px-3 py-2 text-sm font-semibold"
                       style={{ background: 'var(--surface-2)', color: 'var(--brand)' }}
                       onClick={async () => {
                         const isPublished = Boolean(user.profile?.details?.published || user.profile?.credentials?.published
-                          || (user.user_type === 'doctor' && user.profile?.license_number && !String(user.profile.license_number).startsWith('ADMIN-ROLE-')))
+                          || (user.user_type === 'doctor' && user.profile?.published))
                         const body = { published: !isPublished }
                         if (!isPublished && user.user_type === 'doctor') {
                           const license = window.prompt(t('أدخل رقم الترخيص الحقيقي قبل النشر'))
@@ -443,7 +443,7 @@ export default function AccountSettingsPage() {
                         setMessage({ ok: response.ok, text: data.message || '' })
                         if (response.ok) window.location.reload()
                       }}>
-                      {t((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.license_number && !String(user.profile.license_number).startsWith('ADMIN-ROLE-')))
+                      {t((user.profile?.details?.published || user.profile?.credentials?.published || (user.user_type === 'doctor' && user.profile?.published))
                         ? 'إلغاء نشر سجل الدور' : 'نشر سجل الدور للعامة')}
                     </button>
                   </div>

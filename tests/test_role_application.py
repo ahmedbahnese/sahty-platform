@@ -53,7 +53,6 @@ def _role_application_payload():
     return {
         "role": "doctor",
         "full_name": "Role Applicant",
-        "license_number": "DOC-12345",
         "qualification": "MBBS",
         "specialization": "Internal Medicine",
         "address": "1 Test Street",
@@ -87,7 +86,7 @@ def test_apply_role_creates_pending_workflow_and_system_notification(client):
     request_row = ProfessionalRoleRequest.query.filter_by(
         user_id=user.id, requested_role="doctor"
     ).one()
-    assert request_row.credentials["license_number"] == "DOC-12345"
+    assert "license_number" not in request_row.credentials
     assert request_row.documents == {"provider_documents": True}
 
     provider = ProviderRegistration.query.filter_by(user_id=user.id).one()

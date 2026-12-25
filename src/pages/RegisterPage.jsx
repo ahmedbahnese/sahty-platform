@@ -246,11 +246,6 @@ function DoctorForm({ data, onChange }) {
               value={data.doc_national_id} onChange={onChange} placeholder={t('رقم الهوية')} />
           </div>
           <div>
-            <Label htmlFor="license_number">{t('رقم ترخيص مزاولة المهنة *')}</Label>
-            <Input id="license_number" name="license_number" required className="mt-1"
-              value={data.license_number} onChange={onChange} placeholder={t('رقم الترخيص')} />
-          </div>
-          <div>
             <Label htmlFor="syndicate_number">{t('رقم السجل النقابي *')}</Label>
             <Input id="syndicate_number" name="syndicate_number" required className="mt-1"
               value={data.syndicate_number} onChange={onChange} placeholder={t('رقم النقابة')} />
@@ -485,7 +480,6 @@ function NurseForm({ data, onChange }) {
         <h3 className="flex items-center gap-2 font-semibold text-ink"><BadgeCheck className="h-4 w-4" /> {t('بيانات اعتماد التمريض')}</h3>
         <div className="grid gap-4 md:grid-cols-2">
           <div><Label htmlFor="qualification">{t('المؤهل التمريضي *')}</Label><Input id="qualification" name="qualification" required className="mt-1" value={data.qualification} onChange={onChange} placeholder={t('بكالوريوس تمريض / دبلوم')} /></div>
-          <div><Label htmlFor="license_number">{t('رقم ترخيص التمريض *')}</Label><Input id="license_number" name="license_number" required className="mt-1" value={data.license_number} onChange={onChange} /></div>
           <div><Label htmlFor="doc_national_id">{t('وثيقة الهوية *')}</Label><Input id="doc_national_id" name="doc_national_id" required className="mt-1" value={data.doc_national_id} onChange={onChange} /></div>
           <div><Label htmlFor="city">{t('المحافظة / المدينة')}</Label><Input id="city" name="city" className="mt-1" value={data.city} onChange={onChange} /></div>
         </div>
@@ -603,7 +597,6 @@ export default function RegisterPage() {
 
     if (selectedRole === 'doctor') {
       payload.legal_name = `${formData.first_name} ${formData.last_name}`
-      payload.license_number = formData.license_number
       payload.specialization = formData.specialization
       payload.city = formData.city
       payload.address = formData.address
@@ -631,7 +624,6 @@ export default function RegisterPage() {
     }
     if (selectedRole === 'nurse') {
       payload.qualification = formData.qualification
-      payload.license_number = formData.license_number
       payload.national_id_doc = formData.doc_national_id
       payload.city = formData.city
     }

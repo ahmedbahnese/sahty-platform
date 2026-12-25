@@ -385,23 +385,6 @@ function ProfileTab({ api, token, notify, fail, user }) {
     } catch (err) { fail(err) } finally { setSaving(false) }
   }
 
-  // إيقاف/استئناف الاستقبال من بوابة الخادم الواحدة — الرد يحمل
-  // الحالة الفعلية بنفس سبب الشارة فيتحدث الزر والشارة معًا.
-  const toggleAccepting = async () => {
-    const next = form.visibility?.reason_code === 'accepting_stopped'
-    setSaving(true)
-    try {
-      const data = await api('/api/provider/status/accepting', {
-        method: 'PUT',
-        body: JSON.stringify({ accepting_orders: next }),
-      })
-      setForm((f) => ({ ...f, visibility: data.effective_status,
-        effective_status: data.effective_status,
-        approved: data.effective_status.approved }))
-      notify(data.message)
-    } catch (err) { fail(err) } finally { setSaving(false) }
-  }
-
   const uploadImage = async (file) => {
     if (!file) return
     const body = new FormData()
@@ -445,16 +428,6 @@ function ProfileTab({ api, token, notify, fail, user }) {
                 {form.visibility.visible ? t('ظاهر للمرضى') : t('مش ظاهر للمرضى')}
                 {' — '}{t(form.visibility.reason_ar)}
               </span>
-              {form.visibility.approved && (
-                <button type="button" disabled={saving}
-                  onClick={toggleAccepting}
-                  className="ms-2 rounded-full px-3 py-1 text-xs font-black"
-                  style={ghostBtn}>
-                  {form.visibility.reason_code === 'accepting_stopped'
-                    ? t('استئناف استقبال الطلبات')
-                    : t('إيقاف استقبال الطلبات')}
-                </button>
-              )}
             </p>
           )}
           {isDoctor && form.verification && (
@@ -465,9 +438,6 @@ function ProfileTab({ api, token, notify, fail, user }) {
               {form.verification.is_verified
                 ? t('بياناتك موثقة من إدارة المنصة')
                 : t('بياناتك بانتظار التوثيق من إدارة المنصة')}
-              {form.verification.license_present
-                ? ` · ${t('رقم الترخيص مسجل (لا يظهر للمرضى)')}`
-                : ` · ${t('لا رقم ترخيص مسجل بعد')}`}
               {form.verification.total_reviews > 0
                 ? ` · ${t('تقييمك')} ${form.verification.rating} ${t('من 5')} (${form.verification.total_reviews})`
                 : ` · ${t('لا تقييمات بعد')}`}
@@ -549,16 +519,6 @@ function ProfileTab({ api, token, notify, fail, user }) {
                 onChange={(e) => setDetails({ ...details, languages: e.target.value })}
                 className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
             </Field>
-            {form.license_number && (
-              <Field label="رقم ترخيص التمريض">
-                <input value={form.license_number} readOnly dir="ltr"
-                  className="w-full rounded-xl px-3 py-2.5 text-sm opacity-70"
-                  style={inputStyle} />
-                <span className="mt-1 block text-xs" style={muted}>
-                  {t('رقم الترخيص لا يظهر للمرضى، وتعديله من إدارة المنصة.')}
-                </span>
-              </Field>
-            )}
           </>
         )}
         {isDoctor && (
@@ -596,16 +556,6 @@ function ProfileTab({ api, token, notify, fail, user }) {
                 onChange={(e) => setDetails({ ...details, languages: e.target.value })}
                 className="w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
             </Field>
-            {form.license_number && (
-              <Field label="رقم ترخيص مزاولة المهنة">
-                <input value={form.license_number} readOnly dir="ltr"
-                  className="w-full rounded-xl px-3 py-2.5 text-sm opacity-70"
-                  style={inputStyle} />
-                <span className="mt-1 block text-xs" style={muted}>
-                  {t('رقم الترخيص لا يظهر للمرضى، وتعديله من إدارة المنصة.')}
-                </span>
-              </Field>
-            )}
           </>
         )}
       </div>

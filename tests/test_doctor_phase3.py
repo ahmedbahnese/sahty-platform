@@ -84,8 +84,8 @@ def test_doctor_profile_verification_and_qualifications(client):
     profile = client.get(
         "/api/provider/profile", headers=_h(token)).get_json()["profile"]
     assert profile["verification"]["is_verified"] is True
-    assert profile["verification"]["license_present"] is True
-    assert profile["license_number"] == doctor.license_number
+    assert profile["verification"]["license_present"] is False  # لا رقم يدوي
+    assert profile["license_number"] == ""  # مخفي؛ الاعتماد بالمستند
     assert profile["professional_details"]["experience_years"] == 10
 
     response = client.put("/api/provider/profile", headers=_h(token), json={
