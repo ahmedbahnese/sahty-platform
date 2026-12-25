@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigationType } from 'react-router-dom'
+import LoadMore from '../components/LoadMore'
+import { getListRestore, useLoadMoreList, LIST_PER_PAGE } from '../lib/listRestore'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { formatDistance } from '../lib/location'
@@ -31,7 +34,7 @@ function LabCard({ lab, nearest }) {
     : lab.isOpen ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md transition-shadow">
+    <div data-list-item-id={lab.id} tabIndex={-1} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md transition-shadow focus:outline-none focus:ring-2 focus:ring-indigo-400">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="flex items-start gap-3 flex-1">
           <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center shrink-0">
@@ -95,15 +98,15 @@ function LabCard({ lab, nearest }) {
 
 export default function LabsDirectoryPage() {
   const { t } = useLanguage()
-  const [labs, setLabs] = useState([])
+  const navigationType = useNavigationType()
+  const restore = useMemo(() => getListRestore('labs', navigationType), [navigationType])
+  const restored = restore?.filters || {}
   const [metadata, setMetadata] = useState({ governorates: [] })
-  const [search, setSearch] = useState('')
-  const [govFilter, setGovFilter] = useState('')
-  const [homeOnly, setHomeOnly] = useState(false)
-  const [openOnly, setOpenOnly] = useState(false)
-  const [coords, setCoords] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [search, setSearch] = useState(restored.search || '')
+  const [govFilter, setGovFilter] = useState(restored.govFilter || '')
+  const [homeOnly, setHomeOnly] = useState(Boolean(restored.homeOnly))
+  const [openOnly, setOpenOnly] = useState(Boolean(restored.openOnly))
+  const [coords, setCoords] = useState(restored.coords || null)
 
   useEffect(() => {
     fetch('/api/facilities/metadata')
@@ -112,8 +115,8 @@ export default function LabsDirectoryPage() {
       .catch(() => setMetadata({ governorates: [] }))
   }, [])
 
-  useEffect(() => {
-    const params = new URLSearchParams({ type: 'Laboratory', per_page: '60' })
+  const fetchPage = useCallback(async page => {
+    const params = new URLSearchParams({ type: 'Laboratory', page, per_page: LIST_PER_PAGE })
     if (search.trim()) params.set('search', search.trim())
     if (govFilter) params.set('governorate', govFilter)
     if (homeOnly) params.set('home_services', '1')
@@ -123,18 +126,25 @@ export default function LabsDirectoryPage() {
       params.set('lng', coords.lng)
       params.set('nearest', '1')
     }
-
-    setLoading(true)
-    setError('')
-    fetch(`/api/facilities?${params}`)
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('labs')))
-      .then(data => setLabs((data.facilities || []).map(normalizeLab)))
-      .catch(() => {
-        setLabs([])
-        setError('تعذر تحميل دليل المعامل حاليًا. حاول مرة أخرى لاحقًا.')
-      })
-      .finally(() => setLoading(false))
+    const response = await fetch(`/api/facilities?${params}`)
+    if (!response.ok) throw new Error('labs')
+    const data = await response.json()
+    return { items: (data.facilities || []).map(normalizeLab), total: data.total || 0 }
   }, [search, govFilter, homeOnly, openOnly, coords])
+
+  const {
+    items: labs, total, loadingInitial: loading, loadingMore,
+    initialError, moreError, hasMore, announcement,
+    loadMore, retryInitial, nextHref, listRef, handleItemClickCapture,
+    restoreMinHeight,
+  } = useLoadMoreList({
+    listKey: 'labs',
+    filterKey: JSON.stringify([search, govFilter, homeOnly, openOnly, coords]),
+    filters: { search, govFilter, homeOnly, openOnly, coords, sort: coords ? 'nearest' : 'name' },
+    fetchPage,
+    restore,
+  })
+  const error = initialError ? 'تعذر تحميل دليل المعامل حاليًا. حاول مرة أخرى لاحقًا.' : ''
 
   const onPreciseCoords = reading => {
     setCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
@@ -181,22 +191,27 @@ export default function LabsDirectoryPage() {
                 {t('مفتوح الآن')}
               </label>
             </div>
-            <span className="text-sm text-gray-500">{loading ? t('جار التحميل...') : t('{count} معمل', { count: labs.length })}</span>
+            <span className="text-sm text-gray-500">{loading ? t('جار التحميل...') : t('{count} معمل', { count: total })}</span>
           </div>
         </div>
 
-        {error && <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{t(error)}</div>}
+        {error && <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{t(error)} <button type="button" onClick={() => retryInitial()} className="font-bold underline">{t('إعادة المحاولة')}</button></div>}
         {loading ? (
-          <div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-indigo-600" /></div>
+          <div className="flex justify-center py-16" style={restoreMinHeight ? { minHeight: restoreMinHeight } : undefined}><Loader2 className="w-8 h-8 animate-spin text-indigo-600" /></div>
         ) : labs.length === 0 ? (
           <div className="text-center py-16 text-gray-400">
             <FlaskConical className="w-12 h-12 mx-auto mb-3 opacity-30" />
             <p>{t('لا توجد معامل مطابقة للبحث')}</p>
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 gap-4">
+          <div ref={listRef} onClickCapture={handleItemClickCapture} className="grid md:grid-cols-2 gap-4">
             {labs.map(lab => <LabCard key={lab.id} lab={lab} nearest={!!coords} />)}
           </div>
+        )}
+        {!loading && !error && labs.length > 0 && (
+          <LoadMore shown={labs.length} total={total} hasMore={hasMore}
+            loadingMore={loadingMore} moreError={moreError} href={nextHref}
+            onLoadMore={loadMore} announcement={announcement} />
         )}
       </div>
     </div>

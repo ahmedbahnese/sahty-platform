@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useSettings, DEFAULT_SETTINGS } from '../contexts/SettingsContext'
 import UnifiedSearch from '../components/UnifiedSearch'
 import SpecialtyCapsules from '../components/SpecialtyCapsules'
+import HomeHero from '../components/HomeHero'
 import { 
   Heart, 
   Stethoscope, 
@@ -30,9 +31,7 @@ import {
   Search,
   MapPin,
   ArrowRight,
-  HeartPulse,
   Brain,
-  BellRing,
   Building2,
   LayoutGrid
 } from 'lucide-react'
@@ -45,31 +44,11 @@ export default function HomePage() {
   const sectionCfg = (id) => (cmsHome?.sections || []).find((sec) => sec.id === id)
   const sectionOrder = (id) => { const i = (cmsHome?.sections || []).findIndex((sec) => sec.id === id); return i === -1 ? 99 : i }
   const sectionVisible = (id) => sectionCfg(id)?.visible !== false
-  // النصوص الافتراضية القديمة المحفوظة في CMS/الإعدادات تُستبدل بنص المرحلة 2
-  // الواضح؛ أي تخصيص إداري مختلف عن الافتراضي القديم يبقى كما هو تماماً.
-  const LEGACY_HERO = {
-    hero_badge: ['منصة الرعاية الصحية الشاملة', 'منصة الرعاية الصحية الشاملة رقم #1'],
-    hero_subtitle: ['منصة طبية شاملة تجمع بين أفضل الأطباء والخدمات الصحية المتطورة — احجز مواعيدك واحصل على استشاراتك فورياً'],
-  }
-  const heroText = (key) => {
-    const value = cmsHome?.[key] || settings[key] || DEFAULT_SETTINGS[key]
-    return LEGACY_HERO[key]?.includes(value) ? DEFAULT_SETTINGS[key] : value
-  }
   const legacyTitle = (cmsHome?.hero_title_line1 || settings.hero_title_line1) === 'صحتك'
     && (cmsHome?.hero_title_line2 || settings.hero_title_line2) === 'في أمان'
   const heroTitle1 = legacyTitle ? DEFAULT_SETTINGS.hero_title_line1 : (cmsHome?.hero_title_line1 || settings.hero_title_line1 || DEFAULT_SETTINGS.hero_title_line1)
   const heroTitle2 = legacyTitle ? DEFAULT_SETTINGS.hero_title_line2 : (cmsHome?.hero_title_line2 || settings.hero_title_line2 || DEFAULT_SETTINGS.hero_title_line2)
-  const legacyPrimary = !cmsHome?.hero_primary_label || (cmsHome.hero_primary_label === 'ابدأ مجاناً الآن' && (cmsHome.hero_primary_link || '/register') === '/register')
-  const legacySecondary = !cmsHome?.hero_secondary_label || (cmsHome.hero_secondary_label === 'تصفح الأطباء' && (cmsHome.hero_secondary_link || '/doctors') === '/doctors')
-  const heroPrimary = legacyPrimary ? { label: 'ابحث عن طبيب', link: '/doctors' } : { label: cmsHome.hero_primary_label, link: cmsHome.hero_primary_link || '/doctors' }
-  const heroSecondary = legacySecondary ? { label: 'اسأل المساعد الذكي', link: '/ai-assistant' } : { label: cmsHome.hero_secondary_label, link: cmsHome.hero_secondary_link || '/ai-assistant' }
 
-  const highlights = [
-    { icon: Bot, title: 'المساعد الذكي', desc: 'اسأل عن صحتك أو تقاريرك بالكتابة أو الصوت أو صورة', link: '/ai-assistant' },
-    { icon: Brain, title: 'الصحة النفسية', desc: 'تحدث مع مساعد نفسي أو ابحث عن طبيب نفسي', link: '/mental-health' },
-    { icon: BellRing, title: 'تذكير الأدوية', desc: 'نظّم جرعاتك واستقبل تنبيهات بمواعيدها', link: '/medications' },
-    { icon: HeartPulse, title: 'متابعة صحية', desc: 'احفظ تقاريرك وأدويتك وتابع صحتك وصحة أسرتك', link: '/medical-record' },
-  ]
   const quickServices = [
     { icon: Stethoscope, title: 'الأطباء', link: '/doctors' },
     { icon: Building2, title: 'الدليل الطبي', link: '/directory' },
@@ -190,62 +169,14 @@ export default function HomePage() {
 
   return (
     <div className="home-page flex min-h-screen flex-col pb-20 lg:pb-0" style={{ background: 'var(--bg)' }}>
-      {/* Hero — في 5 ثوانٍ: ما صحتي، وماذا يقدم، وأين تبدأ */}
-      <section className="home-hero relative mx-auto w-full max-w-7xl overflow-hidden rounded-b-[2rem] px-4 py-8 sm:px-8 sm:py-12 lg:mt-6 lg:rounded-[2rem] lg:px-12 lg:py-14"
-        style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, color-mix(in srgb, var(--brand-ink) 65%, var(--brand)) 40%, color-mix(in srgb, var(--brand-ink) 40%, var(--brand)) 100%)' }}>
-        {cms?.identity?.hero_image_url && (
-          <img src={cms.identity.hero_image_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-25" />
-        )}
-        <div className="relative grid grid-cols-1 items-center gap-8 lg:grid-cols-2">
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm font-medium text-blue-100 backdrop-blur-sm">
-              <Activity className="h-4 w-4 shrink-0" />
-              <span>{t(heroText('hero_badge'))}</span>
-            </div>
-            <h1 className="mt-5 text-4xl font-extrabold leading-[1.25] text-white sm:text-5xl lg:text-6xl">
-              {t(heroTitle1)} {t(heroTitle2)}
-            </h1>
-            <p className="mt-4 max-w-lg text-base leading-relaxed text-blue-100 sm:text-lg">
-              {t(heroText('hero_subtitle'))}
-            </p>
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <Link to={isAuthenticated ? '/dashboard' : heroPrimary.link}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-white px-6 py-3 text-base font-bold text-blue-900 shadow-xl transition hover:bg-blue-50">
-                <Stethoscope className="h-5 w-5 shrink-0" />
-                <span>{t(isAuthenticated ? 'لوحة التحكم' : heroPrimary.label)}</span>
-              </Link>
-              <Link to={heroSecondary.link}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border-2 border-white/30 px-6 py-3 text-base font-semibold text-white backdrop-blur-sm transition hover:bg-white/10">
-                <Bot className="h-5 w-5 shrink-0" />
-                <span>{t(heroSecondary.label)}</span>
-              </Link>
-            </div>
-            {!isAuthenticated && (
-              <p className="mt-4 text-sm text-blue-100">
-                {t('جديد على صحتي؟')}{' '}
-                <Link to="/register" className="font-bold text-white underline underline-offset-4">{t('أنشئ حساباً مجانياً')}</Link>
-              </p>
-            )}
-          </div>
-
-          {/* أهم أربع خدمات مميزة — كل بطاقة وجهة حقيقية */}
-          <div className="grid grid-cols-2 gap-2 sm:gap-3">
-            {highlights.map((item) => {
-              const Icon = item.icon
-              return (
-                <Link key={item.link} to={item.link}
-                  className="group min-w-0 rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur-sm transition hover:bg-white/15 sm:p-4">
-                  <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-white/20">
-                    <Icon className="h-5 w-5 text-white" />
-                  </div>
-                  <h2 className="text-base font-extrabold text-white">{t(item.title)}</h2>
-                  <p className="mt-1 text-sm leading-relaxed text-blue-100">{t(item.desc)}</p>
-                </Link>
-              )
-            })}
-          </div>
-        </div>
-      </section>
+      {/* الجزء الأول: هيرو «صحتي» الضخم + كارت طبيب حقيقي + زر واحد */}
+      <HomeHero
+        doctor={featuredDoctors[0] || null}
+        isAuthenticated={isAuthenticated}
+        siteName={cms?.identity?.site_name || settings.site_name}
+        valueLine={`${heroTitle1} ${heroTitle2}`}
+        t={t}
+      />
 
       {/* وصول سريع لأهم الخدمات */}
       <nav aria-label={t('وصول سريع للخدمات')} className="mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">

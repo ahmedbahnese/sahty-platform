@@ -20,8 +20,8 @@
  * call is network-only; offline it fails fast with a clear Arabic message
  * instead of serving anything stored.
  */
-const SHELL_CACHE = 'sahty-shell-v11'
-const DATA_CACHE = 'sahty-public-data-v11'
+const SHELL_CACHE = 'sahty-shell-v12'
+const DATA_CACHE = 'sahty-public-data-v12'
 const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
 const APP_SHELL = [
   '/',
@@ -70,7 +70,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      // Deleting every non-v11 cache also purges API responses the old
+      // Deleting every non-v12 cache also purges API responses the old
       // worker may have stored, including any patient data.
       .then(keys => Promise.all(keys.filter(key => !KEEP_CACHES.includes(key)).map(key => caches.delete(key))))
       .then(() => self.clients.claim())

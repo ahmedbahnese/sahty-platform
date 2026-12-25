@@ -35,7 +35,13 @@
       // تطبيق المظهر المحفوظ قبل أول رسم حتى لا يومض الفاتح لمستخدم الداكن
       // (Navbar يزامن أيقونته من نفس المفتاح عند التحميل).
       try {
-        if (localStorage.getItem('sahty-theme') === 'dark') document.documentElement.classList.add('dark');
+        var pref = localStorage.getItem('sahty-theme');
+        if (pref !== 'light' && pref !== 'dark' && pref !== 'system') pref = 'system';
+        var dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.dataset.themePreference = pref;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
       } catch (e) {}
     </script>
     <script>
@@ -75,9 +81,9 @@
     </script>
     <style>
       html { background: #f5f9fc; }
-      html.dark { background: #0b1220; }
+      html.dark { background: #121417; color-scheme: dark; }
       .sehaty-boot-bar { background: #e8edf5; }
-      html.dark .sehaty-boot-bar { background: #18263a; }
+      html.dark .sehaty-boot-bar { background: #262a31; }
     </style>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0f2444" />
@@ -120,15 +126,17 @@
   </head>
   <body>
     <div id="root">
-      <div data-sahty-boot aria-hidden="true" style="max-width:72rem;margin:0 auto;padding:1.5rem 1rem;font-family:system-ui,sans-serif">
-        <div class="sehaty-boot-bar" style="height:3.5rem;border-radius:1rem;margin-bottom:1rem"></div>
-        <div style="height:10rem;border-radius:1.5rem;background:linear-gradient(135deg,#0f2444,#1e4d8c);display:flex;align-items:center;justify-content:center;color:#fff;font-size:2rem;font-weight:900">صحتي</div>
-        <p style="text-align:center;font-weight:700;color:#475569;margin-top:1rem">جارٍ تحميل صحتي…</p>
-        <div class="sehaty-boot-bar" style="height:3.5rem;border-radius:1rem;margin-top:1rem"></div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1rem;margin-top:1rem">
-          <div class="sehaty-boot-bar" style="height:7rem;border-radius:1rem"></div>
-          <div class="sehaty-boot-bar" style="height:7rem;border-radius:1rem"></div>
-          <div class="sehaty-boot-bar" style="height:7rem;border-radius:1rem"></div>
+      <!-- Fallback ثابت قبل/بدون جافاسكريبت: «صحتي» وزر «ابدأ الآن» يعمل
+           كرابط حقيقي، ويستبدله React عند التحميل. علامة data-sahty-boot
+           تبقى كما هي حتى يعمل حارس بدء التشغيل أعلاه دون تغيير. -->
+      <div data-sahty-boot style="min-height:100dvh;display:flex;flex-direction:column;background:#0f2444;color:#ffffff;font-family:system-ui,sans-serif">
+        <main style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2.5rem 1rem 1.5rem;text-align:center">
+          <h1 style="margin:0;font-size:clamp(6.5rem,34vw,21rem);font-weight:900;line-height:1.15;letter-spacing:normal;white-space:nowrap">صحتي</h1>
+          <p style="margin:1.25rem 0 0;font-size:1.125rem;font-weight:700;color:rgba(255,255,255,.88)">صحتك كلها في مكان واحد</p>
+          <p style="margin:1rem 0 0;font-weight:600;color:rgba(255,255,255,.72)">جارٍ تحميل صحتي…</p>
+        </main>
+        <div style="display:flex;justify-content:center;padding:.75rem 1rem;background:rgba(255,255,255,.08);border-top:1px solid rgba(255,255,255,.16)">
+          <a href="/doctors" style="display:inline-flex;align-items:center;justify-content:center;min-height:3rem;min-width:min(16rem,80vw);padding:.625rem 2.5rem;border-radius:999px;background:#2563eb;color:#ffffff;font-size:1.0625rem;font-weight:800;text-decoration:none">ابدأ الآن</a>
         </div>
       </div>
     </div>

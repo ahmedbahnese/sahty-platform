@@ -4,13 +4,13 @@
 // مصدر القيم الافتراضية: عقد الإعدادات المشترك (push18) — نفس القائمة التي
 // يستخدمها الـ backend، فيجب أن تتطابق المفاتيح والقيم حرفياً.
 
-// مفتاح تفضيل المظهر المحفوظ للمستخدم كما يستخدمه التطبيق اليوم:
-// Navbar.jsx يقرأ localStorage.getItem('sahty-theme') === 'dark' عند أول
-// تحميل، ويكتب 'dark' أو 'light' عند كل تبديل. لا يوجد أي استخدام لـ
-// prefers-color-scheme في التطبيق — غياب المفتاح يعني "لا تفضيل محفوظ".
+// تفضيل المظهر (src/lib/theme.js): 'light' | 'dark' | 'system' في
+// localStorage بنفس المفتاح التاريخي، والافتراضي عند غيابه 'system'
+// (يُطبَّق قبل أول رسم من index.html). إعدادات الموقع هنا لا تفرض
+// مظهرًا على المستخدم ولا تكتب تفضيله.
 import { OFFICIAL_FACEBOOK_URL, normalizeFacebookUrl } from '../lib/socialLinks'
 
-export const THEME_STORAGE_KEY = 'sahty-theme'
+export { THEME_STORAGE_KEY } from '../lib/theme'
 
 export const DEFAULT_SETTINGS = {
   site_name: 'صحتي',
@@ -20,8 +20,9 @@ export const DEFAULT_SETTINGS = {
   support_email: null,
   support_phone: null,
   theme_primary: 'oklch(0.55 0.18 245)',
-  theme_primary_dark: 'oklch(0.55 0.18 245)',
-  default_theme: 'light',
+  // براند الداكن أفتح وأقل تشبعًا، ونصه فوقه حبر داكن (--brand-contrast)
+  theme_primary_dark: '#8fb0f5',
+  default_theme: 'system',
   hero_badge: 'صحتي — رعايتك الصحية في مكان واحد',
   hero_title_line1: 'صحتك كلها',
   hero_title_line2: 'في مكان واحد',
@@ -46,7 +47,8 @@ export function sanitizeSettings(settings) {
   const clean = { ...settings }
   // القيمة الداكنة القديمة كانت near-white (زر كريمي في الداكن) — أي قيمة
   // محفوظة من الافتراضي القديم تُستبدل بلون البراند؛ تخصيص إداري حقيقي يبقى.
-  if (clean.theme_primary_dark === 'oklch(0.922 0 0)') clean.theme_primary_dark = DEFAULT_SETTINGS.theme_primary_dark
+  if (['oklch(0.922 0 0)', 'oklch(0.55 0.18 245)'].includes(clean.theme_primary_dark)) clean.theme_primary_dark = DEFAULT_SETTINGS.theme_primary_dark
+  if (!['light', 'dark', 'system'].includes(clean.default_theme)) clean.default_theme = 'system'
   if (!clean.contact_email || /yahoo/i.test(clean.contact_email)) clean.contact_email = 'saheaty@gmail.com'
   clean.social_facebook = normalizeFacebookUrl(clean.social_facebook)
   return clean
@@ -55,6 +57,7 @@ export function sanitizeSettings(settings) {
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { translateText } from './LanguageContext'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout'
+import { applyThemePreference, getStoredThemePreference } from '../lib/theme'
 
 const SettingsContext = createContext(null)
 
@@ -107,25 +110,9 @@ function applySeo(settings) {
   if (settings.seo_description) meta.setAttribute('content', translateText(settings.seo_description))
 }
 
-// تطبيق المظهر الافتراضي للإدارة عند أول تحميل فقط:
-// إذا لم يكن للمستخدم تفضيل محفوظ (لا يوجد مفتاح sahty-theme أصلاً)، نطبّق
-// settings.default_theme ونحفظه كمفتاح حتى يقرأه Navbar عند إعادة التحميل.
-// أما إذا كان للمستخدم تفضيل محفوظ، فنحترمه ولا نغيّره أبداً.
-function applyDefaultTheme(settings) {
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return
-  try {
-    if (localStorage.getItem(THEME_STORAGE_KEY) !== null) return
-    const wantDark = settings.default_theme === 'dark'
-    document.documentElement.classList.toggle('dark', wantDark)
-    localStorage.setItem(THEME_STORAGE_KEY, wantDark ? 'dark' : 'light')
-    // أخبر Navbar بالمظهر المطبَّق حتى تتزامن أيقونة التبديل فيه فوراً
-    // (هو يقرأ التفضيل مرة واحدة عند تحميله فقط، ويستمع لهذا الحدث — push18).
-    window.dispatchEvent(new CustomEvent('sahty-theme-change', { detail: wantDark ? 'dark' : 'light' }))
-  } catch {
-    // localStorage غير متاح (وضع خاص مثلاً) — نطبّق الكلاس فقط.
-    document.documentElement.classList.toggle('dark', settings.default_theme === 'dark')
-  }
-}
+// لا فرض لمظهر الإدارة على الزائر: الافتراضي «حسب النظام» ويُطبَّق
+// قبل أول رسم، وأي اختيار يدوي محفوظ يُحترم دائمًا. حقل default_theme
+// باقٍ في عقد الإعدادات للتوافق ولا يغيّر تفضيل المستخدم.
 
 function applyAll(settings) {
   applyTheme(settings)
@@ -195,7 +182,9 @@ export function SettingsProvider({ children }) {
       link.href = ident.favicon_url
     }
     const isDark = document.documentElement.classList.contains('dark')
-    const primary = isDark ? ident.theme_primary_dark : ident.theme_primary
+    const darkPrimary = ['oklch(0.922 0 0)', 'oklch(0.55 0.18 245)'].includes(ident.theme_primary_dark)
+      ? DEFAULT_SETTINGS.theme_primary_dark : ident.theme_primary_dark
+    const primary = isDark ? darkPrimary : ident.theme_primary
     if (primary) {
       document.documentElement.style.setProperty('--brand', primary)
       document.documentElement.style.setProperty('--primary', primary)
@@ -221,7 +210,6 @@ export function SettingsProvider({ children }) {
       if (next) {
         settingsRef.current = next
         setSettings(next)
-        applyDefaultTheme(next)
         applyAll(next)
       } else {
         // فشل الجلب: نطبّق الافتراضيات على أي حال (العنوان + اللون).
@@ -239,9 +227,20 @@ export function SettingsProvider({ children }) {
       }
     })
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    // مزامنة المظهر المحفوظ/النظام عند بدء التشغيل ومتابعة تغيير
+    // إعداد الجهاز ما دام التفضيل «حسب النظام» (حتى بلا Navbar).
+    applyThemePreference(getStoredThemePreference())
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const onSystemChange = () => {
+      if (getStoredThemePreference() === 'system') applyThemePreference('system')
+    }
+    if (media.addEventListener) media.addEventListener('change', onSystemChange)
+    else if (media.addListener) media.addListener(onSystemChange)
     return () => {
       cancelled = true
       observer.disconnect()
+      if (media.removeEventListener) media.removeEventListener('change', onSystemChange)
+      else if (media.removeListener) media.removeListener(onSystemChange)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

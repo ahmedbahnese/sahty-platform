@@ -1,5 +1,7 @@
-import { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import { Link, useNavigationType } from 'react-router-dom'
+import LoadMore from '../components/LoadMore'
+import { getListRestore, useLoadMoreList, LIST_PER_PAGE } from '../lib/listRestore'
 import { useLanguage } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import SpecialtyIcon from '../components/SpecialtyIcon'
@@ -45,19 +47,19 @@ function detectSpecialty(text) {
 
 export default function DoctorsPage() {
   const { t } = useLanguage()
-  const [doctors, setDoctors]                 = useState([])
-  const [loading, setLoading]                 = useState(true)
-  const [total, setTotal]                     = useState(0)
-  const [page, setPage]                       = useState(1)
-  const [searchTerm, setSearchTerm]           = useState('')
-  const [selectedSpec, setSelectedSpec]       = useState(() => new URLSearchParams(window.location.search).get('specialization') || '')
-  const [selectedCity, setSelectedCity]       = useState('')
-  const [telemedicine, setTelemedicine]       = useState(false)
+  const navigationType = useNavigationType()
+  // الرجوع للقائمة يرجع نفس الفلاتر وعدد الصفحات المحمّلة وموضع
+  // العنصر المضغوط؛ الدخول من القائمة يبدأ من الأول.
+  const restore = useMemo(() => getListRestore('doctors', navigationType), [navigationType])
+  const restored = restore?.filters || {}
+  const [searchTerm, setSearchTerm]           = useState(restored.searchTerm || '')
+  const [selectedSpec, setSelectedSpec]       = useState(() => new URLSearchParams(window.location.search).get('specialization') || restored.selectedSpec || '')
+  const [selectedCity, setSelectedCity]       = useState(restored.selectedCity || '')
+  const [telemedicine, setTelemedicine]       = useState(Boolean(restored.telemedicine))
   const [symptoms, setSymptoms]               = useState('')
   const [detectedSpec, setDetectedSpec]       = useState(null)
   const [symptomNoMatch, setSymptomNoMatch]   = useState(false)
   const [showSymptomBox, setShowSymptomBox]   = useState(false)
-  const [apiError, setApiError]               = useState(false)
   const [nearestMsg, setNearestMsg]           = useState('')
   // فلاتر فعلية من الخادم: تخصصات ومناطق الأطباء المسجلين فقط
   const [actualSpecs, setActualSpecs]         = useState([])
@@ -98,37 +100,36 @@ export default function DoctorsPage() {
     } catch { setNearestMsg(t('تعذر تحديد أقرب مدينة — اختر المدينة يدويًا')) }
   }
 
-  const PER_PAGE = 18
 
-  const fetchDoctors = useCallback(async () => {
-    setLoading(true)
-    setApiError(false)
-    try {
-      const params = new URLSearchParams({
-        page,
-        per_page: PER_PAGE,
-        ...(searchTerm   && { search: searchTerm }),
-        ...(selectedSpec && { specialization: selectedSpec }),
-        ...(selectedCity && { city: selectedCity }),
-        ...(telemedicine && { telemedicine: '1' }),
-      })
-      const res = await fetch(`/api/doctors?${params}`)
-      if (!res.ok) throw new Error()
-      const data = await res.json()
-      setDoctors(data.doctors || [])
-      setTotal(data.total || 0)
-    } catch {
-      setApiError(true)
-      setDoctors([])
-    } finally {
-      setLoading(false)
-    }
-  }, [page, searchTerm, selectedSpec, selectedCity, telemedicine])
+  const fetchPage = useCallback(async page => {
+    const params = new URLSearchParams({
+      page,
+      per_page: LIST_PER_PAGE,
+      ...(searchTerm   && { search: searchTerm }),
+      ...(selectedSpec && { specialization: selectedSpec }),
+      ...(selectedCity && { city: selectedCity }),
+      ...(telemedicine && { telemedicine: '1' }),
+    })
+    const res = await fetch(`/api/doctors?${params}`)
+    if (!res.ok) throw new Error()
+    const data = await res.json()
+    return { items: data.doctors || [], total: data.total || 0 }
+  }, [searchTerm, selectedSpec, selectedCity, telemedicine])
 
-  useEffect(() => { fetchDoctors() }, [fetchDoctors])
-
-  // Reset page on filter change
-  useEffect(() => { setPage(1) }, [searchTerm, selectedSpec, selectedCity, telemedicine])
+  const {
+    items: doctors, total, loadingInitial: loading, loadingMore,
+    initialError: apiError, moreError, hasMore, announcement,
+    loadMore, retryInitial, nextHref, listRef, handleItemClickCapture,
+    restoreMinHeight,
+  } = useLoadMoreList({
+    listKey: 'doctors',
+    perPage: LIST_PER_PAGE,
+    filterKey: JSON.stringify([searchTerm, selectedSpec, selectedCity, telemedicine]),
+    filters: { searchTerm, selectedSpec, selectedCity, telemedicine, sort: 'rating' },
+    fetchPage,
+    syncUrlParams: { specialization: selectedSpec },
+    restore,
+  })
 
   const handleSymptomAnalyze = (text = symptoms) => {
     const canonical = detectSpecialty(text)
@@ -321,26 +322,11 @@ export default function DoctorsPage() {
           <p className="text-sm text-gray-500">
             {loading ? t('جارٍ البحث...') : apiError ? '' : t('{total} طبيب متاح', { total })}
           </p>
-          {total > PER_PAGE && !loading && (
-            <div className="flex items-center gap-2 text-sm">
-              <button disabled={page === 1}
-                onClick={() => setPage(p => p - 1)}
-                className="px-3 py-1 rounded-lg border border-gray-200 disabled:opacity-40 hover:bg-gray-50">
-                {t('السابق')}
-              </button>
-              <span className="text-gray-500">{page} / {Math.ceil(total / PER_PAGE)}</span>
-              <button disabled={page >= Math.ceil(total / PER_PAGE)}
-                onClick={() => setPage(p => p + 1)}
-                className="px-3 py-1 rounded-lg border border-gray-200 disabled:opacity-40 hover:bg-gray-50">
-                {t('التالي')}
-              </button>
-            </div>
-          )}
         </div>
 
         {/* Doctors Grid */}
         {loading ? (
-          <div className="flex justify-center py-20">
+          <div className="flex justify-center py-20" style={restoreMinHeight ? { minHeight: restoreMinHeight } : undefined}>
             <Loader2 className="h-10 w-10 animate-spin text-blue-400" />
           </div>
         ) : apiError ? (
@@ -348,7 +334,7 @@ export default function DoctorsPage() {
             <Stethoscope className="h-12 w-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500 font-medium">{t('لا يوجد أطباء مسجلون بعد')}</p>
             <p className="text-gray-400 text-sm mt-1">{t('سيظهر الأطباء هنا بعد تسجيلهم وتوثيقهم')}</p>
-            <button onClick={() => fetchDoctors()}
+            <button onClick={() => retryInitial()}
               className="mt-4 rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: 'var(--brand)' }}>
               {t('إعادة المحاولة')}
             </button>
@@ -373,11 +359,17 @@ export default function DoctorsPage() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          <div ref={listRef} onClickCapture={handleItemClickCapture}
+            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             {doctors.map(doctor => (
               <DoctorCard key={doctor.id} doctor={doctor} />
             ))}
           </div>
+        )}
+        {!loading && !apiError && doctors.length > 0 && (
+          <LoadMore shown={doctors.length} total={total} hasMore={hasMore}
+            loadingMore={loadingMore} moreError={moreError} href={nextHref}
+            onLoadMore={loadMore} announcement={announcement} />
         )}
       </div>
     </div>
@@ -388,7 +380,8 @@ function DoctorCard({ doctor }) {
   const { t } = useLanguage()
   const stars = Array.from({ length: 5 }, (_, i) => i < Math.round(doctor.rating || 0))
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 hover:border-blue-200 hover:shadow-lg transition-all duration-300 overflow-hidden">
+    <div data-list-item-id={doctor.id} tabIndex={-1}
+      className="bg-white rounded-2xl border border-gray-100 hover:border-blue-200 hover:shadow-lg transition-all duration-300 overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-400">
       <div className="p-5">
         <div className="flex items-start gap-4 mb-4">
           {doctor.profile_image_url ? (
@@ -402,7 +395,7 @@ function DoctorCard({ doctor }) {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h3 className="font-bold text-gray-900 text-base truncate">
-                <a href={`/doctors/${doctor.id}`} target="_blank" rel="noopener noreferrer" className="hover:text-blue-700 hover:underline">
+                <a href={`/doctors/${doctor.id}`} className="hover:text-blue-700 hover:underline">
                   {t('د.')} {doctor.first_name} {doctor.last_name}
                 </a>
               </h3>
@@ -492,7 +485,7 @@ function DoctorCard({ doctor }) {
                 <Navigation className="h-4 w-4" />
               </a>
             )}
-            <a href={`/doctors/${doctor.id}`} target="_blank" rel="noopener noreferrer"
+            <a href={`/doctors/${doctor.id}`}
               className="px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90"
               style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
               <Calendar className="h-4 w-4 inline ml-1.5" />

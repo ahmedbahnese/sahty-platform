@@ -43,7 +43,7 @@ test('fetchWithTimeout aborts a hanging request', async () => {
 
 test('service worker v10 stores shell assets before replacing shell', () => {
   const sw = read('public/sw.js')
-  assert.match(sw, /sahty-shell-v10/)
+  assert.match(sw, /sahty-shell-v12/)
   assert.match(sw, /storeShellWithAssets/)
   assert.match(sw, /fetchWithTimeout\(request, 12000\)/)
   assert.match(sw, /status: 504/)

@@ -58,6 +58,10 @@
   --color-warning-surface: var(--warning-surface);
   --color-info: var(--info);
   --color-info-surface: var(--info-surface);
+  --color-ink-body: var(--text-body);
+  --color-ink-faint: var(--text-faint);
+  --color-layer: var(--layer);
+  --color-field: var(--field-bg);
 }
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -73,15 +77,44 @@
   --surface: #ffffff;
   --surface-2: #eef4f9;
   --text: #111827;
+  --text-body: #374151;
   --text-muted: #5b6b7c;
+  --text-faint: #5b6b7c;
   --border: #dbe4ec;
   --brand: #2563eb;
   --brand-ink: #0f2444;
   --brand-contrast: #ffffff;
+  --on-brand: var(--brand-contrast);
+  --hero-bg: #0f2444;
+  --hero-fg: #e6e8eb;
+  --hero-cta-bg: #1d4ed8;
+  --on-danger: #ffffff;
+  --danger-plate: #ffffff;
+  --danger-plate-text: #b91c1c;
+  /* حقول وطبقات وظلال — قيم الفاتح هي الفعّالة حاليًا حرفيًا */
+  --field-bg: #ffffff;
+  --field-border: var(--border);
+  --field-placeholder: var(--text-faint);
+  --field-focus: var(--brand);
+  --field-disabled-bg: var(--surface-2);
+  --field-disabled-text: var(--text-faint);
+  --layer: #ffffff;
+  --layer-2: var(--surface-2);
+  --overlay: rgb(15 23 42 / 0.5);
+  --skeleton: var(--surface-2);
+  --logo-surface: transparent;
+  --table-header: var(--surface-2);
+  --table-zebra: var(--bg);
+  --shadow-sm: 0 1px 2px rgb(15 36 68 / 0.06);
+  --shadow-md: 0 4px 12px rgb(15 36 68 / 0.1);
+  --shadow-lg: 0 12px 32px rgb(15 36 68 / 0.14);
   /* دلالية: طوارئ/خطر، نجاح، تحذير، معلومة (+ أسطحها) */
   --danger: var(--tone-red);
   --danger-surface: var(--tone-red-surface);
   --danger-solid: #dc2626;
+  --warning-solid: var(--brand);
+  --success-solid: #047857;
+  --info-solid: var(--brand);
   --success: var(--tone-emerald);
   --success-surface: var(--tone-emerald-surface);
   --warning: var(--tone-amber);
@@ -152,7 +185,7 @@
   --foreground: var(--text);
   --card: var(--surface);
   --card-foreground: var(--text);
-  --popover: var(--surface);
+  --popover: var(--layer);
   --popover-foreground: var(--text);
   --primary: var(--brand);
   --primary-foreground: var(--brand-contrast);
@@ -176,16 +209,57 @@
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
+  --chart-grid: var(--border);
+  --chart-axis: var(--text-muted);
 }
 
 .dark {
   color-scheme: dark;
-  --bg: #0b1220;
-  --surface: #121c2c;
-  --surface-2: #18263a;
-  --text: #e8eef6;
-  --text-muted: #9fb0c3;
-  --border: #24344a;
+  /* محايد دافئ خفيف بدل الكحلي الغامق السابق (#0b1220): تدرّج أسطح
+     واضح بلا أزرق مشبع، ولا أسود خالص ولا أبيض خالص للنص */
+  --bg: #121417;
+  --surface: #1c1f24;
+  --surface-2: #262a31;
+  --text: #e6e8eb;
+  --text-body: #a0a6ae;
+  --text-muted: #a0a6ae;
+  /* أفتح قليلًا من #8b919a المقترح: ذاك يهبط تحت 4.5:1 على طبقة
+     النوافذ الأفتح (#2e333b)، وهذا يمرّ عليها وعلى كل الأسطح */
+  --text-faint: #98a0a9;
+  --border: #333943;
+  /* براند أفتح وأقل تشبعًا للداكن، ونص فوقه حبر داكن لا أبيض */
+  --brand: #8fb0f5;
+  --brand-ink: #a9c2f7;
+  --brand-contrast: #101828;
+  --on-brand: var(--brand-contrast);
+  --on-danger: #101828;
+  --danger-plate: #e6e8eb;
+  --danger-plate-text: #b91c1c;
+  /* دلالية صلبة فاتحة في الداكن: نصها --brand-contrast الداكن يمرّ
+     بتباين عالٍ أينما اقترنت به (شارة/بانر/زر حذف) */
+  --danger-solid: #f08a8a;
+  --warning-solid: #f5cd7a;
+  --success-solid: #8fd6b4;
+  --info-solid: #9cc3f5;
+  /* حقول: خلفية غائرة قليلًا، حدّ ظاهر، تركيز بالبراند الفاتح */
+  --field-bg: #171a1e;
+  --field-border: #3a4049;
+  --field-placeholder: var(--text-faint);
+  --field-focus: var(--brand);
+  --field-disabled-bg: var(--surface-2);
+  --field-disabled-text: var(--text-faint);
+  /* طبقات عائمة أفتح من السطح حتى تنفصل عن الصفحة بلا ظل ثقيل */
+  --layer: #2e333b;
+  --layer-2: #363c46;
+  --overlay: rgb(8 10 12 / 0.62);
+  --skeleton: #2a2f37;
+  --logo-surface: var(--surface-2);
+  --table-header: var(--surface-2);
+  --table-zebra: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  /* ظلال مخفّضة: الانفصال بالسطح الأفتح والحدّ، لا بظل أسود */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.25);
+  --shadow-md: 0 4px 14px rgb(0 0 0 / 0.32);
+  --shadow-lg: 0 14px 36px rgb(0 0 0 / 0.42);
   --tone-red: #fca5a5;
   --tone-red-surface: color-mix(in srgb, #fca5a5 13%, var(--surface));
   --tone-red-surface-strong: color-mix(in srgb, #fca5a5 22%, var(--surface));
@@ -237,11 +311,13 @@
   --tone-rose: #fda4af;
   --tone-rose-surface: color-mix(in srgb, #fda4af 13%, var(--surface));
   --tone-rose-surface-strong: color-mix(in srgb, #fda4af 22%, var(--surface));
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
+  --chart-1: #8fb0f5;
+  --chart-2: #6fc7a8;
+  --chart-3: #e3c07a;
+  --chart-4: #b7a6e8;
+  --chart-5: #e89aa4;
+  --chart-grid: var(--border);
+  --chart-axis: var(--text-faint);
 }
 
 @layer base {
@@ -291,12 +367,12 @@
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([class~="bg-transparent"]),
 select:not([class~="bg-transparent"]),
 textarea:not([class~="bg-transparent"]) {
-  background-color: var(--surface);
+  background-color: var(--field-bg);
   color: var(--text);
-  border-color: var(--border);
+  border-color: var(--field-border);
 }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
-::placeholder { color: var(--text-muted); opacity: 1; }
+::placeholder { color: var(--field-placeholder); opacity: 1; }
 ::selection { background: color-mix(in srgb, var(--brand) 30%, transparent); }
 
 /* — محايدة في الداكن فقط — */
@@ -325,10 +401,68 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .dark .via-white { --tw-gradient-via: var(--surface) !important; }
 .dark table { color: var(--text); }
 
+/* — داكن: حقول وطبقات وجداول ورسوم وخريطة وهياكل وظلال — */
+.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([class~="bg-transparent"]):focus,
+.dark select:not([class~="bg-transparent"]):focus,
+.dark textarea:not([class~="bg-transparent"]):focus {
+  border-color: var(--field-focus);
+  outline: 2px solid color-mix(in srgb, var(--field-focus) 45%, transparent);
+  outline-offset: 0;
+}
+.dark input:disabled, .dark select:disabled, .dark textarea:disabled {
+  background-color: var(--field-disabled-bg);
+  color: var(--field-disabled-text);
+  cursor: not-allowed;
+}
+/* طبقات عائمة: نوافذ/أدراج/قوائم أفتح من سطح الصفحة */
+.dark [data-slot="dialog-content"], .dark [data-slot="alert-dialog-content"],
+.dark [data-slot="sheet-content"], .dark [data-slot="drawer-content"],
+.dark [data-slot="dropdown-menu-content"], .dark [data-slot="context-menu-content"],
+.dark [data-slot="menubar-content"], .dark [data-slot="popover-content"],
+.dark [data-slot="hover-card-content"], .dark [data-slot="select-content"],
+.dark [data-slot="command"], .dark .sehaty-menu-pop, .dark .sahty-notification-panel {
+  background-color: var(--layer) !important;
+  color: var(--text);
+  border-color: var(--border);
+  box-shadow: var(--shadow-lg);
+}
+.dark [data-slot="tooltip-content"] { background-color: var(--layer-2) !important; color: var(--text); }
+.dark [class~="bg-black/40"], .dark [class~="bg-black/50"], .dark [class~="bg-black/60"],
+.dark [class~="bg-slate-950/40"], .dark [class~="bg-slate-950/50"], .dark [class~="bg-slate-950/60"],
+.dark [data-slot="dialog-overlay"], .dark [data-slot="alert-dialog-overlay"],
+.dark [data-slot="sheet-overlay"], .dark [data-slot="drawer-overlay"] {
+  background-color: var(--overlay) !important;
+}
+/* جداول: رأس أفتح، زيبرا هادئة، حدود موحدة (بلا كسر رأس ملوّن مقصود) */
+.dark table thead:not([class*="bg-"]) { background-color: var(--table-header); }
+.dark table th, .dark table td { border-color: var(--border); }
+.dark table tbody tr:nth-child(even):not([class*="bg-"]) { background-color: var(--table-zebra); }
+/* رسوم بيانية (recharts): نص وشبكة وتلميح من التوكينز */
+.dark .recharts-text, .dark .recharts-cartesian-axis-tick text { fill: var(--chart-axis); }
+.dark .recharts-cartesian-grid line { stroke: var(--chart-grid); }
+.dark .recharts-default-tooltip {
+  background-color: var(--layer) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+/* خريطة OSM المضمّنة: عكس محسوب يجعل البلاطات داكنة مع بقاء الطرق
+   مقروءة؛ العلامة يتغير لونها قليلًا وهو مقبول مقابل عدم وميض أبيض */
+.dark iframe[src*="openstreetmap.org"] {
+  filter: invert(90%) hue-rotate(180deg) saturate(0.65) brightness(0.92) contrast(0.92);
+  background-color: var(--surface-2);
+}
+/* هياكل تحميل ولوجو */
+.dark [data-slot="skeleton"] { background-color: var(--skeleton) !important; }
+.dark .sehaty-logo { background-color: var(--logo-surface); box-shadow: 0 0 0 1px var(--border); }
+/* ظلال مخفّضة في الداكن */
+.dark .shadow-sm { box-shadow: var(--shadow-sm) !important; }
+.dark .shadow, .dark .shadow-md { box-shadow: var(--shadow-md) !important; }
+.dark .shadow-lg, .dark .shadow-xl, .dark .shadow-2xl { box-shadow: var(--shadow-lg) !important; }
+
 /* زر أبيض مقصود فوق هيرو كحلي (CTA الرئيسية) — يبقى أبيض بنص كحلي
    في الوضعين؛ أي bg-white آخر يتحول لسطح داكن بالقاعدة العامة فوق. */
-.dark .bg-white.text-blue-900 { background-color: var(--brand-contrast) !important; color: var(--brand-ink) !important; }
-.dark .bg-white.text-blue-900:hover { background-color: var(--tone-blue-surface-strong) !important; color: var(--brand-ink) !important; }
+.dark .bg-white.text-blue-900 { background-color: var(--text) !important; color: #16233a !important; }
+.dark .bg-white.text-blue-900:hover { background-color: #cfd6df !important; color: #16233a !important; }
 
 /* — عائلات لونية في الداكن: أسطح فاتحة (50/100/200) تصبح تدرّجًا داكنًا
      من نفس العائلة، ونصوص داكنة (500–950) تصبح درجة فاتحة مقروءة — */
@@ -590,5 +724,191 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
     inset-inline: auto;
     inset-inline-end: 0;
     width: 360px;
+  }
+}
+
+/* ══ الجزء الأول: هيرو الرئيسية (HomeHero) ══
+   خلفية داكنة سادة من --brand-ink وإضاءة ناعمة واحدة من الأعلى،
+   اسم «صحتي» ضخم بحروف متصلة (letter-spacing: normal صراحة)،
+   كارت طبيب حقيقي يغطي جزءًا من الاسم بظل ناعم واحد، أربع حقائق
+   في الأركان (تُخفى على الموبايل الصغير)، وشريط أخير رفيع شفاف
+   فيه زر واحد. حوالي 60% من أول شاشة فراغ. كل الألوان من tokens.
+   الحركة الوحيدة: zoom بطيء جدًا للكارت مع التمرير، وتُوقف تمامًا
+   مع prefers-reduced-motion. */
+.sahty-home-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - 4rem);
+  overflow: hidden;
+  background:
+    radial-gradient(60rem 26rem at 50% -8rem, color-mix(in srgb, var(--brand) 30%, transparent), transparent 70%),
+    var(--hero-bg);
+  color: var(--hero-fg);
+}
+.sahty-home-hero__center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2.5rem 1rem 1.5rem;
+  text-align: center;
+}
+.sahty-home-hero__word {
+  margin: 0;
+  font-size: clamp(4.5rem, 24vw, 17rem);
+  font-weight: 900;
+  line-height: 1.4;
+  letter-spacing: normal;
+  color: var(--hero-fg);
+  white-space: nowrap;
+}
+.sahty-home-hero__card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(22rem, 88vw);
+  margin-top: clamp(-5rem, -8vw, -2rem);
+  padding: 0.75rem;
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--text);
+  text-align: start;
+  text-decoration: none;
+  box-shadow: 0 1.5rem 3.5rem color-mix(in srgb, var(--hero-bg) 65%, transparent);
+}
+.sahty-home-hero__card:focus-visible,
+.sahty-home-hero__cta:focus-visible {
+  outline: 3px solid var(--hero-fg);
+  outline-offset: 3px;
+}
+.sahty-home-hero__card-media {
+  flex-shrink: 0;
+  width: 4rem;
+  height: 4rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--surface-2);
+  color: var(--brand);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sahty-home-hero__card-media img {
+  width: 4rem;
+  height: 4rem;
+  object-fit: cover;
+  display: block;
+}
+.sahty-home-hero__card-media svg { width: 1.75rem; height: 1.75rem; }
+.sahty-home-hero__card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sahty-home-hero__card-name {
+  font-size: 0.875rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sahty-home-hero__card-spec {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sahty-home-hero__card-meta {
+  margin-top: 0.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--tone-amber);
+}
+.sahty-home-hero__card-state {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.sahty-home-hero__card-chevron {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--text-muted);
+}
+.sahty-home-hero__value {
+  margin: 1.25rem 0 0;
+  font-size: clamp(1rem, 2.5vw, 1.375rem);
+  font-weight: 700;
+  color: color-mix(in srgb, var(--hero-fg) 88%, transparent);
+}
+.sahty-home-hero__facts {
+  display: none;
+}
+@media (min-width: 768px) {
+  .sahty-home-hero__facts {
+    display: block;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .sahty-home-hero__fact {
+    position: absolute;
+    max-width: 15rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.7;
+    color: color-mix(in srgb, var(--hero-fg) 72%, transparent);
+  }
+  .sahty-home-hero__fact:nth-child(1) { top: 1.5rem; inset-inline-start: 1.75rem; }
+  .sahty-home-hero__fact:nth-child(2) { top: 1.5rem; inset-inline-end: 1.75rem; text-align: end; }
+  .sahty-home-hero__fact:nth-child(3) { bottom: 6rem; inset-inline-start: 1.75rem; }
+  .sahty-home-hero__fact:nth-child(4) { bottom: 6rem; inset-inline-end: 1.75rem; text-align: end; }
+}
+.sahty-home-hero__bar {
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  background: color-mix(in srgb, var(--hero-fg) 8%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--hero-fg) 16%, transparent);
+  backdrop-filter: blur(8px);
+}
+.sahty-home-hero__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  min-width: min(16rem, 80vw);
+  padding: 0.625rem 2.5rem;
+  border-radius: 999px;
+  background: var(--hero-cta-bg);
+  color: var(--hero-fg);
+  font-size: 1.0625rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+/* zoom بطيء جدًا للكارت مع التمرير فقط — بلا أي حركة دخول */
+@supports (animation-timeline: scroll()) {
+  .sahty-home-hero__card {
+    animation: sahty-home-hero-card-zoom linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0 70vh;
+  }
+  @keyframes sahty-home-hero-card-zoom {
+    from { transform: scale(1); }
+    to { transform: scale(1.06); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sahty-home-hero__card {
+    animation: none;
   }
 }

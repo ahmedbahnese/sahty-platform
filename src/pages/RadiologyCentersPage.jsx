@@ -1,4 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigationType } from 'react-router-dom'
+import LoadMore from '../components/LoadMore'
+import { getListRestore, useLoadMoreList, LIST_PER_PAGE } from '../lib/listRestore'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { formatDistance } from '../lib/location'
@@ -35,7 +38,7 @@ function CenterCard({ center, nearest }) {
     : center.isOpen ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md transition-shadow">
+    <div data-list-item-id={center.id} tabIndex={-1} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md transition-shadow focus:outline-none focus:ring-2 focus:ring-purple-400">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="flex items-start gap-3 flex-1">
           <div className="w-10 h-10 bg-purple-100 rounded-xl flex items-center justify-center shrink-0">
@@ -96,15 +99,15 @@ function CenterCard({ center, nearest }) {
 
 export default function RadiologyCentersPage() {
   const { t } = useLanguage()
-  const [centers, setCenters]           = useState([])
+  const navigationType = useNavigationType()
+  const restore = useMemo(() => getListRestore('radiology-centers', navigationType), [navigationType])
+  const restored = restore?.filters || {}
   const [metadata, setMetadata]         = useState({ governorates: [] })
-  const [search, setSearch]             = useState('')
-  const [govFilter, setGovFilter]       = useState('')
-  const [typeFilter, setTypeFilter]     = useState('')
-  const [openOnly, setOpenOnly]         = useState(false)
-  const [coords, setCoords]             = useState(null)
-  const [loading, setLoading]           = useState(true)
-  const [error, setError]               = useState('')
+  const [search, setSearch]             = useState(restored.search || '')
+  const [govFilter, setGovFilter]       = useState(restored.govFilter || '')
+  const [typeFilter, setTypeFilter]     = useState(restored.typeFilter || '')
+  const [openOnly, setOpenOnly]         = useState(Boolean(restored.openOnly))
+  const [coords, setCoords]             = useState(restored.coords || null)
 
   useEffect(() => {
     fetch('/api/facilities/metadata')
@@ -113,29 +116,38 @@ export default function RadiologyCentersPage() {
       .catch(() => setMetadata({ governorates: [] }))
   }, [])
 
-  useEffect(() => {
-    const params = new URLSearchParams({ type: 'Radiology Center', per_page: '60' })
+  const fetchPage = useCallback(async page => {
+    const params = new URLSearchParams({ type: 'Radiology Center', page, per_page: LIST_PER_PAGE })
     if (search.trim()) params.set('search', search.trim())
     if (govFilter) params.set('governorate', govFilter)
+    // نوع الأشعة في عمود specialty نفسه (services = specialty في الـ API)
+    // فالفلترة على الخادم حتى يصح إجمالي «بيظهر X من Y».
+    if (typeFilter) params.set('specialty', typeFilter)
     if (openOnly) params.set('open_now', '1')
     if (coords) {
       params.set('lat', coords.lat)
       params.set('lng', coords.lng)
       params.set('nearest', '1')
     }
+    const response = await fetch(`/api/facilities?${params}`)
+    if (!response.ok) throw new Error('radiology')
+    const data = await response.json()
+    return { items: (data.facilities || []).map(normalizeCenter), total: data.total || 0 }
+  }, [search, govFilter, typeFilter, openOnly, coords])
 
-    setLoading(true)
-    setError('')
-    fetch(`/api/facilities?${params}`)
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('radiology')))
-      .then(data => setCenters((data.facilities || []).map(normalizeCenter)))
-      .catch(() => {
-        setCenters([])
-        setError('تعذر تحميل دليل مراكز الأشعة حاليًا. حاول مرة أخرى لاحقًا.')
-      })
-      .finally(() => setLoading(false))
-  }, [search, govFilter, openOnly, coords])
-
+  const {
+    items: centers, total, loadingInitial: loading, loadingMore,
+    initialError, moreError, hasMore, announcement,
+    loadMore, retryInitial, nextHref, listRef, handleItemClickCapture,
+    restoreMinHeight,
+  } = useLoadMoreList({
+    listKey: 'radiology-centers',
+    filterKey: JSON.stringify([search, govFilter, typeFilter, openOnly, coords]),
+    filters: { search, govFilter, typeFilter, openOnly, coords, sort: coords ? 'nearest' : 'name' },
+    fetchPage,
+    restore,
+  })
+  const error = initialError ? 'تعذر تحميل دليل مراكز الأشعة حاليًا. حاول مرة أخرى لاحقًا.' : ''
   const filtered = typeFilter
     ? centers.filter(c => c.types.includes(typeFilter))
     : centers
@@ -192,22 +204,27 @@ export default function RadiologyCentersPage() {
                 {t('مفتوح الآن')}
               </label>
             </div>
-            <span className="text-sm text-gray-500">{loading ? t('جار التحميل...') : t('{count} مركز', { count: filtered.length })}</span>
+            <span className="text-sm text-gray-500">{loading ? t('جار التحميل...') : t('{count} مركز', { count: total })}</span>
           </div>
         </div>
 
-        {error && <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{t(error)}</div>}
+        {error && <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{t(error)} <button type="button" onClick={() => retryInitial()} className="font-bold underline">{t('إعادة المحاولة')}</button></div>}
         {loading ? (
-          <div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-purple-600" /></div>
+          <div className="flex justify-center py-16" style={restoreMinHeight ? { minHeight: restoreMinHeight } : undefined}><Loader2 className="w-8 h-8 animate-spin text-purple-600" /></div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-16 text-gray-400">
             <Scan className="w-12 h-12 mx-auto mb-3 opacity-30" />
             <p>{t('لا توجد مراكز مطابقة للبحث')}</p>
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 gap-4">
+          <div ref={listRef} onClickCapture={handleItemClickCapture} className="grid md:grid-cols-2 gap-4">
             {filtered.map(c => <CenterCard key={c.id} center={c} nearest={!!coords} />)}
           </div>
+        )}
+        {!loading && !error && filtered.length > 0 && (
+          <LoadMore shown={filtered.length} total={total} hasMore={hasMore}
+            loadingMore={loadingMore} moreError={moreError} href={nextHref}
+            onLoadMore={loadMore} announcement={announcement} />
         )}
       </div>
     </div>

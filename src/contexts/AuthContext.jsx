@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { translateText } from './LanguageContext'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout'
+import { applyAccountThemePreference } from '../lib/theme'
 
 const AuthContext = createContext()
 
@@ -14,6 +15,7 @@ export function useAuth() {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
+  useEffect(() => { if (user?.theme_preference) applyAccountThemePreference(user.theme_preference) }, [user?.theme_preference])
   const [loading, setLoading] = useState(true)
   const [token, setToken] = useState(() => localStorage.getItem('token'))
   // نستخدم ref للـ token حتى يمكن استخدامه داخل fetchUserProfile بدون closures قديمة

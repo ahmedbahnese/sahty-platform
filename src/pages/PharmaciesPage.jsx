@@ -1,4 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigationType } from 'react-router-dom'
+import LoadMore from '../components/LoadMore'
+import { getListRestore, useLoadMoreList, LIST_PER_PAGE } from '../lib/listRestore'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
 import LocationBar from '../components/LocationBar'
 import { formatDistance } from '../lib/location'
@@ -33,7 +36,7 @@ function PharmacyCard({ pharmacy, nearest }) {
     : pharmacy.isOpen ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md transition-shadow">
+    <div data-list-item-id={pharmacy.id} tabIndex={-1} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md transition-shadow focus:outline-none focus:ring-2 focus:ring-green-400">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="flex items-start gap-3 flex-1">
           <div className="w-10 h-10 bg-green-100 rounded-xl flex items-center justify-center shrink-0">
@@ -91,15 +94,15 @@ function PharmacyCard({ pharmacy, nearest }) {
 
 export default function PharmaciesPage() {
   const { t } = useLanguage()
-  const [pharmacies, setPharmacies]       = useState([])
+  const navigationType = useNavigationType()
+  const restore = useMemo(() => getListRestore('pharmacies', navigationType), [navigationType])
+  const restored = restore?.filters || {}
   const [metadata, setMetadata]           = useState({ governorates: [] })
-  const [search, setSearch]               = useState('')
-  const [govFilter, setGovFilter]         = useState('')
-  const [deliveryOnly, setDeliveryOnly]   = useState(false)
-  const [openOnly, setOpenOnly]           = useState(false)
-  const [coords, setCoords]               = useState(null)
-  const [loading, setLoading]             = useState(true)
-  const [error, setError]                 = useState('')
+  const [search, setSearch]               = useState(restored.search || '')
+  const [govFilter, setGovFilter]         = useState(restored.govFilter || '')
+  const [deliveryOnly, setDeliveryOnly]   = useState(Boolean(restored.deliveryOnly))
+  const [openOnly, setOpenOnly]           = useState(Boolean(restored.openOnly))
+  const [coords, setCoords]               = useState(restored.coords || null)
 
   useEffect(() => {
     fetch('/api/facilities/metadata')
@@ -108,30 +111,39 @@ export default function PharmaciesPage() {
       .catch(() => setMetadata({ governorates: [] }))
   }, [])
 
-  useEffect(() => {
-    const params = new URLSearchParams({ type: 'Pharmacy', per_page: '60' })
+  const fetchPage = useCallback(async page => {
+    const params = new URLSearchParams({ type: 'Pharmacy', page, per_page: LIST_PER_PAGE })
     if (search.trim()) params.set('search', search.trim())
     if (govFilter) params.set('governorate', govFilter)
+    // «توصيل» هو نفسه home_services في الـ API، فالفلترة على الخادم
+    // حتى يكون إجمالي «بيظهر X من Y» صحيحًا مع التحميل المتتابع.
+    if (deliveryOnly) params.set('home_services', '1')
     if (openOnly) params.set('open_now', '1')
     if (coords) {
       params.set('lat', coords.lat)
       params.set('lng', coords.lng)
       params.set('nearest', '1')
     }
+    const response = await fetch(`/api/facilities?${params}`)
+    if (!response.ok) throw new Error('pharmacies')
+    const data = await response.json()
+    return { items: (data.facilities || []).map(normalizePharmacy), total: data.total || 0 }
+  }, [search, govFilter, deliveryOnly, openOnly, coords])
 
-    setLoading(true)
-    setError('')
-    fetch(`/api/facilities?${params}`)
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('pharmacies')))
-      .then(data => setPharmacies((data.facilities || []).map(normalizePharmacy)))
-      .catch(() => {
-        setPharmacies([])
-        setError('تعذر تحميل دليل الصيدليات حاليًا. حاول مرة أخرى لاحقًا.')
-      })
-      .finally(() => setLoading(false))
-  }, [search, govFilter, openOnly, coords])
-
-  const filtered = deliveryOnly ? pharmacies.filter(p => p.hasDelivery) : pharmacies
+  const {
+    items: pharmacies, total, loadingInitial: loading, loadingMore,
+    initialError, moreError, hasMore, announcement,
+    loadMore, retryInitial, nextHref, listRef, handleItemClickCapture,
+    restoreMinHeight,
+  } = useLoadMoreList({
+    listKey: 'pharmacies',
+    filterKey: JSON.stringify([search, govFilter, deliveryOnly, openOnly, coords]),
+    filters: { search, govFilter, deliveryOnly, openOnly, coords, sort: coords ? 'nearest' : 'name' },
+    fetchPage,
+    restore,
+  })
+  const error = initialError ? 'تعذر تحميل دليل الصيدليات حاليًا. حاول مرة أخرى لاحقًا.' : ''
+  const filtered = pharmacies
 
   const onPreciseCoords = reading => {
     setCoords({ lat: reading.lat, lng: reading.lng, accuracy: reading.accuracy })
@@ -189,23 +201,28 @@ export default function PharmaciesPage() {
                 {t('مفتوح الآن')}
               </label>
             </div>
-            <span className="text-sm text-gray-500">{loading ? t('جار التحميل...') : t('{count} صيدلية', { count: filtered.length })}</span>
+            <span className="text-sm text-gray-500">{loading ? t('جار التحميل...') : t('{count} صيدلية', { count: total })}</span>
           </div>
         </div>
 
         {/* النتائج */}
-        {error && <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{t(error)}</div>}
+        {error && <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{t(error)} <button type="button" onClick={() => retryInitial()} className="font-bold underline">{t('إعادة المحاولة')}</button></div>}
         {loading ? (
-          <div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-green-600" /></div>
+          <div className="flex justify-center py-16" style={restoreMinHeight ? { minHeight: restoreMinHeight } : undefined}><Loader2 className="w-8 h-8 animate-spin text-green-600" /></div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-16 text-gray-400">
             <Pill className="w-12 h-12 mx-auto mb-3 opacity-30" />
             <p>{t('لا توجد صيدليات مطابقة للبحث')}</p>
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 gap-4">
+          <div ref={listRef} onClickCapture={handleItemClickCapture} className="grid md:grid-cols-2 gap-4">
             {filtered.map(p => <PharmacyCard key={p.id} pharmacy={p} nearest={!!coords} />)}
           </div>
+        )}
+        {!loading && !error && filtered.length > 0 && (
+          <LoadMore shown={filtered.length} total={total} hasMore={hasMore}
+            loadingMore={loadingMore} moreError={moreError} href={nextHref}
+            onLoadMore={loadMore} announcement={announcement} />
         )}
       </div>
     </div>

@@ -5,8 +5,9 @@ import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
 import ProfilePhotoEditor from '../components/ProfilePhotoEditor'
 import PrivacyDataPanel from '../components/PrivacyDataPanel'
-import { ArrowRight, Check, Facebook, Globe, LockKeyhole, Moon, Phone, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, LogOut, Stethoscope, Clock3 } from 'lucide-react'
+import { ArrowRight, Check, Facebook, Globe, LockKeyhole, Moon, Monitor, Phone, Sun, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, LogOut, Stethoscope, Clock3 } from 'lucide-react'
 import { OFFICIAL_FACEBOOK_URL } from '../lib/socialLinks'
+import { useThemePreference } from '../lib/theme'
 
 const authHeaders = () => ({
   'Content-Type': 'application/json',
@@ -172,16 +173,9 @@ export default function AccountSettingsPage() {
     window.history.replaceState(null, '', `#${next}`)
   }
 
-  // الوضع الليلي في التفضيلات: نفس حالة الهيدر (localStorage + حدث المزامنة
-  // الذي يسمعه Navbar) — لا حالة منفصلة.
-  const [darkMode, setDarkMode] = useState(() => document.documentElement.classList.contains('dark'))
-  const toggleDark = () => {
-    const next = !darkMode
-    setDarkMode(next)
-    document.documentElement.classList.toggle('dark', next)
-    localStorage.setItem('sahty-theme', next ? 'dark' : 'light')
-    window.dispatchEvent(new CustomEvent('sahty-theme-change', { detail: next ? 'dark' : 'light' }))
-  }
+  // theme preference: same source as header (src/lib/theme.js),
+  // light/dark/system, stored locally on device (no account field).
+  const { preference: themePreference, setPreference: setThemePreference } = useThemePreference()
 
   // حذف الحساب: تأكيد خطوتين — كتابة كلمة «حذف» ثم كلمة المرور القائمة
   // والتأكيد النهائي، بنفس API الحذف القائم (DELETE /api/auth/account).
@@ -240,7 +234,7 @@ export default function AccountSettingsPage() {
               onClick={() => selectTab(id)}
               className="flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1.5 py-2.5 text-[12.5px] font-bold transition-colors sm:gap-1.5 sm:px-3.5 sm:text-sm"
               style={tab === id
-                ? { background: id === 'delete' ? 'var(--danger-solid)' : 'var(--brand)', color: 'var(--brand-contrast)' }
+                ? { background: id === 'delete' ? 'var(--danger-solid)' : 'var(--brand)', color: id === 'delete' ? 'var(--on-danger)' : 'var(--brand-contrast)' }
                 : { color: id === 'delete' ? 'var(--danger)' : 'var(--text-muted)' }}
             >
               <Icon className="h-4 w-4" />
@@ -385,20 +379,29 @@ export default function AccountSettingsPage() {
                   ))}
                 </div>
               </div>
-              <button type="button" role="switch" aria-checked={darkMode} onClick={toggleDark}
-                className="flex w-full items-center gap-3 py-2.5 text-sm text-ink">
+              <div className="flex items-center gap-3 py-2.5 text-sm text-ink">
                 <Moon className="h-4 w-4 shrink-0 text-ink-muted" />
-                <span className="flex-1 text-start">{t('الوضع الليلي')}</span>
-                <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full transition-colors"
-                  style={{ background: darkMode ? 'var(--brand)' : 'var(--surface-2)', border: '1px solid var(--border)' }}>
-                  <span className="absolute top-1/2 h-4.5 w-4.5 -translate-y-1/2 rounded-full transition-all"
-                    style={{
-                      insetInlineStart: darkMode ? 'calc(100% - 1.375rem)' : '0.1875rem',
-                      background: darkMode ? 'var(--brand-contrast)' : 'var(--surface)',
-                      border: '1px solid var(--border)',
-                    }} />
-                </span>
-              </button>
+                <span className="flex-1">{t('المظهر')}</span>
+                <div className="flex gap-1" role="group" aria-label={t('المظهر')}>
+                  {[
+                    { value: 'light', label: 'فاتح', icon: Sun },
+                    { value: 'dark', label: 'داكن', icon: Moon },
+                    { value: 'system', label: 'حسب النظام', icon: Monitor },
+                  ].map(({ value, label, icon: Icon }) => (
+                    <button key={value} type="button" onClick={() => setThemePreference(value)}
+                      aria-pressed={themePreference === value}
+                      className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                      style={themePreference === value
+                        ? { background: 'var(--brand)', color: 'var(--brand-contrast)' }
+                        : { background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t(label)}
+                      {themePreference === value && <Check className="h-3 w-3" aria-hidden="true" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="pb-1 text-xs text-ink-muted">{t('اختيار المظهر محفوظ مع حسابك وعلى هذا الجهاز.')}</p>
             </div>
             <div className={cardClass}>
               <a href={OFFICIAL_FACEBOOK_URL} target="_blank" rel="noopener noreferrer"
@@ -451,7 +454,7 @@ export default function AccountSettingsPage() {
             <div className={cardClass}>
               <button type="button" onClick={async () => { await logout(); navigate('/login', { replace: true }) }}
                 className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
-                style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}><LogOut className="h-4 w-4" /> {t('تسجيل الخروج')}</button>
+                style={{ background: 'var(--danger-solid)', color: 'var(--on-danger)' }}><LogOut className="h-4 w-4" /> {t('تسجيل الخروج')}</button>
             </div>
           </div>
         )}
@@ -502,7 +505,7 @@ export default function AccountSettingsPage() {
                 <button
                   disabled={busy || !deleteWordOk || (user?.has_local_password !== false && !deletePassword)}
                   className="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
-                  style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}
+                  style={{ background: 'var(--danger-solid)', color: 'var(--on-danger)' }}
                 >
                   <Trash2 className="h-4 w-4" /> {t('طلب حذف حسابي')}
                 </button>

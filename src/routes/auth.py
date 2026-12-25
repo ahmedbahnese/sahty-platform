@@ -123,6 +123,7 @@ def _user_payload(user, current_role=None, switched_role=None, profile_data=None
         'is_active': user.is_active,
         'must_change_password': bool(getattr(user, 'must_change_password', False)),
         'has_local_password': _has_local_password(user),
+        'theme_preference': getattr(user, 'theme_preference', None),
         'deletion_pending': _deletion_pending_payload(user),
         'last_login': user.last_login.isoformat() if user.last_login else None,
         'profile': _profile_data(user, current_role) if profile_data is None else profile_data,
@@ -1086,6 +1087,24 @@ def _get_profile_image(patient_id):
         db.session.rollback()
         _ensure_profile_image_column()
         return None
+
+
+@auth_bp.route('/theme', methods=['PUT'])
+@token_required
+def set_theme_preference(current_user):
+    """حفظ تفضيل المظهر مع الحساب (فاتح/داكن/حسب النظام)."""
+    data = request.get_json(silent=True) or {}
+    pref = data.get('theme_preference')
+    if pref not in ('light', 'dark', 'system'):
+        return jsonify({'message': 'تفضيل مظهر غير صالح'}), 400
+    try:
+        from src.models.user import ensure_user_security_columns
+        ensure_user_security_columns()
+    except Exception:
+        pass
+    current_user.theme_preference = pref
+    db.session.commit()
+    return jsonify({'message': 'تم حفظ المظهر', 'theme_preference': pref}), 200
 
 
 @auth_bp.route('/profile', methods=['GET', 'PUT'])

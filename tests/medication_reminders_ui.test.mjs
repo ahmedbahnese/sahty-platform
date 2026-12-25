@@ -43,7 +43,7 @@ test('calendar button, specific days and three dose states', () => {
 })
 
 test('service worker medication push: sound, vibrate, actions', () => {
-  assert.match(sw, /sahty-shell-v11/)
+  assert.match(sw, /sahty-shell-v12/)
   assert.match(sw, /silent: false/)
   assert.match(sw, /vibrate: isMedication/)
   assert.match(sw, /requireInteraction/)

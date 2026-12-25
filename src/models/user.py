@@ -20,6 +20,8 @@ class User(db.Model):
     must_change_password = db.Column(db.Boolean, default=False, nullable=False)
     # حساب Google/Azure فقط: كلمة محلية عشوائية مجهولة لصاحبه.
     has_local_password = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
+    # تفضيل المظهر المحفوظ مع الحساب: light/dark/system
+    theme_preference = db.Column(db.String(10), nullable=True)
     last_login = db.Column(db.DateTime)
     login_count = db.Column(db.Integer, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -37,6 +39,7 @@ class User(db.Model):
             'is_active': self.is_active,
             'must_change_password': bool(self.must_change_password),
             'has_local_password': bool(self.has_local_password),
+            'theme_preference': getattr(self, 'theme_preference', None),
             'last_login': self.last_login.isoformat() if self.last_login else None,
             'login_count': self.login_count,
             'created_at': self.created_at.isoformat() if self.created_at else None,
@@ -99,6 +102,12 @@ def ensure_user_security_columns():
                 'TRUE' if default == '1' else 'FALSE')
             ddl = (f'ALTER TABLE users ADD COLUMN {column} '
                    f'BOOLEAN NOT NULL DEFAULT {boolean_default}')
+            if not is_sqlite:
+                ddl = ddl.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS')
+            with db.engine.begin() as conn:
+                conn.execute(text(ddl))
+        if 'theme_preference' not in existing:
+            ddl = 'ALTER TABLE users ADD COLUMN theme_preference VARCHAR(10)'
             if not is_sqlite:
                 ddl = ddl.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS')
             with db.engine.begin() as conn:

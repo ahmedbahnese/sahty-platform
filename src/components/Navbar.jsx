@@ -13,6 +13,7 @@ import ProviderDocumentsField, {
   appendProviderDocuments, providerDocumentError,
 } from './ProviderDocumentsField'
 import { usePwaInstall } from '../lib/pwaInstall'
+import { useThemePreference } from '../lib/theme'
 import {
   X,
   Heart,
@@ -29,6 +30,7 @@ import {
   LayoutDashboard,
   Sun,
   Moon,
+  Monitor,
   Download,
   Check,
   Menu,
@@ -51,7 +53,9 @@ export default function Navbar() {
   const mobileServicesRef = useRef(null)
   const sidebarButtonRef = useRef(null)
   const closeSidebar = useCallback(() => { setSidebarOpen(false); sidebarButtonRef.current?.focus() }, [])
-  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('sahty-theme') === 'dark')
+  const { preference: themePreference, darkMode, setPreference: setThemePreference } = useThemePreference()
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+  const themeMenuRef = useRef(null)
   const [installOpen, setInstallOpen] = useState(false)
   const { installed: pwaInstalled } = usePwaInstall()
   const { user, applyRole, isAuthenticated, isRoleSwitched, switchRole, roleLabel } = useAuth()
@@ -71,24 +75,20 @@ export default function Navbar() {
   // إخفاء الشريط العام هنا يمنع ازدواج الشريطين على /admin.
   const isAdminPage = location.pathname === '/admin' || location.pathname.startsWith('/admin/')
 
+  // قائمة المظهر الثلاثية تقفل بالضغط بره وبـEscape كقائمة الخدمات.
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode)
-    localStorage.setItem('sahty-theme', darkMode ? 'dark' : 'light')
-  }, [darkMode])
-
-  // مزامنة أيقونة المظهر مع المظهر الافتراضي للإدارة (push18):
-  // SettingsContext يطبّق default_theme بعد جلب الإعدادات (بعد تحميل Navbar)،
-  // فيرسل حدث 'sahty-theme-change' ليحدّث حالة darkMode هنا فوراً بدل
-  // انتظار إعادة التحميل. تبديل المستخدم من الزر نفسه لا يرسل الحدث.
-  useEffect(() => {
-    const onThemeChange = (event) => {
-      if (event?.detail === 'dark' || event?.detail === 'light') {
-        setDarkMode(event.detail === 'dark')
-      }
+    if (!themeMenuOpen) return undefined
+    const onDown = (e) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target)) setThemeMenuOpen(false)
     }
-    window.addEventListener('sahty-theme-change', onThemeChange)
-    return () => window.removeEventListener('sahty-theme-change', onThemeChange)
-  }, [])
+    const onKey = (e) => { if (e.key === 'Escape') setThemeMenuOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [themeMenuOpen])
 
   // لوحة الحساب (المرحلة 5): تقفل بالضغط بره وبـEscape مع إرجاع التركيز
   // لزر الأفاتار — نفس نمط قائمة اللغة والجرس.
@@ -308,9 +308,9 @@ export default function Navbar() {
           {/* Logo — اللوجو الوحيد في الموقع */}
           <Link to="/" className="flex min-h-11 shrink-0 items-center gap-2" aria-label={t(cms?.identity?.site_name || 'صحتي')}>
             {cms?.identity?.logo_url ? (
-              <img src={cms.identity.logo_url} alt={t('شعار صحتي')} className="h-9 w-9 rounded-xl object-contain" />
+              <img src={cms.identity.logo_url} alt={t('شعار صحتي')} className="sehaty-logo h-9 w-9 rounded-xl object-contain" />
             ) : (
-              <img src="/icons/icon.svg?v=2" alt={t('شعار صحتي')} className="h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
+              <img src="/icons/icon.svg?v=2" alt={t('شعار صحتي')} className="sehaty-logo h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
             )}
             <span className="whitespace-nowrap text-base font-bold sm:text-lg" style={{ color: 'var(--text)' }}>{t(cms?.identity?.site_name || 'صحتي')}</span>
           </Link>
@@ -340,14 +340,39 @@ export default function Navbar() {
           <span className="hidden shrink-0 lg:block"><LanguageSwitcher /></span>
           <span className="shrink-0 lg:hidden"><LanguageSwitcher compact /></span>
 
-          {/* الوضع الليلي */}
-          <button type="button" onClick={() => setDarkMode(value => !value)}
-            aria-label={darkMode ? t('تفعيل الوضع الفاتح') : t('تفعيل الوضع الداكن')}
-            title={darkMode ? t('الوضع الفاتح') : t('الوضع الداكن')}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
-            style={{ color: 'var(--text-muted)' }}>
-            {darkMode ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-          </button>
+          {/* المظهر: فاتح / داكن / حسب النظام (الافتراضي حسب النظام) */}
+          <div ref={themeMenuRef} className="relative shrink-0">
+            <button type="button" onClick={() => setThemeMenuOpen(v => !v)}
+              aria-label={t('المظهر')}
+              aria-haspopup="menu" aria-expanded={themeMenuOpen}
+              title={t(themePreference === 'dark' ? 'الوضع الداكن' : themePreference === 'light' ? 'الوضع الفاتح' : 'حسب النظام')}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-(--surface-2)"
+              style={{ color: 'var(--text-muted)' }}>
+              {themePreference === 'system'
+                ? <Monitor className="h-5 w-5" />
+                : darkMode ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+            </button>
+            {themeMenuOpen && (
+              <div role="menu" aria-label={t('المظهر')}
+                className="sehaty-menu-pop absolute top-[calc(100%+8px)] z-50 w-48 max-w-[calc(100vw-2rem)] rounded-3xl p-2"
+                style={{ insetInlineEnd: 0, background: 'var(--layer)', color: 'var(--text)', border: '1px solid var(--border)' }}>
+                {[
+                  { value: 'light', label: 'الوضع الفاتح', icon: Sun },
+                  { value: 'dark', label: 'الوضع الداكن', icon: Moon },
+                  { value: 'system', label: 'حسب النظام', icon: Monitor },
+                ].map(({ value, label, icon: Icon }) => (
+                  <button key={value} type="button" role="menuitemradio"
+                    aria-checked={themePreference === value}
+                    onClick={() => { setThemePreference(value); setThemeMenuOpen(false) }}
+                    className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-bold transition hover:bg-(--surface-2) active:scale-[0.98]">
+                    <Icon className="h-5 w-5" style={{ color: 'var(--brand)' }} />
+                    <span className="flex-1 text-start">{t(label)}</span>
+                    {themePreference === value && <Check className="h-4 w-4" style={{ color: 'var(--brand)' }} aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           {isAuthenticated ? (
             <div ref={accountRef} className="relative shrink-0">
@@ -378,7 +403,7 @@ export default function Navbar() {
               {userMenuOpen && (
                 <AccountPanel
                   darkMode={darkMode}
-                  onToggleDark={() => setDarkMode(value => !value)}
+                  onToggleDark={() => setThemePreference(darkMode ? 'light' : 'dark')}
                   onClose={() => setUserMenuOpen(false)}
                   onApplyRole={() => { setRoleFormOpen(true); setUserMenuOpen(false); setRoleMessage(null) }}
                 />
@@ -437,12 +462,12 @@ export default function Navbar() {
     {!isAdminPage && !(['hospital', 'lab', 'pharmacy', 'radiology_center', 'blood_bank']
       .includes(user?.user_type)) && (
       <div className="sticky top-16 z-40" role="region" aria-label={t('الطوارئ')}
-        style={{ background: 'var(--danger-solid)', color: 'var(--brand-contrast)' }}>
+        style={{ background: 'var(--danger-solid)', color: 'var(--on-danger)' }}>
         <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-3 py-1 text-sm font-bold sm:gap-3 sm:px-6 sm:py-1.5">
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="whitespace-nowrap">{t('حالة طوارئ؟')}</span>
           <a href="tel:123" className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-sm font-black shadow-sm transition-opacity hover:opacity-90"
-            style={{ background: 'var(--brand-contrast)', color: 'var(--danger-solid)', minHeight: 36 }}>
+            style={{ background: 'var(--danger-plate)', color: 'var(--danger-plate-text)', minHeight: 36 }}>
             <Phone className="h-3.5 w-3.5" aria-hidden="true" />
             {t('اتصل بالإسعاف')} <span dir="ltr">123</span>
           </a>
@@ -519,7 +544,7 @@ export default function Navbar() {
                      <AccountPanel
                        placement="bottom"
                        darkMode={darkMode}
-                       onToggleDark={() => setDarkMode(value => !value)}
+                       onToggleDark={() => setThemePreference(darkMode ? 'light' : 'dark')}
                        onClose={() => setAccountSheetOpen(false)}
                        onApplyRole={() => { setRoleFormOpen(true); setAccountSheetOpen(false); setRoleMessage(null) }}
                      />
