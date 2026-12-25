@@ -133,6 +133,18 @@ def store_documents(user_id, provider_type, documents,
             row.role_request_id = role_request.id
         rows.append(row)
     db.session.flush()
+    # تدقيق دائم لرفع مستندات الاعتماد (Phase 2): أنواع ومعرفات فقط،
+    # بلا اسم ملف وبلا محتوى وبلا مسار تخزين.
+    # التدقيق جزء من العملية: فشله يفشل الرفع ولا يمر صامتًا.
+    from src.models.user import User
+    from src.services.provider_approval import audit_provider_event
+    audit_provider_event(
+        db.session.get(User, user_id), user_id, provider_type,
+        'provider_document_upload',
+        target_type='provider_document',
+        target_id=rows[0].id if rows else None,
+        detail={'doc_types': sorted(documents.keys()),
+                'document_ids': [row.id for row in rows]})
     return rows
 
 

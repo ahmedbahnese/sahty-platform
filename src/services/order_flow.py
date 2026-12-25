@@ -291,7 +291,6 @@ def eligible_provider(kind, reg_id):
         from src.services.home_care import eligible_nurse
         return eligible_nurse(reg_id)
     from src.models.provider import ProviderRegistration
-    from src.models.user import User
     if not reg_id:
         return None
     try:
@@ -299,15 +298,14 @@ def eligible_provider(kind, reg_id):
     except (TypeError, ValueError):
         return None
     reg = db.session.get(ProviderRegistration, reg_id)
-    if (reg is None or reg.status != 'approved'
-            or reg.provider_type != CONFIGS[kind]['provider_type']
-            or is_demo_or_unpublished(reg)):
+    if reg is None or reg.provider_type != CONFIGS[kind]['provider_type']:
         return None
-    owner = db.session.get(User, reg.user_id)
-    if owner is None or not owner.is_active:
-        return None
-    details = reg.details if isinstance(reg.details, dict) else {}
-    if details.get('accepting_orders') is False:
+    # مصدر الحقيقة الواحد (Phase 2): معتمد + ظاهر + يستقبل فعلًا —
+    # يشمل التجريبي/دور المدير/الحذف المعلق/إيقاف الاستقبال.
+    from src.services.provider_approval import provider_status_effective
+    status = provider_status_effective(reg.user_id, reg.provider_type)
+    if not (status['approved'] and status['visible']
+            and status['accepting_orders']):
         return None
     return reg
 

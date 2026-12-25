@@ -1389,39 +1389,16 @@ def publish_role_profile(current_user):
         return jsonify({'message': 'متاح لمدير المنصة أثناء تبديل الدور فقط'}), 403
     data = request.get_json(silent=True) or {}
     published = bool(data.get('published'))
-    if role == 'doctor':
-        doctor = Doctor.query.filter_by(user_id=current_user.id).first()
-        if not doctor:
-            return jsonify({'message': 'لا يوجد سجل طبيب'}), 404
-        if published:
-            license_number = (data.get('license_number') or '').strip()
-            if not license_number or license_number.startswith('ADMIN-ROLE-'):
-                return jsonify({'message': 'أدخل رقم ترخيص حقيقي قبل نشر حساب الطبيب'}), 400
-            doctor.license_number = license_number
-        else:
-            doctor.license_number = f'ADMIN-ROLE-{current_user.id}'
-        profile = doctor.to_dict()
-    elif role == 'nurse':
-        nurse = NurseProfile.query.filter_by(user_id=current_user.id).first()
-        if not nurse:
-            return jsonify({'message': 'لا يوجد سجل تمريض'}), 404
-        credentials = dict(nurse.credentials or {})
-        credentials['published'] = published
-        nurse.credentials = credentials
-        profile = nurse.to_dict()
-    elif role in PROVIDER_ROLES:
-        reg = ProviderRegistration.query.filter_by(
-            user_id=current_user.id, provider_type=role).first()
-        if not reg:
-            return jsonify({'message': 'لا يوجد سجل منشأة لهذا الدور'}), 404
-        if published and not (reg.phone and reg.address):
-            return jsonify({'message': 'املأ هاتف المنشأة وعنوانها الحقيقيين قبل النشر'}), 400
-        details = dict(reg.details or {})
-        details['published'] = published
-        reg.details = details
-        profile = reg.to_dict()
-    else:
-        return jsonify({'message': 'هذا الدور لا يحتاج نشرًا'}), 400
+    # بوابة الكتابة الواحدة (Phase 2) + تدقيق دائم بجانب سجل الإدارة.
+    from src.services.provider_approval import (
+        ProviderStatusError, set_admin_role_published)
+    try:
+        profile = set_admin_role_published(
+            current_user, role, published,
+            license_number=data.get('license_number'))
+    except ProviderStatusError as exc:
+        db.session.rollback()
+        return jsonify({'message': exc.message}), exc.status
     db.session.add(AuditLog(
         user_id=current_user.id, user_email=current_user.email,
         user_type=current_user.user_type,

@@ -124,7 +124,8 @@ def test_order_requires_real_platform_pharmacy(client):
     rx = _make_rx(patient, _make_doctor())
     assert _order(client, headers, rx.id).status_code == 400
     demo = _make_pharmacy(demo=True)
-    assert _order(client, headers, rx.id, demo.id).status_code == 400
+    # Phase 2: طلب لجهة غير ظاهرة/غير مستقبلة = 409 من الخادم.
+    assert _order(client, headers, rx.id, demo.id).status_code == 409
 
 
 def test_delivery_requires_address(client):

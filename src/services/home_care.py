@@ -123,15 +123,11 @@ def eligible_nurse(user_id, category=None):
     nurse = nurse_profile_of(user_id)
     if nurse is None or not nurse.is_active:
         return None
-    from src.services.provider_approval import is_public_nurse
-    if not is_public_nurse(nurse):
-        return None
-    creds = nurse.credentials if isinstance(nurse.credentials, dict) \
-        else {}
-    if creds.get('accepting_orders') is False:
-        return None
-    name = nurse.full_name or ''
-    if 'تجريبي' in name or 'demo' in name.lower():
+    # مصدر الحقيقة الواحد (Phase 2): معتمد + ظاهر + يستقبل فعلًا.
+    from src.services.provider_approval import provider_status_effective
+    status = provider_status_effective(user_id, 'nurse')
+    if not (status['approved'] and status['visible']
+            and status['accepting_orders']):
         return None
     if not active_services_of(user_id, category):
         return None

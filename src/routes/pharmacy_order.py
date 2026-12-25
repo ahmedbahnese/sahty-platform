@@ -156,7 +156,11 @@ def list_pharmacy_providers(current_user):
         provider_type='pharmacy',
         status='approved',
     ).order_by(ProviderRegistration.legal_name.asc()).all()
-    rows = [r for r in rows if not _is_demo_registration(r) and not _is_unpublished_admin_registration(r)]
+    # مصدر الحقيقة الواحد (Phase 2): ظاهر ويستقبل فعلًا فقط —
+    # موقوف الاستقبال/الحذف المعلق لا يظهر في قائمة الاختيار.
+    from src.services.provider_approval import provider_status_effective
+    rows = [r for r in rows
+            if provider_status_effective(r.user_id, 'pharmacy')['accepting_orders']]
 
     query = (request.args.get('q') or '').strip().lower()
     if query:
@@ -323,13 +327,26 @@ def create_pharmacy_order(current_user):
         except (TypeError, ValueError):
             return jsonify({'message': 'الصيدلية المختارة غير صالحة'}), 400
         reg = ProviderRegistration.query.filter_by(
-            id=preferred_pharmacy_id, provider_type='pharmacy', status='approved',
+            id=preferred_pharmacy_id, provider_type='pharmacy',
         ).first()
-        owner = User.query.get(reg.user_id) if reg else None
-        if not reg or not owner or not owner.is_active \
-                or _is_demo_registration(reg) or (
-            _is_unpublished_admin_registration(reg) and reg.user_id != current_user.id):
-            return jsonify({'message': 'الصيدلية المختارة غير متاحة لاستقبال الطلبات. اختر صيدلية حقيقية مسجلة على المنصة أو تواصل من الدليل.'}), 400
+        # طلب API مباشر لصيدلية غير ظاهرة/غير مستقبلة يرفضه الخادم
+        # 409 بنفس سبب الشارة (Phase 2) — لا طلب في الفراغ.
+        from src.services.provider_approval import (
+            provider_status_effective)
+        _status = (provider_status_effective(reg.user_id, 'pharmacy')
+                   if reg else None)
+        if not reg or not (_status['visible']
+                           and _status['accepting_orders']):
+            return jsonify({
+                'code': 'ORDER_NO_PROVIDER',
+                'message': ('الصيدلية المختارة غير متاحة لاستقبال '
+                            'الطلبات حاليًا'
+                            + (f" — {_status['reason_ar']}"
+                               if _status else '')
+                            + '. اختر صيدلية حقيقية مسجلة على المنصة '
+                            'أو تواصل من الدليل.'),
+                'reason_code': _status['reason_code'] if _status else None,
+            }), 409
 
     fulfillment_method = data.get('fulfillment_method', 'pickup')
     if fulfillment_method not in ('pickup', 'delivery'):

@@ -77,7 +77,8 @@ def test_manual_order_requires_named_medicine(client):
                         meds=[{'name': '  ', 'concentration': '500 مجم'}])
     assert res.status_code == 400
     demo, _demo_user = _make_pharmacy(demo=True)
-    assert _manual_order(client, headers, demo.id).status_code == 400
+    # Phase 2: طلب لجهة غير ظاهرة/غير مستقبلة = 409 من الخادم.
+    assert _manual_order(client, headers, demo.id).status_code == 409
 
 
 def test_pharmacy_search_and_nearest(client):

@@ -74,8 +74,9 @@ def list_doctors():
     if verified_only:
         query = query.filter_by(is_verified=True)
 
-    ordered = query.order_by(
+    ordered = [d for d in query.order_by(
         Doctor.rating.desc(), Doctor.is_verified.desc()).all()
+        if is_public_doctor(d)]
     if wanted_specialty:
         ordered = [d for d in ordered
                    if canonical_specialty(d.specialization) == wanted_specialty]
@@ -96,7 +97,8 @@ def doctor_filters():
     """فلاتر فعلية فقط: تخصصات موحدة قصيرة بلا تكرار لصيغ الاسم
     المسجل الطويلة، ومناطق الأطباء الظاهرين للعامة — لا تخصص ثابت
     بلا طبيب. specialty_groups يوثق الصيغ الأصلية لكل اسم موحد."""
-    doctors = public_doctors_query().all()
+    doctors = [d for d in public_doctors_query().all()
+               if is_public_doctor(d)]
     raw_specialties = [(d.specialization or '').strip() for d in doctors]
     specialties = canonical_specialties(raw_specialties)
     from src.services.assistant_booking import _AREA_WORDS

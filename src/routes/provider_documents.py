@@ -91,15 +91,25 @@ def upload_my_documents(current_user):
             registration=reg, role_request=role_request)
     except ProviderDocumentError as exc:
         db.session.rollback()
+        # تدقيق محاولة الرفع الفاشلة (بلا محتوى/اسم ملف).
+        try:
+            from src.services.provider_approval import audit_provider_event
+            audit_provider_event(
+                current_user, current_user.id, provider_type,
+                'provider_document_upload', result='failed',
+                target_type='provider_document',
+                detail={'error_status': exc.status})
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
         return jsonify({'message': exc.message}), exc.status
-    # رفع ثانٍ بعد needs_info/رفض: الطلب يرجع للمراجعة pending.
-    if reg is not None and reg.status in ('more_information', 'rejected'):
-        reg.status = 'pending'
-        reg.review_note = None
-    if role_request is not None and role_request.status in (
-            'MORE_INFORMATION', 'REJECTED'):
-        role_request.status = 'PENDING_APPROVAL'
-        role_request.rejection_reason = None
+    # رفع ثانٍ بعد الاستكمال/رفض: العودة للمراجعة من بوابة الكتابة
+    # الواحدة مع تدقيق دائم (Phase 2).
+    from src.services.provider_approval import (
+        transition_provider_to_pending)
+    transition_provider_to_pending(
+        current_user, current_user.id, provider_type,
+        registration=reg, role_request=role_request)
     db.session.add(Notification(
         user_id=current_user.id,
         title='تم استلام مستندات الاعتماد',
@@ -122,22 +132,47 @@ def document_access(current_user, document_id):
     doc = db.session.get(ProviderDocument, document_id)
     is_owner = doc is not None and doc.provider_user_id == current_user.id
     is_reviewer = is_platform_admin(current_user)
-    if doc is None or not (is_owner or is_reviewer):
-        return jsonify({
-            'message': 'المستند غير موجود أو لا صلاحية لك عليه'}), 404
     action = (request.get_json(silent=True) or {}).get('action', 'preview')
     if action not in ('preview', 'download'):
         action = 'preview'
+    from src.services.provider_approval import audit_provider_event
+    if doc is None or not (is_owner or is_reviewer):
+        if doc is not None:
+            # تدقيق محاولة فتح مرفوضة على مستند قائم (بلا محتوى).
+            audit_provider_event(
+                current_user, doc.provider_user_id, doc.provider_type,
+                f'provider_document_{action}', result='denied',
+                target_type='provider_document', target_id=doc.id,
+                detail={'doc_type': doc.doc_type})
+            db.session.commit()
+        return jsonify({
+            'message': 'المستند غير موجود أو لا صلاحية لك عليه'}), 404
     from src.services.storage_service import StorageError, get_storage_service
     storage = get_storage_service()
-    if not storage.is_configured:
-        return jsonify({'message': 'تعذر إصدار رابط آمن الآن'}), 503
-    try:
-        url = storage.presigned_download_url(doc.storage_key, expires_in=300)
-    except StorageError:
-        return jsonify({'message': 'تعذر إصدار رابط آمن الآن'}), 503
+    url = None
+    if storage.is_configured:
+        try:
+            url = storage.presigned_download_url(
+                doc.storage_key, expires_in=300)
+        except StorageError:
+            url = None
     if not url:
+        audit_provider_event(
+            current_user, doc.provider_user_id, doc.provider_type,
+            f'provider_document_{action}', result='failed',
+            target_type='provider_document', target_id=doc.id,
+            detail={'doc_type': doc.doc_type,
+                    'actor_is_reviewer': bool(is_reviewer and not is_owner)})
+        db.session.commit()
         return jsonify({'message': 'تعذر إصدار رابط آمن الآن'}), 503
+    # تدقيق دائم عند نجاح الفتح/التحميل قبل إصدار الرابط (Phase 2).
+    audit_provider_event(
+        current_user, doc.provider_user_id, doc.provider_type,
+        f'provider_document_{action}', result='success',
+        target_type='provider_document', target_id=doc.id,
+        detail={'doc_type': doc.doc_type,
+                'actor_is_reviewer': bool(is_reviewer and not is_owner)})
+    db.session.commit()
     return jsonify({
         'url': url, 'expires_in_seconds': 300, 'action': action,
         'content_type': doc.content_type, 'doc_type': doc.doc_type,

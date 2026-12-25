@@ -41,31 +41,15 @@ def is_unpublished_admin_role(doctor):
 
 
 def is_public_doctor(doctor):
-    """يظهر في الدليل العام وصفحة الطبيب وsitemap."""
-    if doctor is None or not doctor.is_active:
+    """يظهر في الدليل العام وصفحة الطبيب وsitemap — من مصدر
+    الحقيقة الواحد (Phase 2) بنفس قواعد هذا الملف حرفيًا:
+    دليل للتواصل فقط، تجريبي/دور مدير غير منشور مخفي، حذف معلق
+    مخفي، وسجل اعتماد غير معتمد يمنع الظهور ولو is_verified قديمًا."""
+    if doctor is None:
         return False
-    if is_demo_doctor(doctor) or is_unpublished_admin_role(doctor):
-        return False
-    try:
-        from src.services.account_deletion import pending_deletion
-        if doctor.user_id and pending_deletion(doctor.user_id):
-            return False
-    except Exception:
-        pass
-    if is_directory_doctor(doctor):
-        return True
-    if not doctor.is_verified:
-        return False
-    # سجل اعتماد قائم غير معتمد يمنع الظهور/الحجز ولو is_verified
-    # قديمًا — لا استقبال قبل approved. بلا سجل: قدماء يعملون.
-    try:
-        from src.services.provider_approval import approval_state
-        approved, _reason, reg = approval_state(doctor.user_id, 'doctor')
-        if reg is not None and not approved:
-            return False
-    except Exception:
-        pass
-    return True
+    from src.services.provider_approval import provider_status_effective
+    return provider_status_effective(
+        doctor.user_id, 'doctor')['visible']
 
 
 def public_doctors_query():
@@ -160,8 +144,13 @@ def has_enabled_fee(doctor, service=None):
 
 
 def is_bookable_doctor(doctor):
-    """قابل للحجز الإلكتروني: معتمد + جدول توفر + رسوم مفعّلة."""
-    if not is_public_doctor(doctor) or is_directory_doctor(doctor):
+    """قابل للحجز الإلكتروني: معتمد يستقبل فعلًا (مصدر الحقيقة)
+    + جدول توفر + رسوم مفعّلة."""
+    if doctor is None or is_directory_doctor(doctor):
+        return False
+    from src.services.provider_approval import provider_status_effective
+    status = provider_status_effective(doctor.user_id, 'doctor')
+    if not (status['visible'] and status['accepting_orders']):
         return False
     if not doctor.is_verified:
         return False

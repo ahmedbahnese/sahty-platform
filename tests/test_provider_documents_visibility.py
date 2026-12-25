@@ -365,7 +365,8 @@ def test_pending_doctor_and_pharmacy_cannot_receive(client, fake_storage):
         'medications_json': '[{"name": "دواء مثال"}]',
         'preferred_pharmacy_id': pharmacy_reg.id,
     }, headers=patient_headers)
-    assert order.status_code == 400
+    # Phase 2: طلب لجهة غير ظاهرة/غير مستقبلة = 409 من الخادم.
+    assert order.status_code == 409
 
 
 def test_home_care_nurse_apply_without_manual_license_number(

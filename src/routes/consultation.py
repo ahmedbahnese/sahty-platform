@@ -126,6 +126,16 @@ def consultations(current_user):
         CONTACT_CLINIC_MESSAGE, has_availability_schedule, has_enabled_fee,
         is_directory_doctor, is_public_doctor)
     if not doctor_profile or not is_public_doctor(doctor_profile):
+        if doctor_profile:
+            from src.services.provider_approval import (
+                provider_status_effective)
+            _status = provider_status_effective(doctor.id, 'doctor')
+            if _status['reason_code'] == 'accepting_stopped':
+                return jsonify({
+                    "code": "ORDER_NO_PROVIDER",
+                    "message": _status['reason_ar'],
+                    "reason_code": _status['reason_code'],
+                    "bookable": False}), 409
         return jsonify({"message": "الطبيب غير متاح"}), 400
     if is_directory_doctor(doctor_profile) or not doctor_profile.is_verified:
         return jsonify({"message": CONTACT_CLINIC_MESSAGE,

@@ -385,6 +385,23 @@ function ProfileTab({ api, token, notify, fail, user }) {
     } catch (err) { fail(err) } finally { setSaving(false) }
   }
 
+  // إيقاف/استئناف الاستقبال من بوابة الخادم الواحدة — الرد يحمل
+  // الحالة الفعلية بنفس سبب الشارة فيتحدث الزر والشارة معًا.
+  const toggleAccepting = async () => {
+    const next = form.visibility?.reason_code === 'accepting_stopped'
+    setSaving(true)
+    try {
+      const data = await api('/api/provider/status/accepting', {
+        method: 'PUT',
+        body: JSON.stringify({ accepting_orders: next }),
+      })
+      setForm((f) => ({ ...f, visibility: data.effective_status,
+        effective_status: data.effective_status,
+        approved: data.effective_status.approved }))
+      notify(data.message)
+    } catch (err) { fail(err) } finally { setSaving(false) }
+  }
+
   const uploadImage = async (file) => {
     if (!file) return
     const body = new FormData()
@@ -428,6 +445,16 @@ function ProfileTab({ api, token, notify, fail, user }) {
                 {form.visibility.visible ? t('ظاهر للمرضى') : t('مش ظاهر للمرضى')}
                 {' — '}{t(form.visibility.reason_ar)}
               </span>
+              {form.visibility.approved && (
+                <button type="button" disabled={saving}
+                  onClick={toggleAccepting}
+                  className="ms-2 rounded-full px-3 py-1 text-xs font-black"
+                  style={ghostBtn}>
+                  {form.visibility.reason_code === 'accepting_stopped'
+                    ? t('استئناف استقبال الطلبات')
+                    : t('إيقاف استقبال الطلبات')}
+                </button>
+              )}
             </p>
           )}
           {isDoctor && form.verification && (

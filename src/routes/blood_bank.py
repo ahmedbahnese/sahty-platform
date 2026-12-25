@@ -412,8 +412,13 @@ def forward_to_centers(current_user, request_id):
     blood_request.forwarded_to_centers_at = datetime.utcnow()
     blood_request.forwarded_by_user_id = current_user.id
     from src.models.provider import ProviderRegistration
-    approved_ids = [r.user_id for r in ProviderRegistration.query.filter_by(
-        provider_type='blood_bank', status='approved').limit(100).all()]
+    # مصدر الحقيقة الواحد: مراكز ظاهرة تستقبل فعلًا فقط (Phase 2).
+    from src.services.provider_approval import provider_status_effective
+    approved_ids = [
+        r.user_id for r in ProviderRegistration.query.filter_by(
+            provider_type='blood_bank', status='approved').limit(100).all()
+        if provider_status_effective(
+            r.user_id, 'blood_bank')['accepting_orders']]
     for center in User.query.filter(
             User.id.in_(approved_ids), User.is_active.is_(True)).all():
         db.session.add(Notification(

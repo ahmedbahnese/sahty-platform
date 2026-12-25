@@ -699,6 +699,29 @@ def _ensure_extra_columns():
                         f'ADD COLUMN IF NOT EXISTS {name} {ddl}'))
 
 
+def _ensure_audit_rls():
+    """تدقيق الاعتماد الدائم (Phase 2): RLS مفعّل وبلا منح
+    anon/authenticated على provider_audit_logs في Postgres —
+    الوصول عبر التطبيق الخادمي فقط. إضافي وآمن للتكرار، وفشله
+    (أدوار غير موجودة محليًا) لا يكسر الطلبات."""
+    if db.engine.dialect.name != 'postgresql':
+        return
+    from sqlalchemy import text
+    statements = (
+        'ALTER TABLE public.provider_audit_logs '
+        'ENABLE ROW LEVEL SECURITY',
+        'REVOKE ALL ON TABLE public.provider_audit_logs FROM anon',
+        'REVOKE ALL ON TABLE public.provider_audit_logs '
+        'FROM authenticated',
+    )
+    for statement in statements:
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(text(statement))
+        except Exception:
+            pass
+
+
 def ensure_provider_foundation_tables():
     """إنشاء ذاتي آمن (checkfirst) بنفس نمط المشروع في الإنتاج."""
     try:
@@ -711,6 +734,7 @@ def ensure_provider_foundation_tables():
         for model in _MODELS:
             model.__table__.create(db.engine, checkfirst=True)
         _ensure_extra_columns()
+        _ensure_audit_rls()
         _ensured_engines.add(engine_key)
     except Exception:
         try:
