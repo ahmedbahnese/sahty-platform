@@ -127,6 +127,27 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
     canSpeak: Boolean(synthesis),
 
     /**
+     * تجهيز النطق داخل ضغطة المستخدم نفسها: Safari/Chrome على
+     * الهاتف يمنعان speechSynthesis لو بدأ بعد انتظار الشبكة،
+     * فكان الرد يظهر نصاً بلا صوت. نطق صامت قصير عند الضغط
+     * يفتح الباب لنطق الرد لاحقاً.
+     */
+    prime() {
+      if (!synthesis) return false
+      try {
+        synthesis.resume?.()
+        const utterance = new env.SpeechSynthesisUtterance('.')
+        utterance.volume = 0
+        utterance.rate = 10
+        utterance.lang = 'ar-EG'
+        synthesis.speak(utterance)
+        return true
+      } catch {
+        return false
+      }
+    },
+
+    /**
      * استماع مستمر مع كشف نهاية الجملة: نتيجة نهائية + صمت قصير
      * (أو علامة ترقيم ختامية) => onFinal مرة واحدة لكل جملة.
      * يرجع متحكماً { stop } — إيقاف فوري بلا انتظار.
@@ -215,16 +236,17 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
      * نطق جملة-جملة: يبدأ بأول جملة مكتملة فوراً.
      * يرجع متحكماً { interrupt } يوقف الصوت في نفس اللحظة.
      */
-    speak(text, { gender = 'female', onSentence, onDone, onError } = {}) {
+    speak(text, { gender = 'female', volume = 1, onSentence, onDone, onError } = {}) {
       const sentences = splitSentences(text)
       if (!synthesis || !sentences.length) {
+        if (!synthesis && sentences.length) onError?.('synthesis-unsupported')
         onDone?.()
         return { interrupt() {} }
       }
       let interrupted = false
       let index = 0
       const startedAt = Date.now()
-      const voice = pickVoice(synthesis.getVoices?.() || [], gender)
+      let voice = pickVoice(synthesis.getVoices?.() || [], gender)
 
       const speakNext = () => {
         if (interrupted) return
@@ -234,10 +256,15 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
         }
         const sentence = sentences[index]
         index += 1
+        // الأصوات قد تصل متأخرة: أعد الاختيار قبل أول جملة.
+        if (!voice) voice = pickVoice(synthesis.getVoices?.() || [], gender)
         const utterance = new env.SpeechSynthesisUtterance(sentence)
         utterance.lang = voice?.lang || 'ar-EG'
         if (voice) utterance.voice = voice
         utterance.rate = 1
+        utterance.volume = Math.min(1, Math.max(0, volume))
+        // Chrome قد يترك المحرك paused بعد مقاطعة سابقة فيصمت الرد.
+        try { synthesis.resume?.() } catch { /* اختياري */ }
         utterance.onstart = () => onSentence?.(sentence, {
           voiceName: voice?.name || null,
           voiceLang: voice?.lang || null,

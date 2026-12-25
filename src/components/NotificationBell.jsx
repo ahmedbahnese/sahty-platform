@@ -4,6 +4,7 @@ import { Bell, BellRing, Check, Calendar, Droplets, Activity, AlertCircle, X, Vo
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { exactTimeAgo, formatCairoDateTime } from '../lib/dateFormat'
+import { categoryForNotification, playNotificationSound } from '../lib/notificationSound'
 
 const TYPE_ICON = {
   appointment: Calendar,
@@ -31,6 +32,7 @@ export default function NotificationBell() {
   const dropdownRef = useRef(null)
   const buttonRef   = useRef(null)
   const pollRef     = useRef(null)
+  const knownUnreadRef = useRef(null)
 
   const authHeaders = useCallback(() => ({
     'Content-Type': 'application/json',
@@ -44,7 +46,19 @@ export default function NotificationBell() {
       const res = await fetch('/api/notifications/unread-count', { headers: authHeaders() })
       if (res.ok) {
         const data = await res.json()
-        setUnread(data.unread_count || 0)
+        const count = data.unread_count || 0
+        setUnread(count)
+        // إشعار جديد وصل والموقع مفتوح: نغمة نوعه حسب إعدادات الصوت.
+        // أول قراءة لا تُسمَع (إشعارات قديمة)، والزيادة فقط تُسمَع مرة.
+        if (knownUnreadRef.current !== null && count > knownUnreadRef.current) {
+          try {
+            const listRes = await fetch('/api/notifications?per_page=1', { headers: authHeaders() })
+            const list = listRes.ok ? await listRes.json() : null
+            const newest = list?.notifications?.[0]
+            playNotificationSound(newest ? categoryForNotification(newest) : 'system')
+          } catch { playNotificationSound('system') }
+        }
+        knownUnreadRef.current = count
       }
     } catch { /* silent */ }
   }, [isAuthenticated, token, authHeaders])
@@ -134,6 +148,7 @@ export default function NotificationBell() {
       })
       setNotifs(prev => prev.map(n => ({ ...n, is_read: true })))
       setUnread(0)
+      knownUnreadRef.current = 0
     } catch { /* silent */ }
   }
 

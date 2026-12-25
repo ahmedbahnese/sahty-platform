@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, CircleAlert, Info, LoaderCircle, X } from 'lucide-react'
 import { translateText, useLanguage } from './LanguageContext'
+import { playNotificationSound } from '../lib/notificationSound'
 
 const NotificationContext = createContext(null)
 
@@ -92,8 +93,12 @@ export function NotificationProvider({ children }) {
     setNotifications(current => current.filter(notification => notification.id !== id))
   }, [])
 
-  const notify = useCallback(({ type = 'info', title, message, duration = 5000 }) => {
+  const notify = useCallback(({ type = 'info', title, message, duration = 5000, soundCategory }) => {
     if (mutedUntil > Date.now() && type !== 'error') return null
+    // كل تنبيه داخل الموقع له صوت حسب إعدادات المستخدم (عدا التحميل).
+    if (type !== 'loading') {
+      playNotificationSound(soundCategory || (type === 'error' ? 'emergency' : 'system'))
+    }
     const id = `${Date.now()}-${Math.random()}`
     setNotifications(current => [...current, { id, type, title, message, duration }].slice(-3))
     if (duration > 0) {

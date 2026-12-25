@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import VoiceRecorder from './VoiceRecorder'
 import VoiceConversation from './VoiceConversation'
+import SpeakReplyButton, { speakAssistantReply } from './SpeakReplyButton'
+import { voiceProvider } from '../lib/voiceProvider'
 import RecordBadge from './RecordBadge'
 import AssistantBooking from './AssistantBooking'
 import VoicePlayer from './VoicePlayer'
@@ -362,6 +364,8 @@ export default function FloatingAIChat() {
         booking: data.booking || null,
         time: nowTime()
       })
+      // رسالة صوتية من المستخدم: الرد صوت ونص معاً.
+      speakAssistantReply(reply)
       return data.response || ''
     } catch (err) {
       updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : (err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.')) })
@@ -374,6 +378,7 @@ export default function FloatingAIChat() {
   }
 
   const handleSendVoice = (blob, mimeType, durationSec) => {
+    voiceProvider.prime()
     setShowRecorder(false)
     const msgId = nextId()
     appendMessage({
@@ -620,6 +625,9 @@ export default function FloatingAIChat() {
                             <RotateCcw className="h-3.5 w-3.5" /> {t('إعادة المحاولة')}
                           </button>
                         </div>
+                      )}
+                      {msg.type === 'bot' && msg.content && (
+                        <div><SpeakReplyButton text={msg.content} /></div>
                       )}
                       {msg.type === 'bot' && (
                         <RecordBadge state={msg.recordState} sections={msg.recordSections} />

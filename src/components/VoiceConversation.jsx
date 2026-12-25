@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, MicOff, Square, Volume2, VolumeX, Keyboard, ChevronDown } from 'lucide-react'
+import { Mic, MicOff, Square, Volume2, VolumeX, Keyboard } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   voiceProvider, spokenSummary, isBargeIn, VOICE_ERROR_MESSAGES,
@@ -19,8 +19,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   const [gender, setGender] = useState(
     () => localStorage.getItem('sahty-voice-gender') || 'female')
   const [lastReply, setLastReply] = useState('')
-  const [showDetails, setShowDetails] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
+  const [speakError, setSpeakError] = useState('')
   const [latency, setLatency] = useState(null)
 
   const activeRef = useRef(false)
@@ -89,13 +88,12 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   }
 
   const speakReply = (reply) => {
-    const { spoken, hasMore: more } = spokenSummary(reply)
-    setHasMore(more)
-    setShowDetails(false)
+    const { spoken } = spokenSummary(reply)
     if (mutedRef.current || !spoken) {
       startListening()
       return
     }
+    setSpeakError('')
     setState('speaking')
     speakerRef.current = voiceProvider.speak(spoken, {
       gender: genderRef.current,
@@ -104,7 +102,11 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
         spokenNowRef.current = ''
         if (activeRef.current) startListening()
       },
-      onError: () => { if (activeRef.current) startListening() },
+      onError: () => {
+        // لا صمت بلا تفسير: الرد مكتوب، ونقول ليه مفيش صوت.
+        setSpeakError(t('المتصفح منع نطق الرد. الرد مكتوب تحت، واضغط «اسمع الرد» لسماعه.'))
+        if (activeRef.current) startListening()
+      },
     })
     // الاستماع يبقى مفتوحاً أثناء النطق لالتقاط المقاطعة،
     // مع تجاهل صدى صوت الجهاز (isBargeIn).
@@ -150,7 +152,10 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
 
   const start = () => {
     setError('')
+    setSpeakError('')
     setLastReply('')
+    // تجهيز النطق داخل ضغطة المستخدم حتى لا يمنعه الهاتف لاحقاً.
+    voiceProvider.prime()
     if (!voiceProvider.supported) {
       failToWriting('unsupported')
       return
@@ -241,13 +246,6 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
             <option value="male">{t('رجل')}</option>
           </select>
         </label>
-        {hasMore && lastReply && (
-          <button type="button" onClick={() => setShowDetails((v) => !v)}
-            aria-expanded={showDetails}
-            className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-gray-100 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200">
-            <ChevronDown className="h-4 w-4" /> {t('التفاصيل')}
-          </button>
-        )}
       </div>
 
       {statusText && (
@@ -270,9 +268,19 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
           <MicOff className="mt-0.5 h-4 w-4 shrink-0" /> {error}
         </p>
       )}
-      {showDetails && lastReply && (
+      {lastReply && (
         <div className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 px-3 py-2 text-sm leading-7 text-gray-800 dark:bg-slate-800 dark:text-slate-100">
+          <span className="mb-1 block text-xs font-bold text-gray-500">{t('رد المساعد مكتوباً:')}</span>
           {lastReply}
+          <span className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => { voiceProvider.prime(); speakReply(lastReply) }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gray-200 px-2.5 py-1 text-xs font-bold text-gray-700 hover:bg-gray-300 dark:bg-slate-700 dark:text-slate-100">
+              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('اسمع الرد')}
+            </button>
+            {speakError && (
+              <span className="text-xs font-semibold text-amber-700" role="alert">{speakError}</span>
+            )}
+          </span>
         </div>
       )}
       <p className="mt-2 text-xs leading-5 text-gray-400">

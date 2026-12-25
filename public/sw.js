@@ -1,6 +1,6 @@
 /* Sahty service worker: instant installed-app opening + emergency push.
  *
- * v11 (2026-12-25): medication reminder push (sound/vibrate as the OS allows, taken/skipped actions). v10 (2026-12-24): shell refresh precaches the new shell's assets BEFORE replacing index.html, so a cached shell never points at missing chunks (white screen / dead menu after deploys); asset and navigation fetches time out instead of hanging forever. v9 (2026-12-22): precache is the CORE SHELL only (entry, react
+ * v12 (2026-12-26): push also messages open pages to play the user's in-site notification sound. v11 (2026-12-25): medication reminder push (sound/vibrate as the OS allows, taken/skipped actions). v10 (2026-12-24): shell refresh precaches the new shell's assets BEFORE replacing index.html, so a cached shell never points at missing chunks (white screen / dead menu after deploys); asset and navigation fetches time out instead of hanging forever. v9 (2026-12-22): precache is the CORE SHELL only (entry, react
  * vendor, CSS, icons, Arabic font) — admin, rare pages and the
  * English dictionary no longer download on a first visit; each page
  * chunk loads on demand and is runtime-cached when actually opened,
@@ -232,7 +232,14 @@ self.addEventListener('push', event => {
       { action: 'skipped', title: 'تخطيتها' },
     ]
   }
-  event.waitUntil(self.registration.showNotification(title, options))
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(title, options),
+    // الموقع مفتوح: نغمة الإشعار حسب إعدادات صوت المستخدم داخل صحتي.
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then(list => list.forEach(client => client.postMessage({
+        type: 'SAHTY_PUSH_SOUND', kind: data.kind || '', reference_type: data.reference_type || '',
+      }))).catch(() => {}),
+  ]))
 })
 
 self.addEventListener('notificationclick', event => {

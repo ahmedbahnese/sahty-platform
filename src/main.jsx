@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import AppErrorBoundary, { clearShellCaches } from './components/AppErrorBoundary.jsx'
+import { installNotificationSoundUnlock, playNotificationSound, categoryForNotification } from './lib/notificationSound.js'
 
 if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
   // updateViaCache 'none': always check for a newer worker on open so a
@@ -10,6 +11,17 @@ if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
   navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
     .then(registration => registration.update())
     .catch(() => {})
+}
+
+// صوت الإشعارات: فك حظر الصوت عند أول تفاعل، وتشغيل نغمة
+// الإشعار عند وصول Push والموقع مفتوح (حسب إعدادات المستخدم).
+installNotificationSoundUnlock()
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'SAHTY_PUSH_SOUND') {
+      playNotificationSound(categoryForNotification(event.data))
+    }
+  })
 }
 
 // رسائل تحقق بلغة التطبيق بدل فقاعات المتصفح الإنجليزية

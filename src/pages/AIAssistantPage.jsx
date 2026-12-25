@@ -36,6 +36,8 @@ import RecordBadge from '../components/RecordBadge'
 import AssistantBooking from '../components/AssistantBooking'
 import VoiceRecorder from '../components/VoiceRecorder'
 import VoiceConversation from '../components/VoiceConversation'
+import SpeakReplyButton, { speakAssistantReply } from '../components/SpeakReplyButton'
+import { voiceProvider } from '../lib/voiceProvider'
 import VoicePlayer from '../components/VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -321,6 +323,8 @@ export default function AIAssistantPage() {
         timestamp: new Date().toISOString()
       })
       if (transcribed) persistTurn(transcribed, reply, 'voice')
+      // رسالة صوتية من المستخدم: الرد صوت ونص معاً.
+      speakAssistantReply(reply)
     } catch (err) {
       updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : (err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.')) })
     }
@@ -332,6 +336,7 @@ export default function AIAssistantPage() {
   }
 
   const handleSendVoice = (blob, mimeType, durationSec) => {
+    voiceProvider.prime()
     setShowRecorder(false)
     const msgId = nextId()
     appendMessage({
@@ -1052,6 +1057,9 @@ export default function AIAssistantPage() {
                           }`}
                         >
                           <div className="whitespace-pre-wrap">{message.type === 'bot' ? t(message.content) : (message.audioUrl ? '' : message.content)}</div>
+                          {message.type === 'bot' && message.content && (
+                            <div><SpeakReplyButton text={message.content} /></div>
+                          )}
                           {message.audioUrl && (
                             <div>
                               <p className="text-xs opacity-80">{t('🎙️ رسالة صوتية')} · <span dir="ltr">{formatDuration(message.audioDuration)}</span></p>
