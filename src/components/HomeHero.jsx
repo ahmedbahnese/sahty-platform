@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Bot, Building2, FileText, FlaskConical, MapPin, Pill, Scan, Stethoscope } from 'lucide-react'
+import { Bot, Building2, FileText, FlaskConical, MapPin, Pill, QrCode, Scan, Stethoscope, Users } from 'lucide-react'
 
 // المقدمة تشرح استخدامات صحتي في أول 5 ثوانٍ: الاسم كبير، سطر واحد
 // واضح، الدليل الطبي لأقرب منشأة، وأزرار خدمات حقيقية مباشرة.
@@ -32,6 +32,26 @@ export default function HomeHero({ isAuthenticated, siteName, t }) {
             </span>
             <MapPin aria-hidden="true" className="sahty-home-hero__directory-pin" />
           </Link>
+          <div className="sahty-home-hero__highlights">
+            <Link to="/family-health" className="sahty-home-hero__directory sahty-home-hero__highlight">
+              <span className="sahty-home-hero__directory-icon">
+                <Users aria-hidden="true" />
+              </span>
+              <span className="sahty-home-hero__directory-text">
+                <strong>{t('أفراد أسرتك')}</strong>
+                <small>{t('ضيف أفراد أسرتك ولكل فرد ملفه الطبي')}</small>
+              </span>
+            </Link>
+            <Link to="/emergency" className="sahty-home-hero__directory sahty-home-hero__highlight">
+              <span className="sahty-home-hero__directory-icon">
+                <QrCode aria-hidden="true" />
+              </span>
+              <span className="sahty-home-hero__directory-text">
+                <strong>{t('كارت الطوارئ')}</strong>
+                <small>{t('كارت الطوارئ يفتح ملفك الطبي وقت الحاجة')}</small>
+              </span>
+            </Link>
+          </div>
           <nav className="sahty-home-hero__services" aria-label={t('خدمات صحتي')}>
             {SERVICES.map((service) => {
               const Icon = service.icon

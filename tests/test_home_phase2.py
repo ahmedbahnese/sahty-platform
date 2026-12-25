@@ -37,6 +37,15 @@ def test_home_highlights_and_quick_services_have_real_destinations():
     assert 'quickServices' not in home
     assert "sectionVisible('services')" not in home
     assert 'خدمات تانية ممكن تحتاجها' in home
+    # الأسرة وكارت الطوارئ في المقدمة، وبلا تكرار أسفل
+    assert 'ضيف أفراد أسرتك ولكل فرد ملفه الطبي' in hero
+    assert 'كارت الطوارئ يفتح ملفك الطبي وقت الحاجة' in hero
+    assert '"/family-health"' in hero and '"/emergency"' in hero
+    assert "title: 'صحة الأسرة'" not in home
+    assert "title: 'الطوارئ'" not in home
+    index = _read('index.html')
+    assert 'ضيف أفراد أسرتك ولكل فرد ملفه الطبي' in index
+    assert 'كارت الطوارئ — يفتح ملفك الطبي وقت الحاجة' in index
 
 def test_home_has_no_invented_stats_or_claims():
     home = _read('src','pages','HomePage.jsx')

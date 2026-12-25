@@ -10,8 +10,6 @@ import {
   Heart, 
   Stethoscope, 
   Shield, 
-  Phone, 
-  Users, 
   CheckCircle,
   ArrowLeft,
   ChevronLeft,
@@ -74,20 +72,6 @@ export default function HomePage() {
       description: 'عرض وإدارة وصفاتك الطبية',
       color: 'bg-blue-50 text-blue-700',
       link: '/prescriptions'
-    },
-    {
-      icon: Users,
-      title: 'صحة الأسرة',
-      description: 'متابعة الصحة لجميع أفراد العائلة',
-      color: 'bg-indigo-50 text-indigo-700',
-      link: '/family-health'
-    },
-    {
-      icon: Phone,
-      title: 'الطوارئ',
-      description: 'بطاقة طوارئ وتنبيه لجهات اتصالك مع موقعك — وفي الخطر اتصل بـ 123',
-      color: 'bg-orange-50 text-orange-600',
-      link: '/emergency'
     },
     {
       icon: Shield,

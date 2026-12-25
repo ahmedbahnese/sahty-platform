@@ -4412,4 +4412,8 @@ export const EN = {
   "خدمات تانية ممكن تحتاجها": "More services you may need",
   "من غير تكرار لخدمات المقدمة": "Without repeating the services above",
   "احجز طبيب، اطلب تحليل وأشعة ودواء، وتابع ملفك الطبي ومساعدك الذكي": "Book a doctor, order lab tests, imaging and medicine, and follow your medical record and smart assistant",
+  "أفراد أسرتك": "Your family members",
+  "ضيف أفراد أسرتك ولكل فرد ملفه الطبي": "Add your family members, each with their own medical record",
+  "كارت الطوارئ": "Emergency card",
+  "كارت الطوارئ يفتح ملفك الطبي وقت الحاجة": "Your emergency card opens your medical record when needed",
 }
