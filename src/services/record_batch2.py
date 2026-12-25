@@ -143,15 +143,33 @@ def parse_schedule_times(raw):
     return sorted(times), None
 
 
-def sync_medication_schedules(med, times, reminder_enabled):
-    """جدول تذكير واحد لكل دواء، أيًا كان مسار الإدخال (ملف/متابعة/مساعد)."""
+def sync_medication_schedules(med, times, reminder_enabled, days='keep'):
+    """جدول تذكير واحد لكل دواء، أيًا كان مسار الإدخال (ملف/متابعة/مساعد).
+
+    days: قائمة أيام الأسبوع (0=الاثنين..6=الأحد) أو None=كل يوم،
+    و'keep' (الافتراضي) يحفظ أيام الجدول الحالي حتى لا يمسحها مسار
+    تعديل لا يعرفها.
+    """
     from src.models.medication import MedicationSchedule
+    if days == 'keep':
+        days = None
+        for row in MedicationSchedule.query.filter_by(
+                medication_id=med.id, is_active=True).all():
+            if row.days_of_week:
+                try:
+                    parsed = json.loads(row.days_of_week)
+                except (TypeError, ValueError):
+                    parsed = None
+                if isinstance(parsed, list) and parsed:
+                    days = parsed
+                    break
     MedicationSchedule.query.filter_by(medication_id=med.id).delete(
         synchronize_session=False)
     med.reminder_enabled = bool(reminder_enabled and times)
     for value in times or []:
         db.session.add(MedicationSchedule(
             medication_id=med.id, time_of_day=value,
+            days_of_week=json.dumps(days) if days else None,
             reminder_enabled=bool(reminder_enabled), is_active=True))
 
 
@@ -181,6 +199,9 @@ def expire_medications(patient_id, today=None):
             MedicationSchedule.query.filter_by(medication_id=med.id).update(
                 {'is_active': False, 'reminder_enabled': False},
                 synchronize_session=False)
+            # إلغاء فوري لأي تنبيه مجدول لدواء انتهى.
+            from src.services.medication_reminders import cancel_pending
+            cancel_pending(med.id)
             changed = True
     if changed:
         db.session.commit()

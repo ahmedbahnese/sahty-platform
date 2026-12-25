@@ -57,6 +57,12 @@ def anonymize_account(user):
     user_id = user.id
     UserSession.query.filter_by(user_id=user_id).delete()
     PushSubscription.query.filter_by(user_id=user_id).delete()
+    # لا تنبيهات أدوية بعد حذف الحساب.
+    from src.models.medication_reminder import (
+        MedicationReminderEvent, ensure_medication_reminder_tables)
+    ensure_medication_reminder_tables()
+    MedicationReminderEvent.query.filter_by(user_id=user_id).update(
+        {'status': 'cancelled'}, synchronize_session=False)
 
     patient = Patient.query.filter_by(user_id=user_id).first()
     if patient:
@@ -258,6 +264,13 @@ def request_account_deletion(user):
         from src.models.patient import Patient
         from src.models.push_subscription import PushSubscription
         PushSubscription.query.filter_by(user_id=user.id).delete()
+        from src.models.medication_reminder import (
+            MedicationReminderEvent, ensure_medication_reminder_tables)
+        ensure_medication_reminder_tables()
+        MedicationReminderEvent.query.filter(
+            MedicationReminderEvent.user_id == user.id,
+            MedicationReminderEvent.status.in_(('pending', 'failed')),
+        ).update({'status': 'cancelled'}, synchronize_session=False)
         patient = Patient.query.filter_by(user_id=user.id).first()
         if patient:
             from src.models.emergency import EmergencyShareToken

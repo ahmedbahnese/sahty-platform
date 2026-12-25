@@ -1,6 +1,6 @@
 /* Sahty service worker: instant installed-app opening + emergency push.
  *
- * v10 (2026-12-24): shell refresh precaches the new shell's assets BEFORE replacing index.html, so a cached shell never points at missing chunks (white screen / dead menu after deploys); asset and navigation fetches time out instead of hanging forever. v9 (2026-12-22): precache is the CORE SHELL only (entry, react
+ * v11 (2026-12-25): medication reminder push (sound/vibrate as the OS allows, taken/skipped actions). v10 (2026-12-24): shell refresh precaches the new shell's assets BEFORE replacing index.html, so a cached shell never points at missing chunks (white screen / dead menu after deploys); asset and navigation fetches time out instead of hanging forever. v9 (2026-12-22): precache is the CORE SHELL only (entry, react
  * vendor, CSS, icons, Arabic font) — admin, rare pages and the
  * English dictionary no longer download on a first visit; each page
  * chunk loads on demand and is runtime-cached when actually opened,
@@ -20,8 +20,8 @@
  * call is network-only; offline it fails fast with a clear Arabic message
  * instead of serving anything stored.
  */
-const SHELL_CACHE = 'sahty-shell-v10'
-const DATA_CACHE = 'sahty-public-data-v10'
+const SHELL_CACHE = 'sahty-shell-v11'
+const DATA_CACHE = 'sahty-public-data-v11'
 const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
 const APP_SHELL = [
   '/',
@@ -70,7 +70,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      // Deleting every non-v10 cache also purges API responses the old
+      // Deleting every non-v11 cache also purges API responses the old
       // worker may have stored, including any patient data.
       .then(keys => Promise.all(keys.filter(key => !KEEP_CACHES.includes(key)).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
@@ -210,14 +210,27 @@ self.addEventListener('push', event => {
         year: 'numeric', hour: '2-digit', minute: '2-digit',
       })} بتوقيت القاهرة`
     : ''
+  const isMedication = data.kind === 'medication'
   const options = {
     body: (data.body || 'يوجد تنبيه طوارئ جديد. اضغط لفتح صفحة الطوارئ.') + sentLabel,
-    icon: '/icons/emergency.svg',
-    badge: '/icons/emergency.svg',
+    icon: isMedication ? '/icons/v2/icon-192.png' : '/icons/emergency.svg',
+    badge: isMedication ? '/icons/v2/icon-192.png' : '/icons/emergency.svg',
     tag: data.tag || 'sahty-emergency',
     renotify: true,
+    // أوضح صوت/اهتزاز يسمح به النظام: لا كتم، اهتزاز واضح، وبقاء
+    // تنبيه الجرعة ظاهرًا حتى يتفاعل المستخدم. الصوت الفعلي ومستواه
+    // يقررهما نظام الهاتف وإعدادات إشعارات التطبيق.
+    silent: false,
+    vibrate: isMedication ? [300, 120, 300, 120, 500] : [200, 100, 200],
+    requireInteraction: Boolean(data.require_interaction),
     timestamp: sentAt && !Number.isNaN(sentAt.getTime()) ? sentAt.getTime() : Date.now(),
     data: { url },
+  }
+  if (isMedication) {
+    options.actions = [
+      { action: 'taken', title: 'تناولتها' },
+      { action: 'skipped', title: 'تخطيتها' },
+    ]
   }
   event.waitUntil(self.registration.showNotification(title, options))
 })
@@ -225,8 +238,13 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close()
   const rawUrl = event.notification.data && event.notification.data.url
-  const url = typeof rawUrl === 'string' && rawUrl.startsWith('/')
+  let url = typeof rawUrl === 'string' && rawUrl.startsWith('/')
     && !rawUrl.startsWith('//') ? rawUrl : '/emergency'
+  // زر «تناولتها/تخطيتها» من التنبيه نفسه: يفتح صفحة الأدوية وهي
+  // تسجّل حالة نفس الجرعة بجلسة المستخدم (عامل الخدمة لا يملكها).
+  if (event.action === 'taken' || event.action === 'skipped') {
+    url += (url.includes('?') ? '&' : '?') + 'dose_action=' + event.action
+  }
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       for (const client of list) {

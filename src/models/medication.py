@@ -93,9 +93,17 @@ class Medication(db.Model):
         except Exception:
             schedules = []
         from src.services.record_batch2 import medication_status
+        from src.services.medication_reminders import schedule_days
+        days = None
+        for schedule in schedules:
+            days = schedule_days(schedule)
+            if days is not None:
+                break
         return {
             'schedule_times': sorted(
                 s.time_of_day.strftime('%H:%M') for s in schedules if s.time_of_day),
+            # None = كل يوم؛ قائمة = أيام محددة (0=الاثنين..6=الأحد)
+            'reminder_days': days,
             'schedules': [s.to_dict() for s in schedules],
             'status': medication_status(self),
         }

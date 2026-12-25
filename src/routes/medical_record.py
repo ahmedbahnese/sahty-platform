@@ -19,6 +19,9 @@ from src.services.record_batch2 import (
     LAB_TRANSITIONS, LAB_WORKFLOW, append_lab_history, ensure_batch2_columns,
     expire_medications, parse_schedule_times, sync_medication_schedules,
     validate_lab_dates, validate_medication_dates)
+from src.services.medication_reminders import (
+    cancel_pending, get_settings, parse_reminder_days, refresh_medication,
+    refresh_patient_medications, valid_timezone)
 
 medical_record_bp = Blueprint('medical_record', __name__)
 
@@ -101,7 +104,27 @@ def _medication_payload(patient, data, med=None):
             fields[field] = str(value).strip() or None if isinstance(value, str) else value
         elif med is None:
             fields[field] = None
-    return (fields, times, bool(reminder)), None
+    days = 'keep'
+    if 'reminder_days' in data:
+        days, err = parse_reminder_days(data.get('reminder_days'))
+        if err:
+            return None, err
+    tz_name = None
+    if data.get('timezone'):
+        tz_name = valid_timezone(data.get('timezone'))
+        if not tz_name:
+            return None, 'المنطقة الزمنية غير صالحة'
+    return (fields, times, bool(reminder), days, tz_name), None
+
+
+def _apply_reminder_timezone(current_user, patient, tz_name):
+    if not tz_name:
+        return
+    settings = get_settings(current_user.id, create=True)
+    if settings.timezone != tz_name:
+        settings.timezone = tz_name
+        db.session.flush()
+        refresh_patient_medications(patient.id)
 
 
 def _bulk_items(data, limit=50):
@@ -396,7 +419,7 @@ def add_medication(current_user):
     parsed, err = _medication_payload(patient, data)
     if err:
         return jsonify({'message': err}), 400
-    fields, times, reminder = parsed
+    fields, times, reminder, days, tz_name = parsed
     med = Medication(
         patient_id=patient.id, is_active=data.get('is_active', True),
         is_completed=False,
@@ -406,7 +429,10 @@ def add_medication(current_user):
         med.is_active, med.is_completed, reminder = False, True, False
     db.session.add(med)
     db.session.flush()
-    sync_medication_schedules(med, times or [], reminder)
+    sync_medication_schedules(med, times or [], reminder, days=days)
+    db.session.flush()
+    _apply_reminder_timezone(current_user, patient, tz_name)
+    refresh_medication(med)
     db.session.commit()
     return jsonify(med.to_dict()), 201
 
@@ -433,7 +459,7 @@ def add_medications_bulk(current_user):
             return jsonify({'message': f'الدواء رقم {index}: {item_err}'}), 400
         parsed_items.append((item, parsed))
     created = []
-    for item, (fields, times, reminder) in parsed_items:
+    for item, (fields, times, reminder, days, tz_name) in parsed_items:
         med = Medication(
             patient_id=patient.id, is_active=item.get('is_active', True),
             is_completed=False,
@@ -443,7 +469,10 @@ def add_medications_bulk(current_user):
             med.is_active, med.is_completed, reminder = False, True, False
         db.session.add(med)
         db.session.flush()
-        sync_medication_schedules(med, times or [], reminder)
+        sync_medication_schedules(med, times or [], reminder, days=days)
+        db.session.flush()
+        _apply_reminder_timezone(current_user, patient, tz_name)
+        refresh_medication(med)
         created.append(med)
     db.session.commit()
     return jsonify({'success': True, 'count': len(created),
@@ -463,7 +492,7 @@ def update_medication(current_user, med_id):
     parsed, err = _medication_payload(patient, data, med)
     if err:
         return jsonify({'message': err}), 400
-    fields, times, reminder = parsed
+    fields, times, reminder, days, tz_name = parsed
     for field, value in fields.items():
         setattr(med, field, value)
     for field in ('is_active', 'is_completed'):
@@ -473,13 +502,19 @@ def update_medication(current_user, med_id):
         med.attachment_data = _compressed_attachment(data['attachment_data'])
     if med.end_date and med.end_date < date.today():
         med.is_active, med.is_completed, reminder = False, True, False
-    if times is not None or 'reminder_enabled' in data:
+    if times is not None or 'reminder_enabled' in data or days != 'keep':
         existing = times
         if existing is None:
             from src.models.medication import MedicationSchedule
             existing = [row.time_of_day for row in MedicationSchedule.query.filter_by(
                 medication_id=med.id, is_active=True).all()]
-        sync_medication_schedules(med, existing, reminder)
+        sync_medication_schedules(med, existing, reminder, days=days)
+    elif not med.is_active or med.is_completed:
+        med.reminder_enabled = False
+    db.session.flush()
+    _apply_reminder_timezone(current_user, patient, tz_name)
+    # تعديل/إيقاف: إلغاء القديم فورًا وإنشاء الصحيح.
+    refresh_medication(med)
     db.session.commit()
     return jsonify(med.to_dict()), 200
 
@@ -493,6 +528,7 @@ def delete_medication(current_user, med_id):
     med = Medication.query.filter_by(id=med_id, patient_id=patient.id).first()
     if not med:
         return jsonify({'message': 'لم يتم العثور على الدواء'}), 404
+    cancel_pending(med.id)
     db.session.delete(med)
     db.session.commit()
     return jsonify({'message': 'تم الحذف بنجاح'}), 200

@@ -48,5 +48,5 @@ def test_whole_site_installable_app():
     vite = (ROOT / 'vite.config.js').read_text()
     assert 'index|react-vendor' in vite  # precache أساسي فقط، الباقي عند الحاجة
     sw = (ROOT / 'public/sw.js').read_text()
-    assert 'sahty-shell-v10' in sw
+    assert 'sahty-shell-v11' in sw
     assert 'never cached' in sw  # بيانات المرضى لا تُخزن أبدًا

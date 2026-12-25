@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
+import { browserTimezone } from './MedicationReminderControls'
 import {
   Bell, CalendarPlus, FileText, FlaskConical, HeartPulse, MessageCircleQuestion, Pill,
 } from 'lucide-react'
@@ -94,7 +95,7 @@ export default function PersonalAssistantPanel({ onAsk }) {
         body: JSON.stringify({
           name: med.name.trim(), dosage: med.dosage.trim(), frequency: med.frequency,
           start_date: new Date().toISOString().slice(0, 10),
-          schedule_times: [med.time], source: 'ai_assistant',
+          schedule_times: [med.time], source: 'ai_assistant', timezone: browserTimezone(),
         }),
       })
       const data = await res.json().catch(() => ({}))

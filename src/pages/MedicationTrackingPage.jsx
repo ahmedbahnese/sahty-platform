@@ -6,6 +6,10 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { DetailDrawer } from '../components/orders/OrdersUI'
 import {
+  AddToCalendarButton, ReminderDaysPicker, ReminderPermissionPanel,
+  browserTimezone,
+} from '../components/MedicationReminderControls'
+import {
   Pill, Plus, Check, X, Clock, AlertCircle, Calendar,
   Activity, TrendingUp, ChevronDown, ChevronUp, Trash2, Edit,
   Download, Bell, Users, BarChart3,
@@ -41,10 +45,11 @@ export default function MedicationTrackingPage({ embedded = false }) {
     name: '', generic_name: '', strength: '', route: '', prescriber_name: '',
     dosage: '', frequency: '', start_date: '', end_date: '',
     form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'],
-    reminder_enabled: true,
+    reminder_enabled: true, reminder_days: [],
     notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3,
   })
   const [dueReminders, setDueReminders] = useState([])
+  const [reminderEdit, setReminderEdit] = useState(null)
 
   useEffect(() => { fetchData() }, [])
 
@@ -88,13 +93,13 @@ export default function MedicationTrackingPage({ embedded = false }) {
     try {
       const res = await fetch(API('/'), {
         method: 'POST', headers: authHeader(),
-        body: JSON.stringify({ ...form, schedule_times: form.schedule_times.filter(Boolean) })
+        body: JSON.stringify({ ...form, schedule_times: form.schedule_times.filter(Boolean), timezone: browserTimezone() })
       })
       const data = await safeJson(res)
       if (data.success) {
         setMsg({ type: 'success', text: t('تم إضافة الدواء بنجاح') })
         setShowAddForm(false)
-        setForm({ name: '', generic_name: '', strength: '', route: '', prescriber_name: '', dosage: '', frequency: '', start_date: '', end_date: '', form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'], reminder_enabled: true, notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3 })
+        setForm({ name: '', generic_name: '', strength: '', route: '', prescriber_name: '', dosage: '', frequency: '', start_date: '', end_date: '', form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'], reminder_enabled: true, reminder_days: [], notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3 })
         fetchData()
       } else setMsg({ type: 'error', text: data.error || t('حدث خطأ') })
     } catch { setMsg({ type: 'error', text: t('تعذّر الوصول للخادم — تأكد من الإنترنت وحاول مرة أخرى') }) }
@@ -117,25 +122,60 @@ export default function MedicationTrackingPage({ embedded = false }) {
     setImportBusy(false)
   }
 
-  const logMedication = async (medId, status) => {
+  const logMedication = async (medId, status, doseAt) => {
     try {
       const res = await fetch(API(`/${medId}/log`), {
         method: 'POST', headers: authHeader(),
-        body: JSON.stringify({ status })
+        body: JSON.stringify(doseAt ? { status, dose_at: doseAt } : { status })
       })
       const data = await safeJson(res)
       if (data.success) {
-        setMsg({ type: 'success', text: status === 'taken' ? t('تم تسجيل تناول الدواء ✓') : t('تم تسجيل تفويت الدواء') })
+        setMsg({ type: 'success', text: status === 'taken' ? t('تم تسجيل تناول الدواء ✓') : status === 'skipped' ? t('تم تسجيل تخطي الجرعة') : t('تم تسجيل تفويت الدواء') })
         fetchData()
-      }
-    } catch (e) { console.error(e) }
+      } else setMsg({ type: 'error', text: data.error || t('تعذر تسجيل الجرعة') })
+    } catch { setMsg({ type: 'error', text: t('تعذر تسجيل الجرعة — تأكد من الإنترنت وحاول مرة أخرى') }) }
   }
+
+  // فتح الصفحة من تنبيه Push (أو زر تناولتها/تخطيتها فيه):
+  // تسجيل حالة نفس الجرعة مرة واحدة ثم تنظيف الرابط.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const medId = params.get('dose_med')
+    const doseAt = params.get('dose_at')
+    const action = params.get('dose_action')
+    if (medId && doseAt && (action === 'taken' || action === 'skipped')) {
+      window.history.replaceState({}, '', window.location.pathname)
+      logMedication(Number(medId), action, doseAt)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const deleteMedication = async (medId) => {
     try {
       await fetch(API(`/${medId}`), { method: 'DELETE', headers: authHeader() })
       fetchData()
     } catch (e) { console.error(e) }
+  }
+
+  const saveReminderEdit = async (med) => {
+    if (!reminderEdit || reminderEdit.id !== med.id) return
+    try {
+      const res = await fetch(API(`/${med.id}`), {
+        method: 'PUT', headers: authHeader(),
+        body: JSON.stringify({
+          reminder_enabled: reminderEdit.enabled,
+          schedule_times: reminderEdit.times.filter(Boolean),
+          reminder_days: reminderEdit.days,
+          timezone: browserTimezone(),
+        }),
+      })
+      const data = await safeJson(res)
+      if (data.success) {
+        setMsg({ type: 'success', text: t('تم حفظ مواعيد التذكير وإلغاء التنبيهات القديمة ✓') })
+        setReminderEdit(null)
+        fetchData()
+      } else setMsg({ type: 'error', text: data.error || t('تعذّر حفظ مواعيد التذكير') })
+    } catch { setMsg({ type: 'error', text: t('تعذّر حفظ مواعيد التذكير — تأكد من الإنترنت') }) }
   }
 
   const runAIAnalysis = async () => {
@@ -211,6 +251,8 @@ export default function MedicationTrackingPage({ embedded = false }) {
             </AlertDescription>
           </Alert>
         )}
+
+        <ReminderPermissionPanel hasMedication={medications.length > 0} />
 
         {/* استيراد من وصفة */}
         {showImport && (
@@ -392,8 +434,9 @@ export default function MedicationTrackingPage({ embedded = false }) {
             {dueReminders.map(d => (
               <div key={`${d.medication_id}-${d.time}`} className="mt-2 flex flex-wrap items-center gap-2 text-sm text-amber-900">
                 <span>{d.name}{d.dosage ? ` — ${d.dosage}` : ''} · {d.time}</span>
-                <Button size="sm" onClick={() => logMedication(d.medication_id, 'taken')} className="bg-green-600 hover:bg-green-700">{t('تناولت الجرعة')}</Button>
-                <Button size="sm" variant="outline" onClick={() => logMedication(d.medication_id, 'missed')}>{t('فوّت الجرعة')}</Button>
+                <Button size="sm" onClick={() => logMedication(d.medication_id, 'taken', d.dose_at)} className="bg-green-600 hover:bg-green-700">{t('تناولتها')}</Button>
+                <Button size="sm" variant="outline" onClick={() => logMedication(d.medication_id, 'missed', d.dose_at)}>{t('لم أتناولها')}</Button>
+                <Button size="sm" variant="outline" onClick={() => logMedication(d.medication_id, 'skipped', d.dose_at)}>{t('تخطيتها')}</Button>
               </div>
             ))}
           </div>
@@ -486,6 +529,11 @@ export default function MedicationTrackingPage({ embedded = false }) {
                   </button>
                 </div>
               </div>
+              )}
+
+              {form.reminder_enabled && (
+                <ReminderDaysPicker value={form.reminder_days}
+                  onChange={days => setForm(f => ({ ...f, reminder_days: days }))} />
               )}
 
               <div>
@@ -593,16 +641,78 @@ export default function MedicationTrackingPage({ embedded = false }) {
                         ))}
                       </div>
                     )}
-                    <div className="flex gap-2 mt-2">
+                    <div className="flex flex-wrap gap-2 mt-2">
                       <button onClick={() => logMedication(med.id, 'taken')}
                         className="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <Check size={13}/> {t('تناولت الآن')}
+                        <Check size={13}/> {t('تناولتها')}
                       </button>
                       <button onClick={() => logMedication(med.id, 'missed')}
                         className="flex items-center gap-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <X size={13}/> {t('سجّل تفويتاً')}
+                        <X size={13}/> {t('لم أتناولها')}
                       </button>
+                      <button onClick={() => logMedication(med.id, 'skipped')}
+                        className="flex items-center gap-1 bg-gray-50 text-gray-700 border border-gray-200 hover:bg-gray-100 px-3 py-1.5 rounded-lg text-xs font-medium">
+                        {t('تخطيتها')}
+                      </button>
+                      {med.reminder_enabled && (
+                        <AddToCalendarButton medicationId={med.id} medicationName={med.name}
+                          onError={text => setMsg({ type: 'error', text })} />
+                      )}
+                      <Button type="button" size="sm" variant="outline"
+                        onClick={() => setReminderEdit(reminderEdit?.id === med.id ? null : {
+                          id: med.id, enabled: Boolean(med.reminder_enabled),
+                          times: med.schedule_times?.length ? med.schedule_times : ['08:00'],
+                          days: med.reminder_days || [],
+                        })}>
+                        {t('تعديل مواعيد التذكير')}
+                      </Button>
                     </div>
+                    {med.reminder_enabled && (
+                      <p className="text-xs text-gray-500 mt-2">
+                        {t('ملف التقويم فيه حدثان منفصلان لكل موعد (قبل 30 دقيقة وعند الموعد) ويعمل بلا إنترنت بعد إضافته لتقويم الهاتف، وهو تنبيه تقويم لا ضبط منبه أصلي. إذا عدّلت المواعيد احذف أحداث التقويم القديمة وأضف الملف من جديد.')}
+                      </p>
+                    )}
+                    {reminderEdit?.id === med.id && (
+                      <div className="mt-3 space-y-3 rounded-lg border border-blue-100 bg-white p-3">
+                        <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
+                          <input type="checkbox" checked={reminderEdit.enabled}
+                            onChange={e => setReminderEdit(r => ({ ...r, enabled: e.target.checked }))}
+                            className="w-4 h-4 rounded text-blue-600" />
+                          {t('تذكيرني بمواعيد الجرعات')}
+                        </label>
+                        {reminderEdit.enabled && (
+                          <>
+                            <div className="flex flex-wrap gap-2">
+                              {reminderEdit.times.map((time, i) => (
+                                <span key={i} className="flex items-center gap-1">
+                                  <input type="time" value={time} aria-label={t('موعد الجرعة')}
+                                    onChange={e => setReminderEdit(r => ({ ...r, times: r.times.map((v, j) => j === i ? e.target.value : v) }))}
+                                    className="border border-gray-200 rounded-lg px-2 py-1.5 text-sm" />
+                                  {i > 0 && (
+                                    <button type="button" aria-label={t('حذف الموعد')}
+                                      onClick={() => setReminderEdit(r => ({ ...r, times: r.times.filter((_, j) => j !== i) }))}
+                                      className="text-red-400 hover:text-red-600"><X size={14} /></button>
+                                  )}
+                                </span>
+                              ))}
+                              <button type="button"
+                                onClick={() => setReminderEdit(r => ({ ...r, times: [...r.times, '20:00'] }))}
+                                className="text-blue-600 text-xs border border-blue-200 px-2 py-1 rounded-lg">
+                                {t('إضافة وقت')}
+                              </button>
+                            </div>
+                            <ReminderDaysPicker value={reminderEdit.days}
+                              onChange={days => setReminderEdit(r => ({ ...r, days }))} />
+                          </>
+                        )}
+                        <div className="flex gap-2">
+                          <Button type="button" size="sm" onClick={() => saveReminderEdit(med)}
+                            className="bg-blue-600 hover:bg-blue-700">{t('حفظ التذكير')}</Button>
+                          <Button type="button" size="sm" variant="outline"
+                            onClick={() => setReminderEdit(null)}>{t('إلغاء')}</Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

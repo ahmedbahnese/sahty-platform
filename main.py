@@ -40,6 +40,9 @@ from src.models.ai_ops import (  # noqa: F401 — رصد تشغيل AI + دفع�
     MedicalKnowledgeSource,
 )
 from src.models.push_subscription import PushSubscription
+from src.models.medication_reminder import (  # noqa: F401 — تذكيرات الأدوية
+    MedicationReminderEvent, MedicationReminderSettings,
+    ensure_medication_reminder_tables)
 from src.models.professional import (
     Role,
     UserRole,
@@ -330,6 +333,7 @@ def _ensure_provider_location_columns():
         ensure_family_member_body_columns()
         from src.services.record_batch2 import ensure_batch2_columns
         ensure_batch2_columns()
+        ensure_medication_reminder_tables()
 
 
 @app.before_request

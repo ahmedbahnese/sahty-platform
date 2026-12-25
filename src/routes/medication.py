@@ -3,11 +3,13 @@
 يشمل: الاستيراد من الوصفة، إحصائيات الالتزام، إشعار الطبيب عند تكرار التفويت.
 """
 
-from datetime import datetime, date, time, timedelta
+from datetime import datetime, date, time, timedelta, timezone
+import hmac
 import json
+import os
 import re
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, Response, request, jsonify
 from src.routes.auth import token_required
 from src.models.user import db
 from src.models.medication import Medication, MedicationSchedule, MedicationLog
@@ -16,6 +18,10 @@ from src.models.notification import Notification
 from src.services.record_batch2 import (
     expire_medications, parse_schedule_times, sync_medication_schedules,
     validate_medication_dates)
+from src.services.medication_reminders import (
+    build_medication_ics, cancel_pending, dispatch_due, get_settings,
+    on_dose_logged, parse_reminder_days, refresh_medication,
+    refresh_patient_medications, user_timezone, valid_timezone)
 
 medication_bp = Blueprint('medication', __name__, url_prefix='/api/medications')
 
@@ -33,6 +39,34 @@ def _notify_user(user_id, title, message, ref_type='medication', ref_id=None):
         reference_id=ref_id,
         reference_type=ref_type,
     ))
+
+
+def _reminder_inputs(data):
+    """(days|'keep', tz_name|None, error): أيام محددة ومنطقة زمنية
+    من طلب إضافة/تعديل دواء. غياب الحقل = إبقاء الحالي."""
+    days = 'keep'
+    if 'reminder_days' in data:
+        days, error = parse_reminder_days(data.get('reminder_days'))
+        if error:
+            return None, None, error
+    tz_name = None
+    if data.get('timezone'):
+        tz_name = valid_timezone(data.get('timezone'))
+        if not tz_name:
+            return None, None, 'المنطقة الزمنية غير صالحة'
+    return days, tz_name, None
+
+
+def _apply_timezone(current_user, patient, tz_name):
+    """حفظ منطقة المستخدم؛ تغييرها يعيد جدولة كل أدويته بمواعيد UTC
+    الصحيحة ويلغي القديمة."""
+    if not tz_name:
+        return
+    settings = get_settings(current_user.id, create=True)
+    if settings.timezone != tz_name:
+        settings.timezone = tz_name
+        db.session.flush()
+        refresh_patient_medications(patient.id)
 
 
 def _duration_days(duration_text):
@@ -170,6 +204,9 @@ def add_medication(current_user):
     reminder = bool(times) if reminder is None else bool(reminder)
     if reminder and not times:
         return jsonify({'success': False, 'error': 'فعّلت التذكير — اكتب موعدًا واحدًا على الأقل مثل 08:00'}), 400
+    days, tz_name, reminder_error = _reminder_inputs(data)
+    if reminder_error:
+        return jsonify({'success': False, 'error': reminder_error}), 400
 
     med = Medication(
         patient_id=patient.id,
@@ -198,7 +235,10 @@ def add_medication(current_user):
         med.is_active, med.is_completed, reminder = False, True, False
     db.session.add(med)
     db.session.flush()
-    sync_medication_schedules(med, times, reminder)
+    sync_medication_schedules(med, times, reminder, days=days)
+    db.session.flush()
+    _apply_timezone(current_user, patient, tz_name)
+    refresh_medication(med)
 
     try:
         db.session.commit()
@@ -376,15 +416,28 @@ def update_medication(current_user, med_id):
     if reminder and times is not None and not times:
         db.session.rollback()
         return jsonify({'success': False, 'error': 'فعّلت التذكير — اكتب موعدًا واحدًا على الأقل مثل 08:00'}), 400
+    days, tz_name, reminder_error = _reminder_inputs(data)
+    if reminder_error:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': reminder_error}), 400
     if med.end_date and med.end_date < date.today():
         med.is_active, med.is_completed, reminder = False, True, False
-    if times is not None or 'reminder_enabled' in data:
+    if times is not None or 'reminder_enabled' in data \
+            or days != 'keep':
         existing = times if times is not None else [
             row.time_of_day for row in MedicationSchedule.query.filter_by(
                 medication_id=med.id, is_active=True).all()]
-        sync_medication_schedules(med, existing, reminder)
+        sync_medication_schedules(med, existing, reminder, days=days)
+    elif not med.is_active or med.is_completed:
+        med.reminder_enabled = False
 
     med.updated_at = datetime.utcnow()
+    db.session.flush()
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    _apply_timezone(current_user, patient, tz_name)
+    # أي تعديل (دواء/موعد/أيام/إيقاف) يلغي القديم فورًا ويعيد
+    # إنشاء الصحيح — لا تنبيهات قديمة.
+    refresh_medication(med)
     db.session.commit()
     return jsonify({'success': True, 'medication': med.to_dict()})
 
@@ -399,6 +452,7 @@ def delete_medication(current_user, med_id):
     med.reminder_enabled = False
     MedicationSchedule.query.filter_by(medication_id=med.id).update(
         {'is_active': False, 'reminder_enabled': False}, synchronize_session=False)
+    cancel_pending(med.id)
     db.session.commit()
     return jsonify({'success': True, 'message': 'تم إلغاء تفعيل الدواء'})
 
@@ -423,32 +477,53 @@ def log_medication(current_user, med_id):
     if not data.get('status') or data['status'] not in ('taken', 'missed', 'skipped', 'delayed'):
         return jsonify({'success': False, 'error': 'الحالة يجب أن تكون: taken, missed, skipped, delayed'}), 400
 
+    # dose_at: موعد الجرعة المحددة (UTC) من التنبيه/الواجهة، فيرتبط
+    # التسجيل بنفس الجرعة ويوقف تنبيهاتها اللاحقة. بدونه يبقى
+    # السلوك القديم (تسجيل الآن) كما هو.
+    dose_at = None
+    raw_dose = data.get('dose_at') or data.get('scheduled_time')
     scheduled_time = datetime.utcnow()
-    if data.get('scheduled_time'):
+    if raw_dose:
         try:
-            scheduled_time = datetime.fromisoformat(data['scheduled_time'])
+            parsed = datetime.fromisoformat(
+                str(raw_dose).replace('Z', '+00:00'))
         except ValueError:
             return jsonify({'success': False, 'error': 'موعد الجرعة غير صالح'}), 400
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        scheduled_time = parsed
+        dose_at = parsed if data.get('dose_at') else None
 
     actual_time = None
     if data['status'] == 'taken':
         actual_time = datetime.utcnow()
         if data.get('actual_time'):
             try:
-                actual_time = datetime.fromisoformat(data['actual_time'])
+                actual_time = datetime.fromisoformat(
+                    str(data['actual_time']).replace('Z', '+00:00'))
+                if actual_time.tzinfo is not None:
+                    actual_time = actual_time.astimezone(
+                        timezone.utc).replace(tzinfo=None)
             except ValueError:
                 pass
 
-    log = MedicationLog(
-        medication_id=med_id,
-        patient_id=patient.id,
-        scheduled_time=scheduled_time,
-        actual_time=actual_time,
-        status=data['status'],
-        notes=data.get('notes'),
-        side_effects_experienced=data.get('side_effects_experienced')
-    )
-    db.session.add(log)
+    # جرعة محددة لها سجل واحد: إعادة التسجيل تصحّح الحالة ولا تكررها.
+    log = None
+    if dose_at is not None:
+        log = MedicationLog.query.filter_by(
+            medication_id=med_id, scheduled_time=dose_at).first()
+    if log is None:
+        log = MedicationLog(
+            medication_id=med_id, patient_id=patient.id,
+            scheduled_time=scheduled_time)
+        db.session.add(log)
+    log.actual_time = actual_time
+    log.status = data['status']
+    log.notes = data.get('notes')
+    log.side_effects_experienced = data.get('side_effects_experienced')
+    db.session.flush()
+    if dose_at is not None:
+        on_dose_logged(med, dose_at, data['status'], current_user.id)
     db.session.commit()
 
     # إشعارات عند التفويت
@@ -527,14 +602,20 @@ def today_summary(current_user):
 @medication_bp.route('/due-reminders', methods=['GET'])
 @token_required
 def due_reminders(current_user):
-    """تذكيرات مستحقة الآن: إشعار داخل التطبيق مرة واحدة لكل موعد/يوم،
-    ولا تذكير لدواء منتهٍ أو موقوف أو لم يبدأ."""
+    """جرعات مستحقة الآن بمنطقة المستخدم وأيام التذكير، بلا حالة
+    مسجلة — للعرض داخل التطبيق. الإرسال الفعلي (Push) من مسار
+    الإرسال المجدول، لا من فتح الصفحة."""
+    from zoneinfo import ZoneInfo
+    from src.services.medication_reminders import (
+        dose_local_to_utc, dose_status, schedule_days)
     patient = Patient.query.filter_by(user_id=current_user.id).first()
     if not patient:
         return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
     expire_medications(patient.id)
-    now = datetime.now()
-    today = now.date()
+    tz_name = user_timezone(current_user.id)
+    now_local = datetime.now(ZoneInfo(tz_name))
+    today = now_local.date()
+    now_utc = datetime.utcnow()
     due = []
     meds = Medication.query.filter_by(
         patient_id=patient.id, is_active=True, is_completed=False,
@@ -546,29 +627,101 @@ def due_reminders(current_user):
         for schedule in MedicationSchedule.query.filter_by(
                 medication_id=med.id, is_active=True,
                 reminder_enabled=True).all():
-            if not schedule.time_of_day or schedule.time_of_day > now.time():
+            if not schedule.time_of_day:
                 continue
-            marker = f"med-reminder:{med.id}:{today.isoformat()}:{schedule.time_of_day.strftime('%H:%M')}"
-            already = Notification.query.filter_by(
-                user_id=current_user.id, reference_type=marker).first()
-            logged = MedicationLog.query.filter(
-                MedicationLog.medication_id == med.id,
-                MedicationLog.scheduled_time >= datetime.combine(today, time.min),
-                MedicationLog.scheduled_time <= datetime.combine(today, time.max),
-            ).count()
-            due.append({'medication_id': med.id, 'name': med.name,
-                        'dosage': med.dosage, 'strength': med.strength,
-                        'route': med.route,
-                        'time': schedule.time_of_day.strftime('%H:%M'),
-                        'date': today.isoformat(),
-                        'already_notified': bool(already)})
-            if not already and not logged:
-                _notify_user(
-                    current_user.id, f'تذكير بجرعة {med.name}',
-                    'حان موعد جرعتك كما سجلته في ملفك. سجّل التناول أو التفويت من صفحة الأدوية.',
-                    marker, med.id)
-    db.session.commit()
-    return jsonify({'success': True, 'due': due})
+            days = schedule_days(schedule)
+            if days is not None and today.weekday() not in days:
+                continue
+            dose_utc = dose_local_to_utc(
+                today, schedule.time_of_day, tz_name)
+            if dose_utc > now_utc:
+                continue
+            if dose_status(med.id, dose_utc):
+                continue
+            due.append({
+                'medication_id': med.id, 'name': med.name,
+                'dosage': med.dosage, 'strength': med.strength,
+                'route': med.route,
+                'time': schedule.time_of_day.strftime('%H:%M'),
+                'date': today.isoformat(),
+                'dose_at': dose_utc.isoformat() + 'Z',
+                'already_notified': False})
+    return jsonify({'success': True, 'due': due,
+                    'timezone': tz_name})
+
+
+# ─────────────────────────────────────────
+# إعدادات التذكير + تقويم + إرسال مجدول
+# ─────────────────────────────────────────
+@medication_bp.route('/reminder-settings', methods=['GET', 'PUT'])
+@token_required
+def reminder_settings(current_user):
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    if not patient:
+        return jsonify({'success': False, 'error': 'ملف المريض غير موجود'}), 404
+    settings = get_settings(current_user.id, create=True)
+    if request.method == 'PUT':
+        data = request.get_json(silent=True) or {}
+        if 'followup_after_taken' in data:
+            settings.followup_after_taken = bool(
+                data['followup_after_taken'])
+        tz_changed = False
+        if data.get('timezone'):
+            tz_name = valid_timezone(data['timezone'])
+            if not tz_name:
+                db.session.rollback()
+                return jsonify({'success': False,
+                                'error': 'المنطقة الزمنية غير صالحة'}), 400
+            tz_changed = settings.timezone != tz_name
+            settings.timezone = tz_name
+        db.session.flush()
+        if tz_changed:
+            refresh_patient_medications(patient.id)
+        db.session.commit()
+    return jsonify({'success': True, 'settings': settings.to_dict()})
+
+
+@medication_bp.route('/<int:med_id>/calendar.ics', methods=['GET'])
+@token_required
+def medication_calendar(current_user, med_id):
+    """ملف تقويم الدواء: حدثان منفصلان لكل موعد (قبل 30 وعند
+    الموعد) بتكرار يومي/أيام محددة — يعمل بلا إنترنت بعد إضافته
+    لتقويم الهاتف، وهو تنبيه تقويم لا منبه أصلي."""
+    med = _get_med_or_403(current_user, med_id)
+    if isinstance(med, tuple):
+        return med
+    schedules = MedicationSchedule.query.filter_by(
+        medication_id=med.id, is_active=True,
+        reminder_enabled=True).all()
+    if not med.reminder_enabled or not schedules:
+        return jsonify({'success': False,
+                        'error': 'فعّل تذكير الدواء واكتب موعدًا أولًا'}), 400
+    ics = build_medication_ics(med, user_timezone(current_user.id))
+    return Response(
+        ics, mimetype='text/calendar; charset=utf-8',
+        headers={'Content-Disposition':
+                 f'attachment; filename="sahty-medication-{med.id}.ics"'})
+
+
+@medication_bp.route('/reminders/dispatch', methods=['POST'])
+def reminders_dispatch():
+    """مسار الإرسال الخادمي الذي يستدعيه pg_cron كل دقيقة.
+
+    محمي بسرّ MEDICATION_REMINDER_CRON_SECRET في بيئة الخادم فقط
+    (يُقارن بزمن ثابت، ولا يظهر في الكود أو الرد). بلا السرّ يرفض
+    503 صراحة — لا إرسال بلا حماية ولا ادعاء تفعيل.
+    """
+    secret = os.environ.get('MEDICATION_REMINDER_CRON_SECRET', '')
+    if not secret:
+        return jsonify({'success': False,
+                        'error': 'scheduler_not_configured'}), 503
+    provided = request.headers.get('Authorization', '')
+    if provided.startswith('Bearer '):
+        provided = provided[len('Bearer '):]
+    if not provided or not hmac.compare_digest(provided, secret):
+        return jsonify({'success': False, 'error': 'unauthorized'}), 401
+    result = dispatch_due()
+    return jsonify({'success': True, **result})
 
 
 # ─────────────────────────────────────────

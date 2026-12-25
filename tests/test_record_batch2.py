@@ -144,19 +144,27 @@ def test_medication_auto_stops_after_end_date(client, app):
     assert all(d['medication_id'] != med['id'] for d in due['due'])
 
 
-def test_due_reminder_notifies_once_per_day(client):
+def test_due_reminder_lists_dose_until_logged(client):
+    # مرحلة تذكير الأدوية: القائمة للعرض داخل التطبيق بمعرّف الجرعة،
+    # والإرسال الفعلي من مسار pg_cron لا من فتح الصفحة؛ تسجيل
+    # الحالة يزيل الجرعة من المستحق.
     h, _ = _register(client)
     r = client.post('/api/medications', headers=h, json={
         'name': 'دواء تذكير', 'dosage': 'قرص', 'frequency': 'مرة يوميًا',
         'start_date': date.today().isoformat(),
-        'schedule_times': ['00:01'], 'reminder_enabled': True})
+        'schedule_times': ['00:01'], 'reminder_enabled': True,
+        'timezone': 'Africa/Cairo'})
     assert r.status_code == 201, r.get_json()
+    med_id = r.get_json()['medication']['id']
     first = client.get('/api/medications/due-reminders', headers=h).get_json()
+    mine = [d for d in first['due'] if d['name'] == 'دواء تذكير']
+    assert mine and mine[0]['dose_at'].endswith('Z')
+    logged = client.post(f'/api/medications/{med_id}/log', headers=h,
+                         json={'status': 'taken',
+                               'dose_at': mine[0]['dose_at']})
+    assert logged.status_code == 201, logged.get_json()
     second = client.get('/api/medications/due-reminders', headers=h).get_json()
-    mine1 = [d for d in first['due'] if d['name'] == 'دواء تذكير']
-    mine2 = [d for d in second['due'] if d['name'] == 'دواء تذكير']
-    assert mine1 and mine1[0]['already_notified'] is False
-    assert mine2 and mine2[0]['already_notified'] is True
+    assert all(d['medication_id'] != med_id for d in second['due'])
 
 
 # ── 6) فرد الأسرة ─────────────────────────────────────────────────────

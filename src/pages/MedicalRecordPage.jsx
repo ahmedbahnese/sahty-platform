@@ -14,6 +14,9 @@ import BloodGasTable, { ABG_FIELDS } from '../components/BloodGasTable'
 import { EditDeleteButtons, optimisticDelete } from '../components/RecordActionButtons'
 import VisitLogSection, { visitLine } from '../components/VisitLogSection'
 import MedicalDocumentsSection from '../components/MedicalDocumentsSection'
+import {
+  AddToCalendarButton, ReminderDaysPicker, browserTimezone,
+} from '../components/MedicationReminderControls'
 import { calcAge, formatDob } from '../lib/age'
 import { bmiInfo } from '../lib/bmi'
 import { useSearchParams } from 'react-router-dom'
@@ -861,15 +864,15 @@ function MedicationsTab({ api }) {
   const load = useCallback(() => api.get('/medications').then(d => Array.isArray(d) && setItems(d)), [api])
   useEffect(() => { load() }, [load])
 
-  const openAdd = () => { setEditing(null); setSaveError(''); setForm({ is_active: true, reminder_enabled: false, schedule_times: [], start_date: new Date().toISOString().split('T')[0] }); setOpen(true) }
-  const openEdit = (item) => { setEditing(item); setSaveError(''); setForm({ ...item, schedule_times: item.schedule_times || [] }); setOpen(true) }
+  const openAdd = () => { setEditing(null); setSaveError(''); setForm({ is_active: true, reminder_enabled: false, schedule_times: [], reminder_days: [], start_date: new Date().toISOString().split('T')[0] }); setOpen(true) }
+  const openEdit = (item) => { setEditing(item); setSaveError(''); setForm({ ...item, schedule_times: item.schedule_times || [], reminder_days: item.reminder_days || [] }); setOpen(true) }
   const save = async () => {
     if (!String(form.name || '').trim()) { setSaveError(t('اسم الدواء مطلوب')); return }
     if (form.reminder_enabled && !(form.schedule_times || []).filter(Boolean).length) {
       setSaveError(t('فعّلت التذكير — اكتب موعدًا واحدًا على الأقل مثل 08:00')); return
     }
     setLoading(true); setSaveError('')
-    const payload = { ...form, schedule_times: (form.schedule_times || []).filter(Boolean) }
+    const payload = { ...form, schedule_times: (form.schedule_times || []).filter(Boolean), reminder_days: form.reminder_days || [], timezone: browserTimezone() }
     const res = editing ? await api.put(`/medications/${editing.id}`, payload) : await api.post('/medications', payload)
     setLoading(false)
     if (res.id) { await load(); setOpen(false) }
@@ -883,7 +886,7 @@ function MedicationsTab({ api }) {
       body: JSON.stringify({ status }),
     }).then(r => r.json()).catch(() => ({}))
     setLogMsg(res.success
-      ? (status === 'taken' ? t('تم تسجيل تناول {name} ✓', { name: med.name }) : t('تم تسجيل تفويت {name}', { name: med.name }))
+      ? (status === 'taken' ? t('تم تسجيل تناول {name} ✓', { name: med.name }) : status === 'skipped' ? t('تم تسجيل تخطي جرعة {name}', { name: med.name }) : t('تم تسجيل تفويت {name}', { name: med.name }))
       : (res.error || t('تعذر تسجيل الجرعة')))
   }
   const remove = (id) => optimisticDelete({ items, setItems, id, t,
@@ -913,8 +916,13 @@ function MedicationsTab({ api }) {
             <FieldRow label={t('الحالة')}><Badge className={m.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}>{t(medStatusLabels[m.status] || (m.is_active ? 'جارٍ' : 'منتهٍ'))}</Badge></FieldRow>
             {m.status === 'active' && (
               <div className="col-span-full flex gap-2">
-                <Button size="sm" onClick={() => logDose(m, 'taken')} className="bg-green-600 hover:bg-green-700">{t('تناولت الجرعة')}</Button>
-                <Button size="sm" variant="outline" onClick={() => logDose(m, 'missed')}>{t('فوّت الجرعة')}</Button>
+                <Button size="sm" onClick={() => logDose(m, 'taken')} className="bg-green-600 hover:bg-green-700">{t('تناولتها')}</Button>
+                <Button size="sm" variant="outline" onClick={() => logDose(m, 'missed')}>{t('لم أتناولها')}</Button>
+                <Button size="sm" variant="outline" onClick={() => logDose(m, 'skipped')}>{t('تخطيتها')}</Button>
+                {m.reminder_enabled && m.schedule_times?.length > 0 && (
+                  <AddToCalendarButton medicationId={m.id} medicationName={m.name}
+                    onError={text => setLogMsg(text)} />
+                )}
               </div>
             )}
             {m.instructions && <FieldRow label={t('التعليمات')} value={m.instructions} />}
@@ -997,6 +1005,8 @@ function MedicationsTab({ api }) {
                 ))}
                 <Button type="button" size="sm" variant="outline"
                   onClick={() => setForm({ ...form, schedule_times: [...(form.schedule_times || []), '20:00'] })}>{t('إضافة موعد')}</Button>
+                <ReminderDaysPicker value={form.reminder_days || []}
+                  onChange={days => setForm({ ...form, reminder_days: days })} />
                 <p className="text-xs text-gray-500">{t('يتوقف التذكير تلقائيًا بعد تاريخ الانتهاء.')}</p>
               </div>
             )}

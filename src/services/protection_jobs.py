@@ -199,6 +199,12 @@ def _purge_personal_rows(user, patient):
         med_ids = [m.id for m in Medication.query.filter_by(
             patient_id=pid).all()]
         if med_ids:
+            from src.models.medication_reminder import (
+                MedicationReminderEvent, ensure_medication_reminder_tables)
+            ensure_medication_reminder_tables()
+            MedicationReminderEvent.query.filter(
+                MedicationReminderEvent.medication_id.in_(med_ids)).delete(
+                    synchronize_session=False)
             MedicationSchedule.query.filter(
                 MedicationSchedule.medication_id.in_(med_ids)).delete(
                     synchronize_session=False)
@@ -253,6 +259,10 @@ def _purge_personal_rows(user, patient):
 
     for conv in AIConversation.query.filter_by(user_id=uid).all():
         db.session.delete(conv)  # cascade رسائلها
+    from src.models.medication_reminder import (
+        MedicationReminderSettings, ensure_medication_reminder_tables)
+    ensure_medication_reminder_tables()
+    _delete_where(MedicationReminderSettings, user_id=uid)
     _delete_where(AIDailyUsage, user_id=uid)
     cons_ids = [c.id for c in Consultation.query.filter(
         db.or_(Consultation.patient_id == uid,
