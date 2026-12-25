@@ -35,6 +35,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -179,6 +180,95 @@ def assert_separate_target(env):
     return target
 
 
+_TOC_TYPES = (
+    'MATERIALIZED VIEW DATA', 'TEXT SEARCH CONFIGURATION',
+    'TEXT SEARCH DICTIONARY', 'TEXT SEARCH PARSER',
+    'TEXT SEARCH TEMPLATE', 'FOREIGN DATA WRAPPER', 'EVENT TRIGGER',
+    'FK CONSTRAINT', 'INDEX ATTACH', 'MATERIALIZED VIEW',
+    'SEQUENCE SET', 'TABLE DATA', 'ACCESS METHOD', 'OPERATOR CLASS',
+    'OPERATOR FAMILY', 'ROW SECURITY', 'FOREIGN TABLE',
+    'USER MAPPING', 'PUBLICATION TABLE', 'DATABASE PROPERTIES',
+)
+_TOC_EXCLUDE_TYPES = {'SCHEMA', 'ACL', 'COMMENT', 'PUBLICATION',
+                      'SUBSCRIPTION', 'EVENT TRIGGER', 'DATABASE',
+                      'ENCODING', 'STDSTRINGS', 'SEARCHPATH'}
+
+
+def filter_restore_toc(toc_text):
+    """يرشح TOC لهدف Supabase اختبار موجود أصلًا.
+
+    يحتفظ بـpublic كاملًا (DDL+بيانات+policies)، وبيانات auth فقط
+    (جداولها موجودة في مشروع الاختبار)، وEXTENSION (pg_dump يكتبها
+    IF NOT EXISTS). يستبعد DDL schemas النظام (auth/storage/realtime/
+    vault/extensions/cron...) وACL/COMMENT حتى لا يتعارض مع الموجود.
+    يعيد (نص القائمة المرشحة، عدد المحفوظ، عدد المستبعد).
+    """
+    kept, excluded = [], 0
+    for line in (toc_text or '').splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(';'):
+            kept.append(line)
+            continue
+        match = re.match(r'^\d+;\s+\d+\s+\d+\s+(.+)$', stripped)
+        if not match:
+            excluded += 1
+            continue
+        rest = match.group(1)
+        toc_type, remainder = None, ''
+        for candidate in _TOC_TYPES:
+            if rest == candidate or rest.startswith(candidate + ' '):
+                toc_type, remainder = candidate, rest[len(candidate):].strip()
+                break
+        if toc_type is None:
+            parts = rest.split(None, 1)
+            toc_type = parts[0]
+            remainder = parts[1] if len(parts) > 1 else ''
+        schema = remainder.split(None, 1)[0] if remainder else '-'
+        keep = False
+        if toc_type == 'EXTENSION':
+            keep = True
+        elif toc_type not in _TOC_EXCLUDE_TYPES:
+            if schema == 'public':
+                keep = True
+            elif schema == 'auth' and toc_type in (
+                    'TABLE DATA', 'SEQUENCE SET'):
+                keep = True
+        if keep:
+            kept.append(line)
+        else:
+            excluded += 1
+    kept_count = sum(1 for ln in kept
+                     if ln.strip() and not ln.strip().startswith(';'))
+    return '\n'.join(kept) + '\n', kept_count, excluded
+
+
+def sanitize_pg_error(text, env=None):
+    """ينقي stderr: لا URL/كلمة سر/token، أسطر محدودة فقط."""
+    cleaned = text or ''
+    secrets = []
+    for name, value in (env or {}).items():
+        if value and any(mark in name.upper() for mark in
+                         ('PASSWORD', 'SECRET', 'KEY', 'TOKEN', 'URL')):
+            secrets.append(str(value))
+            from urllib.parse import unquote, urlparse
+            try:
+                password = urlparse(str(value)).password
+            except ValueError:
+                password = None
+            if password:
+                secrets.append(unquote(password))
+    for secret in sorted(set(secrets), key=len, reverse=True):
+        if len(secret) >= 4:
+            cleaned = cleaned.replace(secret, '[redacted]')
+    cleaned = re.sub(r'\b\w+://\S+', '[redacted-url]', cleaned)
+    cleaned = re.sub(r'(?i)\b(password|pgpassword|token|secret|api[_-]?key)'
+                     r'\s*[:=]\s*\S+', r'\1=[redacted]', cleaned)
+    cleaned = re.sub(r'\b[0-9a-f]{32,}\b', '[redacted]', cleaned,
+                     flags=re.IGNORECASE)
+    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+    return ' | '.join(lines[:8])[:500]
+
+
 def tombstone_plan(account_ids, note, target_url=None, connect=None):
     """خطة تطبيق Tombstones بعد الاستعادة — عدّ وتحقق وجود فقط."""
     plan = {
@@ -249,12 +339,28 @@ def run_restore(env=None, s3=None, runner=None, apply=False,
         dump_path = os.path.join(tmp, 'database.dump')
         with open(dump_path, 'wb') as fh:
             fh.write(opened['members']['database.dump'])
+        listing = runner(['pg_restore', '--list', dump_path],
+                         capture_output=True, text=True, timeout=300)
+        if listing.returncode != 0:
+            raise BackupError('pg_restore_list_failed:'
+                              + sanitize_pg_error(listing.stderr, env))
+        toc_text, toc_kept, toc_excluded = filter_restore_toc(
+            listing.stdout)
+        if toc_kept == 0:
+            raise BackupError('pg_restore_toc_empty_after_filter')
+        toc_path = os.path.join(tmp, 'restore.list')
+        with open(toc_path, 'w', encoding='utf-8') as fh:
+            fh.write(toc_text)
+        report['toc_kept'] = toc_kept
+        report['toc_excluded'] = toc_excluded
         result = _run_pg_tool(
             'pg_restore',
-            ['--no-owner', '--single-transaction', dump_path],
+            ['--no-owner', '--no-privileges', '--exit-on-error',
+             '--single-transaction', '--use-list', toc_path, dump_path],
             target, runner, timeout=1800)
         if result.returncode != 0:
-            raise BackupError('pg_restore_failed')
+            raise BackupError('pg_restore_failed:'
+                              + sanitize_pg_error(result.stderr, env))
     report['status'] = 'restored_to_separate_db'
     # بعد الاستعادة: تحقق وجود حسابات Tombstone في الهدف (عدّ فقط)
     report.update(tombstone_plan(account_ids, tombstone_note,

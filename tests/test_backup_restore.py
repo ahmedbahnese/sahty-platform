@@ -110,7 +110,17 @@ class FakeRunner:
 
         class Result:
             returncode = 1 if argv[0] in self.fail_tools else 0
-            stdout = ''
+            stdout = (
+                '; TOC\n'
+                '1; 2615 2200 SCHEMA - public postgres\n'
+                '2; 1259 16384 TABLE public users postgres\n'
+                '3; 0 0 TABLE DATA public users postgres\n'
+                '4; 0 0 TABLE DATA auth users supabase_auth_admin\n'
+                '5; 1259 16400 TABLE auth users supabase_auth_admin\n'
+                '6; 1259 16500 TABLE storage objects postgres\n'
+                '7; 3079 16600 EXTENSION - pg_trgm postgres\n'
+                '8; 0 0 ACL public users postgres\n'
+            ) if '--list' in argv else ''
             stderr = ''
         if Result.returncode == 0 and '--file' in argv:
             path = argv[argv.index('--file') + 1]
@@ -378,11 +388,51 @@ def test_restore_apply_to_separate_db_password_not_in_argv():
     report = restore.run_restore(env=env, s3=s3, runner=runner,
                                  apply=True, confirm_separate_db=True)
     assert report['status'] == 'restored_to_separate_db'
-    assert len(runner.calls) == 1
-    call = runner.calls[0]
+    assert report['toc_kept'] == 4  # public table+data, auth data, ext
+    assert report['toc_excluded'] == 4  # schema, auth/storage DDL, ACL
+    assert len(runner.calls) == 2
+    assert '--list' in runner.calls[0]['argv']
+    call = runner.calls[1]
     assert call['argv'][0] == 'pg_restore'
+    assert '--use-list' in call['argv']
+    assert '--no-privileges' in call['argv']
     assert 'restore-pass' not in ' '.join(call['argv'])
     assert call['env'].get('PGPASSWORD') == 'restore-pass'
+
+
+def test_filter_restore_toc_keeps_public_and_auth_data_only():
+    toc = (
+        '; header\n'
+        '1; 2615 2200 SCHEMA - auth supabase_auth_admin\n'
+        '2; 1259 1 TABLE public doctors postgres\n'
+        '3; 0 0 POLICY public doctors doctors_read postgres\n'
+        '4; 0 0 TABLE DATA auth identities supabase_auth_admin\n'
+        '5; 0 0 SEQUENCE SET auth refresh_tokens_id_seq '
+        'supabase_auth_admin\n'
+        '6; 1259 2 TABLE realtime messages postgres\n'
+        '7; 0 0 COMMENT - SCHEMA public postgres\n'
+        '8; 3079 3 EXTENSION - pgcrypto postgres\n'
+        '9; 0 0 FK CONSTRAINT public appointments fk_doctor postgres\n'
+    )
+    filtered, kept, excluded = restore.filter_restore_toc(toc)
+    assert (kept, excluded) == (6, 3)
+    assert 'TABLE realtime' not in filtered
+    assert 'SCHEMA - auth' not in filtered
+    assert 'POLICY public' in filtered
+
+
+def test_sanitize_pg_error_redacts_secrets_and_urls():
+    env = {**ENV, 'RESTORE_DATABASE_URL':
+           'postgresql://postgres.ref:topsecret@pooler.example:5432/postgres'}
+    text = ('pg_restore: error: connection to '
+            'postgresql://postgres.ref:topsecret@pooler.example failed\n'
+            'password=topsecret token=abc123\n'
+            'DETAIL: relation "users" already exists')
+    cleaned = restore.sanitize_pg_error(text, env)
+    assert 'topsecret' not in cleaned
+    assert 'abc123' not in cleaned
+    assert 'postgresql://' not in cleaned
+    assert 'already exists' in cleaned
 
 
 # --- Tombstones -----------------------------------------------------
