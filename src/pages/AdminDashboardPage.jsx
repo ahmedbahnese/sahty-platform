@@ -9,7 +9,7 @@ import {
   Hospital, Loader2, LogOut, Radio, RefreshCw, Search,
   ShieldCheck, Settings, Stethoscope, Pill, Users, XCircle, Eye, Globe,
   TrendingUp, UserCheck, UserX, AlertTriangle, Filter, UserPlus, Trash2,
-  KeyRound, Copy, X, Star,
+  KeyRound, Copy, X, Star, MessageSquare,
 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -19,6 +19,7 @@ import FloatingWindow from '../components/FloatingWindow'
 import AdminSettingsPanel from '../components/AdminSettingsPanel'
 import AdminCmsPanel from '../components/AdminCmsPanel'
 import AdminDoctorsEditor from '../components/AdminDoctorsEditor'
+import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
 import { useLanguage, translateText } from '../contexts/LanguageContext'
 import { APPROVAL_STATUS_LABELS } from '../lib/statusLabels'
 
@@ -46,6 +47,7 @@ const NAV = [
   { id: 'ai',         label: 'المساعد الذكي',   icon: Bot          },
   { id: 'audit',      label: 'سجل النشاط',      icon: FileText     },
   { id: 'reviews',    label: 'تقييمات مُبلَّغة', icon: Star         },
+  { id: 'feedback',   label: 'خدمة العملاء',     icon: MessageSquare },
   { id: 'cms',        label: 'إدارة محتوى الموقع', icon: Globe     },
   { id: 'settings',   label: 'إعدادات الموقع',  icon: Settings    },
 ]
@@ -1494,6 +1496,7 @@ export default function AdminDashboardPage() {
                 {section === 'ai'        && t('حالة المحركات والتشغيل والسلامة والحصص المجمعة')}
                 {section === 'audit'     && t('سجل الإجراءات الإدارية')}
                 {section === 'reviews'   && t('مراجعة التقييمات المُبلَّغة من مقدّمي الخدمات')}
+                {section === 'feedback'  && t('الشكاوى والاقتراحات والاستفسارات الواردة من المستخدمين')}
                 {section === 'cms'       && t('محتوى الموقع العام: مسودة ومعاينة ونشر فوري')}
                 {section === 'settings'  && t('إعدادات الموقع والتحكم في المنصة')}
               </p>
@@ -1518,6 +1521,7 @@ export default function AdminDashboardPage() {
           {section === 'ai'        && <AISection headers={headers} />}
           {section === 'audit'     && <AuditSection     headers={headers} />}
           {section === 'reviews'   && <ReportedReviewsSection headers={headers} onMessage={showAlert} />}
+          {section === 'feedback'  && <AdminFeedbackPanel headers={headers} onMessage={showAlert} />}
           {section === 'cms'       && <AdminCmsPanel />}
           {section === 'settings'  && <AdminSettingsPanel />}
         </div>

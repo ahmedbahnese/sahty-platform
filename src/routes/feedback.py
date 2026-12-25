@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify
 from src.models.user import db
 from src.routes.auth import token_required, admin_required
 import datetime
+import re
 
 feedback_bp = Blueprint('feedback', __name__)
 
@@ -21,9 +22,15 @@ class Feedback(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
 
+    @property
+    def tracking_number(self):
+        prefix = {'complaint': 'SHK', 'suggestion': 'SUG', 'inquiry': 'INQ'}.get(self.type, 'MSG')
+        return f'{prefix}-{self.id:06d}' if self.id else None
+
     def to_dict(self):
         return {
             'id': self.id,
+            'tracking_number': self.tracking_number,
             'name': self.name,
             'email': self.email,
             'phone': self.phone,
@@ -47,12 +54,29 @@ TYPE_LABELS = {
 def submit_feedback():
     try:
         data = request.get_json(silent=True) or {}
-        required = ['name', 'type', 'subject', 'message']
-        for field in required:
-            if not data.get(field, '').strip():
-                return jsonify({'message': f'حقل {field} مطلوب'}), 400
+        if not isinstance(data, dict):
+            return jsonify({'message': 'بيانات غير صالحة'}), 400
+        labels = {'name': 'الاسم', 'type': 'نوع الرسالة', 'subject': 'الموضوع', 'message': 'الرسالة'}
+        for field, label in labels.items():
+            value = data.get(field)
+            if not isinstance(value, str) or not value.strip():
+                return jsonify({'message': f'حقل {label} مطلوب'}), 400
         if data['type'] not in TYPE_LABELS:
-            return jsonify({'message': 'نوع غير صالح'}), 400
+            return jsonify({'message': 'اختر نوع الرسالة: شكوى أو اقتراح أو استفسار'}), 400
+        if len(data['name'].strip()) < 2 or len(data['name'].strip()) > 100:
+            return jsonify({'message': 'الاسم يجب أن يكون بين حرفين و100 حرف'}), 400
+        if len(data['subject'].strip()) > 200:
+            return jsonify({'message': 'الموضوع طويل جدًا (200 حرف كحد أقصى)'}), 400
+        if len(data['message'].strip()) < 5 or len(data['message'].strip()) > 5000:
+            return jsonify({'message': 'الرسالة يجب أن تكون بين 5 و5000 حرف'}), 400
+        email = data.get('email') or ''
+        phone = data.get('phone') or ''
+        if not isinstance(email, str) or not isinstance(phone, str):
+            return jsonify({'message': 'بيانات التواصل غير صالحة'}), 400
+        if email.strip() and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email.strip()):
+            return jsonify({'message': 'البريد الإلكتروني غير صالح'}), 400
+        if phone.strip() and not re.fullmatch(r'[+0-9][0-9\s-]{6,19}', phone.strip()):
+            return jsonify({'message': 'رقم الهاتف غير صالح'}), 400
 
         # Attach logged-in user if token provided
         user_id = None
@@ -75,8 +99,8 @@ def submit_feedback():
 
         fb = Feedback(
             name=data['name'].strip(),
-            email=data.get('email', '').strip() or None,
-            phone=data.get('phone', '').strip() or None,
+            email=email.strip() or None,
+            phone=phone.strip() or None,
             type=data['type'],
             subject=data['subject'].strip(),
             message=data['message'].strip(),
@@ -84,10 +108,21 @@ def submit_feedback():
         )
         db.session.add(fb)
         db.session.commit()
-        return jsonify({'message': 'تم إرسال رسالتك بنجاح، سنتواصل معك قريباً', 'id': fb.id}), 201
-    except Exception as e:
+        messages = {
+            'complaint': f'شكرًا لتواصلك معنا. تم استلام شكواك، ويمكنك متابعتها برقم الشكوى {fb.tracking_number}',
+            'suggestion': 'شكرًا لمساعدتنا باقتراحك، سنراجعه بعناية',
+            'inquiry': 'شكرًا لتواصلك معنا، سيتم الرد عليكم في أقرب وقت',
+        }
+        return jsonify({
+            'message': messages[fb.type],
+            'id': fb.id,
+            'tracking_number': fb.tracking_number,
+            'type': fb.type,
+            'status': fb.status,
+        }), 201
+    except Exception:
         db.session.rollback()
-        return jsonify({'message': f'خطأ في الإرسال: {str(e)}'}), 500
+        return jsonify({'message': 'تعذر إرسال الرسالة الآن، حاول مرة أخرى'}), 500
 
 
 @feedback_bp.route('/api/feedback', methods=['GET'])
