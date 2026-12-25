@@ -219,12 +219,19 @@ def _underlying_defaults(user_id, role):
                     and not (doc.license_number or '').startswith('ADMIN-ROLE-')
                     and (doc.phone or '') != '01012345678'),
             )
-            # شارة الظهور من مصدر الحقيقة الواحد (Phase 2).
-            from src.services.provider_approval import (
-                provider_status_effective)
-            _vis = provider_status_effective(user_id, 'doctor')
-            data.update(approved=_vis['approved'],
-                        published=_vis['published'], visibility=_vis)
+            from src.services.doctor_visibility import is_public_doctor
+            from src.services.provider_approval import approval_state
+            _approved, _reason, _reg = approval_state(user_id, 'doctor')
+            data['approved'] = bool(data['approved'] and (
+                _reg is None or _approved))
+            _visible = is_public_doctor(doc)
+            data['visibility'] = {
+                'visible': _visible, 'approved': data['approved'],
+                'published': data['published'],
+                'reason_ar': ('ظاهر للمرضى في البحث والحجز' if _visible
+                              else _reason if _reg is not None
+                              and not _approved else
+                              'مش ظاهر للعامة — راجع حالة الاعتماد/الحساب')}
     elif role == 'nurse':
         nurse = NurseProfile.query.filter_by(user_id=user_id).first()
         if nurse:
@@ -272,13 +279,9 @@ def _underlying_defaults(user_id, role):
             _vis = provider_visibility(user_id, role)
             data.update(approved=_vis['approved'],
                         published=_vis['published'], visibility=_vis)
-    if data.get('visibility') is None:
-        # شارة بسبب واحد لكل الأنواع السبعة حتى بلا سجل بعد.
-        from src.services.provider_approval import (
-            provider_status_effective)
-        _vis = provider_status_effective(user_id, role)
-        data.update(approved=_vis['approved'],
-                    published=_vis['published'], visibility=_vis)
+    if role in PROVIDER_ROLES and data.get('visibility') is None:
+        from src.services.provider_approval import provider_visibility
+        data['visibility'] = provider_visibility(user_id, role)
     return data
 
 
@@ -299,7 +302,6 @@ def _merged_profile(user_id, role):
         merged['updated_at'] = saved['updated_at']
     merged['verification'] = defaults.get('verification')
     merged['visibility'] = defaults.get('visibility')
-    merged['effective_status'] = defaults.get('visibility')
     merged['clinics'] = defaults.get('clinics') or []
     merged['license_number'] = defaults.get('license_number') or ''
     # بيانات مهنية افتراضية من سجل الطبيب لا تضيع إن لم تُحفظ بعد
@@ -387,38 +389,6 @@ def get_profile(current_user):
     if denial:
         return denial
     return jsonify({'profile': _merged_profile(_owner_id(current_user, role), role)})
-
-
-@provider_foundation_bp.route('/status/accepting', methods=['PUT'])
-@token_required
-def update_accepting_orders(current_user):
-    """إيقاف/استئناف استقبال الطلبات من بوابة الكتابة الواحدة
-    (Phase 2): صاحب الحساب (أو مدير المستشفى) فقط، وتدقيق دائم،
-    والرد هو الحالة الفعلية بنفس سبب الشارة."""
-    role, denial = _require_provider(current_user)
-    if denial:
-        return denial
-    denial = _manager_only(current_user, role)
-    if denial:
-        return denial
-    data = request.get_json(silent=True) or {}
-    from src.services.provider_approval import (
-        ProviderStatusError, set_accepting_orders)
-    try:
-        status = set_accepting_orders(
-            current_user, _owner_id(current_user, role), role,
-            data.get('accepting_orders'))
-    except ProviderStatusError as exc:
-        db.session.rollback()
-        return jsonify({'message': exc.message}), exc.status
-    db.session.commit()
-    return jsonify({
-        'message': ('تم استئناف استقبال الطلبات'
-                    if data.get('accepting_orders')
-                    else 'تم إيقاف استقبال الطلبات'),
-        'effective_status': status,
-        'visibility': status,
-    })
 
 
 @provider_foundation_bp.route('/profile', methods=['PUT'])
@@ -514,6 +484,38 @@ def update_profile(current_user):
     return jsonify({
         'message': 'تم حفظ الملف المهني',
         'profile': _merged_profile(_owner_id(current_user, role), role)})
+
+
+@provider_foundation_bp.route('/status/accepting', methods=['PUT'])
+@token_required
+def update_accepting_orders(current_user):
+    """إيقاف/استئناف استقبال الطلبات من مساحة عمل المقدّم نفسه.
+
+    الكتابة عبر بوابة Phase 2 الواحدة (set_accepting_orders):
+    صاحب الحساب فقط، قيمة منطقية صريحة، وتدقيق دائم — والشارة
+    تقرأ نفس الحالة الفعلية فلا يتفرع السبب."""
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
+    from src.services.provider_approval import (
+        ProviderStatusError, set_accepting_orders)
+    data = request.get_json(silent=True) or {}
+    try:
+        status = set_accepting_orders(
+            current_user, _owner_id(current_user, role), role,
+            data.get('accepting_orders'))
+    except ProviderStatusError as exc:
+        db.session.rollback()
+        return jsonify({'message': exc.message}), exc.status
+    db.session.commit()
+    return jsonify({
+        'message': ('تم استئناف استقبال الطلبات'
+                    if status['accepting_orders']
+                    else 'تم إيقاف استقبال الطلبات'),
+        'effective_status': status})
 
 
 @provider_foundation_bp.route('/profile-image', methods=['POST'])
@@ -1058,9 +1060,11 @@ def public_profile(role, user_id):
     if role not in PROVIDER_FOUNDATION_ROLES:
         return jsonify({'message': 'دور غير صالح'}), 404
     profile = _merged_profile(user_id, role)
-    # بوابة واحدة لكل الأنواع من مصدر الحقيقة (Phase 2): الظاهر
-    # فعليًا فقط — published لا يحجب معتمدًا ولا يُظهر غير معتمد.
-    if not (profile.get('visibility') or {}).get('visible'):
+    if role == 'nurse':
+        # بوابة الأطباء نفسها — published لا يحجب ممرضًا معتمدًا.
+        if not (profile.get('visibility') or {}).get('visible'):
+            return jsonify({'message': 'المقدّم غير متاح للعامة'}), 404
+    elif not profile['approved'] or not profile['published']:
         return jsonify({'message': 'المقدّم غير متاح للعامة'}), 404
     services = ProviderService.query.filter_by(
         user_id=user_id, role=role, is_active=True) \
@@ -2062,20 +2066,21 @@ def create_hospital_request(current_user):
     except (TypeError, ValueError):
         return jsonify({'message': 'اختر المستشفى أولًا'}), 400
     reg = ProviderRegistration.query.filter_by(
-        user_id=hospital_user_id, provider_type='hospital').first()
-    if not reg:
+        user_id=hospital_user_id, provider_type='hospital',
+        status='approved').first()
+    owner = db.session.get(User, hospital_user_id)
+    if not reg or owner is None or not owner.is_active:
         return jsonify({'message': 'المستشفى غير معتمد على المنصة'}), 404
-    # مصدر الحقيقة الواحد: طلب لمستشفى غير ظاهر/غير مستقبل = 409
-    # بنفس سبب الشارة، لا طلب في الفراغ.
+    # بوابة Phase 2: موقوف الاستقبال لا يستقبل طلبًا مباشرًا حتى
+    # بتجاوز الواجهة — نفس سبب الشارة الواحد.
     from src.services.provider_approval import provider_status_effective
-    _status = provider_status_effective(hospital_user_id, 'hospital')
-    if not (_status['visible'] and _status['accepting_orders']):
-        return jsonify({
-            'code': 'ORDER_NO_PROVIDER',
-            'message': ('المستشفى لا يستقبل طلبات حاليًا — '
-                        + _status['reason_ar']),
-            'reason_code': _status['reason_code'],
-        }), 409
+    effective = provider_status_effective(hospital_user_id, 'hospital')
+    if not effective['accepting_orders']:
+        message = effective['reason_ar']
+        if request_type in ('ambulance', 'emergency'):
+            message = f'{message}. {EMERGENCY_DISCLAIMER}'
+        return jsonify({'message': message,
+                        'code': 'ORDER_NO_PROVIDER'}), 409
     patient_name = str(data.get('patient_name') or '').strip()[:200]
     contact_phone = str(data.get('contact_phone') or '').strip()[:30]
     if not patient_name or not contact_phone:
