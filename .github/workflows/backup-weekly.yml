@@ -1,0 +1,126 @@
+name: Sahty weekly encrypted backup
+
+on:
+  schedule:
+    # Fridays 00:00 UTC (02:00 Cairo, standard time)
+    - cron: '0 0 * * 5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'backup, restore_dry_run, or restore_apply_test'
+        required: true
+        default: backup
+        type: choice
+        options:
+          - backup
+          - restore_dry_run
+          - restore_apply_test
+      object_key:
+        description: 'Optional weekly/<key>.bin for restore modes'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: sahty-weekly-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATABASE_URL: ${{ secrets.SAHTY_PROD_DATABASE_URL }}
+      RESTORE_DATABASE_URL: ${{ secrets.SAHTY_TEST_DATABASE_URL }}
+      SAHTY_BACKUP_KEY_HEX: ${{ secrets.SAHTY_BACKUP_KEY_HEX }}
+      B2_ENDPOINT_URL: https://s3.eu-central-003.backblazeb2.com
+      B2_REGION: eu-central-003
+      B2_BACKUP_BUCKET_NAME: saheaty-backup-private
+      B2_BUCKET_NAME: sahty-platform
+      B2_BACKUP_KEY_ID: ${{ secrets.B2_BACKUP_KEY_ID }}
+      B2_BACKUP_APPLICATION_KEY: ${{ secrets.B2_BACKUP_APPLICATION_KEY }}
+      SAHTY_RESTORE_ALLOW_REMOTE_TEST_DB: '1'
+      MODE: ${{ inputs.mode || 'backup' }}
+      OBJECT_KEY: ${{ inputs.object_key }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PostgreSQL 17 client and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          pip install psycopg2-binary boto3 cryptography
+          pg_dump --version
+          pg_restore --version
+      - name: Verify secret names and target refs without printing values
+        run: |
+          python - <<'PY'
+          import os, sys
+          required = ['DATABASE_URL','RESTORE_DATABASE_URL','SAHTY_BACKUP_KEY_HEX','B2_BACKUP_KEY_ID','B2_BACKUP_APPLICATION_KEY']
+          missing = [n for n in required if not os.environ.get(n)]
+          if missing:
+              print('missing_secrets:' + ','.join(missing)); sys.exit(1)
+          if 'chxftftteydrkdosyyyv' not in os.environ['DATABASE_URL']:
+              print('production_ref_mismatch'); sys.exit(1)
+          if 'oehuiguemketsswsuhlk' not in os.environ['RESTORE_DATABASE_URL']:
+              print('test_ref_mismatch'); sys.exit(1)
+          print('secret_names_and_refs_ok')
+          PY
+      - name: Run requested backup or restore mode
+        id: run
+        run: |
+          set -euo pipefail
+          case "$MODE" in
+            backup)
+              python scripts/backup_weekly.py | tee backup-report.json
+              KEY=$(python -c "import json; print(json.load(open('backup-report.json'))['object_key'])")
+              echo "object_key=$KEY" >> "$GITHUB_OUTPUT"
+              python scripts/restore_backup.py --object-key "$KEY" | tee restore-dry-run-report.json
+              ;;
+            restore_dry_run)
+              if [ -n "$OBJECT_KEY" ]; then
+                python scripts/restore_backup.py --object-key "$OBJECT_KEY" | tee restore-dry-run-report.json
+              else
+                python scripts/restore_backup.py | tee restore-dry-run-report.json
+              fi
+              ;;
+            restore_apply_test)
+              if [ -n "$OBJECT_KEY" ]; then
+                python scripts/restore_backup.py --object-key "$OBJECT_KEY" | tee restore-dry-run-report.json
+                python scripts/restore_backup.py --apply --confirm-separate-db --object-key "$OBJECT_KEY" | tee restore-apply-report.json
+              else
+                python scripts/restore_backup.py | tee restore-dry-run-report.json
+                python scripts/restore_backup.py --apply --confirm-separate-db | tee restore-apply-report.json
+              fi
+              ;;
+            *) echo "unknown_mode"; exit 1 ;;
+          esac
+      - name: Aggregate verification on test database after apply
+        if: env.MODE == 'restore_apply_test'
+        run: |
+          python - <<'PY'
+          import os, psycopg2
+          conn = psycopg2.connect(os.environ['RESTORE_DATABASE_URL'])
+          with conn.cursor() as cur:
+              cur.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public'")
+              public_tables = cur.fetchone()[0]
+              cur.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public' AND rowsecurity")
+              rls_tables = cur.fetchone()[0]
+              cur.execute("SELECT count(*) FROM auth.users")
+              auth_users = cur.fetchone()[0]
+          conn.close()
+          print(f'public_tables={public_tables} rls_tables={rls_tables} auth_users={auth_users}')
+          PY
+      - name: Open failure alert issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --title "Sahty weekly backup failed: $MODE" --body "Backup/restore workflow failed. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID — check logs; no secret values are included."
