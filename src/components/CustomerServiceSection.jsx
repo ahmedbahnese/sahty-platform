@@ -93,7 +93,7 @@ export default function CustomerServiceSection({ title, subtitle, order }) {
       </div>
 
       {step && (
-        <div className="fixed inset-0 z-[90] flex items-end justify-center p-3 sm:items-center sm:p-6"
+        <div data-customer-service-modal="centered" className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-6"
           role="dialog" aria-modal="true" aria-label={t('خدمة العملاء والشكاوى والاقتراحات')}>
           <button type="button" aria-label={t('إغلاق')} disabled={loading}
             onClick={() => setStep(null)} className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" />

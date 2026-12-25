@@ -51,5 +51,9 @@ def test_home_customer_service_flow_markers():
         # title lives in HomePage fallback; the rest in the component
         home = (root / 'src/pages/HomePage.jsx').read_text(encoding='utf-8')
         assert marker in section or marker in home, marker
+    # Choices/form/success open centered on phone and desktop, never bottom-sheet.
+    assert 'data-customer-service-modal="centered"' in section
+    assert 'fixed inset-0 z-[90] flex items-center justify-center' in section
+    assert 'items-end' not in section
     admin = (root / 'src/pages/AdminDashboardPage.jsx').read_text(encoding='utf-8')
     assert 'AdminFeedbackPanel' in admin and 'خدمة العملاء' in admin
