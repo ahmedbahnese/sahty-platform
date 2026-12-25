@@ -87,6 +87,22 @@ def ensure_ai_batch2_tables():
     for model in (AIReviewRecord, AIConversation, AIMessage,
                   MedicalKnowledgeSource):
         model.__table__.create(db.engine, checkfirst=True)
+    # مرحلة 3: أعمدة إضافية على جداول قائمة في الإنتاج (consent_at /
+    # source) — إضافة فقط، idempotent، بلا حذف أو تعديل بيانات.
+    from sqlalchemy import text as _text
+    for ddl in (
+        "ALTER TABLE ai_conversations ADD COLUMN IF NOT EXISTS "
+        "consent_at TIMESTAMP",
+        "ALTER TABLE ai_messages ADD COLUMN IF NOT EXISTS "
+        "source VARCHAR(10) NOT NULL DEFAULT 'text'",
+    ):
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(_text(ddl))
+        except Exception:
+            # SQLite في الاختبارات ينشئ الأعمدة من النموذج مباشرة
+            # ولا يعرف IF NOT EXISTS هنا — الفشل هنا لا يكسر المسار.
+            pass
     _ensured_engines.add(engine_key)
 
 

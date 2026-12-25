@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import AgeDobField from '../components/AgeDobField'
 import ProfilePhotoEditor from '../components/ProfilePhotoEditor'
+import PrivacyDataPanel from '../components/PrivacyDataPanel'
 import { ArrowRight, Check, Facebook, Globe, LockKeyhole, Moon, Phone, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, LogOut, Stethoscope, Clock3 } from 'lucide-react'
 import { OFFICIAL_FACEBOOK_URL } from '../lib/socialLinks'
 
@@ -17,6 +18,7 @@ const tabFromHash = (hash) => ({
   '#security': 'security', '#password': 'security',
   '#preferences': 'preferences', '#settings': 'preferences',
   '#delete': 'delete',
+  '#privacy': 'privacy',
 }[hash] || 'personal')
 
 export default function AccountSettingsPage() {
@@ -203,6 +205,7 @@ export default function AccountSettingsPage() {
     { id: 'personal', label: 'شخصي', icon: UserRound },
     { id: 'security', label: 'الأمان', icon: ShieldCheck },
     { id: 'preferences', label: 'التفضيلات', icon: SlidersHorizontal },
+    { id: 'privacy', label: 'الخصوصية', icon: ShieldCheck },
     { id: 'delete', label: 'حذف الحساب', icon: Trash2 },
   ]
   const cardClass = 'rounded-2xl border border-line bg-surface p-5 shadow-sm'
@@ -453,6 +456,9 @@ export default function AccountSettingsPage() {
           </div>
         )}
 
+        {tab === 'privacy' && (
+          <div role="tabpanel"><PrivacyDataPanel /></div>
+        )}
         {tab === 'delete' && (
           <div role="tabpanel">
             {/* منطقة خطر منفصلة حمراء — آخر تبويبها، تأكيد خطوتين */}

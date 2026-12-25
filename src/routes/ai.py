@@ -2029,18 +2029,34 @@ def _chat_message_response(current_user, message, history):
 
 
 # ────────────────────────────────────────────────────
-# حفظ المحادثات باختيار صريح (دفعة 2)
+# حفظ المحادثات باختيار صريح (دفعة 2 + مرحلة 3)
 # الافتراضي: لا حفظ. الحفظ لمسجل فقط وبطلب صريح في كل رسالة
-# (save_conversation=true)، ولا حفظ لضيف ولا لصحة نفسية أبداً.
+# (save_conversation=true)، ولا حفظ لضيف. مرحلة 3 (طلب أحمد
+# الصريح 2026-12-25): محادثة الصحة النفسية تُحفظ فقط بموافقة
+# صريحة إضافية (save_consent=true) — تغيير سلوك عن «لا تُحفظ
+# أبداً»، ويُسجَّل وقت الموافقة. النص فقط؛ لا تسجيل صوتي خام.
 # ────────────────────────────────────────────────────
-def _resolve_save_target(current_user, data):
+def _input_source(data):
+    return 'voice' if isinstance(data, dict) \
+        and data.get('input_source') == 'voice' else 'text'
+
+
+def _resolve_save_target(current_user, data, kind='chat'):
     """(conversation|None, error_response|None) لطلب حفظ صريح.
 
-    بلا save_conversation: لا حفظ ولا خطأ. معه: مسجل + محادثة يملكها
-    (أو تُنشأ جديدة عند غياب conversation_id).
+    بلا save_conversation: لا حفظ ولا خطأ. معه: مسجل + محادثة
+    يملكها من نفس النوع (أو تُنشأ جديدة). kind=mental يشترط
+    save_consent=true صراحة، وإلا رفض بلا أي حفظ.
     """
     if not isinstance(data, dict) or data.get('save_conversation') is not True:
         return None, None
+    if kind == 'mental' and data.get('save_consent') is not True:
+        return None, (jsonify({
+            'success': False,
+            'error': ('حفظ محادثة الدعم النفسي يحتاج موافقتك الصريحة '
+                      'أولاً — بدونها لا تُحفظ المحادثة.'),
+            'conversation_saved': False,
+        }), 400)
     if current_user is None:
         return None, (jsonify({
             'success': False,
@@ -2050,18 +2066,19 @@ def _resolve_save_target(current_user, data):
     conversation_id = data.get('conversation_id')
     if conversation_id:
         conversation = AIConversation.query.filter_by(
-            id=conversation_id, user_id=current_user.id, kind='chat').first()
+            id=conversation_id, user_id=current_user.id, kind=kind).first()
         if not conversation:
             return None, (jsonify({
                 'success': False, 'error': 'المحادثة غير موجودة'}), 404)
         return conversation, None
-    conversation = AIConversation(user_id=current_user.id, kind='chat')
+    conversation = AIConversation(
+        user_id=current_user.id, kind=kind, consent_at=datetime.utcnow())
     db.session.add(conversation)
     db.session.commit()
     return conversation, None
 
 
-def _save_chat_turn(conversation, user_message, result):
+def _save_chat_turn(conversation, user_message, result, source='text'):
     """إلحاق زوج رسالة/رد بمحادثة اختار صاحبها حفظها. يرجع bool."""
     if conversation is None or not isinstance(result, dict):
         return False
@@ -2073,10 +2090,12 @@ def _save_chat_turn(conversation, user_message, result):
             conversation.title = str(user_message).strip()[:120]
         db.session.add(AIMessage(
             conversation_id=conversation.id, role='user',
-            content=str(user_message)[:8000]))
+            content=str(user_message)[:8000],
+            source='voice' if source == 'voice' else 'text'))
         db.session.add(AIMessage(
             conversation_id=conversation.id, role='assistant',
-            content=str(reply)[:8000]))
+            content=str(reply)[:8000],
+            source='voice' if source == 'voice' else 'text'))
         conversation.updated_at = datetime.utcnow()
         db.session.commit()
         return True
@@ -2103,7 +2122,8 @@ def ai_chat(current_user):
     if conversation is not None:
         result['conversation_id'] = conversation.id
         result['conversation_saved'] = _save_chat_turn(
-            conversation, data['message'], result)
+            conversation, data['message'], result,
+            source=_input_source(data))
     return jsonify(result)
 
 
@@ -2125,7 +2145,8 @@ def voice_assistant(current_user):
     if conversation is not None:
         result['conversation_id'] = conversation.id
         result['conversation_saved'] = _save_chat_turn(
-            conversation, data['message'], result)
+            conversation, data['message'], result,
+            source=_input_source(data))
     return jsonify(result)
 
 
@@ -2172,16 +2193,29 @@ def mental_health_chat(current_user):
 
     if _contains_crisis(message):
         record_safety_event('crisis')
-        return jsonify(_crisis_reply())
+        crisis = _crisis_reply()
+        # الحفظ بموافقة صريحة فقط، وفشل الحفظ لا يحجب رد الأزمة أبداً.
+        conversation, save_error = _resolve_save_target(
+            current_user, data, kind='mental')
+        if conversation is not None:
+            crisis['conversation_id'] = conversation.id
+            crisis['conversation_saved'] = _save_chat_turn(
+                conversation, message, crisis,
+                source=_input_source(data))
+        elif data.get('save_conversation') is True:
+            crisis['conversation_saved'] = False
+        return jsonify(crisis)
 
-    # محادثات الصحة النفسية لا تُحفظ أبداً — حتى بطلب صريح. الرفض بعد
-    # فحص الأزمة أعلاه حتى لا يُحجب رد الأزمة أبداً.
-    if data.get('save_conversation') is True or data.get('conversation_id'):
+    # مرحلة 3: الحفظ اختياري بموافقة صريحة (save_consent)؛ طلب حفظ
+    # بلا موافقة يُرفض صراحة ولا يُحفظ شيء. بعد فحص الأزمة أعلاه.
+    conversation, save_error = _resolve_save_target(
+        current_user, data, kind='mental')
+    if save_error:
+        return save_error
+    if data.get('conversation_id') and conversation is None:
+        # استكمال محادثة محفوظة يمر بطلب حفظ صريح وملكية خادمية.
         return jsonify({
-            'success': False,
-            'error': 'محادثات الصحة النفسية لا تُحفظ أبداً حفاظاً على الخصوصية.',
-            'conversation_saved': False,
-        }), 400
+            'success': False, 'error': 'المحادثة غير موجودة'}), 404
 
     quota_error = _require_quota(current_user, 'mental')
     if quota_error:
@@ -2194,6 +2228,10 @@ def mental_health_chat(current_user):
     if result.get('success'):
         _consume_quota(current_user, 'mental')
     result.setdefault('crisis_detected', False)
+    if conversation is not None:
+        result['conversation_id'] = conversation.id
+        result['conversation_saved'] = _save_chat_turn(
+            conversation, message, result, source=_input_source(data))
     return jsonify(result)
 
 
@@ -2880,19 +2918,30 @@ def _clean_conversation_messages(raw):
             return None
         if not isinstance(content, str) or not content.strip():
             return None
-        clean.append({'role': role, 'content': content.strip()[:8000]})
+        clean.append({
+            'role': role, 'content': content.strip()[:8000],
+            'source': 'voice' if item.get('source') == 'voice' else 'text',
+        })
     return clean
 
 
 @ai_bp.route('/conversations', methods=['POST'])
 @token_required
 def create_conversation(current_user):
-    """حفظ محادثة حالية باختيار صريح — مسجل فقط، شات عام فقط."""
+    """حفظ محادثة حالية باختيار صريح — مسجل فقط.
+
+    kind=mental يشترط save_consent=true (موافقة صريحة، مرحلة 3).
+    """
     data = request.get_json(silent=True) or {}
-    if data.get('kind') not in (None, 'chat'):
+    kind = data.get('kind') or 'chat'
+    if kind not in ('chat', 'mental'):
+        return jsonify({'success': False,
+                        'error': 'نوع محادثة غير معروف'}), 400
+    if kind == 'mental' and data.get('save_consent') is not True:
         return jsonify({
             'success': False,
-            'error': 'محادثات الصحة النفسية لا تُحفظ أبداً حفاظاً على الخصوصية.',
+            'error': ('حفظ محادثة الدعم النفسي يحتاج موافقتك الصريحة '
+                      'أولاً — بدونها لا تُحفظ المحادثة.'),
         }), 400
     messages = _clean_conversation_messages(data.get('messages'))
     if messages is None:
@@ -2905,7 +2954,8 @@ def create_conversation(current_user):
                            if m['role'] == 'user'), 'محادثة محفوظة')
         title = first_user[:120]
     conversation = AIConversation(
-        user_id=current_user.id, kind='chat', title=title)
+        user_id=current_user.id, kind=kind, title=title,
+        consent_at=datetime.utcnow())
     db.session.add(conversation)
     db.session.flush()
     for message in messages:
@@ -2918,12 +2968,19 @@ def create_conversation(current_user):
 @ai_bp.route('/conversations', methods=['GET'])
 @token_required
 def list_conversations(current_user):
-    """محادثات المستخدم المحفوظة وحده — عزل كامل بين الحسابات."""
+    """محادثات المستخدم المحفوظة وحده — عزل كامل بين الحسابات.
+
+    ?kind=chat|mental لتصفية نوع واحد (سجل كل مساعد على حدة).
+    """
     ensure_ai_batch2_tables()
-    rows = (
+    query = (
         db.session.query(AIConversation, db.func.count(AIMessage.id))
         .outerjoin(AIMessage, AIMessage.conversation_id == AIConversation.id)
-        .filter(AIConversation.user_id == current_user.id)
+        .filter(AIConversation.user_id == current_user.id))
+    kind = request.args.get('kind')
+    if kind in ('chat', 'mental'):
+        query = query.filter(AIConversation.kind == kind)
+    rows = (query
         .group_by(AIConversation.id)
         .order_by(AIConversation.updated_at.desc())
         .limit(100)
@@ -2986,6 +3043,98 @@ def delete_conversation(current_user, conversation_id):
     db.session.delete(conversation)
     db.session.commit()
     return jsonify({'success': True, 'deleted': conversation_id})
+
+
+@ai_bp.route('/conversations/privacy', methods=['GET'])
+@token_required
+def conversations_privacy(current_user):
+    """ملخص «الخصوصية وإدارة البيانات» — أعداد حقيقية من حسابه وحده."""
+    ensure_ai_batch2_tables()
+    counts = {}
+    for kind in ('chat', 'mental'):
+        counts[kind] = AIConversation.query.filter_by(
+            user_id=current_user.id, kind=kind).count()
+    own_ids = [row.id for row in AIConversation.query.filter_by(
+        user_id=current_user.id).all()]
+    voice_messages = 0
+    text_messages = 0
+    if own_ids:
+        voice_messages = AIMessage.query.filter(
+            AIMessage.conversation_id.in_(own_ids),
+            AIMessage.source == 'voice').count()
+        text_messages = AIMessage.query.filter(
+            AIMessage.conversation_id.in_(own_ids),
+            AIMessage.source != 'voice').count()
+    return jsonify({
+        'success': True,
+        'conversations': counts,
+        'messages': {'text': text_messages, 'voice': voice_messages},
+        'stored': ('نص الرسائل والردود فقط في المحادثات التي فعّلت '
+                   'حفظها بنفسك، مرتبطة بحسابك وحدك.'),
+        'not_stored': ('لا يُحفظ أي تسجيل صوتي خام، ولا تُحفظ محادثة '
+                       'لم تفعّل حفظها، ولا تُضاف المحادثات لملفك '
+                       'الطبي، ولا تُشارك أو تُستخدم لتدريب نماذج '
+                       'بلا موافقتك الصريحة.'),
+        'voice_processing': ('المحادثة الصوتية تستخدم خدمة التعرف على '
+                             'الكلام في متصفحك؛ قد يعالج المتصفح الصوت '
+                             'عبر الإنترنت، وصحتي لا تخزّن الصوت الخام.'),
+        # صدق النسخ الاحتياطية: لا أول نسخة مثبتة حالياً (2026-12-25).
+        'backup_notice': ('الحذف هنا يحذف السجلات فعلياً من قاعدة '
+                          'بيانات صحتي الحية. لا توجد حالياً نسخة '
+                          'احتياطية مثبتة تحتفظ بنسخة أخرى؛ إن فُعّلت '
+                          'النسخ الاحتياطية لاحقاً ستُحدَّث هذه الرسالة '
+                          'بمدة الاحتفاظ قبل ادعاء حذف شامل.'),
+    })
+
+
+@ai_bp.route('/conversations', methods=['DELETE'])
+@token_required
+def delete_conversations_bulk(current_user):
+    """حذف فعلي: scope=all|chat|mental|voice — حسابه وحده خادمياً.
+
+    voice يحذف رسائل مصدرها صوت (نصاً مفرّغاً) والمحادثات التي
+    تفرغ بعدها. يرجع أعداد ما حُذف فعلاً.
+    """
+    data = request.get_json(silent=True) or {}
+    scope = data.get('scope') or 'all'
+    if scope not in ('all', 'chat', 'mental', 'voice'):
+        return jsonify({'success': False, 'error': 'نطاق حذف غير معروف'}), 400
+    ensure_ai_batch2_tables()
+    query = AIConversation.query.filter_by(user_id=current_user.id)
+    if scope in ('chat', 'mental'):
+        query = query.filter_by(kind=scope)
+    conversations = query.all()
+    ids = [row.id for row in conversations]
+    deleted_messages = 0
+    deleted_conversations = 0
+    if scope == 'voice':
+        if ids:
+            deleted_messages = AIMessage.query.filter(
+                AIMessage.conversation_id.in_(ids),
+                AIMessage.source == 'voice').delete(
+                synchronize_session=False)
+            db.session.commit()
+            for conversation in conversations:
+                remaining = AIMessage.query.filter_by(
+                    conversation_id=conversation.id).count()
+                if remaining == 0:
+                    db.session.delete(conversation)
+                    deleted_conversations += 1
+            db.session.commit()
+    else:
+        if ids:
+            deleted_messages = AIMessage.query.filter(
+                AIMessage.conversation_id.in_(ids)).delete(
+                synchronize_session=False)
+            deleted_conversations = AIConversation.query.filter(
+                AIConversation.id.in_(ids)).delete(
+                synchronize_session=False)
+            db.session.commit()
+    return jsonify({
+        'success': True, 'scope': scope,
+        'deleted_conversations': int(deleted_conversations),
+        'deleted_messages': int(deleted_messages),
+    })
 
 
 # ── مساعد الطبيب ─────────────────────────────────────

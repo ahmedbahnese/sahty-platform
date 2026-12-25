@@ -11,7 +11,10 @@ ai_safety_events: نوع الحدث فقط (طوارئ/أزمة/رفض جرعة)
 - ai_review_records: مخرجات مساعد الطبيب وقرار الطبيب عليها
   (قبول/تعديل/رفض) — سجل سريري يملكه الطبيب المعالج وحده.
 - ai_conversations / ai_messages: محادثات محفوظة باختيار صريح من
-  المستخدم المسجل فقط (الافتراضي: لا حفظ؛ لا ضيف ولا صحة نفسية).
+  المستخدم المسجل فقط (الافتراضي: لا حفظ؛ لا ضيف). مرحلة 3
+  (2026-12-25، طلب أحمد الصريح): الصحة النفسية تُحفظ فقط بموافقة
+  صريحة إضافية (save_consent) — تغيير سلوك عن «لا تُحفظ أبداً»،
+  والنص فقط بلا أي تسجيل صوتي خام.
 - medical_knowledge_sources: روابط مصادر موثقة وتراخيصها فقط، بلا
   أي محتوى منسوخ. RAG الكامل (embeddings/vector search) غير منفذ —
   متطلب متبقي لبنية مجانية موثوقة، ولا يُدَّعى غير ذلك.
@@ -129,8 +132,10 @@ class AIReviewRecord(db.Model):
 class AIConversation(db.Model):
     """محادثة مساعد محفوظة باختيار صريح من مستخدم مسجل.
 
-    الافتراضي عدم الحفظ؛ لا تُنشأ محادثة لضيف ولا لمحادثة الصحة
-    النفسية. المالك وحده يرى محادثاته ويحذفها.
+    الافتراضي عدم الحفظ ولا حفظ لضيف. kind=mental لا تُنشأ إلا
+    بموافقة صريحة إضافية في الطلب نفسه (مرحلة 3). المالك وحده
+    يرى محادثاته ويستكملها ويحذفها — الملكية تُفحص خادمياً في
+    كل استعلام.
     """
 
     __tablename__ = "ai_conversations"
@@ -139,8 +144,11 @@ class AIConversation(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
                         nullable=False, index=True)
     title = db.Column(db.String(120), nullable=True)
-    # chat فقط حالياً — mental ممنوعة صراحة في المسارات.
-    kind = db.Column(db.String(20), nullable=False, default="chat")
+    # chat (المساعد الذكي) | mental (الدعم النفسي بموافقة صريحة).
+    kind = db.Column(db.String(20), nullable=False, default="chat",
+                     index=True)
+    # وقت الموافقة الصريحة على الحفظ (إثبات اختيار المستخدم).
+    consent_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow,
                            nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow,
@@ -159,6 +167,8 @@ class AIConversation(db.Model):
             "title": self.title,
             "kind": self.kind,
             "message_count": message_count,
+            "consent_at": (self.consent_at.isoformat()
+                           if self.consent_at else None),
             "created_at": (self.created_at.isoformat()
                            if self.created_at else None),
             "updated_at": (self.updated_at.isoformat()
@@ -176,6 +186,9 @@ class AIMessage(db.Model):
     # user | assistant فقط.
     role = db.Column(db.String(20), nullable=False)
     content = db.Column(db.Text, nullable=False)
+    # text | voice — مصدر الرسالة؛ الصوت يُحفظ نصاً مفرّغاً فقط،
+    # لا يُحفظ أي تسجيل صوتي خام في هذا الجدول أبداً.
+    source = db.Column(db.String(10), nullable=False, default="text")
     created_at = db.Column(db.DateTime, default=datetime.utcnow,
                            nullable=False)
 
@@ -184,6 +197,7 @@ class AIMessage(db.Model):
             "id": self.id,
             "role": self.role,
             "content": self.content,
+            "source": self.source or "text",
             "created_at": (self.created_at.isoformat()
                            if self.created_at else None),
         }

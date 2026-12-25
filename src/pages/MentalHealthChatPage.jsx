@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bot, Send, Heart, AlertTriangle, Calendar, Video, Phone, Loader2, ShieldAlert, RotateCcw } from 'lucide-react'
+import { Bot, Send, Heart, AlertTriangle, Calendar, Video, Phone, Loader2, ShieldAlert, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { buildConversationHistory } from '../lib/conversationContext'
+import VoiceConversation from '../components/VoiceConversation'
 
 // لا يظهر أي عدّاد للحصة في هذه الصفحة (قرار المنتج): عند نفاد الحصة
 // يعرض الشات نص الخطأ 429 كما يصل من الخادم — وفيه وقت التجدد صراحةً.
@@ -55,6 +56,11 @@ export default function MentalHealthChatPage() {
   ])
   const [inputMessage, setInputMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  // حفظ اختياري بموافقة صريحة (مرحلة 3) — افتراضياً لا حفظ أبداً.
+  const [saveEnabled, setSaveEnabled] = useState(false)
+  const [conversationId, setConversationId] = useState(null)
+  const [savedConversations, setSavedConversations] = useState([])
+  const [saveNotice, setSaveNotice] = useState('')
   const messagesEndRef = useRef(null)
 
   useEffect(() => {
@@ -69,6 +75,59 @@ export default function MentalHealthChatPage() {
       timestamp: new Date().toISOString(),
     }])
     setInputMessage('')
+    setConversationId(null)
+    setSaveEnabled(false)
+  }
+
+  const authHeaders = () => ({
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${token || localStorage.getItem('token')}`,
+  })
+
+  const loadConversations = async () => {
+    if (!isAuthenticated) return
+    try {
+      const response = await fetch('/api/ai/conversations?kind=mental', { headers: authHeaders() })
+      const data = await response.json().catch(() => ({}))
+      if (response.ok && data.success) setSavedConversations(data.conversations || [])
+    } catch { /* القائمة اختيارية */ }
+  }
+
+  useEffect(() => { loadConversations() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleSave = () => {
+    if (saveEnabled) {
+      setSaveEnabled(false)
+      setSaveNotice(t('أُوقف حفظ المحادثة — ما حُفظ من قبل يبقى في سجلك ويمكنك حذفه.'))
+      return
+    }
+    if (!window.confirm(t('موافق على حفظ محادثات الدعم النفسي نصاً في حسابك لتستكملها لاحقاً؟ لا يُحفظ تسجيل صوتي خام، ولا تُشارك المحادثات أو تُستخدم لتدريب نماذج، ويمكنك حذفها أي وقت من الخصوصية وإدارة البيانات.'))) return
+    setSaveEnabled(true)
+    setSaveNotice(t('سيُحفظ ما تكتبه أو تقوله من الآن نصاً في سجل محادثاتك حتى توقف الحفظ.'))
+  }
+
+  const openConversation = async (id) => {
+    try {
+      const response = await fetch(`/api/ai/conversations/${id}`, { headers: authHeaders() })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.success) throw new Error(data.error || t('تعذر فتح المحادثة'))
+      setMessages((data.messages || []).map((m) => ({
+        id: m.id, type: m.role === 'user' ? 'user' : 'bot',
+        content: m.content, timestamp: m.created_at || new Date().toISOString(),
+      })))
+      setConversationId(id)
+      setSaveEnabled(false)
+      setSaveNotice(t('فتحت محادثة محفوظة — فعّل «حفظ المحادثة» بموافقتك إن أردت حفظ ما تضيفه إليها.'))
+    } catch (err) { setSaveNotice(err.message) }
+  }
+
+  const deleteConversation = async (id) => {
+    try {
+      const response = await fetch(`/api/ai/conversations/${id}`, { method: 'DELETE', headers: authHeaders() })
+      if (!response.ok) throw new Error(t('تعذر حذف المحادثة'))
+      if (conversationId === id) { setConversationId(null); setSaveEnabled(false) }
+      loadConversations()
+    } catch (err) { setSaveNotice(err.message) }
   }
 
   const pushBot = (content, extra = {}) => {
@@ -78,28 +137,37 @@ export default function MentalHealthChatPage() {
     }])
   }
 
-  const handleSendMessage = async () => {
-    if (!inputMessage.trim() || isLoading) return
-    if (!isAuthenticated) { navigate('/login'); return }
+  const handleSendMessage = () => { void sendText(inputMessage, 'text') }
+
+  const sendText = async (rawText, source = 'text') => {
+    const text = String(rawText || '').trim()
+    if (!text || isLoading) return ''
+    if (!isAuthenticated) { navigate('/login'); return '' }
     const userMessage = {
-      id: Date.now(), type: 'user', content: inputMessage,
+      id: Date.now(), type: 'user', content: text,
       timestamp: new Date().toISOString(),
     }
     setMessages(prev => [...prev, userMessage])
-    const text = inputMessage
-    setInputMessage('')
+    if (source === 'text') setInputMessage('')
     setIsLoading(true)
     try {
       const history = buildConversationHistory(messages)
       const response = await fetch('/api/ai/mental-chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token || localStorage.getItem('token')}`,
-        },
-        body: JSON.stringify({ message: text, history }),
+        headers: authHeaders(),
+        body: JSON.stringify({
+          message: text, history, input_source: source,
+          ...(saveEnabled
+            ? { save_conversation: true, save_consent: true, conversation_id: conversationId }
+            : {}),
+        }),
       })
       const data = await response.json()
+      if (data.conversation_id) setConversationId(data.conversation_id)
+      if (saveEnabled && data.conversation_saved) loadConversations()
+      if (saveEnabled && data.conversation_saved === false) {
+        setSaveNotice(t('تعذر حفظ هذه الرسالة في سجل المحادثات.'))
+      }
       if (response.status === 401) {
         pushBot(t('سجّل دخولك أولاً لمتابعة المحادثة.'), { contextExclude: true })
       } else if (data.code === 'ai_daily_limit') {
@@ -112,6 +180,7 @@ export default function MentalHealthChatPage() {
           crisis: !!data.crisis_detected,
           referral: !!data.referral_suggested,
         })
+        return data.response || ''
       } else {
         pushBot(data.error || t('عذراً، حدث خطأ. حاول مرة أخرى.'), { contextExclude: true })
       }
@@ -120,6 +189,7 @@ export default function MentalHealthChatPage() {
     } finally {
       setIsLoading(false)
     }
+    return ''
   }
 
   const handleKeyPress = (e) => {
@@ -201,6 +271,37 @@ export default function MentalHealthChatPage() {
             </div>
           </div>
 
+          <div className="space-y-3 border-t border-slate-100 p-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={toggleSave} aria-pressed={saveEnabled}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${saveEnabled ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
+                <Save className="h-4 w-4" />
+                {saveEnabled ? t('الحفظ مفعّل بموافقتك — اضغط للإيقاف') : t('حفظ المحادثة')}
+              </button>
+              <span className="text-xs text-gray-500">{t('افتراضياً لا تُحفظ محادثات الدعم النفسي. الحفظ نصاً فقط وبموافقتك الصريحة، ولا تُشارك أو تُستخدم لتدريب نماذج، والحذف من الخصوصية وإدارة البيانات.')}</span>
+              {saveNotice && <span className="w-full text-xs font-medium text-violet-700" role="status">{saveNotice}</span>}
+            </div>
+            <VoiceConversation onSend={(text) => sendText(text, 'voice')} accent="violet" />
+            {savedConversations.length > 0 && (
+              <div className="rounded-lg border border-gray-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                <h3 className="mb-2 text-sm font-bold text-gray-800 dark:text-slate-100">{t('محادثاتي المحفوظة')}</h3>
+                <ul className="divide-y divide-gray-100">
+                  {savedConversations.map((conversation) => (
+                    <li key={conversation.id} className="flex items-center gap-2 py-2">
+                      <button type="button" onClick={() => openConversation(conversation.id)} className="min-h-11 flex-1 text-right">
+                        <span className="block truncate text-sm font-medium text-gray-800 dark:text-slate-100">{conversation.title || t('محادثة محفوظة')}</span>
+                        <span className="text-xs text-gray-400">{conversation.message_count} {t('رسالة')}</span>
+                      </button>
+                      <button type="button" onClick={() => deleteConversation(conversation.id)} aria-label={t('حذف المحادثة')} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
           {/* الإدخال */}
           <div className="border-t border-slate-100 p-4 dark:border-slate-800">
             <div className="flex gap-2">
@@ -233,7 +334,7 @@ export default function MentalHealthChatPage() {
               ))}
             </div>
             <p className="mt-3 text-xs leading-5 text-slate-400">
-              {t('محادثتك خاصة ولا تُحفظ على الخادم. هذا الدعم أولي ولا يغني عن تشخيص وعلاج طبيب نفسي حقيقي.')}
+              {t('محادثتك خاصة: لا تُحفظ إلا لو فعّلت الحفظ بموافقتك. هذا الدعم أولي ولا يغني عن تشخيص وعلاج طبيب نفسي حقيقي.')}
             </p>
           </div>
         </div>

@@ -3,7 +3,7 @@
 يثبت: لوحة إدارة AI (أدمن فقط، بلا قيمة مفتاح، أرقام مقاسة و«غير
 مقاس»)، مساعد الطبيب (موعد غير ملغي فقط، سياق بلا بيانات تعريفية،
 قرار قبول/تعديل/رفض محفوظ ومعزول)، سجل محادثات اختياري (افتراضياً
-لا حفظ، لا ضيف ولا صحة نفسية، عزل وحذف)، معلومات دواء openFDA
+لا حفظ، لا ضيف، وصحة نفسية بموافقة صريحة فقط (مرحلة 3)، عزل وحذف)، معلومات دواء openFDA
 (تحذيرات/موانع باستشهاد، بلا جرعات، لا نتيجة صريحة)، وقاعدة معرفة
 روابط موثقة مع تصريح أن RAG الكامل غير منفذ.
 """
@@ -307,7 +307,7 @@ def test_chat_saves_only_on_explicit_opt_in(client):
     assert AIConversation.query.count() == guest_before
 
 
-def test_mental_chat_never_saves(client):
+def test_mental_chat_never_saves_without_consent(client):
     user, headers = _make_user('patient')
     before = AIConversation.query.filter_by(user_id=user.id).count()
     response = client.post(

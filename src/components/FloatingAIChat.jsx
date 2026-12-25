@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Bot, Send, X, Minus, Maximize2, Mic, Paperclip, FileText, Image as ImageIcon, FlaskConical, RotateCcw, Trash2, Square } from 'lucide-react'
+import { Bot, Send, X, Minus, Maximize2, Mic, Paperclip, FileText, Image as ImageIcon, FlaskConical, RotateCcw, Trash2, Square, AudioLines } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import VoiceRecorder from './VoiceRecorder'
+import VoiceConversation from './VoiceConversation'
 import RecordBadge from './RecordBadge'
 import AssistantBooking from './AssistantBooking'
 import VoicePlayer from './VoicePlayer'
@@ -70,6 +71,7 @@ export default function FloatingAIChat() {
   const queue = useSerialQueue()
   const loading = queue.running
   const [showRecorder, setShowRecorder] = useState(false)
+  const [showVoiceChat, setShowVoiceChat] = useState(false)
   const [position, setPosition] = useState({ x: null, y: null })
   const [dragging, setDragging] = useState(false)
 
@@ -264,13 +266,13 @@ export default function FloatingAIChat() {
     }
   }, [dragging])
 
-  const executeText = async (msgId, userInput, signal) => {
+  const executeText = async (msgId, userInput, signal, opts = {}) => {
     updateMessage(msgId, { queueStatus: 'sending' })
     try {
       const response = await fetch('/api/ai/voice-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ message: userInput, history: historySnapshot(msgId) }), signal
+        body: JSON.stringify({ message: userInput, history: historySnapshot(msgId), ...(opts.inputSource ? { input_source: opts.inputSource } : {}) }), signal
       })
       const data = await readJsonSafe(response)
       updateMessage(msgId, { queueStatus: 'sent' })
@@ -287,6 +289,7 @@ export default function FloatingAIChat() {
         booking: data.booking || null,
         time: nowTime()
       })
+      return data.response || ''
     } catch (err) {
       updateMessage(msgId, { queueStatus: 'sent' })
       appendMessage({
@@ -311,6 +314,17 @@ export default function FloatingAIChat() {
     if (inputRef.current) inputRef.current.style.height = 'auto'
     queue.enqueue(msgId, signal => executeText(msgId, userInput, signal))
   }
+
+  const sendVoiceText = (text) => new Promise((resolve) => {
+    const msgId = nextId()
+    appendMessage({
+      id: msgId, type: 'user', content: text,
+      queueStatus: queue.running ? 'queued' : 'sending', time: nowTime(),
+    })
+    queue.enqueue(msgId, async (signal) => {
+      resolve(await executeText(msgId, text, signal, { inputSource: 'voice' }))
+    })
+  })
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
@@ -348,6 +362,7 @@ export default function FloatingAIChat() {
         booking: data.booking || null,
         time: nowTime()
       })
+      return data.response || ''
     } catch (err) {
       updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : (err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.')) })
     }
@@ -432,6 +447,7 @@ export default function FloatingAIChat() {
         booking: data.booking || null,
         time: nowTime()
       })
+      return data.response || ''
     } catch (err) {
       updateMessage(msgId, { docStatus: 'failed', queueStatus: 'sent', docError: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : (err?.message || t('عذراً، حدث خطأ في الاتصال أثناء رفع الملف.')) })
     }
@@ -738,6 +754,12 @@ export default function FloatingAIChat() {
               </div>
             )}
 
+            {showVoiceChat && (
+              <div className="max-h-[45%] overflow-y-auto border-t border-gray-200 bg-white p-3">
+                <VoiceConversation onSend={sendVoiceText} accent="blue" />
+              </div>
+            )}
+
             {/* المسجّل الصوتي */}
             {showRecorder && (
               <div className="border-t border-gray-200 bg-white p-3">
@@ -771,6 +793,16 @@ export default function FloatingAIChat() {
                   title={t('تسجيل رسالة صوتية')}
                 >
                   <Mic className="h-4 w-4" />
+                </button>
+
+                <button
+                  onClick={() => setShowVoiceChat(v => !v)}
+                  aria-pressed={showVoiceChat}
+                  className={`p-2 rounded-xl transition-colors flex-shrink-0 ${showVoiceChat ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}
+                  title={t('محادثة صوتية')}
+                  aria-label={t('محادثة صوتية')}
+                >
+                  <AudioLines className="h-4 w-4" />
                 </button>
 
                 <textarea

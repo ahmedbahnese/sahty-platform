@@ -3,7 +3,7 @@
 Safe synthetic turns only. These tests prove what is sent to the model:
 symptoms, attachment analyses, voice transcripts, context answers and
 record actions stay linked across many turns; older turns are summarized
-instead of blindly dropped; mental-health context is session-only.
+instead of blindly dropped; mental-health context links within the conversation; saving needs explicit consent (phase 3).
 """
 import os
 import sys
@@ -115,7 +115,7 @@ def test_mental_context_is_linked_but_session_only(monkeypatch):
     assert 'مش بنام من أسبوع' in text
     assert 'خصوصاً قبل النوم' in text
     # No persistence API is involved in this service call; route-level tests
-    # already prove save_conversation is rejected for mental health.
+    # already prove mental save without explicit consent is rejected (phase 3).
 
 
 def test_symptom_followup_does_not_duplicate_current_answer(monkeypatch):

@@ -80,7 +80,7 @@ export default function MentalHealthPage() {
               <span className="font-black text-violet-600">1 —</span> {t('اختر المسار: حجز طبيب حقيقي أو شات الدعم الذكي.')}
             </li>
             <li className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
-              <span className="font-black text-violet-600">2 —</span> {t('في الشات، احكِ ما تشعر به بحرية؛ لا تُحفظ محادثاتك على الخادم.')}
+              <span className="font-black text-violet-600">2 —</span> {t('في الشات، احكِ ما تشعر به بحرية؛ لا تُحفظ محادثاتك إلا لو فعّلت الحفظ بموافقتك.')}
             </li>
             <li className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
               <span className="font-black text-violet-600">3 —</span> {t('عند الحاجة، يحوّلك الشات لحجز موعد حضوري أو عن بُعد مع طبيب نفسي.')}
@@ -92,7 +92,7 @@ export default function MentalHealthPage() {
         <section className="mt-6 space-y-3 text-sm leading-7 text-slate-500 dark:text-slate-400">
           <p className="flex items-start gap-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
             <ShieldCheck size={18} className="mt-1 shrink-0 text-emerald-600" />
-            {t('سرية تامة: محادثات الدعم النفسي لا تُحفظ على الخادم ولا تُضاف إلى ملفك الطبي.')}
+            {t('سرية تامة: محادثات الدعم النفسي لا تُحفظ افتراضياً ولا تُضاف إلى ملفك الطبي؛ الحفظ اختياري بموافقتك ويمكنك حذفه أي وقت.')}
           </p>
           <p className="flex items-start gap-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
             <Video size={18} className="mt-1 shrink-0 text-blue-600" />

@@ -35,6 +35,7 @@ import PersonalAssistantPanel from '../components/PersonalAssistantPanel'
 import RecordBadge from '../components/RecordBadge'
 import AssistantBooking from '../components/AssistantBooking'
 import VoiceRecorder from '../components/VoiceRecorder'
+import VoiceConversation from '../components/VoiceConversation'
 import VoicePlayer from '../components/VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -177,7 +178,7 @@ export default function AIAssistantPage() {
     setShowRecorder(false)
   }
 
-  const executeText = async (msgId, text, signal) => {
+  const executeText = async (msgId, text, signal, opts = {}) => {
     updateMessage(msgId, { queueStatus: 'sending' })
     try {
       const response = await fetch('/api/ai/voice-assistant', {
@@ -187,8 +188,9 @@ export default function AIAssistantPage() {
           message: text,
           history: historySnapshot(msgId),
           ...(saveEnabled && isLoggedIn
-            ? { save_conversation: true, conversation_id: conversationId }
+            ? { save_conversation: true, save_consent: true, conversation_id: conversationId }
             : {}),
+          ...(opts.inputSource ? { input_source: opts.inputSource } : {}),
         }), signal
       })
       const data = await readJsonSafe(response)
@@ -199,12 +201,13 @@ export default function AIAssistantPage() {
         loadConversations()
       }
       updateMessage(msgId, { queueStatus: 'sent' })
+      const replyContent = data.code === 'ai_daily_limit'
+          ? (data.error || data.message)
+          : (data.response || data.error || data.message || t('عذراً، لم أتمكن من فهم سؤالك. يرجى المحاولة مرة أخرى.'))
       appendMessage({
         id: nextId(),
         type: 'bot',
-        content: data.code === 'ai_daily_limit'
-          ? (data.error || data.message)
-          : (data.response || data.error || data.message || t('عذراً، لم أتمكن من فهم سؤالك. يرجى المحاولة مرة أخرى.')),
+        content: replyContent,
         contextContent: recordExecutionContext(data),
         contextKind: data.record_executed ? 'record_action' : undefined,
         contextExclude: !data.response,
@@ -216,6 +219,7 @@ export default function AIAssistantPage() {
         booking: data.booking || null,
         timestamp: new Date().toISOString()
       })
+      return data.response || ''
     } catch (error) {
       console.error('خطأ في إرسال الرسالة:', error)
       updateMessage(msgId, { queueStatus: 'sent' })
@@ -268,6 +272,20 @@ export default function AIAssistantPage() {
     }
   }
 
+  // محادثة صوتية حية (مرحلة 3): النص المفرّغ يدخل نفس طابور الشات
+  // ونفس حفظ الاختيار، ويرجع نص الرد لينطقه VoiceConversation.
+  const sendVoiceText = (text) => new Promise((resolve) => {
+    const msgId = nextId()
+    appendMessage({
+      id: msgId, type: 'user', content: text,
+      queueStatus: queue.running ? 'queued' : 'sending',
+      timestamp: new Date().toISOString(),
+    })
+    queue.enqueue(msgId, async (signal) => {
+      resolve(await executeText(msgId, text, signal, { inputSource: 'voice' }))
+    })
+  })
+
   // ── رسالة صوتية: تسجيل فعلي يتبعت للخادم (تفريغ + رد + أزرار) ──
   const executeVoice = async (msgId, blob, mimeType, signal) => {
     updateMessage(msgId, { queueStatus: 'sending', voiceStatus: 'sending', voiceError: null })
@@ -302,7 +320,7 @@ export default function AIAssistantPage() {
         booking: data.booking || null,
         timestamp: new Date().toISOString()
       })
-      if (transcribed) persistTurn(transcribed, reply)
+      if (transcribed) persistTurn(transcribed, reply, 'voice')
     } catch (err) {
       updateMessage(msgId, { voiceStatus: 'failed', queueStatus: 'sent', voiceError: err?.name === 'AbortError' ? t('تم إيقاف الرد.') : (err?.message || t('عذراً، حدث خطأ في الاتصال أثناء إرسال الصوت.')) })
     }
@@ -700,7 +718,7 @@ export default function AIAssistantPage() {
   const loadConversations = async () => {
     if (!isLoggedIn) return
     try {
-      const response = await fetch('/api/ai/conversations', { headers: authHeaders() })
+      const response = await fetch('/api/ai/conversations?kind=chat', { headers: authHeaders() })
       const data = await readJsonSafe(response)
       if (response.ok && data.success) setSavedConversations(data.conversations || [])
     } catch { /* القائمة اختيارية — لا تعطل المحادثة */ }
@@ -708,11 +726,11 @@ export default function AIAssistantPage() {
 
   useEffect(() => { loadConversations() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const persistTurn = async (userText, botText) => {
+  const persistTurn = async (userText, botText, source = 'text') => {
     if (!saveEnabled || !isLoggedIn || !userText?.trim() || !botText?.trim()) return
     const pair = [
-      { role: 'user', content: userText },
-      { role: 'assistant', content: botText },
+      { role: 'user', content: userText, source },
+      { role: 'assistant', content: botText, source },
     ]
     try {
       if (conversationId) {
@@ -725,7 +743,7 @@ export default function AIAssistantPage() {
         const response = await fetch('/api/ai/conversations', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ messages: pair }),
+          body: JSON.stringify({ messages: pair, kind: 'chat', save_consent: true }),
         })
         const data = await readJsonSafe(response)
         if (data.conversation?.id) setConversationId(data.conversation.id)
@@ -756,7 +774,7 @@ export default function AIAssistantPage() {
       const response = await fetch('/api/ai/conversations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ messages: existing }),
+        body: JSON.stringify({ messages: existing, kind: 'chat', save_consent: true }),
       })
       const data = await readJsonSafe(response)
       if (!response.ok || !data.success) throw new Error(data.error || 'تعذر حفظ المحادثة')
@@ -991,9 +1009,10 @@ export default function AIAssistantPage() {
                     <RotateCcw className="h-4 w-4" />
                     {t('محادثة جديدة')}
                   </button>
-                  <span className="text-xs text-gray-500">{t('افتراضياً لا تُحفظ المحادثة. الحفظ باختيارك ولمسجل فقط، ومحادثات الصحة النفسية لا تُحفظ أبداً.')}</span>
+                  <span className="text-xs text-gray-500">{t('افتراضياً لا تُحفظ المحادثة. الحفظ باختيارك ولمسجل فقط، نصاً بلا تسجيل صوتي خام، ويمكنك حذف سجلك من إعدادات الحساب ← الخصوصية وإدارة البيانات.')}</span>
                   {saveNotice && <span className="w-full text-xs font-medium text-blue-700" role="status">{t(saveNotice)}</span>}
                 </div>
+                <VoiceConversation onSend={sendVoiceText} accent="blue" />
                 {isLoggedIn && savedConversations.length > 0 && (
                   <div className="rounded-lg border border-gray-200 bg-white p-3">
                     <h3 className="mb-2 text-sm font-bold text-gray-800">{t('محادثاتي المحفوظة')}</h3>
