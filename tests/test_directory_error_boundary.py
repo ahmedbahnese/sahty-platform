@@ -29,4 +29,4 @@ def test_unexpected_api_shape_normalized():
     page = read('src/pages/HealthcareDirectoryPage.jsx')
     assert 'Array.isArray(data.facilities)' in page
     assert 'Array.isArray(data.governorates)' in page
-    assert 'setRetryNonce' in page
+    assert 'retryInitial' in page

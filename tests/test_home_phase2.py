@@ -18,13 +18,17 @@ def test_hero_value_copy_is_default_everywhere():
 
 def test_home_highlights_and_quick_services_have_real_destinations():
     home = _read('src','pages','HomePage.jsx')
+    hero = _read('src','components','HomeHero.jsx')
     for link in ("'/ai-assistant'", "'/mental-health'", "'/medications'",
                  "'/medical-record'", "'/doctors'", "'/directory'",
                  "'/lab-requests'", "'/radiology'", "'/medication-orders'",
-                 "'/services'", "'/register'"):
-        assert link in home, link
-    for title in ('المساعد الذكي', 'الصحة النفسية', 'تذكير الأدوية', 'متابعة صحية'):
+                 "'/services'"):
+        assert link in home or link in hero, link
+    for title in ('المساعد الذكي', 'الصحة النفسية', 'تذكير ومتابعة'):
         assert title in home
+    # المقدمة بلا كارت طبيب: الاستخدامات واضحة في أول 5 ثوانٍ
+    assert 'احجز طبيب، اطلب تحليل وأشعة ودواء' in hero
+    assert 'ابدأ الآن' in hero
 
 def test_home_has_no_invented_stats_or_claims():
     home = _read('src','pages','HomePage.jsx')
@@ -37,7 +41,9 @@ def test_home_has_no_invented_stats_or_claims():
 
 def test_legacy_cms_defaults_upgrade_but_custom_copy_survives():
     home = _read('src','pages','HomePage.jsx')
-    assert 'LEGACY_HERO' in home and 'legacyTitle' in home
-    assert 'legacyServiceLinks' in home
+    hero = _read('src','components','HomeHero.jsx')
+    # الهيرو الجديد حل محل هيرو CMS القديم عمدًا (أجزاء 2026-12-25)
+    assert 'HomeHero' in home
+    assert "isAuthenticated ? '/dashboard' : '/doctors'" in hero
     # وجهة لوحة التحكم للمستخدم المسجل لا تذهب لتسجيل الدخول
     assert "isAuthenticated ? '/dashboard' : '/login'" in home

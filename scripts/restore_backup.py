@@ -237,6 +237,33 @@ def filter_restore_toc(toc_text):
             kept.append(line)
         else:
             excluded += 1
+    # جداول auth موجودة بقيودها في مشروع الاختبار، وترتيب dump قد
+    # يضع identities قبل users فيفشل COPY على FK. نعيد ترتيب أسطر
+    # TABLE DATA auth فقط داخل مواضعها: users أولًا ثم التوابع
+    # المعروفة، والمجهول بعدها بترتيبه الأصلي (sort ثابت).
+    _AUTH_DATA_ORDER = (
+        'users', 'identities', 'sessions', 'refresh_tokens',
+        'mfa_factors', 'mfa_challenges', 'mfa_amr_claims',
+        'sso_providers', 'sso_domains', 'saml_providers',
+        'saml_relay_states', 'flow_state', 'one_time_tokens',
+        'oauth_clients', 'oauth_authorizations', 'oauth_consents',
+        'audit_log_entries', 'instances', 'schema_migrations',
+    )
+
+    def _auth_data_rank(line):
+        match = re.match(
+            r'^\d+;\s+\d+\s+\d+\s+TABLE DATA auth (\S+)', line.strip())
+        if not match:
+            return None
+        name = match.group(1)
+        return (_AUTH_DATA_ORDER.index(name)
+                if name in _AUTH_DATA_ORDER else len(_AUTH_DATA_ORDER))
+
+    slots = [i for i, ln in enumerate(kept)
+             if _auth_data_rank(ln) is not None]
+    ordered = sorted((kept[i] for i in slots), key=_auth_data_rank)
+    for slot, line in zip(slots, ordered):
+        kept[slot] = line
     kept_count = sum(1 for ln in kept
                      if ln.strip() and not ln.strip().startswith(';'))
     return '\n'.join(kept) + '\n', kept_count, excluded

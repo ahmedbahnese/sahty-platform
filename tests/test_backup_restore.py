@@ -421,6 +421,25 @@ def test_filter_restore_toc_keeps_public_and_auth_data_only():
     assert 'POLICY public' in filtered
 
 
+def test_filter_restore_toc_orders_auth_users_before_dependents():
+    toc = (
+        '1; 0 0 TABLE DATA auth identities supabase_auth_admin\n'
+        '2; 0 0 TABLE DATA auth refresh_tokens supabase_auth_admin\n'
+        '3; 1259 1 TABLE public doctors postgres\n'
+        '4; 0 0 TABLE DATA auth users supabase_auth_admin\n'
+        '5; 0 0 TABLE DATA auth sessions supabase_auth_admin\n'
+        '6; 0 0 TABLE DATA auth unknown_table supabase_auth_admin\n'
+    )
+    filtered, kept, excluded = restore.filter_restore_toc(toc)
+    assert (kept, excluded) == (6, 0)
+    names = [ln.split('TABLE DATA auth ')[1].split()[0]
+             for ln in filtered.splitlines() if 'TABLE DATA auth' in ln]
+    assert names == ['users', 'identities', 'sessions',
+                     'refresh_tokens', 'unknown_table']
+    # مواضع auth لا تتغير بالنسبة لبقية الأسطر
+    assert 'TABLE public doctors' in filtered.splitlines()[2]
+
+
 def test_sanitize_pg_error_redacts_secrets_and_urls():
     env = {**ENV, 'RESTORE_DATABASE_URL':
            'postgresql://postgres.ref:topsecret@pooler.example:5432/postgres'}
