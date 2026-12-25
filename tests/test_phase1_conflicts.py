@@ -64,12 +64,13 @@ def test_lab_approved_provider_ok_directory_name_rejected(client):
     assert res.status_code == 201, res.get_json()
     assert res.get_json()['provider_registration_id'] == approved.id
     # مرفوض/API مباشر: اسم دليل فقط بلا حساب معتمد
+    directory_name = f'معمل دليل بلا حساب {uuid.uuid4().hex[:8]}'
     db.session.add(HealthcareDirectoryRecord(
-        name_ar='معمل دليل بلا حساب', name_en='Directory Lab',
+        name_ar=directory_name, name_en='Directory Lab',
         facility_type='Laboratory', governorate='القاهرة', city='القاهرة'))
     db.session.commit()
     res = client.post('/api/lab-requests', headers=headers, json={
-        'test_name': 'صورة دم', 'lab_center_name': 'معمل دليل بلا حساب'})
+        'test_name': 'صورة دم', 'lab_center_name': directory_name})
     assert res.status_code == 409, res.get_json()
     assert res.get_json()['code'] == 'ORDER_NO_PROVIDER'
     assert 'الدليل الطبي للتواصل فقط' in res.get_json()['message']
@@ -92,14 +93,15 @@ def test_radiology_approved_ok_directory_name_rejected(client):
         'scan_type': 'xray', 'body_part': 'الصدر',
         'provider_registration_id': approved.id})
     assert res.status_code == 201, res.get_json()
+    directory_name = f'مركز أشعة دليل بلا حساب {uuid.uuid4().hex[:8]}'
     db.session.add(HealthcareDirectoryRecord(
-        name_ar='مركز أشعة دليل بلا حساب', name_en='Directory Radiology',
+        name_ar=directory_name, name_en='Directory Radiology',
         facility_type='Radiology Center', governorate='القاهرة',
         city='القاهرة'))
     db.session.commit()
     res = client.post('/api/radiology-requests', headers=headers, json={
         'scan_type': 'xray', 'body_part': 'الصدر',
-        'radiology_center_name': 'مركز أشعة دليل بلا حساب'})
+        'radiology_center_name': directory_name})
     assert res.status_code == 409, res.get_json()
     assert 'الدليل الطبي للتواصل فقط' in res.get_json()['message']
     pending = _reg('radiology_center', status='more_information')
