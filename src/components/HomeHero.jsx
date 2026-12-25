@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Bot, Building2, FileText, FlaskConical, MapPin, Pill, QrCode, Scan, Stethoscope, Users } from 'lucide-react'
+import { Bot, Building2, FileText, FlaskConical, House, MapPin, Pill, QrCode, Scan, Stethoscope, Users } from 'lucide-react'
 
 // المقدمة تشرح استخدامات صحتي في أول 5 ثوانٍ: الاسم كبير، سطر واحد
 // واضح، الدليل الطبي لأقرب منشأة، وأزرار خدمات حقيقية مباشرة.
@@ -63,6 +63,16 @@ export default function HomeHero({ siteName, t }) {
               )
             })}
           </nav>
+          <Link to="/orders/new/home_care" className="sahty-home-hero__directory">
+            <span className="sahty-home-hero__directory-icon">
+              <House aria-hidden="true" />
+            </span>
+            <span className="sahty-home-hero__directory-text">
+              <strong>{t('الزيارات المنزلية')}</strong>
+              <small>{t('اطلب تمريضًا خاصًا أو خدمة رعاية في البيت')}</small>
+            </span>
+            <MapPin aria-hidden="true" className="sahty-home-hero__directory-pin" />
+          </Link>
         </div>
       </div>
     </section>

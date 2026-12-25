@@ -45,11 +45,15 @@ def test_home_highlights_and_quick_services_have_real_destinations():
     assert '"/family-health"' in hero and '"/emergency"' in hero
     assert "title: 'صحة الأسرة'" not in home
     assert "title: 'الطوارئ'" not in home
-    # الزيارات المنزلية آخر بطاقات خدمات الرئيسية ومرة واحدة فقط
-    assert home.count("title: 'الزيارات المنزلية'") == 1
-    assert 'اطلب تمريضًا خاصًا أو خدمة رعاية في البيت' in home
-    assert home.index("title: 'أمان البيانات'") < home.index("title: 'الزيارات المنزلية'")
+    # الزيارات المنزلية بطاقة عريضة في المقدمة تحت الملف والمساعد، بلا تكرار أسفل
+    assert "title: 'الزيارات المنزلية'" not in home
+    assert 'الزيارات المنزلية' in hero
+    assert 'اطلب تمريضًا خاصًا أو خدمة رعاية في البيت' in hero
+    assert '"/orders/new/home_care"' in hero
+    assert hero.index("'مساعدك الذكي'") < hero.index("الزيارات المنزلية")
     index = _read('index.html')
+    assert 'الزيارات المنزلية — اطلب تمريضًا خاصًا أو خدمة رعاية في البيت' in index
+    assert index.index('مساعدك الذكي') < index.index('الزيارات المنزلية')
     assert 'ضيف أفراد أسرتك ولكل فرد ملفه الطبي' in index
     assert 'كارت الطوارئ — يفتح ملفك الطبي وقت الحاجة' in index
 

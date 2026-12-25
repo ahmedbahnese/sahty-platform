@@ -17,7 +17,6 @@ import {
   Pill,
   FileText,
   Brain,
-  House,
 } from 'lucide-react'
 
 export default function HomePage() {
@@ -76,13 +75,6 @@ export default function HomePage() {
       description: 'ملفك الطبي لا يظهر إلا لحسابك ومن تسمح له',
       color: 'bg-green-50 text-green-700',
       link: '/privacy'
-    },
-    {
-      icon: House,
-      title: 'الزيارات المنزلية',
-      description: 'اطلب تمريضًا خاصًا أو خدمة رعاية في البيت',
-      color: 'bg-blue-50 text-blue-700',
-      link: '/orders/new/home_care'
     }
   ]
 
@@ -112,7 +104,7 @@ export default function HomePage() {
       {sectionVisible('features') && (
       <section className="py-8 sm:py-10" style={{ background: 'var(--surface)', order: sectionOrder('features') }} aria-label={t('خدمات صحتي')}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {features.map((f) => {
               const Icon = f.icon
               return (
