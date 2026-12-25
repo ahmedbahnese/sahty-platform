@@ -3,6 +3,7 @@
 import uuid
 
 from src.models.user import db
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient
 from src.models.family_health import FamilyMemberHealthRecord
 from src.models.medical_record import Disease
@@ -13,7 +14,7 @@ NID = '29001011234567'  # شكل صالح: 1990-01-01
 
 def _register(client, national_id=None):
     email = f"sync-{uuid.uuid4().hex[:8]}@example.org"
-    body = {'email': email, 'password': 'password123', 'user_type': 'patient',
+    body = {'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
             'first_name': 'مزامن', 'last_name': 'تجربة', 'phone': '01098765432'}
     if national_id:
         body['national_id'] = national_id

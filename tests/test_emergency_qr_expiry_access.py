@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from src.models.user import db
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient
 from src.models.emergency import EmergencyShareAccessLog, EmergencyShareToken
 from src.models.notification import Notification
@@ -16,7 +17,7 @@ from src.services.emergency_share import LEGACY_GRACE_UNTIL, SHARE_VALIDITY_DAYS
 def _register_patient(client, first='انتهاء'):
     email = f"emg-exp-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': first, 'last_name': 'طوارئ', 'phone': '01098765432',
     })
     assert res.status_code == 201, res.get_json()

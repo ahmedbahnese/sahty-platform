@@ -3,6 +3,7 @@ import uuid
 from datetime import date
 
 from src.services.age import calc_age
+from src.models.terms import CURRENT_TERMS_VERSION
 
 
 def _register(client):
@@ -10,7 +11,7 @@ def _register(client):
     r = client.post('/api/auth/register', json={
         'first_name': 'أحمد', 'last_name': 'تجربة', 'email': email,
         'password': 'password123', 'phone': '01098765432',
-        'date_of_birth': '1996-12-20', 'gender': 'male', 'user_type': 'patient',
+        'date_of_birth': '1996-12-20', 'gender': 'male', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
     })
     assert r.status_code in (200, 201), r.get_json()
     return r.get_json()['token']

@@ -8,10 +8,11 @@ import uuid
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
+from src.models.terms import CURRENT_TERMS_VERSION
 def _register(client, dob='1990-05-01'):
     email = f"b15-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'اختبار', 'last_name': 'بنود', 'phone': '01098765435',
         'date_of_birth': dob, 'gender': 'male'})
     assert res.status_code in (200, 201), res.get_json()

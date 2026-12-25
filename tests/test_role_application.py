@@ -6,6 +6,7 @@ import uuid
 import pytest
 
 from src.models.notification import Notification
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.professional import ProfessionalRoleRequest, Role, UserRole
 from src.models.provider import ProviderRegistration
 from src.models.user import User
@@ -23,7 +24,7 @@ def _register_patient(client):
             "date_of_birth": "1990-01-01",
             "gender": "other",
             "national_id": f"9{uuid.uuid4().int % 10**13:013d}",
-            "user_type": "patient",
+            "user_type": "patient", "terms_version": CURRENT_TERMS_VERSION,
         },
     )
     assert response.status_code == 201

@@ -7,6 +7,7 @@ import uuid
 
 import jwt
 from src.models.lab_radiology import LabRequest, RadiologyRequest
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient
 from src.models.user import User, db
 
@@ -22,7 +23,7 @@ def _register_and_login(client):
             "password": "Secure123!",
             "date_of_birth": "1990-01-01",
             "gender": "other",
-            "user_type": "patient",
+            "user_type": "patient", "terms_version": CURRENT_TERMS_VERSION,
             "national_id": f"9{uuid.uuid4().int % 10**13:013d}",
         },
     )
@@ -97,7 +98,7 @@ def test_patient_file_access_is_scoped_to_the_owning_patient(client):
                 "date_of_birth": "1990-01-01",
                 "gender": "other",
                 "national_id": f"{first_name}-{uuid.uuid4().hex}",
-                "user_type": "patient",
+                "user_type": "patient", "terms_version": CURRENT_TERMS_VERSION,
             },
         )
         assert response.status_code == 201
@@ -186,7 +187,7 @@ def test_patient_cannot_read_another_patient_lab_request(client):
             "password": "Secure123!",
             "date_of_birth": "1990-01-01",
             "gender": "other",
-            "user_type": "patient",
+            "user_type": "patient", "terms_version": CURRENT_TERMS_VERSION,
             "national_id": f"7{uuid.uuid4().int % 10**13:013d}",
         },
     )
@@ -199,7 +200,7 @@ def test_patient_cannot_read_another_patient_lab_request(client):
             "password": "Secure123!",
             "date_of_birth": "1990-01-01",
             "gender": "other",
-            "user_type": "patient",
+            "user_type": "patient", "terms_version": CURRENT_TERMS_VERSION,
             "national_id": f"8{uuid.uuid4().int % 10**13:013d}",
         },
     )

@@ -5,6 +5,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 import src.routes.auth as auth_module
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.user import db, User
 
 
@@ -45,7 +46,7 @@ def mock_supabase(monkeypatch):
 
 def _google_login(client, mock_supabase, email):
     mock_supabase['result'] = (_supa(email), None)
-    resp = client.post('/api/auth/supabase', json={'access_token': 'tok'})
+    resp = client.post('/api/auth/supabase', json={'access_token': 'tok', 'terms_version': CURRENT_TERMS_VERSION})
     assert resp.status_code in (200, 201), resp.get_json()
     return resp.get_json()
 

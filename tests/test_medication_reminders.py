@@ -10,6 +10,7 @@ from src.models.medication import Medication, MedicationSchedule
 from src.models.medication_reminder import (
     MedicationReminderEvent, MedicationReminderSettings)
 from src.models.patient import Patient
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.user import db
 from src.services.medication_reminders import (
     build_medication_ics, dispatch_due, dose_local_to_utc,
@@ -22,7 +23,8 @@ def _register(client):
     r = client.post('/api/auth/register', json={
         'first_name': 'أحمد', 'last_name': 'تجربة', 'email': email,
         'password': 'password123', 'phone': '01098765432',
-        'gender': 'male', 'user_type': 'patient'})
+        'gender': 'male', 'user_type': 'patient',
+        'terms_version': CURRENT_TERMS_VERSION})
     assert r.status_code in (200, 201), r.get_json()
     return {'Authorization': f"Bearer {r.get_json()['token']}"}, email
 

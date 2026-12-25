@@ -66,6 +66,7 @@ export default function Navbar() {
   const [roleFormOpen, setRoleFormOpen] = useState(false)
   const [roleForm, setRoleForm] = useState({ role: 'doctor', full_name: '', qualification: '', specialization: '' })
   const [roleMessage, setRoleMessage] = useState(null)
+  const [roleTermsConsent, setRoleTermsConsent] = useState(false)
   const [roleDocumentFiles, setRoleDocumentFiles] = useState({})
   const location = useLocation()
   const { t } = useLanguage()
@@ -140,6 +141,10 @@ export default function Navbar() {
 
   const submitRoleApplication = async (event) => {
     event.preventDefault()
+    if (!roleTermsConsent) {
+      setRoleMessage({ type: 'error', text: 'وافق على شروط الاستخدام وسياسة الخصوصية أولًا' })
+      return
+    }
     const docError = providerDocumentError(roleDocumentFiles)
     if (docError) {
       setRoleMessage({ type: 'error', text: docError })
@@ -594,6 +599,21 @@ export default function Navbar() {
             <div className="mt-4 max-h-[45vh] overflow-y-auto">
               <ProviderDocumentsField files={roleDocumentFiles} onChange={setRoleDocumentFiles} />
             </div>
+            <label className="mt-4 flex items-start gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                required
+                checked={roleTermsConsent}
+                onChange={(e) => setRoleTermsConsent(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-line accent-[var(--brand)]"
+              />
+              <span>
+                {t('أوافق على شروط الاستخدام وسياسة الخصوصية')}{' '}
+                <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold text-brand hover:underline">
+                  {t('قراءة شروط الاستخدام')}
+                </a>
+              </span>
+            </label>
             <div className="mt-6 flex justify-end gap-2">
               <button type="button" onClick={() => setRoleFormOpen(false)} className="rounded-lg px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{t('إلغاء')}</button>
               <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">{t('إرسال الطلب')}</button>

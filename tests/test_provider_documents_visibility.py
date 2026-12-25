@@ -6,6 +6,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 from src.models.doctor import Doctor
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient
 from src.models.professional import NurseProfile, ProfessionalRoleRequest
 from src.models.provider import ProviderRegistration
@@ -56,7 +57,7 @@ def _docs(license_data=JPG, front=PNG, back=PDF):
 
 def _register_payload(user_type, email):
     return {
-        'email': email, 'password': 'password123', 'user_type': user_type,
+        'email': email, 'password': 'password123', 'user_type': user_type, 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'مقدّم', 'last_name': 'اختبار', 'phone': '01098765432',
         'legal_name': 'جهة اختبار', 'license_number': f'LIC-{uuid.uuid4().hex[:6]}',
         'address': 'شارع مثال', 'city': 'القاهرة',

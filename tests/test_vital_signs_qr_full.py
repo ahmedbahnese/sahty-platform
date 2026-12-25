@@ -3,6 +3,7 @@ import uuid
 from datetime import date
 
 from src.models.user import db
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient
 from src.models.medical_record import LabTest, ECGRecord
 from src.models.family_health import FamilyGroup, FamilyMember
@@ -17,7 +18,7 @@ VITAL = {
 def _register(client):
     email = f"vitals-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'علامات', 'last_name': 'حيوية', 'phone': '01098765432',
     })
     assert res.status_code == 201, res.get_json()

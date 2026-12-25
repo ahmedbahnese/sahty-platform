@@ -6,6 +6,7 @@ import uuid
 import pytest
 
 from src.geo import distance_km, parse_coords
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.egypt_healthcare import HealthcareDirectoryRecord
 from src.models.provider import ProviderRegistration
 from src.models.user import db
@@ -84,7 +85,7 @@ def _fake_storage(monkeypatch):
 def _register_pharmacy(client, **extra):
     email = f"loc-pharmacy-{uuid.uuid4().hex[:8]}@example.org"
     payload = {
-        'email': email, 'password': 'password123', 'user_type': 'pharmacy',
+        'email': email, 'password': 'password123', 'user_type': 'pharmacy', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'صيدلية', 'last_name': 'موقع', 'phone': '01098765432',
         'legal_name': 'صيدلية الموقع الدقيق', 'license_number': 'PH-LOC-1',
         'address': 'شارع مثال', 'city': 'القاهرة',

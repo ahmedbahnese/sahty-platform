@@ -3,12 +3,13 @@
 import uuid
 
 from src.services.ai_knowledge import lookup_drug_info
+from src.models.terms import CURRENT_TERMS_VERSION
 
 
 def _register(client, phone):
     email = f"pm-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'اختبار', 'last_name': 'مريض', 'phone': phone,
     })
     assert res.status_code == 201, res.get_json()

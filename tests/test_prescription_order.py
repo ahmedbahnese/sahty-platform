@@ -6,6 +6,7 @@ from datetime import date
 from werkzeug.security import generate_password_hash
 
 from src.models.user import db, User
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient
 from src.models.doctor import Doctor
 from src.models.provider import ProviderRegistration
@@ -15,7 +16,7 @@ from src.models.prescription import Prescription, PrescriptionItem
 def _register_patient(client):
     email = f"rx-order-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'اختبار', 'last_name': 'وصفة', 'phone': '01098765432',
     })
     assert res.status_code == 201, res.get_json()

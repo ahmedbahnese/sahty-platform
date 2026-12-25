@@ -39,7 +39,7 @@ const APPLY_ROLE_TYPES = new Set(['doctor', 'nurse'])
 
 export default function AuthCallbackPage() {
   const { t } = useLanguage()
-  const { loginWithSupabase, applyRole } = useAuth()
+  const { loginWithSupabase, applyRole, acceptTerms, logout } = useAuth()
   const notifications = useNotifications()
   const navigate = useNavigate()
   const [error, setError] = useState('')
@@ -54,6 +54,13 @@ export default function AuthCallbackPage() {
     phone: '', accountType: 'patient', specialization: '', qualification: '', consent: false,
   })
   const [documentFiles, setDocumentFiles] = useState({})
+  // موافقة الشروط (Phase 3): جديد جوجل يوافق قبل إنشاء الحساب،
+  // وقديم بلا موافقة يوافق قبل الإكمال/لوحة التحكم — بلا تخطي.
+  const [needsTerms, setNeedsTerms] = useState(false)
+  const [termsConsent, setTermsConsent] = useState(false)
+  const [termsVersion, setTermsVersion] = useState('')
+  const [pendingAccessToken, setPendingAccessToken] = useState(null)
+  const [pendingResult, setPendingResult] = useState(null)
   const started = useRef(false)
 
   const goToDashboard = () => {
@@ -83,6 +90,13 @@ export default function AuthCallbackPage() {
 
     loginWithSupabase(accessToken).then((result) => {
       if (result.success) {
+        if (result.user?.terms_required) {
+          // قديم بلا موافقة النسخة الحالية: موافقة صريحة أولًا.
+          setPendingResult(result)
+          setTermsVersion(result.user?.terms?.version || '')
+          setNeedsTerms(true)
+          return
+        }
         notifications.success(
           result.isNew
             ? t('تم إنشاء حسابك في صحتي، أهلًا بك.')
@@ -95,6 +109,12 @@ export default function AuthCallbackPage() {
           return
         }
         goToDashboard()
+      } else if (result.code === 'TERMS_REQUIRED' || result.termsRequired) {
+        // حساب جديد: لم يُنشأ حساب بعد — موافقة صريحة ثم إعادة
+        // الإرسال بنفس رمز الدخول ونسخة الشروط الحالية.
+        setPendingAccessToken(accessToken)
+        setTermsVersion(result.termsVersion || '')
+        setNeedsTerms(true)
       } else {
         setError(result.message || 'تعذر إتمام تسجيل الدخول، حاول مرة أخرى')
       }
@@ -128,6 +148,55 @@ export default function AuthCallbackPage() {
     }
   }
 
+  const afterTermsAccepted = (result) => {
+    notifications.success(
+      result.isNew
+        ? t('تم إنشاء حسابك في صحتي، أهلًا بك.')
+        : t('تم تسجيل الدخول بنجاح. جارٍ فتح لوحة التحكم.'),
+      t('تم تسجيل الدخول')
+    )
+    const hasPhone = Boolean(String(result.user?.profile?.phone || '').trim())
+    if (result.isNew || !hasPhone) {
+      setNeedsCompletion(true)
+      return
+    }
+    goToDashboard()
+  }
+
+  const handleAcceptTerms = async (event) => {
+    event.preventDefault()
+    setError('')
+    if (!termsConsent) {
+      setError('وافق على شروط الاستخدام وسياسة الخصوصية أولًا')
+      return
+    }
+    setSaving(true)
+    try {
+      if (pendingAccessToken) {
+        const result = await loginWithSupabase(pendingAccessToken, termsVersion)
+        if (!result.success) {
+          setError(result.message || 'تعذر إتمام تسجيل الدخول، حاول مرة أخرى')
+          return
+        }
+        setPendingAccessToken(null)
+        setNeedsTerms(false)
+        afterTermsAccepted(result)
+        return
+      }
+      const result = await acceptTerms(termsVersion, 'google')
+      if (!result.success) {
+        setError(result.message || 'تعذر تسجيل موافقتك الآن، حاول مرة أخرى')
+        return
+      }
+      setNeedsTerms(false)
+      afterTermsAccepted(pendingResult || { isNew: false, user: {} })
+    } catch {
+      setError('تعذر تسجيل موافقتك الآن، حاول مرة أخرى')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleCompleteAccount = async (event) => {
     event.preventDefault()
     setError('')
@@ -146,6 +215,13 @@ export default function AuthCallbackPage() {
     }
     setSaving(true)
     try {
+      // الموافقة مسجلة خادميًا (تكرارها لا ينشئ سجلًا ثانيًا) قبل
+      // أي حفظ — بوابة الشروط تمنع حفظ الملف قبلها.
+      const accepted = await acceptTerms(undefined, 'google')
+      if (!accepted.success) {
+        setError(accepted.message || 'وافق على شروط الاستخدام وسياسة الخصوصية أولًا')
+        return
+      }
       const response = await fetch('/api/auth/profile', {
         method: 'PUT',
         headers: {
@@ -242,6 +318,50 @@ export default function AuthCallbackPage() {
                 <Button type="submit" className="w-full bg-brand text-brand-contrast hover:bg-brand hover:opacity-90" disabled={saving}>
                   {saving ? t('جارٍ الحفظ...') : t('حفظ كلمة المرور')}
                 </Button>
+              </form>
+            </>
+          ) : needsTerms ? (
+            <>
+              <h2 className="text-2xl font-bold text-ink">{t('موافقة على شروط الاستخدام')}</h2>
+              <p className="mt-2 text-sm leading-7 text-ink-muted">
+                {t('عشان نكمل إنشاء حسابك أو دخولك، راجع شروط الاستخدام وسياسة الخصوصية الحالية ووافق عليها صراحة.')}
+              </p>
+              {termsVersion && (
+                <p className="mt-2 text-sm font-bold text-ink">
+                  {t('نسخة الشروط الحالية:')} <span dir="ltr">{termsVersion}</span>
+                </p>
+              )}
+              <p className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm font-semibold">
+                <a href="/terms" target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                  {t('قراءة شروط الاستخدام')}
+                </a>
+                <a href="/privacy" target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                  {t('قراءة سياسة الخصوصية')}
+                </a>
+              </p>
+              <form onSubmit={handleAcceptTerms} className="mt-6 space-y-4 text-right">
+                <label className="flex items-start gap-2 text-sm text-ink">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={termsConsent}
+                    onChange={(event) => setTermsConsent(event.target.checked)}
+                    className="mt-1 h-4 w-4 rounded border-line accent-[var(--brand)]"
+                  />
+                  <span>{t('أوافق على شروط الاستخدام وسياسة الخصوصية')}</span>
+                </label>
+                {error && (
+                  <p className="text-sm text-danger" role="alert">{t(error)}</p>
+                )}
+                <Button type="submit" className="w-full bg-brand text-brand-contrast hover:bg-brand hover:opacity-90" disabled={saving}>
+                  {saving ? t('جارٍ تسجيل الموافقة...') : t('موافقة ومتابعة')}
+                </Button>
+                {!pendingAccessToken && (
+                  <Button type="button" variant="outline" onClick={logout}
+                    className="w-full border-line bg-surface text-ink hover:bg-surface-2">
+                    {t('تسجيل الخروج')}
+                  </Button>
+                )}
               </form>
             </>
           ) : needsCompletion ? (

@@ -8,6 +8,7 @@ import os
 import uuid
 
 from src.models.user import db
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient
 from src.models.emergency import EmergencyShareToken
 from src.models.notification import Notification
@@ -18,7 +19,7 @@ from src.services.emergency_share import (
 def _register_patient(client):
     email = f"qr-renew-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'تجديد', 'last_name': 'شامل', 'phone': '01098765432',
     })
     assert res.status_code == 201, res.get_json()

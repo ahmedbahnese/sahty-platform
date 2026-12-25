@@ -2,12 +2,13 @@
 import uuid
 
 
+from src.models.terms import CURRENT_TERMS_VERSION
 def _token(client):
     email = f"theme_{uuid.uuid4().hex[:8]}@test.com"
     client.post('/api/auth/register', json={
         'first_name': 'Theme', 'last_name': 'User', 'email': email,
         'password': 'Secure123!', 'date_of_birth': '1990-01-01',
-        'gender': 'male', 'user_type': 'patient',
+        'gender': 'male', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'national_id': '2' + uuid.uuid4().hex[:13].translate(str.maketrans('abcdef', '123456')),
     })
     res = client.post('/api/auth/login', json={'email': email, 'password': 'Secure123!'})

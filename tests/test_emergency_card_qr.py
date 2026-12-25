@@ -4,6 +4,7 @@ import uuid
 from datetime import date
 
 from src.models.user import db
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient, Allergy
 from src.models.medical_record import Disease
 from src.models.medication import Medication
@@ -13,7 +14,7 @@ from src.models.emergency import EmergencyShareToken
 def _register_patient(client, first='اختبار'):
     email = f"emg-card-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': first, 'last_name': 'طوارئ', 'phone': '01098765432',
     })
     assert res.status_code == 201, res.get_json()

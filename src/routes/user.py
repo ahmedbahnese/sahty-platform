@@ -38,6 +38,10 @@ def create_user(current_user):
         user_type=requested_role,
     )
     db.session.add(user)
+    db.session.flush()
+    if requested_role in ('admin', 'super_admin'):
+        from src.models.terms import record_internal_acceptance
+        record_internal_acceptance(user)
     db.session.commit()
     return jsonify(user.to_dict()), 201
 

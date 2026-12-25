@@ -2,6 +2,7 @@
 import uuid
 
 from src.models.user import db
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.patient import Patient
 from src.models.family_health import FamilyGroup, FamilyMember
 from src.services.bmi import bmi_info, parse_body_measure
@@ -10,7 +11,7 @@ from src.services.bmi import bmi_info, parse_body_measure
 def _register(client):
     email = f"bmi-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'مؤشر', 'last_name': 'كتلة', 'phone': '01098765432',
     })
     assert res.status_code == 201, res.get_json()

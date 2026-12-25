@@ -11,6 +11,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 import src.routes.auth as auth_module
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.user import db, User
 
 
@@ -39,7 +40,7 @@ def mock_supabase(monkeypatch):
 
 
 def _post(client, token='test-token'):
-    return client.post('/api/auth/supabase', json={'access_token': token})
+    return client.post('/api/auth/supabase', json={'access_token': token, 'terms_version': CURRENT_TERMS_VERSION})
 
 
 def test_new_google_user_becomes_patient(client, mock_supabase):

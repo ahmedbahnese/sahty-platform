@@ -6,10 +6,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+from src.models.terms import CURRENT_TERMS_VERSION
 def test_patient_history_defaults_like_family_member(client):
     email = f"hist-{uuid.uuid4().hex[:8]}@example.org"
     res = client.post('/api/auth/register', json={
-        'email': email, 'password': 'password123', 'user_type': 'patient',
+        'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'تاريخ', 'last_name': 'مرضي', 'phone': '01098765432',
     })
     assert res.status_code == 201, res.get_json()

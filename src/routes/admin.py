@@ -493,6 +493,11 @@ def create_user_by_super_admin(current_user):
             ))
         if role_name != 'patient':
             _ensure_active_role(user.id, role_name)
+        # حساب إدارة جديد: رضا داخلي مسجل ولا قفل. غيره يوافق
+        # بنفسه على النسخة الحالية عند أول دخول (بوابة الشروط).
+        if role_name in ('admin', 'super_admin'):
+            from src.models.terms import record_internal_acceptance
+            record_internal_acceptance(user)
         if role_name == 'doctor' or role_name in PROVIDER_ROLES:
             # إنشاء معتمد مباشرة قرار اعتماد: تدقيق دائم (Phase 2).
             from src.services.provider_approval import audit_provider_event

@@ -54,6 +54,8 @@ from src.models.professional import (
 from src.models.admin import Admin, SystemOwner, SystemSettings, AuditLog
 from src.models.provider import ProviderRegistration, ensure_provider_location_columns
 from src.models.user import ensure_user_security_columns
+from src.models.terms import (  # noqa: F401 — موافقة الشروط Phase 3
+    TermsVersion, UserTermsAcceptance, ensure_terms_tables)
 from src.models.medical_record import Disease, Surgery, Vaccination, LabTest, Radiology, MedicalHistory
 from src.routes.admin import admin_bp
 from src.routes.settings import admin_settings_bp, public_settings_bp
@@ -334,6 +336,7 @@ def _ensure_provider_location_columns():
         from src.services.record_batch2 import ensure_batch2_columns
         ensure_batch2_columns()
         ensure_medication_reminder_tables()
+        ensure_terms_tables()
 
 
 @app.before_request

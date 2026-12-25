@@ -13,7 +13,43 @@ os.environ.setdefault('FLASK_ENV', 'development')
 
 import pytest
 from main import app as flask_app
-from src.models.user import db as _db
+from src.models.user import db as _db, User as _User
+
+# Phase 3 (موافقة الشروط): مستخدمو الاختبارات القائمة يمثلون حسابات
+# وافقت على النسخة الحالية أصلًا، فيُسجل قبولهم تلقائيًا عند إنشائهم
+# مباشرة في قاعدة الاختبار حتى لا تتحول كل الاختبارات لاختبار بوابة
+# الشروط. اختبارات الشروط نفسها تعطّل هذا صراحة
+# (SAHTY_TEST_AUTO_ACCEPT_TERMS=0) لتختبر القدامى والرفض فعليًا.
+# هذا في بنية الاختبار فقط — كود الإنتاج لا يقرأ هذا المتغير أبدًا.
+os.environ.setdefault('SAHTY_TEST_AUTO_ACCEPT_TERMS', '1')
+
+from sqlalchemy import event as _sa_event, text as _sa_text
+
+
+@_sa_event.listens_for(_User, 'after_insert')
+def _test_auto_accept_terms(mapper, connection, target):
+    if os.environ.get('SAHTY_TEST_AUTO_ACCEPT_TERMS') != '1':
+        return
+    try:
+        from src.models.terms import (
+            CURRENT_TERMS_PUBLISHED_AT, CURRENT_TERMS_VERSION,
+            terms_body_hash)
+        connection.execute(_sa_text(
+            'INSERT OR IGNORE INTO terms_versions '
+            '(version, published_at, body_hash, created_at) '
+            'VALUES (:v, :p, :h, :c)'),
+            {'v': CURRENT_TERMS_VERSION,
+             'p': CURRENT_TERMS_PUBLISHED_AT,
+             'h': terms_body_hash(),
+             'c': CURRENT_TERMS_PUBLISHED_AT})
+        connection.execute(_sa_text(
+            'INSERT OR IGNORE INTO user_terms_acceptances '
+            '(user_id, version, accepted_at, ip_address, user_agent, '
+            'source) VALUES (:u, :v, :a, NULL, NULL, :s)'),
+            {'u': target.id, 'v': CURRENT_TERMS_VERSION,
+             'a': CURRENT_TERMS_PUBLISHED_AT, 's': 'register'})
+    except Exception:
+        pass
 
 
 @pytest.fixture(scope='session')

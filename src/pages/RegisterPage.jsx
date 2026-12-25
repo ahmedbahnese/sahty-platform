@@ -18,6 +18,7 @@ import ProviderDocumentsField, {
 } from '../components/ProviderDocumentsField'
 import AgeDobField from '../components/AgeDobField'
 import { isInEgypt } from '../lib/location'
+import { getCurrentTermsVersion } from '../lib/terms'
 
 const ROLES = [
   {
@@ -519,6 +520,7 @@ export default function RegisterPage() {
   const [facilityLocation, setFacilityLocation] = useState({ latitude: null, longitude: null, accuracy_m: null })
   const [documentFiles, setDocumentFiles] = useState({})
   const [loading, setLoading] = useState(false)
+  const [termsConsent, setTermsConsent] = useState(false)
   const [error, setError] = useState('')
   const [success] = useState('')
 
@@ -568,6 +570,13 @@ export default function RegisterPage() {
       return
     }
 
+    if (!termsConsent) {
+      const message = t('وافق على شروط الاستخدام وسياسة الخصوصية أولًا')
+      setError(message)
+      notifications.error(t(message), t('تعذر إنشاء الحساب'))
+      return
+    }
+
     if (PROFESSIONAL_TYPES.has(selectedRole)) {
       const docError = providerDocumentError(documentFiles)
       if (docError) {
@@ -579,8 +588,22 @@ export default function RegisterPage() {
 
     setLoading(true)
 
+    // نسخة الشروط الحالية من الخادم تُرسل فعليًا مع التسجيل؛
+    // فشل جلبها يوقف الإرسال ومدخلاتك كما هي.
+    let termsVersion
+    try {
+      termsVersion = await getCurrentTermsVersion()
+    } catch {
+      const message = t('تعذر جلب نسخة الشروط الحالية — راجع اتصالك وحاول مرة أخرى، بياناتك محفوظة كما هي.')
+      setError(message)
+      notifications.error(t(message), t('تعذر إنشاء الحساب'))
+      setLoading(false)
+      return
+    }
+
     // Build payload — map role-specific fields to what the backend expects
     const payload = {
+      terms_version: termsVersion,
       user_type: selectedRole,
       first_name: formData.first_name,
       last_name: formData.last_name,
@@ -780,10 +803,26 @@ export default function RegisterPage() {
           )}
 
           {(selectedRole !== 'patient' || patientStep === 2) && (
-            <label className="flex items-center gap-2 text-sm text-ink">
-              <input type="checkbox" required className="h-4 w-4 rounded border-line accent-[var(--brand)]" />
-              {t('أوافق على شروط الاستخدام وسياسة الخصوصية')}
-            </label>
+            <div className="grid gap-1">
+              <label className="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  required
+                  checked={termsConsent}
+                  onChange={(e) => setTermsConsent(e.target.checked)}
+                  className="h-4 w-4 rounded border-line accent-[var(--brand)]"
+                />
+                {t('أوافق على شروط الاستخدام وسياسة الخصوصية')}
+              </label>
+              <p className="flex flex-wrap gap-x-4 gap-y-1 ps-6 text-xs font-semibold">
+                <a href="/terms" target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                  {t('قراءة شروط الاستخدام')}
+                </a>
+                <a href="/privacy" target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                  {t('قراءة سياسة الخصوصية')}
+                </a>
+              </p>
+            </div>
           )}
 
           {selectedRole === 'patient' && patientStep === 1 ? (

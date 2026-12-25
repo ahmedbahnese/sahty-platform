@@ -5,6 +5,7 @@ import uuid
 import pytest
 
 
+from src.models.terms import CURRENT_TERMS_VERSION
 class _FakeStorage:
     is_configured = True
 
@@ -26,7 +27,7 @@ def _fake_storage(monkeypatch):
 def _register(client, user_type='patient'):
     email = f"svc-{uuid.uuid4().hex[:8]}@example.org"
     payload = {
-        'email': email, 'password': 'password123', 'user_type': user_type,
+        'email': email, 'password': 'password123', 'user_type': user_type, 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'اختبار', 'last_name': 'خدمات', 'phone': '01098765434',
         'legal_name': 'طبيب اختبار', 'license_number': 'DOC-TEST-1',
         'address': 'القاهرة', 'city': 'القاهرة',

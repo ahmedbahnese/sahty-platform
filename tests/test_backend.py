@@ -9,6 +9,7 @@ import pytest
 
 import uuid
 
+from src.models.terms import CURRENT_TERMS_VERSION
 def _unique_email(prefix='user'):
     return f'{prefix}_{uuid.uuid4().hex[:8]}@test.com'
 
@@ -27,7 +28,7 @@ def register_and_login(client, email, password='Test1234!', role='patient'):
         'first_name': 'Test', 'last_name': 'User',
         'email': email, 'password': password,
         'date_of_birth': '1990-01-01', 'gender': 'male',
-        'user_type': role, 'national_id': _unique_nid(),
+        'user_type': role, 'terms_version': CURRENT_TERMS_VERSION, 'national_id': _unique_nid(),
     })
     login_res = client.post('/api/auth/login', json={
         'email': email, 'password': password
@@ -50,7 +51,7 @@ class TestAuth:
             'first_name': 'Ali', 'last_name': 'Hassan',
             'email': 'ali.hassan@test.com', 'password': 'Secure123!',
             'date_of_birth': '1985-05-10', 'gender': 'male',
-            'user_type': 'patient', 'national_id': '28505100123456',
+            'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION, 'national_id': '28505100123456',
         })
         assert res.status_code in (200, 201)
 
@@ -58,7 +59,7 @@ class TestAuth:
         payload = {
             'first_name': 'Dup', 'last_name': 'User', 'email': 'dup@test.com',
             'password': 'Secure123!', 'date_of_birth': '1990-01-01',
-            'gender': 'male', 'user_type': 'patient', 'national_id': '29001011234567',
+            'gender': 'male', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION, 'national_id': '29001011234567',
         }
         client.post('/api/auth/register', json=payload)
         res = client.post('/api/auth/register', json=payload)
@@ -76,7 +77,7 @@ class TestAuth:
         res = client.post('/api/auth/register', json={
             'first_name': 'Bad', 'last_name': 'Input',
             'email': 'bad-input@test.com', 'password': 12345678,
-            'user_type': 'patient',
+            'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         })
         assert res.status_code == 400
 
@@ -95,7 +96,7 @@ class TestAuth:
             'first_name': 'Login', 'last_name': 'Test',
             'email': 'logintest@test.com', 'password': 'Login123!',
             'date_of_birth': '1990-01-01', 'gender': 'female',
-            'user_type': 'patient', 'national_id': '29001011234599',
+            'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION, 'national_id': '29001011234599',
         })
         res = client.post('/api/auth/login', json={
             'email': 'logintest@test.com', 'password': 'Login123!'

@@ -15,6 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import src.routes.ai as ai_routes
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.services.ai_service import AIService, audio_filename_and_mime
 from src.services.storage_service import (
     B2Storage, MAX_BUCKET_BYTES, StorageFullError)
@@ -82,7 +83,7 @@ def _register_patient(client):
     suffix = random.randint(100000, 999999)
     reg = client.post('/api/auth/register', json={
         'username': f'voice{suffix}', 'email': f'voice{suffix}@test.com',
-        'password': 'TestPass123!', 'user_type': 'patient',
+        'password': 'TestPass123!', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'أحمد', 'last_name': 'الاختبار',
         'date_of_birth': '1990-01-01', 'gender': 'male',
         'national_id': '2' + ''.join(str(random.randint(0, 9)) for _ in range(13)),

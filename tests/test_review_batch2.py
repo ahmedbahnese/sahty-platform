@@ -4,8 +4,9 @@ import uuid
 from unittest.mock import patch
 
 
+from src.models.terms import CURRENT_TERMS_VERSION
 def _payload(email, phone='01098765432'):
-    return {'email': email, 'password': 'password123', 'user_type': 'patient',
+    return {'email': email, 'password': 'password123', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
             'first_name': 'اختبار', 'last_name': 'مراجعة', 'phone': phone}
 
 

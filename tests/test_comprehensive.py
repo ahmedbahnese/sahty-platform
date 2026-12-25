@@ -20,6 +20,7 @@ from main import app, db
 # ─────────────────────────────────────────────────────────────
 # Fixtures
 # ─────────────────────────────────────────────────────────────
+from src.models.terms import CURRENT_TERMS_VERSION
 @pytest.fixture(scope='session')
 def test_app():
     app.config['TESTING'] = True
@@ -43,7 +44,7 @@ def auth_tokens(client):
     # مريض
     reg_patient = client.post('/api/auth/register', json={
         'username': 'testpatient', 'email': 'patient@test.com',
-        'password': 'TestPass123!', 'user_type': 'patient',
+        'password': 'TestPass123!', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'أحمد', 'last_name': 'الاختبار',
         'date_of_birth': '1990-01-01', 'gender': 'male',
         'national_id': '12345678901234', 'phone': '0501234567'
@@ -109,7 +110,7 @@ class TestAuthentication:
         """نوع مستخدم غير صالح"""
         r = client.post('/api/auth/register', json={
             'username': 'bad', 'email': 'bad@test.com',
-            'password': 'TestPass123!', 'user_type': 'hacker',
+            'password': 'TestPass123!', 'user_type': 'hacker', 'terms_version': CURRENT_TERMS_VERSION,
             'first_name': 'x', 'last_name': 'y',
             'date_of_birth': '1990-01-01', 'gender': 'male',
             'national_id': '99999999999999', 'phone': '0500000000'
@@ -147,7 +148,7 @@ class TestAuthentication:
         uid = str(int(time.time()))[-6:]
         r = client.post('/api/auth/register', json={
             'username': f'patient_{uid}', 'email': f'patient_{uid}@test.com',
-            'password': 'TestPass123!', 'user_type': 'patient',
+            'password': 'TestPass123!', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
             'first_name': 'فاطمة', 'last_name': 'المختبر',
             'date_of_birth': '1995-06-15', 'gender': 'female',
             'national_id': f'{uid}00000000', 'phone': '0509876543'
@@ -170,7 +171,7 @@ class TestAuthentication:
         for _ in range(2):
             r = client.post('/api/auth/register', json={
                 'username': 'dup1', 'email': 'dup@test.com',
-                'password': 'TestPass123!', 'user_type': 'patient',
+                'password': 'TestPass123!', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
                 'first_name': 'نسخ', 'last_name': 'مكرر',
                 'date_of_birth': '1990-01-01', 'gender': 'male',
                 'national_id': '11111111111111', 'phone': '0500000001'
@@ -378,7 +379,7 @@ class TestFamilyHealth:
         # تسجيل دخول مستخدم ثانٍ
         reg = client.post('/api/auth/register', json={
             'username': 'otheruser', 'email': 'other@test.com',
-            'password': 'TestPass123!', 'user_type': 'patient',
+            'password': 'TestPass123!', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
             'first_name': 'آخر', 'last_name': 'مستخدم',
             'date_of_birth': '1988-01-01', 'gender': 'male',
             'national_id': '22222222222222', 'phone': '0500000002'

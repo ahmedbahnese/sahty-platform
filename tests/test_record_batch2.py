@@ -3,6 +3,7 @@ import uuid
 from datetime import date, datetime, timedelta
 
 from src.models.medical_record import LabTest
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.models.medication import Medication
 from src.models.patient import Patient
 from src.models.user import db
@@ -14,7 +15,8 @@ def _register(client, dob=None):
     email = f"b2{uuid.uuid4().hex[:8]}@example.org"
     body = {'first_name': 'أحمد', 'last_name': 'تجربة', 'email': email,
             'password': 'password123', 'phone': '01098765432',
-            'gender': 'male', 'user_type': 'patient'}
+            'gender': 'male', 'user_type': 'patient',
+        'terms_version': CURRENT_TERMS_VERSION}
     if dob:
         body['date_of_birth'] = dob
     r = client.post('/api/auth/register', json=body)
@@ -47,7 +49,7 @@ def test_register_invalid_or_future_dob_clear_error(client):
         r = client.post('/api/auth/register', json={
             'first_name': 'أ', 'last_name': 'ب', 'email': email,
             'password': 'password123', 'phone': '01098765432',
-            'user_type': 'patient', 'date_of_birth': dob})
+            'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION, 'date_of_birth': dob})
         assert r.status_code == 400, (dob, r.get_json())
         assert 'ميلاد' in r.get_json()['message']
 

@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { translateText } from './LanguageContext'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout'
 import { applyAccountThemePreference } from '../lib/theme'
+import { getCurrentTermsVersion, rememberTermsVersion } from '../lib/terms'
 
 const AuthContext = createContext()
 
@@ -123,12 +124,15 @@ export function AuthProvider({ children }) {
   // استبدال رمز Supabase Auth (جوجل/ميكروسوفت/بريد) بجلسة صحتي المعتادة.
   // الخادم يتحقق من الرمز ويربطه بحساب المريض أو ينشئه، ويرفض الحسابات
   // المهنية والإدارية — تلك تدخل بكلمة المرور فقط.
-  const loginWithSupabase = async (accessToken) => {
+  const loginWithSupabase = async (accessToken, termsVersion) => {
     try {
       const response = await fetch(`${API_BASE}/auth/supabase`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ access_token: accessToken })
+        body: JSON.stringify({
+          access_token: accessToken,
+          ...(termsVersion ? { terms_version: termsVersion } : {}),
+        })
       })
       const data = await response.json()
       if (response.ok) {
@@ -139,7 +143,42 @@ export function AuthProvider({ children }) {
         localStorage.setItem('token', data.token)
         return { success: true, user: data.user, isNew: Boolean(data.is_new) }
       }
-      return { success: false, message: data.message }
+      return {
+        success: false,
+        message: data.message,
+        code: data.code,
+        termsRequired: Boolean(data.terms_required),
+        termsVersion: data.terms_version || data.terms?.version,
+      }
+    } catch {
+      return { success: false, message: translateText('خطأ في الاتصال بالخادم') }
+    }
+  }
+
+  // موافقة صريحة على نسخة الشروط الحالية (قدامى/رفع نسخة).
+  const acceptTerms = async (termsVersion, source = 'legacy_prompt') => {
+    try {
+      const version = termsVersion || await getCurrentTermsVersion()
+      const response = await fetch(`${API_BASE}/auth/terms/accept`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${tokenRef.current}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ terms_version: version, source }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { success: false, message: data.message, code: data.code }
+      }
+      rememberTermsVersion(data.terms?.version || version)
+      if (data.user) {
+        setUser(data.user)
+        _rememberPreview(data.user)
+      } else {
+        await fetchUserProfile()
+      }
+      return { success: true, message: data.message }
     } catch {
       return { success: false, message: translateText('خطأ في الاتصال بالخادم') }
     }
@@ -201,6 +240,18 @@ export function AuthProvider({ children }) {
       // details قد تكون FormData بالمستندات الإلزامية (طبيب/ممرض).
       const isForm = typeof FormData !== 'undefined' && details instanceof FormData
       if (isForm && !details.get('role')) details.append('role', role)
+      // نسخة الشروط الحالية تُرسل فعليًا مع طلب الدور (Phase 3).
+      let termsVersion = user?.terms?.version
+      if (!termsVersion) {
+        try { termsVersion = await getCurrentTermsVersion() } catch { termsVersion = null }
+      }
+      if (isForm) {
+        if (termsVersion && !details.get('terms_version')) {
+          details.append('terms_version', termsVersion)
+        }
+      } else if (termsVersion && !details.terms_version) {
+        details = { ...details, terms_version: termsVersion }
+      }
       const response = await fetch(`${API_BASE}/auth/apply-role`, {
         method: 'POST',
         headers: isForm
@@ -263,6 +314,7 @@ export function AuthProvider({ children }) {
     loading,
     login,
     loginWithSupabase,
+    acceptTerms,
     register,
     switchRole,
     applyRole,

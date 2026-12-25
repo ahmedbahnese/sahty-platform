@@ -56,6 +56,7 @@ import FloatingAIChat from './components/FloatingAIChat'
 import ConnectivityBanner from './components/ConnectivityBanner'
 import DirectoryErrorBoundary from './components/DirectoryErrorBoundary'
 import SplashScreen from './components/SplashScreen'
+import TermsGate from './components/TermsGate'
 import { NotificationProvider } from './contexts/NotificationContext'
 import { SettingsProvider, useSettings } from './contexts/SettingsContext'
 import { LanguageProvider, translateText, useLanguage } from './contexts/LanguageContext'
@@ -265,6 +266,14 @@ function AppContent() {
   }
   if (!authLoading && user?.deletion_pending) {
     return <DeletionPendingPage user={user} />
+  }
+
+  // بوابة الشروط (Phase 3): قدامى بلا موافقة النسخة الحالية يرون
+  // شاشة الموافقة قبل الاستخدام الكامل. قراءة الشروط/الخصوصية
+  // وصفحة رد جوجل (فيها موافقتها الخاصة) مستثناة من الحجب.
+  if (!authLoading && user?.terms_required
+      && !['/terms', '/privacy', '/auth/callback'].includes(location.pathname)) {
+    return <TermsGate user={user} />
   }
 
   return (

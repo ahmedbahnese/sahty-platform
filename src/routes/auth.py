@@ -18,6 +18,12 @@ from src.models.notification import Notification
 from src.models.professional import (
     Role, UserRole, ProfessionalRoleRequest, NurseProfile,
 )
+from src.models.terms import (
+    CURRENT_TERMS_VERSION, TERMS_REQUIRED_MESSAGE,
+    TERMS_VERSION_MISMATCH_MESSAGE, current_terms_payload,
+    is_current_terms_version, is_terms_exempt, record_acceptance,
+    record_internal_acceptance, terms_required_for, terms_status_payload,
+)
 import os
 import json
 import urllib.request
@@ -107,6 +113,7 @@ def _deletion_pending_payload(user):
 
 
 def _user_payload(user, current_role=None, switched_role=None, profile_data=None):
+    _terms = terms_status_payload(user)
     return {
         'id': user.id,
         'username': user.username,
@@ -125,6 +132,10 @@ def _user_payload(user, current_role=None, switched_role=None, profile_data=None
         'has_local_password': _has_local_password(user),
         'theme_preference': getattr(user, 'theme_preference', None),
         'deletion_pending': _deletion_pending_payload(user),
+        # موافقة الشروط (Phase 3): الواجهة تعرض شاشة الموافقة عند
+        # required، والخادم يمنع الاستخدام العادي حتى تُسجل.
+        'terms': _terms,
+        'terms_required': _terms['required'],
         'last_login': user.last_login.isoformat() if user.last_login else None,
         'profile': _profile_data(user, current_role) if profile_data is None else profile_data,
     }
@@ -211,6 +222,47 @@ def _issue_session(user, selected_role=None, switched_role=None):
     db.session.add(user_session)
     return token, user_session
 
+# ── بوابة الشروط (Phase 3) ───────────────────────────────────────────
+# قدامى بلا موافقة على النسخة الحالية: جلسة مقيدة لا تصلح للاستخدام
+# العادي حتى الموافقة الصريحة، مع السماح بقراءة الشروط والموافقة
+# وتسجيل الخروج ومسارات أمان لازمة فقط. الإدارة والدليل لا يُقفلون.
+_TERMS_GATE_ALLOWED = {
+    ('GET', '/api/auth/terms/current'),
+    ('GET', '/api/auth/terms/status'),
+    ('POST', '/api/auth/terms/accept'),
+    ('GET', '/api/auth/profile'),
+    ('POST', '/api/auth/logout'),
+    ('POST', '/api/auth/change-password'),
+    ('POST', '/api/auth/account/restore'),
+    ('GET', '/api/auth/account/deletion-status'),
+    ('DELETE', '/api/auth/account'),
+}
+
+
+def _terms_required_response():
+    return jsonify({
+        'message': TERMS_REQUIRED_MESSAGE,
+        'code': 'TERMS_REQUIRED',
+        'terms_required': True,
+        'terms_version': CURRENT_TERMS_VERSION,
+        'terms': current_terms_payload(),
+    }), 422
+
+
+def _terms_version_error(value):
+    """422 عربي إن غابت نسخة الشروط الحالية أو قَدُمت، وإلا None."""
+    if is_current_terms_version(value):
+        return None
+    return jsonify({
+        'message': (TERMS_REQUIRED_MESSAGE if not value
+                    else TERMS_VERSION_MISMATCH_MESSAGE),
+        'code': 'TERMS_REQUIRED',
+        'terms_required': True,
+        'terms_version': CURRENT_TERMS_VERSION,
+        'terms': current_terms_payload(),
+    }), 422
+
+
 def token_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
@@ -255,11 +307,18 @@ def token_required(f):
                 blocked = _switched_blocked_reason()
                 if blocked:
                     return jsonify({'message': blocked}), 403
+            # بوابة الشروط: لا استخدام عادي قبل موافقة النسخة الحالية.
+            if terms_required_for(current_user) and (
+                    request.method, request.path) not in _TERMS_GATE_ALLOWED:
+                return _terms_required_response()
             if getattr(current_user, 'must_change_password', False):
                 allowed_paths = {
                     '/api/auth/change-password',
                     '/api/auth/logout',
                     '/api/auth/profile',
+                    '/api/auth/terms/accept',
+                    '/api/auth/terms/status',
+                    '/api/auth/terms/current',
                 }
                 if request.path not in allowed_paths:
                     return jsonify({
@@ -273,6 +332,8 @@ def token_required(f):
                     '/api/auth/profile', '/api/auth/logout',
                     '/api/auth/account/restore',
                     '/api/auth/account/deletion-status',
+                    '/api/auth/terms/accept', '/api/auth/terms/status',
+                    '/api/auth/terms/current',
                 }
                 if request.path not in _allowed:
                     return jsonify({
@@ -318,6 +379,9 @@ def optional_token(f):
                     and session.is_valid
                     and user.is_active
                     and (switch_ok if switched_role else requested_role in active_roles(user))
+                    # بلا موافقة الشروط الحالية يُعامل كضيف في المسارات
+                    # الاختيارية: لا ربط بملفه الطبي حتى يوافق.
+                    and not terms_required_for(user)
                 ):
                     current_user = user
                     g.current_role = requested_role
@@ -511,6 +575,11 @@ def register():
             return jsonify({'message': coords_error}), 400
         if User.query.filter_by(email=email).first():
             return jsonify({'message': 'البريد الإلكتروني مستخدم بالفعل'}), 400
+        # موافقة شروط صريحة بالنسخة الحالية (Phase 3) قبل أي إنشاء
+        # حساب أو إرسال تأكيد: غيابها/قدمها = 422 ولا حساب ولا جلسة.
+        _terms_error = _terms_version_error(data.get('terms_version'))
+        if _terms_error:
+            return _terms_error
         # مستندات إلزامية لكل مقدّم (بند 4): ترخيص + وجه/ظهر بطاقة،
         # JPG/PNG/PDF حتى 5MB — تُتحقق قبل إنشاء أي حساب (400 صريح).
         provider_documents = None
@@ -567,6 +636,12 @@ def register():
             national_id=data.get('national_id', str(new_user.id))
         )
         db.session.add(patient)
+        # سجل الموافقة الصريحة بنفس معاملة إنشاء الحساب.
+        record_acceptance(
+            new_user,
+            'provider' if user_type != 'patient' else 'register',
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get('User-Agent'))
         if user_type == 'doctor':
             doctor = Doctor(
                 user_id=new_user.id,
@@ -679,7 +754,9 @@ def register():
             ) if user_type != 'patient' else 'تم التسجيل بنجاح',
             'user_id': new_user.id,
             'user_type': new_user.user_type,
-            'pending_review': user_type != 'patient'
+            'pending_review': user_type != 'patient',
+            'terms_version': CURRENT_TERMS_VERSION,
+            'terms_required': False,
         }
         if confirmation_required:
             response_data['needs_confirmation'] = True
@@ -695,6 +772,8 @@ def register():
             'email': new_user.email,
             'user_type': 'patient',
             'is_active': new_user.is_active,
+            'terms': terms_status_payload(new_user),
+            'terms_required': False,
             'profile': Patient.query.filter_by(user_id=new_user.id).first().to_dict(),
         }
         return jsonify({
@@ -704,6 +783,50 @@ def register():
         db.session.rollback()
         current_app.logger.exception('Registration failed')
         return jsonify({'message': 'تعذر إتمام التسجيل'}), 500
+
+@auth_bp.route('/terms/current', methods=['GET'])
+def terms_current():
+    """النسخة الحالية الواحدة للشروط — مصدر الحقيقة للواجهة."""
+    return jsonify({'terms': current_terms_payload()}), 200
+
+
+@auth_bp.route('/terms/status', methods=['GET'])
+@token_required
+def terms_status(current_user):
+    return jsonify({
+        'terms': terms_status_payload(current_user),
+        'terms_required': terms_required_for(current_user),
+    }), 200
+
+
+@auth_bp.route('/terms/accept', methods=['POST'])
+@token_required
+def terms_accept(current_user):
+    """موافقة صريحة على النسخة الحالية — تُسجل مرة واحدة لكل نسخة."""
+    data = request.get_json(silent=True) or {}
+    _terms_error = _terms_version_error(data.get('terms_version'))
+    if _terms_error:
+        return _terms_error
+    if is_terms_exempt(current_user):
+        row = record_internal_acceptance(current_user)
+        source = 'admin_directory_internal'
+    else:
+        source = data.get('source')
+        if source not in ('legacy_prompt', 'google', 'provider'):
+            source = 'legacy_prompt'
+        row = record_acceptance(
+            current_user, source,
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get('User-Agent'))
+    db.session.commit()
+    return jsonify({
+        'message': 'تم تسجيل موافقتك على شروط الاستخدام وسياسة الخصوصية',
+        'acceptance': row.to_dict() if row else None,
+        'terms': terms_status_payload(current_user),
+        'terms_required': False,
+        'user': _user_payload(current_user),
+    }), 200
+
 
 @auth_bp.route('/resend-confirmation', methods=['POST'])
 def resend_confirmation():
@@ -812,6 +935,9 @@ def login():
         requested_role = data.get('role') or user.user_type
         if requested_role not in active_roles(user):
             requested_role = 'patient'
+        # إدارة/دليل: رضا داخلي مسجل ولا قفل. غيرهم: جلسة مقيدة
+        # ببوابة الشروط حتى الموافقة (لا إغلاق فوري للقدامى).
+        record_internal_acceptance(user)
         token, _ = _issue_session(user, selected_role=requested_role)
         user.last_login = datetime.datetime.utcnow()
         user.login_count = (user.login_count or 0) + 1
@@ -936,7 +1062,22 @@ def supabase_login():
             if not user.is_active:
                 # Email just proved confirmed through Supabase: activate.
                 user.is_active = True
+            # قديم بلا موافقة النسخة الحالية: إن أرسلها صراحة تُسجل
+            # الآن، وإلا جلسة مقيدة ببوابة الشروط حتى يوافق.
+            if is_current_terms_version(data.get('terms_version')):
+                record_acceptance(
+                    user,
+                    'google' if provider in ('google', 'azure')
+                    else 'legacy_prompt',
+                    ip_address=request.remote_addr,
+                    user_agent=request.headers.get('User-Agent'))
         else:
+            # حساب جديد عبر جوجل/Supabase: بلا نسخة شروط حالية لا
+            # حساب ولا جلسة — 422 عربي، والواجهة تعرض الموافقة ثم
+            # تعيد الإرسال بنفس رمز الدخول والنسخة.
+            _terms_error = _terms_version_error(data.get('terms_version'))
+            if _terms_error:
+                return _terms_error
             metadata = supa_user.get('user_metadata') or {}
             full_name = (
                 metadata.get('full_name') or metadata.get('name') or ''
@@ -973,6 +1114,11 @@ def supabase_login():
                 national_id=str(user.id),
             ))
             is_new = True
+            record_acceptance(
+                user,
+                'google' if provider in ('google', 'azure') else 'register',
+                ip_address=request.remote_addr,
+                user_agent=request.headers.get('User-Agent'))
             try:
                 db.session.add(AuditLog(
                     user_id=user.id,
@@ -1433,6 +1579,15 @@ def apply_role(current_user):
     requested_role = data.get('role')
     if requested_role not in ('doctor', 'nurse'):
         return jsonify({'message': 'يمكن التقديم كطبيب أو تمريض فقط'}), 400
+    # شروط Phase 3: نسخة مرسلة غير حالية = 422؛ وبلا موافقة سابقة
+    # على النسخة الحالية بوابة token_required رفضت أصلًا قبل هنا.
+    # الموافقة المسجلة الحالية تكفي ولا تُكرر.
+    if data.get('terms_version') is not None:
+        _terms_error = _terms_version_error(data.get('terms_version'))
+        if _terms_error:
+            return _terms_error
+    elif terms_required_for(current_user):
+        return _terms_required_response()
     # مستندات إلزامية (بند 4) قبل أي إنشاء — 400 عند النقص/الصيغة/الحجم.
     from src.services.provider_documents import (
         ProviderDocumentError, read_document_files)

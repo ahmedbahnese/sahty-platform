@@ -13,6 +13,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.routes.ai import _detect_record_proposal
+from src.models.terms import CURRENT_TERMS_VERSION
 from src.services.image_compress import compress_image_bytes
 
 
@@ -20,7 +21,7 @@ def _register_patient(client):
     suffix = random.randint(100000, 999999)
     reg = client.post('/api/auth/register', json={
         'username': f'prop{suffix}', 'email': f'prop{suffix}@test.com',
-        'password': 'TestPass123!', 'user_type': 'patient',
+        'password': 'TestPass123!', 'user_type': 'patient', 'terms_version': CURRENT_TERMS_VERSION,
         'first_name': 'أحمد', 'last_name': 'الاختبار',
         'date_of_birth': '1990-01-01', 'gender': 'male',
         'national_id': '2' + ''.join(str(random.randint(0, 9)) for _ in range(13)),
