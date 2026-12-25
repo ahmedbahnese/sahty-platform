@@ -239,7 +239,7 @@ export default function Navbar() {
   const servicesMenu = (onClose, mobile) => (
     <div role="menu" aria-label={t('الخدمات')}
       className={mobile
-        ? 'sehaty-menu-pop fixed inset-x-4 top-[6.75rem] z-50 mx-auto w-auto max-w-sm rounded-3xl p-2'
+        ? 'sehaty-menu-pop fixed inset-x-4 top-[6.5rem] z-50 mx-auto w-auto max-w-sm rounded-3xl p-2'
         : 'sehaty-menu-pop absolute top-[calc(100%+8px)] z-50 w-64 max-w-[calc(100vw-2rem)] rounded-3xl p-2'}
       style={{ insetInlineStart: mobile ? undefined : 0, background: 'var(--surface)', color: 'var(--text)' }}>
       {patientServiceLinks.map((link) => {
@@ -260,7 +260,7 @@ export default function Navbar() {
   )
   const topBarItem = (l, mobile) => {
     const cls = mobile
-      ? 'inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-1.5 py-2 text-[13px] font-bold transition-colors hover:bg-(--surface-2)'
+      ? 'inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-1.5 py-0 text-[13px] font-bold transition-colors hover:bg-(--surface-2)'
       : 'inline-flex min-h-11 items-center whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-(--surface-2)'
     if (l.services) {
       const open = mobile ? mobileServicesOpen : desktopServicesOpen
@@ -295,7 +295,7 @@ export default function Navbar() {
         {/* هيدر سطر واحد 64px (المرحلة 2): لوجو يمين (RTL) ← مساحة ←
             تثبيت + جرس + لغة (كرة أرضية، ملاصقة للجرس) + وضع ليلي + أفاتار أقصى الشمال.
             بلا بيلز تنقّل: وجهاتها في السايدبار/البوتوم ناف/الفوتر. */}
-        <div className="flex h-16 items-center gap-1 sm:gap-2">
+        <div className="flex h-14 items-center gap-1 sm:gap-2 lg:h-16">
 
           {/* زر القائمة الجانبية أيقونة فقط كما كان، ودائمًا ظاهر مكتبيًا
               وهاتفيًا ولكل المستخدمين وكل الصفحات: القائمة عائمة فوق
@@ -331,10 +331,8 @@ export default function Navbar() {
           <button type="button" onClick={() => setInstallOpen(true)}
             aria-label={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
             title={pwaInstalled ? t('التطبيق مثبّت على جهازك') : t('تثبيت التطبيق')}
-            className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-bold transition-colors lg:px-3"
-            style={pwaInstalled
-              ? { color: 'var(--success)' }
-              : { background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
+            className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-semibold transition-colors hover:bg-(--surface-2) lg:px-2.5"
+            style={{ color: pwaInstalled ? 'var(--success)' : 'var(--text-muted)' }}>
             {pwaInstalled ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
             <span className="hidden lg:inline">{pwaInstalled ? t('مثبّت') : t('تثبيت التطبيق')}</span>
           </button>
@@ -399,7 +397,7 @@ export default function Navbar() {
                   {(user?.profile?.first_name || user?.email || 'U').charAt(0).toUpperCase()}
                 </div>
                 )}
-                <span className="hidden max-w-[120px] truncate lg:inline">
+                <span className="hidden max-w-[170px] truncate lg:inline" title={user?.profile?.first_name || user?.email || ''}>
                   {user?.profile?.first_name || user?.email?.split('@')[0] || t('المستخدم')}
                 </span>
                 <ChevronDown className={`hidden h-4 w-4 transition-transform lg:block ${userMenuOpen ? 'rotate-180' : ''}`} style={{ color: 'var(--text-muted)' }} />
@@ -443,7 +441,7 @@ export default function Navbar() {
     {isRoleSwitched && !isAdminPage && (
       <div role="status"
         style={{ background: 'var(--warning-surface)', color: 'var(--warning)', borderBottom: '1px solid var(--border)' }}>
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm font-bold sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-0.5 px-3 py-1 text-[13px] font-bold sm:px-6 sm:text-sm">
           <span className="inline-flex items-center gap-1.5">
             <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
             {t('أنت الآن بحساب دور {role}', { role: t(roleLabel) })}
@@ -466,13 +464,13 @@ export default function Navbar() {
         بالإسعاف 123، ورابط لصفحة الطوارئ. مخفي في /admin (لها تخطيطها). */}
     {!isAdminPage && !(['hospital', 'lab', 'pharmacy', 'radiology_center', 'blood_bank']
       .includes(user?.user_type)) && (
-      <div className="sticky top-16 z-40" role="region" aria-label={t('الطوارئ')}
+      <div className="sticky top-14 z-40 lg:top-16" role="region" aria-label={t('الطوارئ')}
         style={{ background: 'var(--danger-solid)', color: 'var(--on-danger)' }}>
-        <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-3 py-1 text-sm font-bold sm:gap-3 sm:px-6 sm:py-1.5">
+        <div className="mx-auto flex max-w-7xl items-center justify-center gap-1.5 px-2 py-0.5 text-[13px] font-bold sm:gap-3 sm:px-6 sm:py-1 sm:text-sm">
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="whitespace-nowrap">{t('حالة طوارئ؟')}</span>
-          <a href="tel:123" className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-sm font-black shadow-sm transition-opacity hover:opacity-90"
-            style={{ background: 'var(--danger-plate)', color: 'var(--danger-plate-text)', minHeight: 36 }}>
+          <a href="tel:123" className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-black shadow-sm transition-opacity hover:opacity-90 sm:min-h-9 sm:px-3 sm:text-sm"
+            style={{ background: 'var(--danger-plate)', color: 'var(--danger-plate-text)' }}>
             <Phone className="h-3.5 w-3.5" aria-hidden="true" />
             {t('اتصل بالإسعاف')} <span dir="ltr">123</span>
           </a>
@@ -485,13 +483,13 @@ export default function Navbar() {
 
        {/* بوتوم ناف الموبايل — 5 عناصر، مخفي في /admin (لها شريطها الخاص) */}
        {!isAdminPage && (
-       <nav aria-label={t('التنقل السريع')} className="fixed inset-x-0 bottom-0 z-40 px-2 pb-[max(.55rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+       <nav aria-label={t('التنقل السريع')} className="fixed inset-x-0 bottom-0 z-40 px-1.5 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-1.5 lg:hidden"
          style={{ background: 'var(--surface)', borderTop: '1px solid var(--border)', boxShadow: '0 -8px 30px rgba(15,36,68,.08)' }}>
          <div className={`relative mx-auto grid max-w-md gap-1 ${bottomNavItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'}`}>
            {bottomNavItems.map((item) => {
              const Icon = item.icon
              const active = bottomItemActive(item)
-             const itemClass = 'flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-0 text-[10px] font-bold transition active:scale-95'
+             const itemClass = 'flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 text-[10px] font-bold leading-[1.15] transition active:scale-95'
              const itemStyle = {
                paddingTop: 0, paddingBottom: 0,
                ...(active
@@ -505,9 +503,8 @@ export default function Navbar() {
                     onClick={() => { setServicesSheetOpen(v => !v); setAccountSheetOpen(false) }}
                     aria-label={t('الخدمات')} aria-haspopup="menu" aria-expanded={servicesSheetOpen}
                     className={`${itemClass} w-full`} style={itemStyle}>
-                    <Icon className="h-5 w-5" />
-                    <span className="max-w-full truncate">{t(item.label)}</span>
-                    <ChevronDown className={`h-3 w-3 transition-transform ${servicesSheetOpen ? '' : 'rotate-180'}`} />
+                    <Icon className="h-[18px] w-[18px] shrink-0" />
+                    <span className="flex max-w-full items-center justify-center gap-0.5 text-center"><span className="break-words">{t(item.label)}</span><ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${servicesSheetOpen ? '' : 'rotate-180'}`} /></span>
                   </button>
                   {servicesSheetOpen && (
                     <>
@@ -543,7 +540,7 @@ export default function Navbar() {
                      onClick={() => { setAccountSheetOpen(v => !v); setUserMenuOpen(false) }}
                      aria-label={t('حسابي')} aria-haspopup="menu" aria-expanded={accountSheetOpen}
                      className={`${itemClass} w-full`} style={itemStyle}>
-                     <Icon className="h-5 w-5" /><span className="max-w-full truncate">{t(item.label)}</span>
+                     <Icon className="h-[18px] w-[18px] shrink-0" /><span className="max-w-full break-words text-center">{t(item.label)}</span>
                    </button>
                    {accountSheetOpen && (
                      <AccountPanel
@@ -560,7 +557,7 @@ export default function Navbar() {
              return (
                <Link key={item.path} to={item.path} className={itemClass} style={itemStyle}
                  aria-current={active ? 'page' : undefined}>
-                 <Icon className="h-5 w-5" /><span className="max-w-full truncate">{t(item.label)}</span>
+                 <Icon className="h-[18px] w-[18px] shrink-0" /><span className="max-w-full break-words text-center">{t(item.label)}</span>
                </Link>
              )
            })}

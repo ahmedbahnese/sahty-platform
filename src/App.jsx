@@ -291,8 +291,12 @@ function AppContent() {
           || (ann.audience === 'patients' && user?.user_type === 'patient')
           || (ann.audience === 'providers' && user && !['patient', 'admin', 'super_admin'].includes(user.user_type)))
         .map((ann) => (
-          <div key={ann.id} className="px-4 py-2 text-center text-sm font-medium" role="status"
-            style={{ background: ann.level === 'urgent' ? 'var(--danger-solid)' : ann.level === 'warning' ? 'var(--warning-solid, var(--brand))' : 'var(--brand)', color: 'var(--brand-contrast)' }}>
+          <div key={ann.id} className="px-3 py-1.5 text-center text-[13px] font-bold leading-snug sm:px-4 sm:py-2 sm:text-sm" role="status"
+            style={ann.level === 'urgent'
+              ? { background: 'var(--danger-surface)', color: 'var(--danger)', borderBottom: '1px solid var(--border)' }
+              : ann.level === 'warning'
+                ? { background: 'var(--warning-surface)', color: 'var(--warning)', borderBottom: '1px solid var(--border)' }
+                : { background: 'var(--info-surface)', color: 'var(--info)', borderBottom: '1px solid var(--border)' }}>
             {ann.link ? <a href={ann.link} className="underline underline-offset-2">{t(ann.text)}</a> : t(ann.text)}
           </div>
         ))}

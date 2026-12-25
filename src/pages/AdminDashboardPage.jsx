@@ -91,9 +91,9 @@ function StatCard({ label, value, icon: Icon, tone = 'blue', sub, onClick }) {
       <div className="flex items-start gap-4">
         <div className={`rounded-xl p-3 ${tones[tone]}`}><Icon className="h-6 w-6" /></div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm text-gray-500 truncate">{t(label)}</p>
-          <p className="mt-1 text-3xl font-bold text-gray-900">{value ?? '—'}</p>
-          {sub && <p className="mt-0.5 text-xs text-gray-400">{t(sub)}</p>}
+          <p className="break-words text-sm font-semibold leading-snug text-ink-muted" title={t(label)}>{t(label)}</p>
+          <p className="mt-1 break-words text-3xl font-bold leading-tight text-gray-900">{value ?? '—'}</p>
+          {sub && <p className="mt-0.5 break-words text-xs leading-snug text-ink-muted">{t(sub)}</p>}
         </div>
         {onClick && <Eye className="h-4 w-4 shrink-0 text-gray-300" />}
       </div>
@@ -202,7 +202,7 @@ function OverviewSection({ stats, loading, token, onReload }) {
         <FloatingWindow title={t('توزيع المستخدمين حسب الدور')} icon={Users} onClose={() => setOpenWindow(null)}>
           <div className="space-y-2">
             <p className="text-sm text-gray-500">{t('إجمالي المستخدمين:')} <span className="font-bold text-gray-900">{stats?.total_users ?? '—'}</span></p>
-            {roleData.length === 0 && <p className="text-sm text-gray-400">{t('لا توجد بيانات بعد.')}</p>}
+            {roleData.length === 0 && <p className="text-sm text-ink-muted">{t('لا توجد بيانات بعد.')}</p>}
             {roleData.map(d => (
               <div key={d.name} className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-2.5">
                 <span className="text-sm font-medium text-gray-700">{d.name}</span>
@@ -225,7 +225,7 @@ function OverviewSection({ stats, loading, token, onReload }) {
               <span className="text-sm font-medium text-gray-700">{t('من إجمالي')}</span>
               <span className="text-sm font-bold text-gray-900">{t('{total} ({pct}٪)', { total: stats?.total_users ?? '—', pct: activePct })}</span>
             </div>
-            <p className="text-xs text-gray-400">{t('الحسابات غير النشطة هي الفرق بين الإجمالي والنشط، وتشمل الحسابات المعطلة من تبويب المستخدمين.')}</p>
+            <p className="text-xs text-ink-muted">{t('الحسابات غير النشطة هي الفرق بين الإجمالي والنشط، وتشمل الحسابات المعطلة من تبويب المستخدمين.')}</p>
           </div>
         </FloatingWindow>
       )
@@ -241,7 +241,7 @@ function OverviewSection({ stats, loading, token, onReload }) {
                 <span className="text-sm font-bold text-amber-600">{d.pending ?? 0}</span>
               </div>
             ))}
-            <p className="text-xs text-gray-400">{t('لمراجعة الطلبات انتقل إلى تبويب «اعتماد الجهات».')}</p>
+            <p className="text-xs text-ink-muted">{t('لمراجعة الطلبات انتقل إلى تبويب «اعتماد الجهات».')}</p>
           </div>
         </FloatingWindow>
       )
@@ -257,7 +257,7 @@ function OverviewSection({ stats, loading, token, onReload }) {
                   <span className="text-sm font-medium text-gray-700">{d.name}</span>
                   <span className="text-sm font-bold text-emerald-600">{t('{count} معتمد', { count: d.approved ?? 0 })}</span>
                 </div>
-                <div className="mt-1 flex gap-4 text-xs text-gray-400">
+                <div className="mt-1 flex gap-4 text-xs text-ink-muted">
                   <span>{t('بانتظار: {count}', { count: d.pending ?? 0 })}</span>
                   <span>{t('مرفوض: {count}', { count: d.rejected ?? 0 })}</span>
                 </div>
@@ -359,14 +359,14 @@ function OverviewSection({ stats, loading, token, onReload }) {
       {/* تفصيل المعتمدة بنفس تعريف «قابل للطلب» + أدوار المدير */}
       <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
         <h3 className="text-base font-bold text-gray-900">{t('الجهات المعتمدة — تفصيل قابلية الطلب')}</h3>
-        <p className="mt-1 text-xs text-gray-400">{t('إجمالي المعتمدة {total}: خارجية {external} + أدوار مدير منشورة {pub} + أدوار مدير غير منشورة {unpub}. القابلة للطلب الآن هي ما تراه نماذج المرضى حرفيًا.', { total: breakdown.approved_total ?? totalApproved, external: breakdown.external ?? 0, pub: breakdown.admin_role_published ?? 0, unpub: breakdown.admin_role_unpublished ?? 0 })}</p>
+        <p className="mt-1 text-xs text-ink-muted">{t('إجمالي المعتمدة {total}: خارجية {external} + أدوار مدير منشورة {pub} + أدوار مدير غير منشورة {unpub}. القابلة للطلب الآن هي ما تراه نماذج المرضى حرفيًا.', { total: breakdown.approved_total ?? totalApproved, external: breakdown.external ?? 0, pub: breakdown.admin_role_published ?? 0, unpub: breakdown.admin_role_unpublished ?? 0 })}</p>
         <div className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
           <div className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span className="text-gray-500">{t('قابلة للطلب الآن')}</span><span className="font-bold text-emerald-600">{breakdown.orderable_now ?? 0}</span></div>
           <div className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span className="text-gray-500">{t('موقوفة الاستقبال')}</span><span className="font-bold text-amber-600">{breakdown.accepting_stopped ?? 0}</span></div>
           <div className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span className="text-gray-500">{t('بلا عناصر أو خدمة')}</span><span className="font-bold text-red-500">{breakdown.no_offering ?? 0}</span></div>
         </div>
         <h4 className="mt-5 text-sm font-bold text-gray-900">{t('أدوارك كمدير — نشر صريح لكل دور بعد استكمال بياناته')}</h4>
-        <p className="mt-1 text-xs text-gray-400">{t('كل دور حساب كامل يعمل داخل حسابك؛ لا يظهر للمرضى ولا يستقبل منهم إلا بعد نشره صراحة هنا.')}</p>
+        <p className="mt-1 text-xs text-ink-muted">{t('كل دور حساب كامل يعمل داخل حسابك؛ لا يظهر للمرضى ولا يستقبل منهم إلا بعد نشره صراحة هنا.')}</p>
         {roleMsg && <p role="alert" className={`mt-3 rounded-xl px-4 py-2.5 text-sm font-semibold ${roleMsg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>{t(roleMsg.text)}</p>}
         <div className="mt-3 space-y-2">
           {(stats?.admin_roles || []).map((role) => (
@@ -376,7 +376,7 @@ function OverviewSection({ stats, loading, token, onReload }) {
               {role.missing?.length > 0 && (
                 <span className="text-xs text-amber-700">{t('النواقص:')} {role.missing.map((m) => t(m.label_ar)).join('، ')}</span>
               )}
-              <span className="text-xs text-gray-400">{t('التالي:')} {t(role.next_action_ar)}</span>
+              <span className="text-xs text-ink-muted">{t('التالي:')} {t(role.next_action_ar)}</span>
               {role.exists && (
                 <button type="button" disabled={roleBusy === role.provider_type}
                   onClick={() => toggleRolePublished(role)}
@@ -570,7 +570,7 @@ function ApprovalsSection({ headers, onMessage }) {
 
           {/* Search */}
           <div className="relative">
-            <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               value={search} onChange={e => setSearch(e.target.value)}
               placeholder={t('بحث بالاسم أو الترخيص...')}
@@ -592,7 +592,7 @@ function ApprovalsSection({ headers, onMessage }) {
           </div>
         )}
         {!loading && filtered.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-12 text-center text-gray-400">
+          <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-12 text-center text-ink-muted">
             <CheckCircle2 className="mx-auto h-10 w-10 mb-3 opacity-30" />
             <p className="font-medium">{t('لا توجد طلبات في هذه القائمة')}</p>
           </div>
@@ -645,13 +645,13 @@ function ApprovalsSection({ headers, onMessage }) {
                       </p>
                     )}
                     {provider.review_note && (
-                      <p className="mt-2 text-xs text-gray-400 bg-gray-50 rounded-lg px-3 py-2">
+                      <p className="mt-2 text-xs text-ink-muted bg-gray-50 rounded-lg px-3 py-2">
                         <span className="font-medium">{t('ملاحظة الاعتماد:')}</span> {provider.review_note}
                       </p>
                     )}
                     {renderDocuments(provider)}
                     {provider.reviewed_at && (
-                      <p className="mt-1 text-xs text-gray-400">
+                      <p className="mt-1 text-xs text-ink-muted">
                         {t('تمت المراجعة: {date}', { date: new Date(provider.reviewed_at).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') })}
                       </p>
                     )}
@@ -988,7 +988,7 @@ function UsersSection({ headers, onMessage }) {
           <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin" style={{ color: 'var(--brand)' }} /></div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-right text-sm">
+            <table className="w-full min-w-[720px] text-right text-sm [&_td]:break-words [&_th]:break-words">
               <thead className="border-b" style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}>
                 <tr>
                   <th className="px-5 py-3 font-semibold">{t('المستخدم')}</th>
@@ -1005,8 +1005,8 @@ function UsersSection({ headers, onMessage }) {
                 {filtered.map(u => (
                   <tr key={u.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
                     <td className="px-5 py-3">
-                      <div className="font-semibold">{u.provider?.legal_name || u.username || '—'}</div>
-                      <div className="text-xs" style={mutedStyle}>{u.email}</div>
+                      <div className="break-words font-semibold leading-snug">{u.provider?.legal_name || u.username || '—'}</div>
+                      <div className="break-all text-xs leading-snug" style={mutedStyle} title={u.email || ''}>{u.email}</div>
                       {u.must_change_password && <div className="mt-1 text-xs font-medium" style={{ color: 'var(--danger)' }}>{t('بانتظار تغيير كلمة السر المؤقتة')}</div>}
                     </td>
                     <td className="px-5 py-3">
@@ -1191,7 +1191,7 @@ function AuditSection({ headers }) {
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-blue-600" /></div>
       ) : logs.length === 0 ? (
-        <div className="py-16 text-center text-gray-400">
+        <div className="py-16 text-center text-ink-muted">
           <FileText className="mx-auto h-10 w-10 mb-3 opacity-30" />
           <p>{t('لا يوجد سجل نشاط بعد')}</p>
         </div>
@@ -1211,7 +1211,7 @@ function AuditSection({ headers }) {
                 <p className="text-sm font-medium text-gray-900">{t(log.description)}</p>
                 <p className="mt-0.5 text-xs text-gray-500">{log.user_email} · {log.action}</p>
               </div>
-              <time className="text-xs text-gray-400 shrink-0">
+              <time className="text-xs text-ink-muted shrink-0">
                 {log.created_at ? `${formatCairoDateTime(log.created_at, document.documentElement.lang)} ${t('بتوقيت القاهرة')}` : '—'}
               </time>
             </div>
@@ -1293,7 +1293,7 @@ function AISection({ headers }) {
       <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
         <h2 className="mb-3 font-bold text-gray-900">{t('حالة المحركات')}</h2>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-right text-sm">
+          <table className="w-full min-w-[640px] text-right text-sm [&_td]:break-words [&_th]:break-words">
             <thead><tr className="border-b border-gray-100 text-xs text-gray-500"><th className="p-2">{t('المزود')}</th><th className="p-2">{t('الموديل')}</th><th className="p-2">{t('النوع')}</th><th className="p-2">{t('الدور')}</th><th className="p-2">{t('المفتاح')}</th><th className="p-2">{t('التكلفة')}</th></tr></thead>
             <tbody>
               {(data.engines || []).map(engine => (
@@ -1315,7 +1315,7 @@ function AISection({ headers }) {
         <h2 className="mb-3 font-bold text-gray-900">{t('التشغيل حسب المزود والمهمة — آخر 7 أيام')}</h2>
         {runs.by_provider_task?.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-right text-sm">
+            <table className="w-full min-w-[640px] text-right text-sm [&_td]:break-words [&_th]:break-words">
               <thead><tr className="border-b border-gray-100 text-xs text-gray-500"><th className="p-2">{t('المزود')}</th><th className="p-2">{t('المهمة')}</th><th className="p-2">{t('العدد')}</th><th className="p-2">{t('نجاح')}</th><th className="p-2">{t('فشل')}</th><th className="p-2">{t('متوسط الزمن (مللي ثانية)')}</th></tr></thead>
               <tbody>
                 {runs.by_provider_task.map(row => (
@@ -1345,7 +1345,7 @@ function AISection({ headers }) {
             <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('أزمة نفسية')}</span><strong>{safety.crisis ?? 0}</strong></li>
             <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('رفض جرعة')}</span><strong>{safety.dosage_refusal ?? 0}</strong></li>
           </ul>
-          <p className="mt-3 text-xs text-gray-400">{t('عدادات بالنوع فقط — بلا نصوص مستخدمين.')}</p>
+          <p className="mt-3 text-xs text-ink-muted">{t('عدادات بالنوع فقط — بلا نصوص مستخدمين.')}</p>
         </section>
 
         <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
@@ -1359,7 +1359,7 @@ function AISection({ headers }) {
                 <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('رسائل الدعم النفسي')}</span><strong>{quotaTotals.mental ?? 0}</strong></li>
                 <li className="flex justify-between rounded-xl bg-gray-50 px-4 py-2.5"><span>{t('مستخدمون نشطون / صفوف ضيوف')}</span><strong>{quota.active_users ?? 0} / {quota.guest_rows ?? 0}</strong></li>
               </ul>
-              <p className="mt-3 text-xs text-gray-400">{t('مجمع فقط — بلا معرّفات مستخدمين أو عناوين ضيوف.')}</p>
+              <p className="mt-3 text-xs text-ink-muted">{t('مجمع فقط — بلا معرّفات مستخدمين أو عناوين ضيوف.')}</p>
             </>
           ) : <p className="rounded-xl bg-gray-50 p-6 text-center text-sm text-gray-500">{t('غير مقاس — لا استخدام مسجل آخر 7 أيام')}</p>}
         </section>
@@ -1499,7 +1499,7 @@ export default function AdminDashboardPage() {
   return (
     <div className="min-h-screen bg-gray-50 flex">
       {/* ── Sidebar ── */}
-      <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-64 shrink-0 flex-col self-start border-l border-gray-200 bg-white md:flex">
+      <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-64 shrink-0 flex-col self-start border-l border-gray-200 bg-white md:flex lg:top-16 lg:h-[calc(100vh-4rem)]">
         {/* Logo */}
         <div className="flex items-center gap-3 border-b border-gray-100 px-5 py-5">
           <div className="rounded-xl bg-blue-600 p-2">
@@ -1513,8 +1513,8 @@ export default function AdminDashboardPage() {
 
         {/* Admin info */}
         <div className="border-b border-gray-100 px-5 py-4">
-          <p className="text-xs text-gray-400 mb-1">{t('مرحباً،')}</p>
-          <p className="text-sm font-semibold text-gray-900 truncate">{adminName}</p>
+          <p className="text-xs text-ink-muted mb-1">{t('مرحباً،')}</p>
+          <p className="break-words text-sm font-semibold leading-snug text-gray-900" title={adminName || ''}>{adminName}</p>
           <span className="mt-1 inline-block rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
             {t(user?.user_type === 'super_admin' ? 'مدير عام' : 'مدير')}
           </span>
@@ -1569,7 +1569,7 @@ export default function AdminDashboardPage() {
       {/* ── Main content ── */}
       <main className="flex-1 min-w-0 overflow-auto pb-20 md:pb-0">
         {/* Header */}
-        <div className="sticky top-0 z-10 border-b border-gray-200 bg-white/85 px-6 py-4 shadow-sm backdrop-blur-md">
+        <div className="sticky top-0 z-10 border-b border-gray-200 bg-white/85 px-4 py-3 shadow-sm backdrop-blur-md sm:px-6 sm:py-4">
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-xl font-bold text-gray-900">
@@ -1596,7 +1596,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="space-y-5 p-4 sm:p-6">
           {/* Alert */}
           {alert && <Alert message={alert.message} type={alert.type} onClose={() => setAlert(null)} />}
 

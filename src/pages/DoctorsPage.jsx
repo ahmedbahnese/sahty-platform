@@ -243,7 +243,7 @@ export default function DoctorsPage() {
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 mb-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="relative">
-              <Search className="h-4 w-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
+              <Search className="h-4 w-4 text-ink-muted absolute right-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder={t('ابحث عن طبيب أو تخصص...')}
@@ -296,7 +296,7 @@ export default function DoctorsPage() {
                   "{searchTerm}"<button onClick={() => setSearchTerm('')}><X className="h-3 w-3" /></button>
                 </span>
               )}
-              <button onClick={clearAll} className="text-xs text-gray-400 hover:text-red-500 transition-colors">{t('مسح الكل')}</button>
+              <button onClick={clearAll} className="text-xs text-ink-muted hover:text-red-500 transition-colors">{t('مسح الكل')}</button>
             </div>
           )}
         </div>
@@ -333,7 +333,7 @@ export default function DoctorsPage() {
           <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
             <Stethoscope className="h-12 w-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500 font-medium">{t('لا يوجد أطباء مسجلون بعد')}</p>
-            <p className="text-gray-400 text-sm mt-1">{t('سيظهر الأطباء هنا بعد تسجيلهم وتوثيقهم')}</p>
+            <p className="text-ink-muted text-sm mt-1">{t('سيظهر الأطباء هنا بعد تسجيلهم وتوثيقهم')}</p>
             <button onClick={() => retryInitial()}
               className="mt-4 rounded-xl px-4 py-2 text-sm font-bold text-white" style={{ background: 'var(--brand)' }}>
               {t('إعادة المحاولة')}
@@ -343,7 +343,7 @@ export default function DoctorsPage() {
           <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
             <Stethoscope className="h-12 w-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500 font-medium">{t('لا توجد أطباء بهذه المعايير')}</p>
-            <p className="mt-2 text-sm text-gray-400">{t('جرّب تخصصًا موجودًا فعلًا في الدليل:')}</p>
+            <p className="mt-2 text-sm text-ink-muted">{t('جرّب تخصصًا موجودًا فعلًا في الدليل:')}</p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
               {['قلب', 'صدرية', 'باطنة', 'عظام', 'أطفال', 'عيون', 'جلدية'].map(spec => (
                 <button key={spec} onClick={() => { clearAll(); setSelectedSpec(spec) }}
@@ -388,13 +388,13 @@ function DoctorCard({ doctor }) {
             <img src={doctor.profile_image_url} alt="" width="56" height="56" className="w-14 h-14 rounded-2xl object-cover flex-shrink-0" loading="lazy" decoding="async" />
           ) : (
             <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-white text-xl font-bold flex-shrink-0"
-              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
+              style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
               {doctor.first_name?.charAt(0) || t('د')}
             </div>
           )}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <h3 className="font-bold text-gray-900 text-base truncate">
+              <h3 className="font-bold text-gray-900 text-base break-words leading-snug">
                 <a href={`/doctors/${doctor.id}`} className="hover:text-blue-700 hover:underline">
                   {t('د.')} {doctor.first_name} {doctor.last_name}
                 </a>
@@ -405,17 +405,17 @@ function DoctorCard({ doctor }) {
             </div>
             <p className="text-blue-600 text-sm font-medium">{doctor.specialization}</p>
             {(doctor.total_reviews || 0) > 0 ? (
-              <div className="flex items-center gap-1 mt-1">
-                <div className="flex gap-0.5">
+              <div className="flex min-h-5 items-center gap-1 mt-1">
+                <div className="flex gap-0.5" aria-hidden="true">
                   {stars.map((filled, i) => (
-                    <Star key={i} className={`h-3.5 w-3.5 ${filled ? 'fill-yellow-400 text-yellow-400' : 'text-gray-200'}`} />
+                    <Star key={i} className="h-3.5 w-3.5" style={filled ? { color: 'var(--rating)', fill: 'var(--rating)' } : { color: 'var(--rating-empty)' }} />
                   ))}
                 </div>
-                <span className="text-sm font-semibold text-gray-700">{(doctor.rating || 0).toFixed(1)}</span>
-                <span className="text-xs text-gray-400">({doctor.total_reviews})</span>
+                <span className="text-sm font-semibold" style={{ color: 'var(--rating)' }}>{(doctor.rating || 0).toFixed(1)}</span>
+                <span className="text-xs text-ink-muted">({doctor.total_reviews})</span>
               </div>
             ) : (
-              <p className="text-xs text-gray-400 mt-1">{t('لا تقييمات بعد')}</p>
+              <p className="flex min-h-5 items-center text-xs font-semibold text-ink-muted mt-1">{t('لا تقييمات بعد')}</p>
             )}
           </div>
         </div>
@@ -423,24 +423,24 @@ function DoctorCard({ doctor }) {
         <div className="space-y-2 mb-4">
           {doctor.years_of_experience && (
             <div className="flex items-center gap-2 text-xs text-gray-500">
-              <Clock className="h-3.5 w-3.5 text-gray-400" />
+              <Clock className="h-3.5 w-3.5 text-ink-muted" />
               <span>{t('خبرة {years} سنة', { years: doctor.years_of_experience })}</span>
             </div>
           )}
           {(doctor.clinic_name || doctor.clinic_address) && (
             <div className="flex items-center gap-2 text-xs text-gray-500">
-              <MapPin className="h-3.5 w-3.5 text-gray-400" />
-              <span className="truncate">{doctor.clinic_name || doctor.clinic_address}</span>
+              <MapPin className="h-3.5 w-3.5 text-ink-muted" />
+              <span className="break-words leading-snug">{doctor.clinic_name || doctor.clinic_address}</span>
             </div>
           )}
           {doctor.phone && (
             <div className="flex items-center gap-2 text-xs text-gray-500">
-              <Phone className="h-3.5 w-3.5 text-gray-400" />
+              <Phone className="h-3.5 w-3.5 text-ink-muted" />
               <a href={`tel:${doctor.phone}`} onClick={e => e.stopPropagation()} className="truncate text-blue-600 hover:underline" dir="ltr">{doctor.phone}</a>
             </div>
           )}
           {doctor.availability_days?.length > 0 && (
-            <div className="flex items-center gap-2 text-xs text-green-600">
+            <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--success)' }}>
               <Calendar className="h-3.5 w-3.5" />
               <span>{doctor.availability_days.map(d => d.day).slice(0, 3).join('، ')}</span>
             </div>
@@ -458,10 +458,10 @@ function DoctorCard({ doctor }) {
             {doctor.consultation_fee ? (
               <>
                 <span className="text-lg font-bold text-gray-900">{doctor.consultation_fee}</span>
-                <span className="text-xs text-gray-400 mr-1">{t('ج.م')}</span>
+                <span className="text-xs text-ink-muted mr-1">{t('ج.م')}</span>
               </>
             ) : (
-              <span className="text-sm text-gray-400">{t('السعر يحدد عند الطلب')}</span>
+              <span className="text-sm font-semibold text-ink-muted">{t('السعر يحدد عند الطلب')}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
@@ -486,8 +486,8 @@ function DoctorCard({ doctor }) {
               </a>
             )}
             <a href={`/doctors/${doctor.id}`}
-              className="px-4 py-2 text-sm font-semibold text-white rounded-xl transition-all hover:opacity-90"
-              style={{ background: 'linear-gradient(135deg, #0f2444 0%, #2563eb 100%)' }}>
+              className="px-4 py-2 text-sm font-semibold rounded-xl transition-all hover:opacity-90"
+              style={{ background: 'var(--brand)', color: 'var(--brand-contrast)' }}>
               <Calendar className="h-4 w-4 inline ml-1.5" />
               {doctor.bookable ? t('احجز موعداً') : t('تواصل مع العيادة')}
             </a>

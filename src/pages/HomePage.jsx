@@ -138,7 +138,7 @@ export default function HomePage() {
         {featuredDoctors.length > 0 ? <div className="grid gap-4 md:grid-cols-3">{featuredDoctors.map(doctor => {
           const doctorName = doctor.full_name || doctor.name || [doctor.first_name, doctor.last_name].filter(Boolean).join(' ') || t('طبيب معتمد')
           const doctorImage = doctor.profile_image || doctor.photo_url || doctor.image_url
-          return <Link key={doctor.id} to={`/doctors/${doctor.id}`} className="group flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-[0_8px_24px_rgba(26,39,74,.06)] transition hover:-translate-y-1 hover:shadow-lg"><div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-100 to-sky-100">{doctorImage ? <img src={doctorImage} alt={doctorName} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-indigo-600"><Stethoscope className="h-7 w-7" /></div>}</div><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-extrabold text-slate-900">{doctorName}</h3><p className="mt-0.5 truncate text-xs text-slate-500">{doctor.specialization || t('طب عام')}</p><div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-amber-500"><span>★</span><span>{doctor.total_reviews > 0 && doctor.rating ? doctor.rating : t('لا تقييمات بعد')}</span><span className="font-normal text-slate-400">{doctor.bookable ? t('متاح للحجز') : t('تواصل مع العيادة')}</span></div></div><ChevronLeft className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:-translate-x-1" /></Link>
+          return <Link key={doctor.id} to={`/doctors/${doctor.id}`} className="group flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-[0_8px_24px_rgba(26,39,74,.06)] transition hover:-translate-y-1 hover:shadow-lg"><div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-100 to-sky-100">{doctorImage ? <img src={doctorImage} alt={doctorName} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-indigo-600"><Stethoscope className="h-7 w-7" /></div>}</div><div className="min-w-0 flex-1"><h3 className="break-words text-sm font-extrabold leading-snug text-slate-900">{doctorName}</h3><p className="mt-0.5 break-words text-xs leading-snug text-slate-500">{doctor.specialization || t('طب عام')}</p>{/* هـ1: التقييم سطر ثابت الارتفاع وحده (نجمة فقط عند وجود تقييم فعلي)، وحالة الحجز سطر تالٍ — لا تراكب ولا قص */}<div className="mt-1.5 flex min-h-5 items-center gap-1 text-xs font-bold" style={{ color: doctor.total_reviews > 0 && doctor.rating ? 'var(--rating)' : 'var(--text-muted)' }}>{doctor.total_reviews > 0 && doctor.rating ? <><span aria-hidden="true">★</span><span>{doctor.rating}</span><span className="font-normal" style={{ color: 'var(--text-muted)' }}>({doctor.total_reviews})</span></> : <span className="font-semibold">{t('لا تقييمات بعد')}</span>}</div><div className="mt-1 flex min-h-6 items-center"><span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold" style={doctor.bookable ? { background: 'var(--success-surface)', color: 'var(--success)' } : { background: 'var(--surface-2)', color: 'var(--text-muted)' }}>{doctor.bookable ? t('متاح للحجز') : t('تواصل مع العيادة')}</span></div></div><ChevronLeft className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:-translate-x-1" /></Link>
         })}</div> : <Link to="/doctors" className="block rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/40 p-6 text-center text-sm font-bold text-indigo-700">{t('استعرض الأطباء على المنصة')}</Link>}
       </section>
 
@@ -150,27 +150,29 @@ export default function HomePage() {
           order={sectionOrder('contact')}
         />
       )}
+      {/* هـ2: ألوان CTA من توكنز --cta-* فقط — الفاتح كما كان،
+          والداكن سطح/براند بنص مقروء لا لافندر+أبيض */}
       {sectionVisible('cta') && (
-      <section className="py-12 sm:py-16" style={{ background: 'linear-gradient(135deg, var(--brand-ink) 0%, color-mix(in srgb, var(--brand-ink) 65%, var(--brand)) 100%)', order: sectionOrder('cta') }}>
+      <section className="py-12 sm:py-16" style={{ background: 'linear-gradient(135deg, var(--cta-from) 0%, var(--cta-to) 100%)', color: 'var(--cta-fg)', order: sectionOrder('cta') }}>
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center mx-auto mb-6">
-            <Heart className="h-8 w-8 text-white" />
+          <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6" style={{ background: 'var(--cta-icon-bg)' }}>
+            <Heart className="h-8 w-8" style={{ color: 'var(--cta-fg)' }} />
           </div>
-          <h2 className="text-4xl font-bold text-white mb-4">{t(sectionCfg('cta')?.title || 'ابدأ رحلتك الصحية اليوم')}</h2>
-          <p className="text-xl text-blue-200 mb-10 max-w-2xl mx-auto leading-relaxed">
+          <h2 className="text-4xl font-bold mb-4" style={{ color: 'var(--cta-fg)' }}>{t(sectionCfg('cta')?.title || 'ابدأ رحلتك الصحية اليوم')}</h2>
+          <p className="text-xl mb-10 max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--cta-muted)' }}>
             {t(sectionCfg('cta')?.subtitle || 'أنشئ حسابك وتابع ملفك الطبي ومواعيدك من مكان واحد')}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             {!isAuthenticated && (
               <Link to="/register">
-                <button className="flex items-center gap-3 bg-white text-blue-900 font-bold px-8 py-4 rounded-2xl hover:bg-blue-50 transition-all shadow-xl text-base">
+                <button className="flex items-center gap-3 font-bold px-8 py-4 rounded-2xl transition-all shadow-xl text-base hover:opacity-90" style={{ background: 'var(--cta-btn-bg)', color: 'var(--cta-btn-fg)' }}>
                   <CheckCircle className="h-5 w-5" />
                   <span>{t('إنشاء حساب مجاني')}</span>
                 </button>
               </Link>
             )}
             <Link to={isAuthenticated ? '/dashboard' : '/login'}>
-              <button className="flex items-center gap-3 border-2 border-white/30 text-white font-semibold px-8 py-4 rounded-2xl hover:bg-white/10 transition-all text-base">
+              <button className="flex items-center gap-3 border-2 font-semibold px-8 py-4 rounded-2xl transition-all text-base hover:opacity-90" style={{ borderColor: 'var(--cta-outline)', color: 'var(--cta-fg)' }}>
                 <span>{isAuthenticated ? t('الذهاب للوحة التحكم') : t('تسجيل الدخول')}</span>
               </button>
             </Link>

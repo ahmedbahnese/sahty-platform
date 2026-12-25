@@ -89,6 +89,20 @@
   --hero-fg: #e6e8eb;
   --hero-cta-bg: #1d4ed8;
   --hero-accent: #2dd4bf;
+  /* بلوك CTA «ابدأ رحلتك الصحية» (هـ2): الفاتح كما كان حرفيًا
+     (كحلي→براند، نص أبيض)؛ الداكن أسطح/براند بلا لافندر+أبيض */
+  --cta-from: var(--brand-ink);
+  --cta-to: color-mix(in srgb, var(--brand-ink) 65%, var(--brand));
+  --cta-fg: #ffffff;
+  --cta-muted: #bfdbfe;
+  --cta-btn-bg: #ffffff;
+  --cta-btn-fg: #1e3a8a;
+  --cta-btn-hover-bg: #eff6ff;
+  --cta-outline: rgb(255 255 255 / 0.3);
+  --cta-icon-bg: rgb(255 255 255 / 0.1);
+  /* نجمة/نص التقييم (هـ1): برتقالي مقاس ≥4.5:1 على سطح الكارت */
+  --rating: #b45309;
+  --rating-empty: var(--text-faint);
   --on-danger: #ffffff;
   --danger-plate: #ffffff;
   --danger-plate-text: #b91c1c;
@@ -234,6 +248,19 @@
   --brand-contrast: #101828;
   --on-brand: var(--brand-contrast);
   --hero-accent: #5eead4;
+  /* CTA داكن (هـ2): سطح مرفوع ملوّن بالبراند، نص --text لا أبيض صافٍ،
+     وزر براند بنص حبر داكن — كل زوج مقاس ≥4.5:1 */
+  --cta-from: var(--surface);
+  --cta-to: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  --cta-fg: var(--text);
+  --cta-muted: var(--text-muted);
+  --cta-btn-bg: var(--brand);
+  --cta-btn-fg: var(--brand-contrast);
+  --cta-btn-hover-bg: color-mix(in srgb, var(--brand) 85%, var(--text));
+  --cta-outline: var(--border);
+  --cta-icon-bg: var(--surface-2);
+  --rating: #fcd34d;
+  --rating-empty: var(--text-faint);
   --on-danger: #101828;
   --danger-plate: #e6e8eb;
   --danger-plate-text: #b91c1c;
