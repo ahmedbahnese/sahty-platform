@@ -526,7 +526,7 @@ def create_lab_request(current_user):
         data['lab_center_name'] = _reg.legal_name
     if not (data.get('lab_center_name') or '').strip():
         return jsonify({'message': 'اختر مركز تحاليل من الدليل الطبي أولًا عشان الطلب يوصل لجهة محددة'}), 400
-    if data.get('lab_center_name'):
+    if data.get('lab_center_name') and _reg is None:
         center = _validate_directory_center(data.get('lab_center_name'), 'Laboratory')
         if HealthcareDirectoryRecord.query.filter_by(facility_type='Laboratory').first() and not center:
             return jsonify({'message': 'اختر مركز تحاليل من الدليل الطبي الفعلي'}), 400
@@ -1055,7 +1055,7 @@ def create_radiology_request(current_user):
         data['radiology_center_name'] = _reg.legal_name
     if not (data.get('radiology_center_name') or '').strip():
         return jsonify({'message': 'اختر مركز أشعة من الدليل الطبي أولًا عشان الطلب يوصل لجهة محددة'}), 400
-    if data.get('radiology_center_name'):
+    if data.get('radiology_center_name') and _reg is None:
         center = _validate_directory_center(data.get('radiology_center_name'), 'Radiology Center')
         if HealthcareDirectoryRecord.query.filter_by(facility_type='Radiology Center').first() and not center:
             return jsonify({'message': 'اختر مركز أشعة من الدليل الطبي الفعلي'}), 400
