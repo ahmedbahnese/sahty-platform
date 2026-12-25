@@ -90,7 +90,7 @@ def _bool(value, default=False):
 
 def default_document(settings=None):
     s = settings or {}
-    badge = _CLAIM_REPLACEMENTS.get(s.get('hero_badge'), s.get('hero_badge') or 'منصة الرعاية الصحية الشاملة')
+    badge = _CLAIM_REPLACEMENTS.get(s.get('hero_badge'), s.get('hero_badge') or 'صحتي — رعايتك الصحية في مكان واحد')
     return {
         'identity': {
             'site_name': s.get('site_name') or 'صحتي',
@@ -102,30 +102,30 @@ def default_document(settings=None):
         },
         'home': {
             'hero_badge': badge,
-            'hero_title_line1': s.get('hero_title_line1') or 'صحتك',
-            'hero_title_line2': s.get('hero_title_line2') or 'في أمان',
-            'hero_subtitle': s.get('hero_subtitle') or '',
-            'hero_primary_label': 'ابدأ مجاناً الآن', 'hero_primary_link': '/register',
-            'hero_secondary_label': 'تصفح الأطباء', 'hero_secondary_link': '/doctors',
+            'hero_title_line1': s.get('hero_title_line1') or 'صحتك كلها',
+            'hero_title_line2': s.get('hero_title_line2') or 'في مكان واحد',
+            'hero_subtitle': s.get('hero_subtitle') or 'ابحث عن طبيب أو خدمة طبية، تابع ملفك وأدويتك، واسأل المساعد الذكي — من مكان واحد وبدون تعقيد.',
+            'hero_primary_label': 'ابحث عن طبيب', 'hero_primary_link': '/doctors',
+            'hero_secondary_label': 'اسأل المساعد الذكي', 'hero_secondary_link': '/ai-assistant',
             'sections': [
                 {'id': 'specialties', 'title': 'ابحث حسب التخصص', 'subtitle': '', 'visible': True, 'cards': []},
-                {'id': 'features', 'title': 'لماذا تختار صحتي؟', 'subtitle': 'نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية', 'visible': True, 'cards': [
+                {'id': 'features', 'title': 'لماذا تختار صحتي؟', 'subtitle': 'خدمات تساعدك في حياتك الصحية اليومية', 'visible': True, 'cards': [
                     {'title': 'حجز المواعيد', 'text': 'احجز موعدك مع الأطباء المسجلين في المنصة', 'link': '/doctors', 'image_url': ''},
                     {'title': 'استشارات طبية', 'text': 'استشارة طبية عن بُعد مع أطباء معتمدين في المنصة', 'link': '/doctors', 'image_url': ''},
-                    {'title': 'بنك الدم', 'text': 'ابحث عن متبرعين أو سجّل كمتبرع', 'link': '/blood-bank', 'image_url': ''},
+                    {'title': 'الصحة النفسية', 'text': 'تحدث مع مساعد نفسي أو ابحث عن طبيب نفسي', 'link': '/mental-health', 'image_url': ''},
                     {'title': 'المساعد الذكي', 'text': 'مساعد معلوماتي للإجابة عن أسئلتك الصحية العامة', 'link': '/ai-assistant', 'image_url': ''},
                     {'title': 'أمان البيانات', 'text': 'ملفك الطبي لا يظهر إلا لحسابك ومن تسمح له', 'link': '/privacy', 'image_url': ''},
-                    {'title': 'خدمة الطوارئ', 'text': 'بطاقة طوارئ وتنبيه لجهات اتصالك مع موقعك', 'link': '/emergency', 'image_url': ''},
+                    {'title': 'الطوارئ', 'text': 'بطاقة طوارئ وتنبيه لجهات اتصالك مع موقعك — وفي الخطر اتصل بـ 123', 'link': '/emergency', 'image_url': ''},
                 ]},
                 {'id': 'services', 'title': 'خدماتنا الطبية', 'subtitle': 'كل ما تحتاجه في مكان واحد', 'visible': True, 'cards': [
                     {'title': 'التحاليل المخبرية', 'text': 'طلب التحاليل وعرض النتائج', 'link': '/lab-requests', 'image_url': ''},
                     {'title': 'الأشعة والتصوير', 'text': 'طلبات الأشعة ومتابعة النتائج', 'link': '/radiology', 'image_url': ''},
-                    {'title': 'متابعة الأدوية', 'text': 'جدولة الأدوية والتذكير', 'link': '/dashboard', 'image_url': ''},
-                    {'title': 'الوصفات الطبية', 'text': 'عرض وإدارة وصفاتك الطبية', 'link': '/dashboard', 'image_url': ''},
-                    {'title': 'الملف الطبي', 'text': 'سجلاتك الطبية في مكان واحد', 'link': '/dashboard', 'image_url': ''},
-                    {'title': 'صحة الأسرة', 'text': 'متابعة الصحة لجميع أفراد العائلة', 'link': '/dashboard', 'image_url': ''},
+                    {'title': 'متابعة الأدوية', 'text': 'نظّم جرعاتك واستقبل تنبيهات بمواعيدها', 'link': '/medications', 'image_url': ''},
+                    {'title': 'الوصفات الطبية', 'text': 'عرض وإدارة وصفاتك الطبية', 'link': '/prescriptions', 'image_url': ''},
+                    {'title': 'الملف الطبي', 'text': 'سجلاتك الطبية في مكان واحد', 'link': '/medical-record', 'image_url': ''},
+                    {'title': 'صحة الأسرة', 'text': 'متابعة الصحة لجميع أفراد العائلة', 'link': '/family-health', 'image_url': ''},
                 ]},
-                {'id': 'doctors', 'title': 'أفضل الأطباء', 'subtitle': 'رعاية موثوقة', 'visible': True, 'cards': []},
+                {'id': 'doctors', 'title': 'أطباء على المنصة', 'subtitle': 'رعاية موثوقة', 'visible': True, 'cards': []},
                 {'id': 'contact', 'title': 'خدمة العملاء والشكاوى والاقتراحات', 'subtitle': 'رأيك يهمنا — نتابع جميع الرسائل ونرد عليها في أقرب وقت', 'visible': True, 'cards': []},
                 {'id': 'cta', 'title': 'ابدأ رحلتك الصحية اليوم', 'subtitle': 'أنشئ حسابك وتابع ملفك الطبي ومواعيدك من مكان واحد', 'visible': True, 'cards': []},
             ],

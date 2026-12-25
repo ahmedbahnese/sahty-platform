@@ -55,10 +55,10 @@ def test_logo_alt_and_header_touch_targets():
 
 def test_hero_english_translation_complete_for_defaults():
     dictionary = _read('src', 'contexts', 'enDictionary.js')
-    for key in ('منصة الرعاية الصحية الشاملة', 'صحتك', 'في أمان',
-                'ابدأ مجاناً الآن', 'تصفح الأطباء', 'إظهار كلمة المرور',
+    for key in ('صحتي — رعايتك الصحية في مكان واحد', 'صحتك كلها', 'في مكان واحد',
+                'ابحث عن طبيب', 'اسأل المساعد الذكي', 'إظهار كلمة المرور',
                 'إخفاء كلمة المرور'):
         assert f"'{key}':" in dictionary, key
-    subtitle = ('منصة طبية شاملة تجمع بين أفضل الأطباء والخدمات الصحية '
-                'المتطورة — احجز مواعيدك واحصل على استشاراتك فورياً')
+    subtitle = ('ابحث عن طبيب أو خدمة طبية، تابع ملفك وأدويتك، واسأل المساعد '
+                'الذكي — من مكان واحد وبدون تعقيد.')
     assert f"'{subtitle}':" in dictionary

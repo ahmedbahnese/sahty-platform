@@ -156,10 +156,10 @@ class SystemSettings(db.Model):
     default_theme = db.Column(db.String(10), default='light')
 
     # محتوى الواجهة الرئيسية (push 18 — migration 0010_site_settings)
-    hero_badge = db.Column(db.String(200), default='منصة الرعاية الصحية الشاملة رقم #1')
-    hero_title_line1 = db.Column(db.String(100), default='صحتك')
-    hero_title_line2 = db.Column(db.String(100), default='في أمان')
-    hero_subtitle = db.Column(db.Text, default='منصة طبية شاملة تجمع بين أفضل الأطباء والخدمات الصحية المتطورة — احجز مواعيدك واحصل على استشاراتك فورياً')
+    hero_badge = db.Column(db.String(200), default='صحتي — رعايتك الصحية في مكان واحد')
+    hero_title_line1 = db.Column(db.String(100), default='صحتك كلها')
+    hero_title_line2 = db.Column(db.String(100), default='في مكان واحد')
+    hero_subtitle = db.Column(db.Text, default='ابحث عن طبيب أو خدمة طبية، تابع ملفك وأدويتك، واسأل المساعد الذكي — من مكان واحد وبدون تعقيد.')
 
     # شريط الإعلانات (push 18 — migration 0010_site_settings)
     announcement_enabled = db.Column(db.Boolean, default=False)

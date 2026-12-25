@@ -63,7 +63,7 @@ test.describe('Sehaty performance budget', () => {
   test('responds quickly to mobile menu interaction', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/', { waitUntil: 'load' })
-    await expect(page.getByRole('heading', { name: 'صحتك في أمان' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'صحتك كلها في مكان واحد' })).toBeVisible()
 
     const menuButton = page.getByRole('button', { name: 'فتح القائمة' })
     const start = Date.now()

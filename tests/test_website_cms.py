@@ -92,7 +92,7 @@ def test_sanitize_rejects_dangerous_links_and_claims():
         'seo': {'pages': [{'path': '/dashboard', 'title': 'خاص', 'index': True}]},
     })
     assert 'رقم #1' not in doc['home']['hero_badge']
-    assert doc['home']['hero_primary_link'] == '/register'
+    assert doc['home']['hero_primary_link'] == '/doctors'
     assert all(not link['link'].startswith('javascript') for link in doc['nav']['links'])
     assert 'url(' not in doc['identity']['theme_primary']
     assert all(not page['path'].startswith('/dashboard') for page in doc['seo']['pages'])

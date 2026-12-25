@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 async function openHome(page) {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'صحتك في أمان' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'صحتك كلها في مكان واحد' })).toBeVisible()
 }
 
 async function expectNoHorizontalOverflow(page) {
@@ -63,13 +63,13 @@ test.describe('Sehaty responsive shell', () => {
     }
   })
 
-  test('routes the primary CTA to registration', async ({ page }) => {
+  test('routes the primary CTA to doctors and offers free registration', async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 900 })
     await openHome(page)
 
-    await page.getByRole('link', { name: 'ابدأ مجاناً الآن' }).first().click()
-    await expect(page).toHaveURL(/\/register$/)
-    await expect(page.getByRole('heading', { name: /إنشاء حساب|حساب جديد/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'أنشئ حساباً مجانياً' })).toBeVisible()
+    await page.getByRole('link', { name: 'ابحث عن طبيب' }).first().click()
+    await expect(page).toHaveURL(/\/doctors$/)
   })
 
   test('applies dark mode to the full page and keeps CTA controls visible', async ({ page }) => {
@@ -80,9 +80,8 @@ test.describe('Sehaty responsive shell', () => {
     await expect(page.locator('html')).toHaveClass(/dark/)
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe('rgb(244, 248, 252)')
 
-    const primaryCta = page.getByRole('link', { name: 'ابدأ مجاناً الآن' }).first()
+    const primaryCta = page.getByRole('link', { name: 'ابحث عن طبيب' }).first()
     await expect(primaryCta).toBeVisible()
-    await expect(primaryCta.locator('button')).toBeVisible()
     const ctaBox = await primaryCta.boundingBox()
     expect(ctaBox).not.toBeNull()
     expect(ctaBox.width).toBeGreaterThan(100)
@@ -106,7 +105,7 @@ test('shows trial role shortcuts only in the configured test environment', async
 
 test('shows a connection banner when the network goes offline and comes back', async ({ page, context }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'صحتك في أمان' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'صحتك كلها في مكان واحد' })).toBeVisible()
   await context.setOffline(true)
   await expect(page.getByRole('status')).toContainText('دون اتصال')
   await context.setOffline(false)
