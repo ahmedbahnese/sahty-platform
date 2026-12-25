@@ -126,8 +126,8 @@
   </head>
   <body>
     <div id="root">
-      <!-- Fallback ثابت قبل/بدون جافاسكريبت: «صحتي» وزر «ابدأ الآن» يعمل
-           كرابط حقيقي، ويستبدله React عند التحميل. علامة data-sahty-boot
+      <!-- Fallback ثابت قبل/بدون جافاسكريبت: «صحتي» وأزرار الخدمات تعمل
+           كروابط حقيقية، ويستبدلها React عند التحميل. علامة data-sahty-boot
            تبقى كما هي حتى يعمل حارس بدء التشغيل أعلاه دون تغيير. -->
       <div data-sahty-boot style="min-height:100dvh;display:flex;flex-direction:column;background:#0f2444;color:#ffffff;font-family:system-ui,sans-serif">
         <main style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2.5rem 1rem 1.5rem;text-align:center">
@@ -148,9 +148,6 @@
         </nav>
           <p style="margin:1rem 0 0;font-weight:600;color:rgba(255,255,255,.72)">جارٍ تحميل صحتي…</p>
         </main>
-        <div style="display:flex;justify-content:center;padding:.75rem 1rem;background:rgba(255,255,255,.08);border-top:1px solid rgba(255,255,255,.16)">
-          <a href="/doctors" style="display:inline-flex;align-items:center;justify-content:center;min-height:3rem;min-width:min(16rem,80vw);padding:.625rem 2.5rem;border-radius:999px;background:#2563eb;color:#ffffff;font-size:1.0625rem;font-weight:800;text-decoration:none">ابدأ الآن</a>
-        </div>
       </div>
     </div>
     <script type="module" src="/src/main.jsx"></script>

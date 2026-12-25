@@ -29,14 +29,15 @@ def test_home_highlights_and_quick_services_have_real_destinations():
         assert title in home or title in hero
     # المقدمة بلا كارت طبيب: الاستخدامات واضحة في أول 5 ثوانٍ
     assert 'احجز طبيب، اطلب تحليل وأشعة ودواء' in hero
-    assert 'ابدأ الآن' in hero
+    assert 'ابدأ الآن' not in hero  # زر ملخبط أزيل بطلب أحمد
     # الدليل الطبي في المقدمة بصياغة أقرب منشأة
     assert 'الدليل الطبي' in hero
     assert 'أقرب مستشفى أو معمل أو مركز أشعة أو صيدلية' in hero
     # لا تكرار لنفس الخدمات أسفل المقدمة
     assert 'quickServices' not in home
     assert "sectionVisible('services')" not in home
-    assert 'خدمات تانية ممكن تحتاجها' in home
+    assert 'خدمات تانية ممكن تحتاجها' not in home
+    assert 'خدمات تانية' not in home
     # الأسرة وكارت الطوارئ في المقدمة، وبلا تكرار أسفل
     assert 'ضيف أفراد أسرتك ولكل فرد ملفه الطبي' in hero
     assert 'كارت الطوارئ يفتح ملفك الطبي وقت الحاجة' in hero
@@ -61,6 +62,6 @@ def test_legacy_cms_defaults_upgrade_but_custom_copy_survives():
     hero = _read('src','components','HomeHero.jsx')
     # الهيرو الجديد حل محل هيرو CMS القديم عمدًا (أجزاء 2026-12-25)
     assert 'HomeHero' in home
-    assert "isAuthenticated ? '/dashboard' : '/doctors'" in hero
+    assert 'ابدأ الآن' not in _read('index.html')
     # وجهة لوحة التحكم للمستخدم المسجل لا تذهب لتسجيل الدخول
     assert "isAuthenticated ? '/dashboard' : '/login'" in home

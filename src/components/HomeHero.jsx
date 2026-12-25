@@ -13,7 +13,7 @@ const SERVICES = [
   { icon: Bot, label: 'مساعدك الذكي', link: '/ai-assistant' },
 ]
 
-export default function HomeHero({ isAuthenticated, siteName, t }) {
+export default function HomeHero({ siteName, t }) {
   return (
     <section className="sahty-home-hero">
       <div className="sahty-home-hero__center">
@@ -64,11 +64,6 @@ export default function HomeHero({ isAuthenticated, siteName, t }) {
             })}
           </nav>
         </div>
-      </div>
-      <div className="sahty-home-hero__bar">
-        <Link to={isAuthenticated ? '/dashboard' : '/doctors'} className="sahty-home-hero__cta">
-          {t('ابدأ الآن')}
-        </Link>
       </div>
     </section>
   )

@@ -122,7 +122,6 @@ export default function HomePage() {
     <div className="home-page flex min-h-screen flex-col pb-20 lg:pb-0" style={{ background: 'var(--bg)' }}>
       {/* مقدمة تشرح استخدامات صحتي في أول 5 ثوانٍ */}
       <HomeHero
-        isAuthenticated={isAuthenticated}
         siteName={cms?.identity?.site_name || settings.site_name}
         t={t}
       />
@@ -143,38 +142,27 @@ export default function HomePage() {
 
       )}
       {sectionVisible('features') && (
-      <section className="py-12 sm:py-16" style={{ background: 'var(--surface)', order: sectionOrder('features') }}>
+      <section className="py-8 sm:py-10" style={{ background: 'var(--surface)', order: sectionOrder('features') }} aria-label={t('خدمات صحتي')}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 rounded-full px-4 py-2 text-sm font-medium mb-4">
-              <CheckCircle className="h-4 w-4" />
-              <span>{t('خدمات تانية')}</span>
-            </div>
-            <h2 className="text-3xl font-bold mb-3 sm:text-4xl" style={{ color: 'var(--text)' }}>{t('خدمات تانية ممكن تحتاجها')}</h2>
-            <p className="text-lg text-gray-500 max-w-2xl mx-auto">
-              {t('من غير تكرار لخدمات المقدمة')}
-            </p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {features.map((f, i) => {
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {features.map((f) => {
               const Icon = f.icon
-              const card = (
-                <div key={i} className={`group bg-white rounded-2xl p-8 border border-gray-100 transition-all duration-300 ${f.link ? 'hover:border-blue-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer' : ''}`}>
-                  <div className={`w-14 h-14 rounded-2xl ${f.color} bg-opacity-20 flex items-center justify-center mb-5`}
-                    style={{ background: f.color.includes('blue') ? 'var(--tone-blue-surface)' : f.color.includes('indigo') ? 'var(--tone-indigo-surface)' : f.color.includes('red') ? 'var(--tone-red-surface)' : f.color.includes('cyan') ? 'var(--tone-cyan-surface)' : f.color.includes('green') ? 'var(--tone-green-surface)' : 'var(--tone-orange-surface)' }}>
-                    <Icon className={`h-7 w-7 ${f.color.split(' ')[1]}`} />
-                  </div>
-                  <h3 className="text-xl font-bold text-gray-900 mb-3">{t(f.title)}</h3>
-                  <p className="text-gray-500 leading-relaxed text-sm">{t(f.description)}</p>
-                  {f.link && (
-                    <div className="mt-4 flex items-center gap-2 text-blue-600 text-sm font-medium group-hover:gap-3 transition-all">
-                      <span>{t('تعرف أكثر')}</span>
-                      <ArrowLeft className="h-4 w-4" />
+              return (
+                <Link key={f.link} to={f.link} className="group block h-full rounded-3xl border p-5 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2"
+                  style={{ background: 'var(--bg)', borderColor: 'var(--border)', '--tw-ring-color': 'var(--brand)' }}>
+                  <div className="flex h-full flex-col">
+                    <div className="mb-4 flex items-center justify-between">
+                      <span className="flex h-12 w-12 items-center justify-center rounded-2xl"
+                        style={{ background: f.color.includes('blue') ? 'var(--tone-blue-surface)' : f.color.includes('red') ? 'var(--tone-red-surface)' : f.color.includes('cyan') ? 'var(--tone-cyan-surface)' : 'var(--tone-green-surface)' }}>
+                        <Icon className={`h-6 w-6 ${f.color.split(' ')[1]}`} />
+                      </span>
+                      <ArrowLeft className="h-5 w-5 transition-transform group-hover:-translate-x-1" style={{ color: 'var(--text-muted)' }} />
                     </div>
-                  )}
-                </div>
+                    <h3 className="mb-2 text-lg font-extrabold" style={{ color: 'var(--text)' }}>{t(f.title)}</h3>
+                    <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>{t(f.description)}</p>
+                  </div>
+                </Link>
               )
-              return f.link ? <Link to={f.link} key={i}>{card}</Link> : <div key={i}>{card}</div>
             })}
           </div>
         </div>
