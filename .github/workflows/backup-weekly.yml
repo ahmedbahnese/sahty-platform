@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   backup:
-        runs-on: [self-hosted, sahty-backup]
+            runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       DATABASE_URL: ${{ secrets.SAHTY_PROD_DATABASE_URL }}
