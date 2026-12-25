@@ -131,11 +131,27 @@ def read_tombstones(s3, bucket, env):
     return account_ids, 'tombstones_decrypted'
 
 
-def _host_db(database_url):
-    from urllib.parse import urlparse
+_PROD_PROJECT_REF = 'chxftftteydrkdosyyyv'
+_TEST_PROJECT_REF = 'oehuiguemketsswsuhlk'
+
+
+def _identity(database_url):
+    from urllib.parse import unquote, urlparse
     parsed = urlparse(database_url or '')
-    return (parsed.hostname or '').lower(), \
-        parsed.path.strip('/').lower()
+    return ((parsed.hostname or '').lower(),
+            parsed.path.strip('/').lower(),
+            unquote(parsed.username or '').lower())
+
+
+def _supabase_project_ref(database_url):
+    """مرجع مشروع Supabase من pooler username أو المضيف المباشر."""
+    host, _dbname, username = _identity(database_url)
+    if host.endswith('pooler.supabase.com') and \
+            username.startswith('postgres.'):
+        return username.split('.', 1)[1]
+    if host.startswith('db.') and host.endswith('.supabase.co'):
+        return host[3:-len('.supabase.co')]
+    return None
 
 
 def assert_separate_target(env):
@@ -145,14 +161,21 @@ def assert_separate_target(env):
         raise BackupError('missing_env:RESTORE_DATABASE_URL')
     # تحقق الصيغة (ويرفض الروابط الناقصة) بلا كشف كلمة السر
     pg_connection_parts(target)
-    host, dbname = _host_db(target)
-    prod_url = env.get('DATABASE_URL')
-    if prod_url and _host_db(prod_url) == (host, dbname):
+    host, _dbname, _username = _identity(target)
+    target_ref = _supabase_project_ref(target)
+    if target_ref == _PROD_PROJECT_REF:
         raise BackupError('restore_target_is_production_refused')
-    if host.endswith(_PROD_HOST_SUFFIXES) and \
-            env.get('SAHTY_RESTORE_ALLOW_REMOTE_TEST_DB') != '1':
-        raise BackupError(
-            'restore_target_looks_like_supabase_production_refused')
+    if host.endswith(_PROD_HOST_SUFFIXES):
+        if target_ref != _TEST_PROJECT_REF:
+            raise BackupError(
+                'restore_target_looks_like_supabase_production_refused')
+        if env.get('SAHTY_RESTORE_ALLOW_REMOTE_TEST_DB') != '1':
+            raise BackupError(
+                'restore_target_looks_like_supabase_production_refused')
+        return target
+    prod_url = env.get('DATABASE_URL')
+    if prod_url and _identity(prod_url) == _identity(target):
+        raise BackupError('restore_target_is_production_refused')
     return target
 
 

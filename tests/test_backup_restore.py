@@ -339,6 +339,35 @@ def test_restore_refuses_production_target():
                             apply=True, confirm_separate_db=True)
 
 
+def test_restore_guard_supabase_pooler_refs():
+    pooler = 'aws-0-eu-central-1.pooler.supabase.com:5432/postgres'
+    prod = f'postgresql://postgres.{restore._PROD_PROJECT_REF}:p@{pooler}'
+    test = f'postgresql://postgres.{restore._TEST_PROJECT_REF}:p@{pooler}'
+    env = {**ENV, 'DATABASE_URL': prod, 'RESTORE_DATABASE_URL': test,
+           'SAHTY_RESTORE_ALLOW_REMOTE_TEST_DB': '1'}
+    assert restore.assert_separate_target(env) == test
+    env['RESTORE_DATABASE_URL'] = prod
+    with pytest.raises(backup.BackupError, match='production_refused'):
+        restore.assert_separate_target(env)
+    env['RESTORE_DATABASE_URL'] = \
+        'postgresql://postgres.unknownref:p@' + pooler
+    with pytest.raises(backup.BackupError, match='supabase'):
+        restore.assert_separate_target(env)
+
+
+def test_restore_guard_supabase_direct_refs():
+    env = {**ENV, 'SAHTY_RESTORE_ALLOW_REMOTE_TEST_DB': '1',
+           'RESTORE_DATABASE_URL':
+               f'postgresql://postgres:p@db.{restore._TEST_PROJECT_REF}'
+               '.supabase.co:5432/postgres'}
+    assert restore.assert_separate_target(env)
+    env['RESTORE_DATABASE_URL'] = \
+        f'postgresql://postgres:p@db.{restore._PROD_PROJECT_REF}' \
+        '.supabase.co:5432/postgres'
+    with pytest.raises(backup.BackupError, match='production_refused'):
+        restore.assert_separate_target(env)
+
+
 def test_restore_apply_to_separate_db_password_not_in_argv():
     s3 = FakeS3()
     _make_backup_in(s3)
