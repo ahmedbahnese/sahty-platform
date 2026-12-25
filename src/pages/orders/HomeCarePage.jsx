@@ -4,6 +4,9 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import { formatDateTime, money, orderApi } from '../../lib/orderFlow'
 import { getAccuratePosition } from '../../lib/location'
+import ProviderDocumentsField, {
+  appendProviderDocuments, providerDocumentError,
+} from '../../components/ProviderDocumentsField'
 
 const CATEGORIES = [
   ['home_visit', 'زيارة تمريضية منزلية'],
@@ -15,7 +18,7 @@ const CATEGORIES = [
 /** إنشاء طلب رعاية منزلية: مباشر لمقدم بعينه أو مفتوح لعروض
  * مغطّي المنطقة. العنوان التفصيلي والتواصل بعد قبول عرض فقط. */
 export default function HomeCareOrderPage() {
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const { t, lang } = useLanguage()
   const navigate = useNavigate()
   const [mode, setMode] = useState('open')
@@ -40,6 +43,14 @@ export default function HomeCareOrderPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [success, setSuccess] = useState(null)
+  const [nurseApplyOpen, setNurseApplyOpen] = useState(false)
+  const [nurseApplyForm, setNurseApplyForm] = useState({
+    full_name: '', qualification: '',
+  })
+  const [nurseApplyFiles, setNurseApplyFiles] = useState({})
+  const [nurseApplyError, setNurseApplyError] = useState('')
+  const [nurseApplySuccess, setNurseApplySuccess] = useState('')
+  const [nurseApplyBusy, setNurseApplyBusy] = useState(false)
   const idem = useRef(`web-hc-${Date.now()}-${Math.random()
     .toString(36).slice(2)}`)
 
@@ -135,6 +146,40 @@ export default function HomeCareOrderPage() {
       })
       setSuccess(data)
     } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+
+
+  const submitNurseApply = async (event) => {
+    event.preventDefault()
+    if (nurseApplyBusy) return
+    setNurseApplyError(''); setNurseApplySuccess('')
+    if (!nurseApplyForm.full_name.trim()
+      || !nurseApplyForm.qualification.trim()) {
+      setNurseApplyError(t('الاسم الكامل والمؤهل التمريضي مطلوبان'))
+      return
+    }
+    const docError = providerDocumentError(nurseApplyFiles)
+    if (docError) { setNurseApplyError(t(docError)); return }
+    setNurseApplyBusy(true)
+    try {
+      const body = new FormData()
+      body.append('full_name', nurseApplyForm.full_name.trim())
+      body.append('qualification', nurseApplyForm.qualification.trim())
+      appendProviderDocuments(body, nurseApplyFiles)
+      const response = await fetch('/api/nursing/role-request', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(data.message || t('تعذر إرسال طلب التمريض'))
+      }
+      setNurseApplySuccess(t(data.message
+        || 'تم إرسال طلب التسجيل كممرض بنجاح'))
+    } catch (err) {
+      setNurseApplyError(err.message || t('تعذر إرسال طلب التمريض'))
+    } finally { setNurseApplyBusy(false) }
   }
 
   const locked = availability && !availability.available
@@ -412,6 +457,93 @@ export default function HomeCareOrderPage() {
           {t('طلباتي')}
         </button>
       </div>
+
+      {user?.user_type !== 'nurse' ? (
+        <section className="mt-6 rounded-2xl border border-line bg-surface p-5 text-center">
+          <h2 className="text-lg font-bold text-ink">
+            {t('هل تريد تقديم خدمات التمريض؟')}
+          </h2>
+          <p className="mt-1 text-sm text-ink-muted">
+            {t('أرسل مؤهلاتك من حسابك الحالي، وسيبقى دور المريض فعالًا حتى الاعتماد.')}
+          </p>
+          <button type="button"
+            onClick={() => {
+              if (!token) { navigate('/login'); return }
+              setNurseApplyForm((form) => ({
+                ...form,
+                full_name: form.full_name || user?.full_name
+                  || user?.name || '',
+              }))
+              setNurseApplyError(''); setNurseApplySuccess('')
+              setNurseApplyOpen(true)
+            }}
+            className="mt-4 min-h-11 rounded-lg bg-brand px-6 font-bold text-brand-contrast">
+            {t('تقديم طلب')}
+          </button>
+        </section>
+      ) : null}
+
+      {nurseApplyOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3"
+          role="dialog" aria-modal="true"
+          aria-label={t('هل تريد تقديم خدمات التمريض؟')}
+          onClick={() => setNurseApplyOpen(false)}>
+          <form onSubmit={submitNurseApply}
+            onClick={(event) => event.stopPropagation()}
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-xl">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <h2 className="text-lg font-bold text-ink">
+                {t('هل تريد تقديم خدمات التمريض؟')}
+              </h2>
+              <button type="button" onClick={() => setNurseApplyOpen(false)}
+                className="min-h-11 shrink-0 rounded-lg border border-line px-3 font-bold text-ink">
+                {t('إغلاق')}
+              </button>
+            </div>
+            {nurseApplySuccess ? (
+              <div className="space-y-4 text-center">
+                <p role="status" className="rounded-lg bg-surface-2 p-4 font-bold text-ink">
+                  {nurseApplySuccess}
+                </p>
+                <button type="button" onClick={() => setNurseApplyOpen(false)}
+                  className="min-h-11 rounded-lg bg-brand px-6 font-bold text-brand-contrast">
+                  {t('تمام')}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <label className="block text-sm font-bold text-ink">
+                  {t('الاسم الكامل *')}
+                  <input required value={nurseApplyForm.full_name}
+                    onChange={(e) => setNurseApplyForm({
+                      ...nurseApplyForm, full_name: e.target.value,
+                    })}
+                    className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3 font-normal" />
+                </label>
+                <label className="block text-sm font-bold text-ink">
+                  {t('المؤهل التمريضي *')}
+                  <input required value={nurseApplyForm.qualification}
+                    onChange={(e) => setNurseApplyForm({
+                      ...nurseApplyForm, qualification: e.target.value,
+                    })}
+                    className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3 font-normal" />
+                </label>
+                <ProviderDocumentsField files={nurseApplyFiles}
+                  onChange={setNurseApplyFiles} />
+                {nurseApplyError ? (
+                  <p role="alert" className="rounded-lg bg-surface-2 p-3 text-sm font-bold text-ink">
+                    {nurseApplyError}
+                  </p>
+                ) : null}
+                <button type="submit" disabled={nurseApplyBusy}
+                  className="min-h-11 w-full rounded-lg bg-brand px-6 font-bold text-brand-contrast disabled:opacity-50">
+                  {nurseApplyBusy ? t('جارٍ الإرسال…') : t('إرسال')}
+                </button>
+              </div>
+            )}
+          </form>
+        </div>
+      ) : null}
     </div>
   )
 }

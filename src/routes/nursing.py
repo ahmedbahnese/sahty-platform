@@ -107,9 +107,12 @@ def public_nurses():
 def request_nurse_role(current_user):
     data = request.form.to_dict() if (request.files or request.form) \
         else (request.get_json(silent=True) or {})
-    required = ("full_name", "qualification", "license_number")
-    if any(not data.get(field) for field in required):
-        return jsonify({"message": "الاسم والمؤهل ورقم ترخيص التمريض مطلوبة"}), 400
+    # لا رقم ترخيص يدوي للممرض (قرار أحمد): الاعتماد على مستند
+    # الترخيص المرفوع، والقيمة القديمة إن وُجدت تبقى مخفية.
+    required = ("full_name", "qualification")
+    if any(not str(data.get(field) or "").strip() for field in required):
+        return jsonify({"message": "الاسم الكامل والمؤهل التمريضي مطلوبان"}), 400
+    license_number = str(data.get("license_number") or "").strip()
     # مستندات إلزامية (بند 4) قبل أي إنشاء — 400 عند النقص/الصيغة/الحجم.
     from src.services.provider_documents import (
         ProviderDocumentError, read_document_files, store_documents)
@@ -140,7 +143,7 @@ def request_nurse_role(current_user):
         credentials={
             "full_name": data["full_name"],
             "qualification": data["qualification"],
-            "license_number": data["license_number"],
+            "license_number": license_number,
         },
     )
     db.session.add(request_row)
@@ -152,7 +155,7 @@ def request_nurse_role(current_user):
             return jsonify({"message": "أنت ممرض معتمد بالفعل"}), 409
         nurse_profile.full_name = data["full_name"]
         nurse_profile.qualification = data["qualification"]
-        nurse_profile.license_number = data["license_number"]
+        nurse_profile.license_number = license_number or nurse_profile.license_number or f"PENDING-{current_user.id}"
         creds = dict(nurse_profile.credentials or {})
         creds["published"] = False
         nurse_profile.credentials = creds
@@ -160,7 +163,8 @@ def request_nurse_role(current_user):
     else:
         db.session.add(NurseProfile(
             user_id=current_user.id, full_name=data["full_name"],
-            qualification=data["qualification"], license_number=data["license_number"],
+            qualification=data["qualification"],
+            license_number=license_number or f"PENDING-{current_user.id}",
             credentials={"published": False}, is_active=False,
         ))
     # تسجيل جهة nurse حتى يظهر في تبويب «اعتماد الجهات» كغيره.
@@ -173,7 +177,7 @@ def request_nurse_role(current_user):
         registration = ProviderRegistration(
             user_id=current_user.id, provider_type="nurse",
             legal_name=data["full_name"],
-            license_number=data["license_number"],
+            license_number=license_number or f"PENDING-{current_user.id}",
             phone=patient.phone if patient else "",
             address=data.get("address") or "", city=data.get("city") or "",
             details={"qualification": data["qualification"],

@@ -366,3 +366,38 @@ def test_pending_doctor_and_pharmacy_cannot_receive(client, fake_storage):
         'preferred_pharmacy_id': pharmacy_reg.id,
     }, headers=patient_headers)
     assert order.status_code == 400
+
+
+def test_home_care_nurse_apply_without_manual_license_number(
+        client, fake_storage):
+    # نموذج الزيارات المنزلية: الاسم + المؤهل + المستندات فقط.
+    patient = _make_user()
+    headers = _headers(_token(client, patient))
+    missing_docs = client.post(
+        '/api/nursing/role-request',
+        data={'full_name': 'ممرض الزيارات', 'qualification': 'بكالوريوس تمريض'},
+        content_type='multipart/form-data', headers=headers)
+    assert missing_docs.status_code == 400
+    assert ProfessionalRoleRequest.query.filter_by(
+        user_id=patient.id).count() == 0
+
+    res = client.post(
+        '/api/nursing/role-request',
+        data={'full_name': 'ممرض الزيارات',
+              'qualification': 'بكالوريوس تمريض', **_docs()},
+        content_type='multipart/form-data', headers=headers)
+    assert res.status_code == 201, res.get_json()
+    request_row = ProfessionalRoleRequest.query.filter_by(
+        user_id=patient.id, requested_role='nurse').one()
+    assert request_row.status == 'PENDING_APPROVAL'
+    assert not request_row.credentials.get('license_number')
+    reg = ProviderRegistration.query.filter_by(
+        user_id=patient.id, provider_type='nurse').one()
+    assert reg.status == 'pending'
+    docs = ProviderDocument.query.filter_by(
+        provider_user_id=patient.id).all()
+    assert {d.doc_type for d in docs} == {'license', 'id_front', 'id_back'}
+    assert all(d.storage_key.startswith(
+        f'provider-documents/{reg.id}/') for d in docs)
+    nurse = NurseProfile.query.filter_by(user_id=patient.id).one()
+    assert nurse.is_active is False
