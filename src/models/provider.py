@@ -22,7 +22,14 @@ class ProviderRegistration(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     provider_type = db.Column(db.String(40), nullable=False)
     legal_name = db.Column(db.String(200), nullable=False)
-    license_number = db.Column(db.String(100), nullable=False)
+    license_number = db.Column(db.String(100), nullable=True)  # منشأة: إلزامي خادميًا؛ طبيب/ممرض: بالمستند
+    # Phase 4: أرقام موثقة يكتبها المراجع اختياريًا من المستندات؛
+    # لا تظهر للعامة ولا في to_dict، وتدقيق كل كتابة.
+    verified_license_number = db.Column(db.String(100))
+    verified_syndicate_number = db.Column(db.String(100))
+    verified_national_id = db.Column(db.String(30))
+    verified_numbers_by = db.Column(db.Integer, db.ForeignKey('users.id'))
+    verified_numbers_at = db.Column(db.DateTime)
     phone = db.Column(db.String(30), nullable=False)
     address = db.Column(db.Text, nullable=False)
     city = db.Column(db.String(100), nullable=False, default='')
@@ -108,6 +115,12 @@ _LOCATION_COLUMNS = {
     'longitude': 'DOUBLE PRECISION',
     'location_accuracy_m': 'DOUBLE PRECISION',
     'location_updated_at': 'TIMESTAMP',
+    # Phase 4: أرقام موثقة من المراجع (اختيارية، غير عامة)
+    'verified_license_number': 'VARCHAR(100)',
+    'verified_syndicate_number': 'VARCHAR(100)',
+    'verified_national_id': 'VARCHAR(30)',
+    'verified_numbers_by': 'INTEGER',
+    'verified_numbers_at': 'TIMESTAMP',
 }
 _location_columns_ready = False
 
@@ -144,6 +157,15 @@ def ensure_provider_location_columns():
                 conn.execute(text(
                     'CREATE UNIQUE INDEX IF NOT EXISTS uq_provider_user_type '
                     'ON provider_registrations (user_id, provider_type)'))
+                # Phase 4: إلغاء NOT NULL عن أرقام الترخيص اليدوية
+                # (طبيب/ممرض بالمستند؛ المنشأة إلزامها خادمي). إضافي
+                # قابل للتراجع، بلا حذف أو تعديل أي قيمة قديمة.
+                for table in ('provider_registrations', 'doctors',
+                              'nurse_profiles'):
+                    if inspector.has_table(table):
+                        conn.execute(text(
+                            f'ALTER TABLE {table} ALTER COLUMN '
+                            'license_number DROP NOT NULL'))
         existing = {c['name'] for c in inspector.get_columns('provider_registrations')}
         missing = {k: v for k, v in _LOCATION_COLUMNS.items() if k not in existing}
         if missing:
@@ -151,7 +173,8 @@ def ensure_provider_location_columns():
             with db.engine.begin() as conn:
                 for name, ddl in missing.items():
                     if is_sqlite:
-                        ddl = 'REAL' if 'PRECISION' in ddl else 'DATETIME'
+                        ddl = ('REAL' if 'PRECISION' in ddl else 'INTEGER' if ddl == 'INTEGER'
+                               else ddl if ddl.startswith('VARCHAR') else 'DATETIME')
                         conn.execute(text(
                             f'ALTER TABLE provider_registrations ADD COLUMN {name} {ddl}'))
                     else:

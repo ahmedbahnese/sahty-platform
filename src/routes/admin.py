@@ -72,6 +72,14 @@ def _provider_admin_dict(registration):
             registration.user_id)
     data.update(documents_summary(
         registration.user_id, registration.provider_type, registration))
+    # Phase 4: أرقام موثقة من المراجع — للأدمن فقط، لا في to_dict العام
+    data['verified_license_number'] = registration.verified_license_number or ''
+    data['verified_syndicate_number'] = (
+        registration.verified_syndicate_number or '')
+    data['verified_national_id'] = registration.verified_national_id or ''
+    data['verified_numbers_at'] = (
+        registration.verified_numbers_at.isoformat()
+        if registration.verified_numbers_at else None)
     return data
 
 
@@ -154,7 +162,7 @@ def review_role_request(current_user, request_id):
                 last_name=patient.last_name,
                 email=patient.email,
                 phone=patient.phone,
-                license_number=f'PENDING-{item.user_id}',
+                license_number=None,  # Phase 4: بالمستند
                 specialization=credentials.get('specialization') or '',
                 is_verified=True,
                 is_active=True,
@@ -170,7 +178,7 @@ def review_role_request(current_user, request_id):
                     f'{patient.first_name} {patient.last_name}'
                     if patient else ''),
                 qualification=credentials.get('qualification') or 'غير محدد',
-                license_number=f'PENDING-{item.user_id}',
+                license_number=None,  # Phase 4: بالمستند
                 credentials={'published': True},
                 is_active=True,
             ))
@@ -203,6 +211,15 @@ def review_provider(current_user, registration_id):
     if decision not in ('approved', 'rejected', 'more_information'):
         return jsonify({'message': 'حالة الاعتماد غير صالحة'}), 400
     review_note = str(data.get('review_note') or '').strip() or None
+    # Phase 4: أرقام موثقة اختيارية يكتبها المراجع من المستندات فقط
+    verified = {}
+    for field in ('verified_license_number', 'verified_syndicate_number',
+                  'verified_national_id'):
+        if field in data:
+            value = str(data.get(field) or '').strip()
+            if len(value) > 100:
+                return jsonify({'message': 'قيمة الرقم الموثق طويلة جدًا'}), 400
+            verified[field] = value or None
     # بوابة الكتابة الواحدة (Phase 2) + تدقيق دائم لا يُحذف بعد 24 ساعة.
     from src.services.provider_approval import (
         ProviderStatusError, apply_provider_decision)
@@ -247,6 +264,19 @@ def review_provider(current_user, registration_id):
                 license_number=registration.license_number
                 or f'LIC-{registration.user_id}',
                 credentials={'published': True}, is_active=True))
+    if verified:
+        for field, value in verified.items():
+            setattr(registration, field, value)
+        registration.verified_numbers_by = current_user.id
+        registration.verified_numbers_at = datetime.utcnow()
+        from src.services.provider_approval import audit_provider_event
+        audit_provider_event(
+            current_user, registration.user_id,
+            registration.provider_type, 'verified_numbers_written',
+            target_type='provider_registration',
+            target_id=registration.id,
+            detail={'fields': sorted(verified),
+                    'source': 'admin_provider_review'})
     db.session.add(Notification(
         user_id=registration.user_id,
         title='تم تحديث طلب الدور المهني',

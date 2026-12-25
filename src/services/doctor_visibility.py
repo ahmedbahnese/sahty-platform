@@ -55,7 +55,8 @@ def is_public_doctor(doctor):
 def public_doctors_query():
     """استعلام الأطباء الظاهرين للعامة فقط."""
     query = Doctor.query.filter_by(is_active=True)
-    query = query.filter(~Doctor.license_number.like('ADMIN-ROLE-%'))
+    query = query.filter(or_(Doctor.license_number.is_(None),
+                             ~Doctor.license_number.like('ADMIN-ROLE-%')))
     query = query.filter(~Doctor.phone.in_(DEMO_DOCTOR_PHONES))
     for domain in DEMO_EMAIL_DOMAINS:
         query = query.filter(~Doctor.email.ilike(f'%{domain}'))

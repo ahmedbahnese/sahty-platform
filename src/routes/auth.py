@@ -649,7 +649,7 @@ def register():
                 last_name=data['last_name'],
                 email=email,
                 phone=data.get('phone', ''),
-                license_number=f'PENDING-{new_user.id}',  # داخلي مخفي، لا إدخال يدوي
+                license_number=None,  # Phase 4: بالمستند، بلا رقم وهمي
                 specialization=data.get('specialization', ''),
                 # قبل اعتماد الإدارة: مخفي من الدليل والحجز تمامًا.
                 is_verified=False, is_active=False,
@@ -660,8 +660,7 @@ def register():
                 user_id=new_user.id,
                 provider_type=user_type,
                 legal_name=data.get('legal_name') or f'{data["first_name"]} {data["last_name"]}',
-                license_number=(f'PENDING-{new_user.id}'
-                                if user_type in ('doctor', 'nurse')
+                license_number=(None if user_type in ('doctor', 'nurse')
                                 else data.get('license_number')),
                 phone=data.get('phone', ''),
                 address=data.get('address', ''),
@@ -706,7 +705,7 @@ def register():
                     user_id=new_user.id,
                     full_name=f'{data["first_name"]} {data["last_name"]}',
                     qualification=data.get('qualification') or 'غير محدد',
-                    license_number=f'PENDING-{new_user.id}',
+                    license_number=None,  # Phase 4
                     credentials={'published': False},
                 ))
             # رفع المستندات للخاص وربطها بالطلب قبل أي commit.
@@ -1687,7 +1686,7 @@ def apply_role(current_user):
             user_id=current_user.id,
             provider_type=requested_role,
             legal_name=full_name,
-            license_number=f'PENDING-{current_user.id}',
+            license_number=None,  # Phase 4: بالمستند
             phone=patient.phone if patient else '',
             address=data.get('address') or '',
             city=data.get('city') or '',

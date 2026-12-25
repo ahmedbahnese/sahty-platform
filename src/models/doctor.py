@@ -15,7 +15,9 @@ class Doctor(db.Model):
     email = db.Column(db.String(120), nullable=False)
     
     # معلومات مهنية
-    license_number = db.Column(db.String(50), unique=True, nullable=False)
+    # Phase 4: الاعتماد بالمستند؛ الرقم اليدوي غير مطلوب (NULL مسموح،
+    # والقيم القديمة/DIR/ADMIN-ROLE تبقى مخفية كما هي بلا حذف)
+    license_number = db.Column(db.String(50), unique=True, nullable=True)
     specialization = db.Column(db.String(100), nullable=False)
     sub_specialization = db.Column(db.String(100))
     years_of_experience = db.Column(db.Integer)

@@ -182,7 +182,7 @@ def request_nurse_role(current_user):
             return jsonify({"message": "أنت ممرض معتمد بالفعل"}), 409
         nurse_profile.full_name = data["full_name"]
         nurse_profile.qualification = data["qualification"]
-        nurse_profile.license_number = nurse_profile.license_number or f"PENDING-{current_user.id}"
+        pass  # Phase 4: الرقم القديم يبقى كما هو مخفيًا، لا قيمة وهمية
         creds = dict(nurse_profile.credentials or {})
         creds["published"] = False
         nurse_profile.credentials = creds
@@ -191,7 +191,7 @@ def request_nurse_role(current_user):
         db.session.add(NurseProfile(
             user_id=current_user.id, full_name=data["full_name"],
             qualification=data["qualification"],
-            license_number=f"PENDING-{current_user.id}",
+            license_number=None,  # Phase 4: بالمستند
             credentials={"published": False}, is_active=False,
         ))
     # تسجيل جهة nurse حتى يظهر في تبويب «اعتماد الجهات» كغيره.
@@ -204,7 +204,7 @@ def request_nurse_role(current_user):
         registration = ProviderRegistration(
             user_id=current_user.id, provider_type="nurse",
             legal_name=data["full_name"],
-            license_number=f"PENDING-{current_user.id}",
+            license_number=None,  # Phase 4: بالمستند
             phone=patient.phone if patient else "",
             address=data.get("address") or "", city=data.get("city") or "",
             details={"qualification": data["qualification"],

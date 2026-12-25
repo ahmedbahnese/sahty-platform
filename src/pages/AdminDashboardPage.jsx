@@ -434,6 +434,7 @@ function ApprovalsSection({ headers, onMessage }) {
   const [loading, setLoading]           = useState(true)
   const [search, setSearch]             = useState('')
   const [reviewNote, setReviewNote]     = useState({})
+  const [verifiedNumbers, setVerifiedNumbers] = useState({})
   const [detailProvider, setDetailProvider] = useState(null)
 
   const [loadError, setLoadError] = useState(null)
@@ -466,7 +467,7 @@ function ApprovalsSection({ headers, onMessage }) {
     const res = await fetch(`/api/admin/providers/${id}/review`, {
       method: 'PATCH',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, review_note: reviewNote[id] || '' }),
+      body: JSON.stringify({ status, review_note: reviewNote[id] || '', ...(verifiedNumbers[id] || {}) }),
     })
     const data = await res.json()
     if (!res.ok) { onMessage(data.message || 'تعذر تحديث الطلب', 'error'); return false }
@@ -660,6 +661,17 @@ function ApprovalsSection({ headers, onMessage }) {
                 {/* Actions */}
                 {['pending', 'more_information'].includes(statusFilter) && (
                   <div className="flex flex-col gap-2 shrink-0 md:w-64">
+                    {['doctor', 'nurse'].includes(provider.provider_type) && (
+                      <div className="space-y-1">
+                        <p className="text-xs text-gray-500">{t('أرقام موثقة من المستندات (اختياري — للإدارة فقط، لا تظهر للعامة)')}</p>
+                        {[['verified_license_number', 'رقم الترخيص الموثق'], ['verified_syndicate_number', 'الرقم النقابي الموثق'], ['verified_national_id', 'رقم الهوية الموثق']].map(([field, label]) => (
+                          <input key={field} dir="ltr" placeholder={t(label)}
+                            value={verifiedNumbers[provider.id]?.[field] ?? provider[field] ?? ''}
+                            onChange={e => setVerifiedNumbers(prev => ({ ...prev, [provider.id]: { ...(prev[provider.id] || {}), [field]: e.target.value } }))}
+                            className="w-full rounded-lg border border-gray-200 p-2 text-sm outline-none focus:border-blue-400" />
+                        ))}
+                      </div>
+                    )}
                     <textarea
                       rows={2}
                       placeholder={t('ملاحظة/سبب إعادة الرفع (إلزامي عند طلب الاستكمال)...')}

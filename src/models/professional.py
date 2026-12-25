@@ -64,7 +64,7 @@ class NurseProfile(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, unique=True)
     full_name = db.Column(db.String(200), nullable=False)
     qualification = db.Column(db.String(200), nullable=False)
-    license_number = db.Column(db.String(100), nullable=False)
+    license_number = db.Column(db.String(100), nullable=True)  # Phase 4: بالمستند
     credentials = db.Column(db.JSON)
     availability = db.Column(db.JSON)
     is_active = db.Column(db.Boolean, default=False, nullable=False)
