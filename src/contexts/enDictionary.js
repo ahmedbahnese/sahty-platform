@@ -4407,5 +4407,9 @@ export const EN = {
   "ملفك الطبي": "Your medical record",
   "مساعدك الذكي": "Your smart assistant",
   "خدمات صحتي": "Sahty services",
+  "يوصّلك لأقرب مستشفى أو معمل أو مركز أشعة أو صيدلية ليك": "Finds the nearest hospital, lab, imaging centre or pharmacy near you",
+  "خدمات تانية": "More services",
+  "خدمات تانية ممكن تحتاجها": "More services you may need",
+  "من غير تكرار لخدمات المقدمة": "Without repeating the services above",
   "احجز طبيب، اطلب تحليل وأشعة ودواء، وتابع ملفك الطبي ومساعدك الذكي": "Book a doctor, order lab tests, imaging and medicine, and follow your medical record and smart assistant",
 }

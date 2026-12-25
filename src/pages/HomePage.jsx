@@ -11,16 +11,10 @@ import {
   Stethoscope, 
   Shield, 
   Phone, 
-  Droplets, 
-  Calendar, 
   Users, 
   CheckCircle,
   ArrowLeft,
-  Bot,
-  Activity,
   ChevronLeft,
-  FlaskConical,
-  Scan,
   Pill,
   FileText,
   MessageSquare,
@@ -28,12 +22,7 @@ import {
   HelpCircle,
   Send,
   AlertCircle,
-  Search,
-  MapPin,
-  ArrowRight,
   Brain,
-  Building2,
-  LayoutGrid
 } from 'lucide-react'
 
 export default function HomePage() {
@@ -45,14 +34,6 @@ export default function HomePage() {
   const sectionOrder = (id) => { const i = (cmsHome?.sections || []).findIndex((sec) => sec.id === id); return i === -1 ? 99 : i }
   const sectionVisible = (id) => sectionCfg(id)?.visible !== false
 
-  const quickServices = [
-    { icon: Stethoscope, title: 'الأطباء', link: '/doctors' },
-    { icon: Building2, title: 'الدليل الطبي', link: '/directory' },
-    { icon: FlaskConical, title: 'التحاليل', link: '/lab-requests' },
-    { icon: Scan, title: 'الأشعة', link: '/radiology' },
-    { icon: Pill, title: 'طلب أدوية', link: '/medication-orders' },
-    { icon: LayoutGrid, title: 'كل الخدمات', link: '/services' },
-  ]
   const [featuredDoctors, setFeaturedDoctors] = useState([])
   const [actualSpecs, setActualSpecs] = useState([])
 
@@ -70,22 +51,9 @@ export default function HomePage() {
       .catch(() => setFeaturedDoctors([]))
   }, [])
 
-  const cmsFeatureCards = sectionCfg('features')?.cards
-  const features = (cmsFeatureCards?.length ? cmsFeatureCards.map((c, i) => ({ icon: [Calendar, Stethoscope, Droplets, Bot, Shield, Phone][i % 6], title: c.title, description: c.text, color: 'bg-blue-50 text-blue-700', link: c.link || null, image_url: c.image_url })) : [
-    {
-      icon: Calendar,
-      title: 'حجز المواعيد',
-      description: 'ابحث عن طبيب واحجز موعدك عندما يفعّل الطبيب الحجز',
-      color: 'bg-blue-50 text-blue-700',
-      link: '/doctors'
-    },
-    {
-      icon: Stethoscope,
-      title: 'استشارات طبية',
-      description: 'استشارة عن بُعد عندما يتيحها الطبيب المسجل في المنصة',
-      color: 'bg-indigo-50 text-indigo-700',
-      link: '/doctors'
-    },
+  // خدمات غير مكررة في المقدمة فقط — لا تكرار لنفس الخدمات في الصفحة.
+  // وجهات المقدمة (طبيب/تحليل/أشعة/دواء/ملف/مساعد/دليل) لا تظهر هنا.
+  const features = [
     {
       icon: Brain,
       title: 'الصحة النفسية',
@@ -94,18 +62,25 @@ export default function HomePage() {
       link: '/mental-health'
     },
     {
-      icon: Bot,
-      title: 'المساعد الذكي',
-      description: 'مساعد معلوماتي يجيب عن أسئلتك الصحية العامة ويساعدك في فهم تقاريرك',
+      icon: Pill,
+      title: 'تذكير ومتابعة الأدوية',
+      description: 'نظّم جرعاتك واستقبل تنبيهات بمواعيدها',
       color: 'bg-cyan-50 text-cyan-700',
-      link: '/ai-assistant'
+      link: '/medications'
     },
     {
-      icon: Shield,
-      title: 'أمان البيانات',
-      description: 'ملفك الطبي لا يظهر إلا لحسابك ومن تسمح له',
-      color: 'bg-green-50 text-green-700',
-      link: '/privacy'
+      icon: FileText,
+      title: 'الوصفات الطبية',
+      description: 'عرض وإدارة وصفاتك الطبية',
+      color: 'bg-blue-50 text-blue-700',
+      link: '/prescriptions'
+    },
+    {
+      icon: Users,
+      title: 'صحة الأسرة',
+      description: 'متابعة الصحة لجميع أفراد العائلة',
+      color: 'bg-indigo-50 text-indigo-700',
+      link: '/family-health'
     },
     {
       icon: Phone,
@@ -113,19 +88,15 @@ export default function HomePage() {
       description: 'بطاقة طوارئ وتنبيه لجهات اتصالك مع موقعك — وفي الخطر اتصل بـ 123',
       color: 'bg-orange-50 text-orange-600',
       link: '/emergency'
+    },
+    {
+      icon: Shield,
+      title: 'أمان البيانات',
+      description: 'ملفك الطبي لا يظهر إلا لحسابك ومن تسمح له',
+      color: 'bg-green-50 text-green-700',
+      link: '/privacy'
     }
-  ])
-
-  const cmsServiceCards = sectionCfg('services')?.cards
-  const legacyServiceLinks = { 'متابعة الأدوية': '/medications', 'تذكير ومتابعة الأدوية': '/medications', 'الوصفات الطبية': '/prescriptions', 'الملف الطبي': '/medical-record', 'صحة الأسرة': '/family-health' }
-  const services = (cmsServiceCards?.length ? cmsServiceCards.map((c, i) => ({ icon: [FlaskConical, Scan, Pill, FileText, Activity, Users][i % 6], title: c.title, desc: c.text, link: (!c.link || c.link === '/dashboard') && legacyServiceLinks[c.title] ? legacyServiceLinks[c.title] : (c.link || '/services'), image_url: c.image_url })) : [
-    { icon: FlaskConical, title: 'التحاليل المخبرية', desc: 'طلب التحاليل وعرض النتائج', link: '/lab-requests' },
-    { icon: Scan, title: 'الأشعة والتصوير', desc: 'طلبات الأشعة ومتابعة النتائج', link: '/radiology' },
-    { icon: Pill, title: 'تذكير ومتابعة الأدوية', desc: 'نظّم جرعاتك واستقبل تنبيهات بمواعيدها', link: '/medications' },
-    { icon: FileText, title: 'الوصفات الطبية', desc: 'عرض وإدارة وصفاتك الطبية', link: '/prescriptions' },
-    { icon: Activity, title: 'الملف الطبي', desc: 'سجلاتك الطبية في مكان واحد', link: '/medical-record' },
-    { icon: Users, title: 'صحة الأسرة', desc: 'متابعة الصحة لجميع أفراد العائلة', link: '/family-health' },
-  ])
+  ]
 
   const [feedbackForm, setFeedbackForm] = useState({ name: '', email: '', phone: '', type: 'inquiry', subject: '', message: '' })
   const [feedbackLoading, setFeedbackLoading] = useState(false)
@@ -172,22 +143,6 @@ export default function HomePage() {
         t={t}
       />
 
-      {/* وصول سريع لأهم الخدمات */}
-      <nav aria-label={t('وصول سريع للخدمات')} className="mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-6">
-          {quickServices.map((item) => {
-            const Icon = item.icon
-            return (
-              <Link key={item.link} to={item.link}
-                className="flex min-h-20 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border p-3 text-center transition hover:-translate-y-0.5"
-                style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}>
-                <Icon className="h-6 w-6 shrink-0" style={{ color: 'var(--brand)' }} />
-                <span className="text-sm font-bold leading-tight">{t(item.title)}</span>
-              </Link>
-            )
-          })}
-        </div>
-      </nav>
 
       {sectionVisible('specialties') && (
       <section className="mx-auto w-full max-w-7xl px-4 pt-6 sm:px-6 lg:px-8" style={{ order: sectionOrder('specialties') }}>
@@ -209,11 +164,11 @@ export default function HomePage() {
           <div className="text-center mb-8">
             <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 rounded-full px-4 py-2 text-sm font-medium mb-4">
               <CheckCircle className="h-4 w-4" />
-              <span>{t('ميزاتنا المتميزة')}</span>
+              <span>{t('خدمات تانية')}</span>
             </div>
-            <h2 className="text-3xl font-bold mb-3 sm:text-4xl" style={{ color: 'var(--text)' }}>{t(sectionCfg('features')?.title || 'لماذا تختار صحتي؟')}</h2>
+            <h2 className="text-3xl font-bold mb-3 sm:text-4xl" style={{ color: 'var(--text)' }}>{t('خدمات تانية ممكن تحتاجها')}</h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">
-              {t(sectionCfg('features')?.subtitle === 'نقدم مجموعة شاملة من الخدمات الطبية المتطورة لضمان حصولك على أفضل رعاية صحية' ? 'خدمات تساعدك في حياتك الصحية اليومية' : (sectionCfg('features')?.subtitle || 'خدمات تساعدك في حياتك الصحية اليومية'))}
+              {t('من غير تكرار لخدمات المقدمة')}
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -236,33 +191,6 @@ export default function HomePage() {
                 </div>
               )
               return f.link ? <Link to={f.link} key={i}>{card}</Link> : <div key={i}>{card}</div>
-            })}
-          </div>
-        </div>
-      </section>
-
-      )}
-      {sectionVisible('services') && (
-      <section className="py-12 sm:py-16" style={{ background: 'var(--bg)', order: sectionOrder('services') }}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-8">
-            <h2 className="text-3xl font-bold mb-3 sm:text-4xl" style={{ color: 'var(--text)' }}>{t(sectionCfg('services')?.title || 'خدماتنا الطبية')}</h2>
-            <p className="text-lg text-gray-500">{t(sectionCfg('services')?.subtitle || 'كل ما تحتاجه في مكان واحد')}</p>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            {services.map((s, i) => {
-              const Icon = s.icon
-              return (
-                <Link to={s.link} key={i}>
-                  <div className="group flex flex-col items-center text-center p-6 bg-white rounded-2xl border border-gray-100 hover:border-blue-200 hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
-                    <div className="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center mb-3 group-hover:bg-blue-100 transition-colors">
-                      <Icon className="h-6 w-6 text-blue-700" />
-                    </div>
-                    <h3 className="text-sm font-semibold text-gray-800 mb-1">{t(s.title)}</h3>
-                    <p className="text-xs text-gray-400 leading-relaxed">{t(s.desc)}</p>
-                  </div>
-                </Link>
-              )
             })}
           </div>
         </div>

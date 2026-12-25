@@ -21,14 +21,22 @@ def test_home_highlights_and_quick_services_have_real_destinations():
     hero = _read('src','components','HomeHero.jsx')
     for link in ("'/ai-assistant'", "'/mental-health'", "'/medications'",
                  "'/medical-record'", "'/doctors'", "'/directory'",
-                 "'/lab-requests'", "'/radiology'", "'/medication-orders'",
-                 "'/services'"):
-        assert link in home or link in hero, link
-    for title in ('المساعد الذكي', 'الصحة النفسية', 'تذكير ومتابعة'):
-        assert title in home
+                 "'/orders/new/lab'", "'/orders/new/radiology'",
+                 "'/orders/new/pharmacy'", "'/prescriptions'",
+                 "'/family-health'", "'/emergency'"):
+        assert link in home or link in hero or link.replace("'", '"') in hero, link
+    for title in ('مساعدك الذكي', 'الصحة النفسية', 'تذكير ومتابعة'):
+        assert title in home or title in hero
     # المقدمة بلا كارت طبيب: الاستخدامات واضحة في أول 5 ثوانٍ
     assert 'احجز طبيب، اطلب تحليل وأشعة ودواء' in hero
     assert 'ابدأ الآن' in hero
+    # الدليل الطبي في المقدمة بصياغة أقرب منشأة
+    assert 'الدليل الطبي' in hero
+    assert 'أقرب مستشفى أو معمل أو مركز أشعة أو صيدلية' in hero
+    # لا تكرار لنفس الخدمات أسفل المقدمة
+    assert 'quickServices' not in home
+    assert "sectionVisible('services')" not in home
+    assert 'خدمات تانية ممكن تحتاجها' in home
 
 def test_home_has_no_invented_stats_or_claims():
     home = _read('src','pages','HomePage.jsx')
