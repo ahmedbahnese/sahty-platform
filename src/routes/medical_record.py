@@ -170,7 +170,7 @@ def get_full_summary(current_user):
         'diseases': [d.to_dict() for d in Disease.query.filter_by(patient_id=patient.id).order_by(Disease.diagnosis_date.desc()).all()],
         'surgeries': [s.to_dict() for s in Surgery.query.filter_by(patient_id=patient.id).order_by(Surgery.surgery_date.desc()).all()],
         'allergies': [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()],
-        'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).order_by(Medication.start_date.desc()).all()],
+        'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).filter(Medication.in_record_filter()).order_by(Medication.start_date.desc()).all()],
         'vaccinations': [v.to_dict() for v in Vaccination.query.filter_by(patient_id=patient.id).order_by(Vaccination.date_given.desc()).all()],
         'lab_tests': [l.to_dict() for l in LabTest.query.filter_by(patient_id=patient.id).order_by(LabTest.test_date.desc()).all()],
         'radiology': [r.to_dict() for r in Radiology.query.filter_by(patient_id=patient.id).order_by(Radiology.scan_date.desc()).all()],
@@ -405,7 +405,7 @@ def get_medications(current_user):
     if not patient:
         return jsonify({'message': 'لم يتم العثور على ملف المريض'}), 404
     expire_medications(patient.id)
-    meds = Medication.query.filter_by(patient_id=patient.id).order_by(Medication.start_date.desc()).all()
+    meds = Medication.query.filter_by(patient_id=patient.id).filter(Medication.in_record_filter()).order_by(Medication.start_date.desc()).all()
     return jsonify([m.to_dict() for m in meds]), 200
 
 
@@ -1059,7 +1059,7 @@ def get_medical_report(current_user):
     expire_medications(patient.id)
     allergies = [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()]
     diseases = [d.to_dict() for d in Disease.query.filter_by(patient_id=patient.id).all()]
-    medications = [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id, is_active=True).all()]
+    medications = [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id, is_active=True).filter(Medication.in_record_filter()).all()]
     vaccinations = [v.to_dict() for v in Vaccination.query.filter_by(patient_id=patient.id).all()]
     lab_tests = [l.to_dict() for l in LabTest.query.filter_by(patient_id=patient.id).order_by(LabTest.test_date.desc()).limit(20).all()]
     radiology = [r.to_dict() for r in Radiology.query.filter_by(patient_id=patient.id).order_by(Radiology.scan_date.desc()).limit(10).all()]
@@ -1170,7 +1170,7 @@ def get_clinical_summary(current_user):
     current_meds = Medication.query.filter_by(
         patient_id=patient.id,
         is_active=True
-    ).order_by(Medication.start_date.desc()).all()
+    ).filter(Medication.in_record_filter()).order_by(Medication.start_date.desc()).all()
 
     patient_dict = patient.to_dict()
     patient_dict['age'] = age
@@ -1518,7 +1518,7 @@ def get_public_report(token):
     diseases = Disease.query.filter_by(patient_id=patient.id).order_by(
         Disease.diagnosis_date.desc()).all()
     medications = Medication.query.filter_by(
-        patient_id=patient.id, is_active=True).all()
+        patient_id=patient.id, is_active=True).filter(Medication.in_record_filter()).all()
     history = MedicalHistory.query.filter_by(patient_id=patient.id).first()
     from src.services.age import calc_age
     age = calc_age(patient.date_of_birth)

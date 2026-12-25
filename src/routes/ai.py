@@ -427,7 +427,7 @@ def _load_record_summary(patient):
         'surgeries': _strip_attachments(
             [s.to_dict() for s in Surgery.query.filter_by(patient_id=patient.id).order_by(Surgery.surgery_date.desc()).all()]),
         'allergies': [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()],
-        'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).order_by(Medication.start_date.desc()).all()],
+        'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).filter(Medication.in_record_filter()).order_by(Medication.start_date.desc()).all()],
         'vaccinations': _strip_attachments(
             [v.to_dict() for v in Vaccination.query.filter_by(patient_id=patient.id).order_by(Vaccination.date_given.desc()).all()]),
         'lab_tests': _strip_attachments(

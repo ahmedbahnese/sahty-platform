@@ -228,6 +228,9 @@ def add_medication(current_user):
         notify_family=data.get('notify_family', False),
         notify_doctor_on_missed=data.get('notify_doctor_on_missed', False),
         missed_dose_threshold=data.get('missed_dose_threshold', 3),
+        # واجهة المتابعة ترسل False حتى يجيب المستخدم على سؤال
+        # الملف الطبي؛ غياب الحقل (مسارات أخرى) = ظاهر كما كان.
+        in_medical_record=data.get('in_medical_record') is not False,
         source=data.get('source', 'manual'),
         prescription_id=data.get('prescription_id'),
     )
@@ -701,6 +704,31 @@ def medication_calendar(current_user, med_id):
         ics, mimetype='text/calendar; charset=utf-8',
         headers={'Content-Disposition':
                  f'attachment; filename="sahty-medication-{med.id}.ics"'})
+
+
+@medication_bp.route('/<int:med_id>/medical-record', methods=['PUT'])
+@token_required
+def set_medication_medical_record(current_user, med_id):
+    """جواب «هل تريد إضافته للملف الطبي؟» بعد إضافة دواء للمتابعة.
+
+    نفس صف الدواء يُعلَّم ظاهرًا في الملف — لا نسخة ثانية ولا تكرار.
+    صاحب الدواء فقط، وقيمة غير منطقية تُرفض صراحة."""
+    med = _get_med_or_403(current_user, med_id)
+    if isinstance(med, tuple):
+        return med
+    data = request.get_json(silent=True) or {}
+    value = data.get('in_medical_record')
+    if not isinstance(value, bool):
+        return jsonify({'success': False,
+                        'error': 'اختر نعم أو لا لإضافة الدواء للملف الطبي'}), 400
+    med.in_medical_record = value
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'success': False,
+                        'error': 'تعذّر حفظ اختيار الملف الطبي — حاول مرة أخرى'}), 500
+    return jsonify({'success': True, 'medication': med.to_dict()})
 
 
 @medication_bp.route('/reminders/dispatch', methods=['POST'])

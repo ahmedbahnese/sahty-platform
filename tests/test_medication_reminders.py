@@ -331,3 +331,57 @@ def test_ics_endpoint_requires_reminder(client):
     # بلا تسجيل دخول لا ملف
     assert client.get(
         f'/api/medications/{med_id}/calendar.ics').status_code in (401, 403)
+
+
+# ── تقويم تلقائي ثم سؤال الملف الطبي ─────────────────────────────
+def test_tracking_med_waits_for_medical_record_answer(client, app):
+    h, email = _register(client)
+    # واجهة المتابعة تحفظ الدواء خارج الملف حتى جواب المستخدم
+    r = client.post('/api/medications', headers=h, json={
+        'name': 'دواء سؤال الملف', 'schedule_times': ['08:00'],
+        'reminder_enabled': True, 'in_medical_record': False,
+        'timezone': 'Africa/Cairo'})
+    assert r.status_code == 201, r.get_json()
+    med = r.get_json()['medication']
+    assert med['in_medical_record'] is False
+    # في المتابعة، وليس في الملف الطبي
+    tracking = client.get('/api/medications?status=all',
+                          headers=h).get_json()['medications']
+    assert [m['id'] for m in tracking] == [med['id']]
+    record = client.get('/api/medical-record/medications',
+                        headers=h).get_json()
+    assert record == []
+    # ملف التقويم جاهز فور الحفظ (الخطوة التلقائية)
+    ics = client.get(f"/api/medications/{med['id']}/calendar.ics", headers=h)
+    assert ics.status_code == 200 and b'BEGIN:VCALENDAR' in ics.data
+    # جواب غير منطقي يُرفض صراحة ولا يغيّر شيئًا
+    bad = client.put(f"/api/medications/{med['id']}/medical-record",
+                     headers=h, json={'in_medical_record': 'yes'})
+    assert bad.status_code == 400
+    assert client.get('/api/medical-record/medications',
+                      headers=h).get_json() == []
+    # مستخدم آخر لا يقرر عن دواء غيره
+    h2, _ = _register(client)
+    assert client.put(f"/api/medications/{med['id']}/medical-record",
+                      headers=h2,
+                      json={'in_medical_record': True}).status_code == 403
+    # نعم: نفس الصف يظهر في الملف مرة واحدة بلا تكرار
+    yes = client.put(f"/api/medications/{med['id']}/medical-record",
+                     headers=h, json={'in_medical_record': True})
+    assert yes.status_code == 200
+    assert yes.get_json()['medication']['in_medical_record'] is True
+    record = client.get('/api/medical-record/medications',
+                        headers=h).get_json()
+    assert [m['id'] for m in record] == [med['id']]
+    with app.app_context():
+        patient = _patient(email)
+        assert Medication.query.filter_by(
+            patient_id=patient.id, name='دواء سؤال الملف').count() == 1
+    # بلا الحقل (مسارات أخرى/قديم) يبقى ظاهرًا كما كان
+    r2 = client.post('/api/medications', headers=h, json={
+        'name': 'دواء بلا سؤال', 'schedule_times': ['09:00'],
+        'reminder_enabled': True, 'timezone': 'Africa/Cairo'})
+    assert r2.get_json()['medication']['in_medical_record'] is True
+    names = [m['name'] for m in client.get(
+        '/api/medical-record/medications', headers=h).get_json()]
+    assert 'دواء بلا سؤال' in names

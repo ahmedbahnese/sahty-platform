@@ -381,7 +381,11 @@ def _sync_records(member, patient, direction):
             (record.record_type, _norm_text(record.title)), record)
 
     for section, (model, record_type, _, date_field) in SECTIONS.items():
-        rows = model.query.filter_by(patient_id=patient.id).all()
+        query = model.query.filter_by(patient_id=patient.id)
+        if section == 'medications':
+            # دواء متابعة رفض صاحبه إضافته للملف لا يُزامَن للأسرة
+            query = query.filter(Medication.in_record_filter())
+        rows = query.all()
         patient_keys = {}
         patient_title_keys = {}
         for row in rows:
@@ -527,7 +531,7 @@ def _sync_basics(member, patient, direction):
             'allergies': [a.allergen for a in Allergy.query.filter_by(
                 patient_id=patient.id).all()],
             'current_medications': [m.name for m in Medication.query.filter_by(
-                patient_id=patient.id, is_active=True).all()],
+                patient_id=patient.id, is_active=True).filter(Medication.in_record_filter()).all()],
         }
         for field, names in unions.items():
             current = load_list(getattr(member, field))

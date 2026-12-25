@@ -62,34 +62,41 @@ export function ReminderDaysPicker({ value, onChange }) {
 // زر «أضف للتقويم»: ينزّل ملف ICS بحدثين منفصلين لكل موعد
 // (قبل 30 دقيقة وعند الموعد) يعمل في تقويم الهاتف بلا إنترنت
 // وبلا فتح الموقع. تنبيه تقويم، لا ضبط منبه أصلي.
+// تنزيل ملف تقويم الدواء فعليًا. يرجع { ok } أو { ok:false, error }
+// بمفتاح عربي يترجمه المستدعي — الخطأ يظهر ولا يُبتلع. التنزيل لا
+// يعني إضافة صامتة لجهاز المستخدم: يفتح الملف في تقويم هاتفه.
+export async function downloadMedicationCalendar(medicationId) {
+  try {
+    const res = await fetch(`/api/medications/${medicationId}/calendar.ics`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      return { ok: false, error: data.error || 'تعذّر إنشاء ملف التقويم — فعّل التذكير واكتب موعدًا أولًا' }
+    }
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `sahty-medication-${medicationId}.ics`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    return { ok: true }
+  } catch {
+    return { ok: false, error: 'تعذّر إنشاء ملف التقويم — تأكد من الإنترنت وحاول مرة أخرى' }
+  }
+}
+
 export function AddToCalendarButton({ medicationId, medicationName, onError }) {
   const { t } = useLanguage()
   const [busy, setBusy] = useState(false)
   const download = async () => {
     setBusy(true)
-    try {
-      const res = await fetch(`/api/medications/${medicationId}/calendar.ics`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        onError?.(data.error || t('تعذّر إنشاء ملف التقويم — فعّل التذكير واكتب موعدًا أولًا'))
-        return
-      }
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `sahty-medication-${medicationId}.ics`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      URL.revokeObjectURL(url)
-    } catch {
-      onError?.(t('تعذّر إنشاء ملف التقويم — تأكد من الإنترنت وحاول مرة أخرى'))
-    } finally {
-      setBusy(false)
-    }
+    const result = await downloadMedicationCalendar(medicationId)
+    if (!result.ok) onError?.(t(result.error))
+    setBusy(false)
   }
   return (
     <Button type="button" size="sm" variant="outline" disabled={busy}

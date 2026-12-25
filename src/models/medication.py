@@ -31,6 +31,10 @@ class Medication(db.Model):
     end_date = db.Column(db.Date)
     
     # حالة الدواء
+    # يظهر في الملف الطبي؟ دواء المتابعة الجديد ينتظر جواب المستخدم
+    # (نعم/لا بعد الحفظ) فيبدأ False من واجهة المتابعة فقط؛ القديم
+    # وكل مسار آخر True/NULL = ظاهر كما كان بلا فقد.
+    in_medical_record = db.Column(db.Boolean, default=True)
     is_active = db.Column(db.Boolean, default=True)
     is_completed = db.Column(db.Boolean, default=False)
     
@@ -53,6 +57,13 @@ class Medication(db.Model):
     schedules = db.relationship('MedicationSchedule', backref='medication', lazy=True, cascade='all, delete-orphan')
     logs = db.relationship('MedicationLog', backref='medication', lazy=True)
     
+    @classmethod
+    def in_record_filter(cls):
+        """شرط ظهور الدواء في أسطح الملف الطبي: True أو NULL
+        (قديم قبل العمود) ظاهر، False الصريحة وحدها تخفي."""
+        return db.or_(cls.in_medical_record.is_(True),
+                      cls.in_medical_record.is_(None))
+
     def to_dict(self):
         return {
             'id': self.id,
@@ -73,6 +84,7 @@ class Medication(db.Model):
             'instructions': self.instructions,
             'start_date': self.start_date.isoformat() if self.start_date else None,
             'end_date': self.end_date.isoformat() if self.end_date else None,
+            'in_medical_record': self.in_medical_record is not False,
             'is_active': self.is_active,
             'is_completed': self.is_completed,
             'side_effects': self.side_effects,

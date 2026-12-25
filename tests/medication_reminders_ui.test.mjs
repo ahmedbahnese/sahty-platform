@@ -51,3 +51,19 @@ test('service worker medication push: sound, vibrate, actions', () => {
   assert.match(sw, /action: 'skipped'/)
   assert.match(sw, /dose_action=/)
 })
+
+test('after save: automatic calendar step then medical-record question', () => {
+  // الحفظ من المتابعة يبدأ خارج الملف حتى الجواب
+  assert.match(tracking, /in_medical_record: false/)
+  // تنزيل ICS تلقائي فور الحفظ، بلا ادعاء إضافة صامتة للجهاز
+  assert.match(tracking, /downloadMedicationCalendar\(med\.id\)/)
+  assert.match(tracking, /لا نضيف شيئًا لجهازك دون فتحك الملف/)
+  assert.match(tracking, /تنزيل ملف التقويم مرة أخرى/)
+  // ثم سؤال الملف بنعم/لا وحفظ فعلي عند نعم
+  assert.match(tracking, /هل تريد إضافته للملف الطبي؟/)
+  assert.match(tracking, /نعم، أضفه للملف الطبي/)
+  assert.match(tracking, /لا، للمتابعة فقط/)
+  assert.match(tracking, /\/medical-record/)
+  // خطأ الحفظ يظهر داخل النافذة ولا يغلقها
+  assert.match(tracking, /role="alert"/)
+})

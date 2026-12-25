@@ -68,7 +68,7 @@ def _patient_emergency_info(patient: Patient) -> dict:
     """بناء قاموس المعلومات الطارئة للمريض."""
     allergies = [a.allergen for a in Allergy.query.filter_by(patient_id=patient.id).all()]
     meds = [m.name for m in
-            Medication.query.filter_by(patient_id=patient.id, is_active=True).all()]
+            Medication.query.filter_by(patient_id=patient.id, is_active=True).filter(Medication.in_record_filter()).all()]
     return {
         'name':        f"{patient.first_name} {patient.last_name}",
         'blood_type':  patient.blood_type or '—',

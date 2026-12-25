@@ -595,7 +595,7 @@ def get_my_patient_record(current_user, patient_id):
         'patient': _patient_summary(patient, doctor),
         'medical_records': [r.to_dict() for r in MedicalRecord.query.filter_by(patient_id=patient.id).order_by(MedicalRecord.visit_date.desc()).limit(50).all()],
         'allergies': [a.to_dict() for a in Allergy.query.filter_by(patient_id=patient.id).all()],
-        'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).order_by(Medication.start_date.desc()).limit(50).all()],
+        'medications': [m.to_dict() for m in Medication.query.filter_by(patient_id=patient.id).filter(Medication.in_record_filter()).order_by(Medication.start_date.desc()).limit(50).all()],
         'lab_tests': [item.to_dict() for item in LabTest.query.filter_by(patient_id=patient.id).order_by(LabTest.test_date.desc()).limit(50).all()],
         'radiology': [item.to_dict() for item in Radiology.query.filter_by(patient_id=patient.id).order_by(Radiology.scan_date.desc()).limit(50).all()],
         'lab_requests': [item.to_dict() for item in LabRequest.query.filter_by(patient_id=patient.id).order_by(LabRequest.created_at.desc()).limit(50).all()],

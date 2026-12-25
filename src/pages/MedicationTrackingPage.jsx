@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { DetailDrawer } from '../components/orders/OrdersUI'
 import {
   AddToCalendarButton, ReminderDaysPicker, ReminderPermissionPanel,
-  browserTimezone,
+  browserTimezone, downloadMedicationCalendar,
 } from '../components/MedicationReminderControls'
 import {
   Pill, Plus, Check, X, Clock, AlertCircle, Calendar,
@@ -49,6 +49,8 @@ export default function MedicationTrackingPage({ embedded = false }) {
     notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3,
   })
   const [dueReminders, setDueReminders] = useState([])
+  // بعد حفظ دواء جديد: خطوة تقويم تلقائية ثم سؤال الملف الطبي
+  const [postAdd, setPostAdd] = useState(null)
   const [reminderEdit, setReminderEdit] = useState(null)
 
   useEffect(() => { fetchData() }, [])
@@ -90,19 +92,95 @@ export default function MedicationTrackingPage({ embedded = false }) {
 
   const handleAddMedication = async (e) => {
     e.preventDefault()
+    const times = form.schedule_times.filter(Boolean)
+    const wantsCalendar = Boolean(form.reminder_enabled && times.length)
     try {
       const res = await fetch(API('/'), {
         method: 'POST', headers: authHeader(),
-        body: JSON.stringify({ ...form, schedule_times: form.schedule_times.filter(Boolean), timezone: browserTimezone() })
+        // يبدأ خارج الملف الطبي حتى يجيب المستخدم على السؤال بعد
+        // خطوة التقويم؛ نعم تُعلّمه ظاهرًا في نفس الصف بلا تكرار.
+        body: JSON.stringify({ ...form, schedule_times: times, in_medical_record: false, timezone: browserTimezone() })
       })
       const data = await safeJson(res)
       if (data.success) {
-        setMsg({ type: 'success', text: t('تم إضافة الدواء بنجاح') })
+        const med = data.medication || { name: form.name }
         setShowAddForm(false)
         setForm({ name: '', generic_name: '', strength: '', route: '', prescriber_name: '', dosage: '', frequency: '', start_date: '', end_date: '', form: 'tablet', instructions: '', side_effects: '', schedule_times: ['08:00'], reminder_enabled: true, reminder_days: [], notify_family: false, notify_doctor_on_missed: false, missed_dose_threshold: 3 })
         fetchData()
+        // خطوة التقويم تلقائيًا فور الحفظ: تنزيل ملف ICS يفتحه
+        // المستخدم في تقويم هاتفه — لا إضافة صامتة لجهازه.
+        setPostAdd({
+          med, step: 'calendar', busy: wantsCalendar, error: null,
+          calendar: wantsCalendar ? 'downloading' : 'skipped',
+        })
+        if (wantsCalendar && med.id) {
+          const result = await downloadMedicationCalendar(med.id)
+          setPostAdd(cur => (cur && cur.med.id === med.id ? {
+            ...cur, busy: false,
+            calendar: result.ok ? 'done' : 'error',
+            error: result.ok ? null : result.error,
+          } : cur))
+        }
       } else setMsg({ type: 'error', text: data.error || t('حدث خطأ') })
     } catch { setMsg({ type: 'error', text: t('تعذّر الوصول للخادم — تأكد من الإنترنت وحاول مرة أخرى') }) }
+  }
+
+  const retryPostAddCalendar = async () => {
+    if (!postAdd?.med?.id) return
+    setPostAdd(cur => ({ ...cur, busy: true, calendar: 'downloading', error: null }))
+    const result = await downloadMedicationCalendar(postAdd.med.id)
+    setPostAdd(cur => (cur ? {
+      ...cur, busy: false,
+      calendar: result.ok ? 'done' : 'error',
+      error: result.ok ? null : result.error,
+    } : cur))
+  }
+
+  const answerMedicalRecord = async (yes) => {
+    if (!postAdd?.med?.id) { setPostAdd(null); return }
+    if (!yes) {
+      setPostAdd(null)
+      setMsg({ type: 'success', text: t('تمت إضافة الدواء للمتابعة فقط، ولن يظهر في ملفك الطبي') })
+      return
+    }
+    setPostAdd(cur => ({ ...cur, busy: true, error: null }))
+    try {
+      const res = await fetch(API(`/${postAdd.med.id}/medical-record`), {
+        method: 'PUT', headers: authHeader(),
+        body: JSON.stringify({ in_medical_record: true }),
+      })
+      const data = await safeJson(res)
+      if (data.success) {
+        setPostAdd(null)
+        setMsg({ type: 'success', text: t('تمت إضافة الدواء للمتابعة ولملفك الطبي ✓') })
+        fetchData()
+      } else {
+        // الخطأ يظهر داخل النافذة ويبقى السؤال لإعادة المحاولة
+        setPostAdd(cur => (cur ? { ...cur, busy: false, error: data.error || t('تعذّر حفظ اختيار الملف الطبي — حاول مرة أخرى') } : cur))
+      }
+    } catch {
+      setPostAdd(cur => (cur ? { ...cur, busy: false, error: t('تعذّر حفظ اختيار الملف الطبي — تأكد من الإنترنت وحاول مرة أخرى') } : cur))
+    }
+  }
+
+  const addExistingToRecord = async (med) => {
+    try {
+      const res = await fetch(API(`/${med.id}/medical-record`), {
+        method: 'PUT', headers: authHeader(),
+        body: JSON.stringify({ in_medical_record: true }),
+      })
+      const data = await safeJson(res)
+      if (data.success) {
+        setMsg({ type: 'success', text: t('تمت إضافة الدواء لملفك الطبي ✓') })
+        fetchData()
+      } else setMsg({ type: 'error', text: data.error || t('تعذّر حفظ اختيار الملف الطبي — حاول مرة أخرى') })
+    } catch { setMsg({ type: 'error', text: t('تعذّر حفظ اختيار الملف الطبي — تأكد من الإنترنت وحاول مرة أخرى') }) }
+  }
+
+  const closePostAdd = () => {
+    // الإغلاق بلا جواب = الدواء في المتابعة فقط، ويُقال صراحة
+    setPostAdd(null)
+    setMsg({ type: 'success', text: t('تمت إضافة الدواء للمتابعة فقط، ولن يظهر في ملفك الطبي') })
   }
 
   const handleImportFromPrescription = async (prescriptionId) => {
@@ -576,6 +654,71 @@ export default function MedicationTrackingPage({ embedded = false }) {
             </form>
         </DetailDrawer>
 
+        {/* بعد حفظ دواء جديد: تقويم تلقائي ثم سؤال الملف الطبي */}
+        <DetailDrawer open={Boolean(postAdd)} onClose={closePostAdd}
+          title={t('تمت إضافة الدواء للمتابعة ✓')}
+          subtitle={postAdd?.med?.name || ''}>
+          {postAdd?.step === 'calendar' && (
+            <div className="space-y-4">
+              <h3 className="font-bold flex items-center gap-2">
+                <Calendar size={18} className="text-blue-600" />
+                {t('إضافة الدواء للتقويم')}
+              </h3>
+              {postAdd.calendar === 'downloading' && (
+                <p role="status" className="text-sm text-gray-600">{t('جاري إنشاء ملف تقويم الدواء...')}</p>
+              )}
+              {postAdd.calendar === 'done' && (
+                <p role="status" className="text-sm text-green-700 font-medium">
+                  {t('نزّلنا ملف تقويم الدواء — افتحه من التنزيلات لإضافته لتقويم هاتفك، وستصلك تنبيهاته بلا إنترنت. لا نضيف شيئًا لجهازك دون فتحك الملف.')}
+                </p>
+              )}
+              {postAdd.calendar === 'skipped' && (
+                <p role="status" className="text-sm text-gray-600">
+                  {t('لم تُفعّل تذكيرًا بموعد للدواء، فلا ملف تقويم بعد. فعّل التذكير واكتب موعدًا من بطاقة الدواء ثم اضغط «أضف للتقويم».')}
+                </p>
+              )}
+              {postAdd.calendar === 'error' && (
+                <p role="alert" className="text-sm text-red-700 font-medium">{t(postAdd.error)}</p>
+              )}
+              <div className="flex flex-wrap gap-3 justify-end">
+                {(postAdd.calendar === 'error' || postAdd.calendar === 'done') && (
+                  <Button type="button" variant="outline" disabled={postAdd.busy}
+                    onClick={retryPostAddCalendar}>
+                    {t('تنزيل ملف التقويم مرة أخرى')}
+                  </Button>
+                )}
+                <Button type="button" disabled={postAdd.busy}
+                  onClick={() => setPostAdd(cur => ({ ...cur, step: 'record', error: null }))}
+                  className="bg-blue-600 hover:bg-blue-700">
+                  {t('متابعة')}
+                </Button>
+              </div>
+            </div>
+          )}
+          {postAdd?.step === 'record' && (
+            <div className="space-y-4">
+              <h3 className="font-bold">{t('هل تريد إضافته للملف الطبي؟')}</h3>
+              <p className="text-sm text-gray-600">
+                {t('إن أضفته سيظهر في ملفك الطبي وتقريرك وكارت الطوارئ. وإن لم تضفه سيبقى في متابعة الأدوية وتذكيراتها فقط.')}
+              </p>
+              {postAdd.error && (
+                <p role="alert" className="text-sm text-red-700 font-medium">{t(postAdd.error)}</p>
+              )}
+              <div className="flex flex-wrap gap-3 justify-end">
+                <Button type="button" variant="outline" disabled={postAdd.busy}
+                  onClick={() => answerMedicalRecord(false)}>
+                  {t('لا، للمتابعة فقط')}
+                </Button>
+                <Button type="button" disabled={postAdd.busy}
+                  onClick={() => answerMedicalRecord(true)}
+                  className="bg-blue-600 hover:bg-blue-700">
+                  {postAdd.busy ? t('جاري...') : t('نعم، أضفه للملف الطبي')}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DetailDrawer>
+
         {/* Medications List */}
         <div className="space-y-4">
           <h2 className="text-lg font-bold text-gray-800">{t('أدويتي النشطة ({count})', { count: medications.length })}</h2>
@@ -602,6 +745,9 @@ export default function MedicationTrackingPage({ embedded = false }) {
                         <p className="font-semibold text-gray-800">{med.name}</p>
                         {med.source === 'prescription' && (
                           <span className="text-xs text-green-600 bg-green-50 px-1.5 py-0.5 rounded">{t('وصفة طبيب')}</span>
+                        )}
+                        {med.in_medical_record === false && (
+                          <span className="text-xs text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">{t('للمتابعة فقط — مش في الملف الطبي')}</span>
                         )}
                         {med.notify_family && <Users size={12} className="text-blue-500" title={t('إشعار الأسرة مفعّل')} />}
                         {med.notify_doctor_on_missed && <Bell size={12} className="text-orange-500" title={t('إشعار الطبيب مفعّل')} />}
@@ -657,6 +803,12 @@ export default function MedicationTrackingPage({ embedded = false }) {
                       {med.reminder_enabled && (
                         <AddToCalendarButton medicationId={med.id} medicationName={med.name}
                           onError={text => setMsg({ type: 'error', text })} />
+                      )}
+                      {med.in_medical_record === false && (
+                        <Button type="button" size="sm" variant="outline"
+                          onClick={() => addExistingToRecord(med)}>
+                          {t('أضفه للملف الطبي')}
+                        </Button>
                       )}
                       <Button type="button" size="sm" variant="outline"
                         onClick={() => setReminderEdit(reminderEdit?.id === med.id ? null : {

@@ -34,6 +34,7 @@ _NEW_COLUMNS = {
     'medications': {
         'strength': 'VARCHAR(100)', 'route': 'VARCHAR(50)',
         'prescriber_name': 'VARCHAR(200)', 'reminder_enabled': 'BOOLEAN',
+        'in_medical_record': 'BOOLEAN DEFAULT TRUE',
     },
     'lab_tests': {
         'requested_date': 'DATE', 'sample_date': 'DATE',
