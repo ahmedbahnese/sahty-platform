@@ -44,10 +44,6 @@ export default function HomePage() {
   const sectionCfg = (id) => (cmsHome?.sections || []).find((sec) => sec.id === id)
   const sectionOrder = (id) => { const i = (cmsHome?.sections || []).findIndex((sec) => sec.id === id); return i === -1 ? 99 : i }
   const sectionVisible = (id) => sectionCfg(id)?.visible !== false
-  const legacyTitle = (cmsHome?.hero_title_line1 || settings.hero_title_line1) === 'صحتك'
-    && (cmsHome?.hero_title_line2 || settings.hero_title_line2) === 'في أمان'
-  const heroTitle1 = legacyTitle ? DEFAULT_SETTINGS.hero_title_line1 : (cmsHome?.hero_title_line1 || settings.hero_title_line1 || DEFAULT_SETTINGS.hero_title_line1)
-  const heroTitle2 = legacyTitle ? DEFAULT_SETTINGS.hero_title_line2 : (cmsHome?.hero_title_line2 || settings.hero_title_line2 || DEFAULT_SETTINGS.hero_title_line2)
 
   const quickServices = [
     { icon: Stethoscope, title: 'الأطباء', link: '/doctors' },
@@ -169,12 +165,10 @@ export default function HomePage() {
 
   return (
     <div className="home-page flex min-h-screen flex-col pb-20 lg:pb-0" style={{ background: 'var(--bg)' }}>
-      {/* الجزء الأول: هيرو «صحتي» الضخم + كارت طبيب حقيقي + زر واحد */}
+      {/* مقدمة تشرح استخدامات صحتي في أول 5 ثوانٍ */}
       <HomeHero
-        doctor={featuredDoctors[0] || null}
         isAuthenticated={isAuthenticated}
         siteName={cms?.identity?.site_name || settings.site_name}
-        valueLine={`${heroTitle1} ${heroTitle2}`}
         t={t}
       />
 

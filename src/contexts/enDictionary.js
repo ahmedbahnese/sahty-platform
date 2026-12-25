@@ -4400,4 +4400,12 @@ export const EN = {
   "المظهر": "Appearance",
   "حسب النظام": "System",
   "اختيار المظهر محفوظ مع حسابك وعلى هذا الجهاز.": "Appearance choice is saved with your account and on this device.",
+  "احجز طبيب": "Book a doctor",
+  "اطلب تحليل": "Order lab tests",
+  "اطلب أشعة": "Order imaging",
+  "اطلب دواء": "Order medicine",
+  "ملفك الطبي": "Your medical record",
+  "مساعدك الذكي": "Your smart assistant",
+  "خدمات صحتي": "Sahty services",
+  "احجز طبيب، اطلب تحليل وأشعة ودواء، وتابع ملفك الطبي ومساعدك الذكي": "Book a doctor, order lab tests, imaging and medicine, and follow your medical record and smart assistant",
 }
