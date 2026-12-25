@@ -4488,4 +4488,7 @@ export const EN = {
   "نسخة شروط الاستخدام اللي وافقت عليها مش هي النسخة الحالية — راجع الشروط الحالية ووافق عليها عشان تكمل.": "The Terms version you accepted is not the current version — review the current Terms and accept them to continue.",
   "تم تسجيل موافقتك على شروط الاستخدام وسياسة الخصوصية": "Your acceptance of the Terms of Use and Privacy Policy has been recorded",
   "سجل موافقة الشروط: عند موافقتك الصريحة على نسخة شروط الاستخدام وسياسة الخصوصية نحفظ رقم النسخة وتاريخ ووقت الموافقة وعنوان IP ونوع المتصفح أو الجهاز (User-Agent) ومصدر الموافقة (تسجيل أو جوجل أو طلب موافقة لاحق)، لغرض إثبات الموافقة فقط. لا نستخدم عنوان IP هذا في الإعلانات أو التتبع خارج المنصة.": "Terms acceptance record: when you explicitly accept a version of the Terms of Use and Privacy Policy, we store the version number, the date and time of acceptance, your IP address, your browser or device type (User-Agent), and the acceptance source (registration, Google, or a later acceptance prompt), solely to prove your acceptance. We do not use this IP address for advertising or tracking outside the platform.",
+  'عنصر غير موجود في القاموس': 'Item not in the catalog',
+  'مش لاقي العنصر؟ اكتبه واطلب مراجعته لإضافته للقاموس': 'Cannot find the item? Write it and request a review to add it to the catalog',
+  'اطلب مراجعته': 'Request review',
 }

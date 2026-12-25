@@ -31,6 +31,8 @@ def _ensure():
     from src.models.order_flow import ensure_order_flow_tables
     ensure_order_flow_tables()
     ensure_home_care_tables()
+    from src.models.catalog_review import ensure_catalog_phase6
+    ensure_catalog_phase6()
     return None
 
 
@@ -114,7 +116,13 @@ def catalog(current_user, kind):
         offset = max(0, int(request.args.get('offset', 0)))
     except ValueError:
         limit, offset = 10, 0
-    if len(q) < 2:
+    # Phase 6: فلترة تصنيف/موداليتي/جزء جسم/مادة/شكل خادميًا،
+    # وتعمل بلا نص بحث؛ تصنيف غير موجود = فارغ برسالة لا الكل.
+    filters = {key: (request.args.get(key) or '').strip()
+               for key in ('category', 'modality', 'body_part',
+                           'active_ingredient', 'dosage_form')}
+    has_filter = any(filters.values())
+    if len(q) < 2 and not has_filter:
         return jsonify({'items': [], 'has_more': False})
     items = []
     if kind == 'home_care':
@@ -149,10 +157,30 @@ def catalog(current_user, kind):
         from src.models.lab_imaging import ImagingExam, LabTestCatalog
         from src.services.lab_imaging import search_catalog
         model = LabTestCatalog if kind == 'lab' else ImagingExam
-        rows = search_catalog(model, q, limit=offset + limit + 1)
+        if len(q) >= 2:
+            rows = search_catalog(model, q,
+                                  limit=offset + limit + 100)
+        else:
+            rows = model.query.order_by(model.name_ar).limit(
+                offset + limit + 100).all()
+        def _match(row):
+            if filters['category'] and (
+                    getattr(row, 'category', None)
+                    or getattr(row, 'modality', None)) != \
+                    filters['category']:
+                return False
+            if filters['modality'] and getattr(
+                    row, 'modality', None) != filters['modality']:
+                return False
+            if filters['body_part'] and getattr(
+                    row, 'body_part', None) != filters['body_part']:
+                return False
+            return True
+        rows = [row for row in rows if _match(row)]
         for row in rows[offset:offset + limit]:
             items.append({
-                'item_id': row.id, 'name_ar': row.name_ar,
+                'item_id': row.id, 'catalog_item_id': row.id,
+                'code': row.code, 'name_ar': row.name_ar,
                 'name_en': row.name_en,
                 'category': getattr(row, 'category', None)
                 or getattr(row, 'modality', None),
@@ -168,14 +196,28 @@ def catalog(current_user, kind):
     else:
         from src.models.drugs import Drug, ensure_drug_tables
         ensure_drug_tables()
-        like = f'%{q}%'
-        rows = Drug.query.filter(or_(
-            Drug.name_ar.ilike(like), Drug.name_en.ilike(like),
-            Drug.active_ingredient.ilike(like))).limit(
-                offset + limit + 1).all()
+        query = Drug.query
+        if len(q) >= 2:
+            like = f'%{q}%'
+            query = query.filter(or_(
+                Drug.name_ar.ilike(like), Drug.name_en.ilike(like),
+                Drug.active_ingredient.ilike(like)))
+        if filters['active_ingredient']:
+            query = query.filter(Drug.active_ingredient.ilike(
+                f"%{filters['active_ingredient']}%"))
+        if filters['dosage_form']:
+            query = query.filter(
+                Drug.dosage_form == filters['dosage_form'])
+        if filters['category']:
+            query = query.filter(
+                Drug.dosage_form == filters['category'])
+        rows = query.order_by(Drug.name_en).limit(
+            offset + limit + 1).all()
         for row in rows[offset:offset + limit]:
             items.append({
-                'item_id': row.id,
+                'item_id': row.id, 'catalog_item_id': row.id,
+                'active_ingredient': row.active_ingredient,
+                'dosage_form': row.dosage_form,
                 'name_ar': row.name_ar or row.name_en,
                 'name_en': row.name_en,
                 'category': row.dosage_form,
@@ -186,7 +228,211 @@ def catalog(current_user, kind):
                                         'هو المعتمد',
             })
         has_more = len(rows) > offset + limit
-    return jsonify({'items': items, 'has_more': has_more})
+    payload = {'items': items, 'has_more': has_more}
+    if has_filter and not items:
+        payload['message'] = 'لا عناصر مطابقة لهذا التصنيف/الفلتر.'
+    return jsonify(payload)
+
+
+@order_flow_bp.route('/orders/catalog/<kind>/categories',
+                     methods=['GET'])
+@token_required
+def catalog_categories(current_user, kind):
+    """Phase 6: تصنيفات من القاموس نفسه — لا تصنيف بلا عناصر."""
+    if kind not in ('lab', 'radiology', 'pharmacy'):
+        return _err('no_item', 404, 'نوع طلب غير معروف.')
+    from sqlalchemy import func
+    if kind == 'lab':
+        from src.models.lab_imaging import LabTestCatalog
+        column = LabTestCatalog.category
+    elif kind == 'radiology':
+        from src.models.lab_imaging import ImagingExam
+        column = ImagingExam.modality
+    else:
+        from src.models.drugs import Drug, ensure_drug_tables
+        ensure_drug_tables()
+        column = Drug.dosage_form
+    rows = (db.session.query(column, func.count())
+            .filter(column.isnot(None), column != '')
+            .group_by(column).order_by(column).all())
+    return jsonify({'kind': kind, 'categories': [
+        {'value': value, 'count': count} for value, count in rows]})
+
+
+# ── Phase 6: طلب مراجعة قاموس + استيراد قائمة مزود ────────────
+@order_flow_bp.route('/orders/catalog-review', methods=['POST'])
+@token_required
+def create_catalog_review(current_user):
+    """«مش لاقي العنصر؟ اطلب مراجعته» — لا يدخل أي طلب حالي."""
+    from src.models.catalog_review import CatalogReviewRequest
+    data = request.get_json(silent=True) or {}
+    kind = data.get('kind')
+    name_ar = (data.get('proposed_name_ar') or '').strip()
+    name_en = (data.get('proposed_name_en') or '').strip()
+    if kind not in ('lab', 'radiology', 'pharmacy'):
+        return _err('no_item', 400, 'اختر نوع العنصر أولًا.')
+    if not name_ar and not name_en:
+        return _err('no_item', 400,
+                    'اكتب اسم العنصر المقترح بالعربية أو الإنجليزية.')
+    pending = CatalogReviewRequest.query.filter_by(
+        requester_user_id=current_user.id, kind=kind,
+        status='pending').all()
+    wanted = (name_ar or name_en).lower()
+    for row in pending:
+        existing = (row.proposed_name_ar
+                    or row.proposed_name_en or '').lower()
+        if existing == wanted:
+            return jsonify({
+                'code': 'CATALOG_REVIEW_DUPLICATE',
+                'message': 'طلب مراجعة هذا العنصر قيد المراجعة '
+                           'بالفعل — لا حاجة لتكراره.',
+                'review': row.to_dict()}), 409
+    row = CatalogReviewRequest(
+        kind=kind, proposed_name_ar=name_ar[:300] or None,
+        proposed_name_en=name_en[:300] or None,
+        details=(data.get('details') or '').strip()[:1000] or None,
+        requester_user_id=current_user.id)
+    db.session.add(row)
+    db.session.commit()
+    return jsonify({
+        'message': 'وصل طلب مراجعة العنصر — يُراجع لإضافته '
+                   'للقاموس، ولا يدخل طلبك الحالي.',
+        'review': row.to_dict()}), 201
+
+
+@order_flow_bp.route('/orders/catalog-review', methods=['GET'])
+@token_required
+def my_catalog_reviews(current_user):
+    from src.models.catalog_review import CatalogReviewRequest
+    rows = CatalogReviewRequest.query.filter_by(
+        requester_user_id=current_user.id).order_by(
+            CatalogReviewRequest.id.desc()).limit(50).all()
+    return jsonify({'reviews': [row.to_dict() for row in rows]})
+
+
+@order_flow_bp.route('/admin/catalog-review', methods=['GET'])
+@token_required
+def admin_catalog_reviews(current_user):
+    from src.models.catalog_review import CatalogReviewRequest
+    from src.routes.auth import is_platform_admin
+    if not is_platform_admin(current_user):
+        return jsonify({'message': 'للإدارة فقط'}), 403
+    status = request.args.get('status') or 'pending'
+    rows = CatalogReviewRequest.query.filter_by(
+        status=status).order_by(
+            CatalogReviewRequest.id.desc()).limit(100).all()
+    return jsonify({'reviews': [row.to_dict() for row in rows]})
+
+
+@order_flow_bp.route('/admin/catalog-review/<int:review_id>/decide',
+                     methods=['POST'])
+@token_required
+def decide_catalog_review(current_user, review_id):
+    from datetime import datetime as _dt
+    from src.models.catalog_review import CatalogReviewRequest
+    from src.routes.auth import is_platform_admin
+    if not is_platform_admin(current_user):
+        return jsonify({'message': 'للإدارة فقط'}), 403
+    row = db.session.get(CatalogReviewRequest, review_id)
+    if row is None:
+        return jsonify({'message': 'طلب المراجعة غير موجود'}), 404
+    if row.status != 'pending':
+        return jsonify({
+            'message': 'هذا الطلب حُسم بالفعل.'}), 409
+    data = request.get_json(silent=True) or {}
+    if data.get('decision') == 'reject':
+        reason = (data.get('decision_note') or '').strip()
+        if not reason:
+            return jsonify({
+                'message': 'سبب عدم الاعتماد مطلوب.'}), 400
+        row.status = 'rejected'
+        row.decision_note = reason[:1000]
+        row.reviewer_user_id = current_user.id
+        row.decided_at = _dt.utcnow()
+        db.session.commit()
+        return jsonify({'message': 'لم يُعتمد العنصر.',
+                        'review': row.to_dict()})
+    from src.services.catalog_phase6 import approve_review
+    item_id, error = approve_review(row, current_user, data)
+    if error:
+        db.session.rollback()
+        return jsonify({'message': error}), 400
+    return jsonify({
+        'message': 'اعتُمد العنصر وأُضيف للقاموس — الطلبات '
+                   'القائمة لم تتغير.',
+        'review': row.to_dict(), 'catalog_item_id': item_id})
+
+
+_IMPORT_PROVIDER_TYPES = {
+    'lab': ('lab', 'laboratory'),
+    'radiology': ('radiology_center',),
+    'pharmacy': ('pharmacy',),
+}
+
+
+def _import_provider(current_user, kind):
+    from src.models.provider import ProviderRegistration
+    return ProviderRegistration.query.filter(
+        ProviderRegistration.user_id == current_user.id,
+        ProviderRegistration.provider_type.in_(
+            _IMPORT_PROVIDER_TYPES[kind]),
+        ProviderRegistration.status == 'approved').first()
+
+
+@order_flow_bp.route('/provider/catalog-import/<kind>/preview',
+                     methods=['POST'])
+@token_required
+def catalog_import_preview(current_user, kind):
+    """معاينة بلا حفظ: أخطاء برقم السطر (قرار أحمد)."""
+    if kind not in _IMPORT_PROVIDER_TYPES:
+        return _err('no_item', 404, 'نوع قائمة غير معروف.')
+    if _import_provider(current_user, kind) is None:
+        return jsonify({
+            'message': 'استيراد القائمة لجهة مسجلة معتمدة فقط.'}), 403
+    from src.services.catalog_phase6 import (
+        parse_import_file, preview_import)
+    data = request.get_json(silent=True) or {}
+    raw_rows, error = parse_import_file(
+        data.get('filename'), data.get('content_base64'),
+        data.get('content_text'))
+    if error:
+        return jsonify({'message': error}), 400
+    preview, error = preview_import(kind, raw_rows)
+    if error:
+        return jsonify({'message': error}), 400
+    return jsonify({'preview': preview,
+                    'message': 'معاينة فقط — لم يُحفظ شيء بعد.'})
+
+
+@order_flow_bp.route('/provider/catalog-import/<kind>/confirm',
+                     methods=['POST'])
+@token_required
+def catalog_import_confirm(current_user, kind):
+    """تأكيد بعد معاينة: يحفظ الصالح فقط ويعيد أخطاء السطور."""
+    if kind not in _IMPORT_PROVIDER_TYPES:
+        return _err('no_item', 404, 'نوع قائمة غير معروف.')
+    reg = _import_provider(current_user, kind)
+    if reg is None:
+        return jsonify({
+            'message': 'استيراد القائمة لجهة مسجلة معتمدة فقط.'}), 403
+    data = request.get_json(silent=True) or {}
+    if data.get('confirmed') is not True:
+        return jsonify({
+            'message': 'راجع المعاينة ثم أكّد الحفظ صراحة.'}), 409
+    from src.services.catalog_phase6 import (
+        apply_import, parse_import_file, preview_import)
+    raw_rows, error = parse_import_file(
+        data.get('filename'), data.get('content_base64'),
+        data.get('content_text'))
+    if error:
+        return jsonify({'message': error}), 400
+    preview, error = preview_import(kind, raw_rows)
+    if error:
+        return jsonify({'message': error}), 400
+    saved = apply_import(kind, current_user, reg, preview['valid'])
+    return jsonify({
+        'message': f'حُفظ {saved} عنصرًا صالحًا من قائمتك.',
+        'saved': saved, 'errors': preview['errors']})
 
 
 @order_flow_bp.route('/orders/questions', methods=['GET'])
@@ -212,6 +458,12 @@ def _provider_offers(kind, reg, item_ids):
     """أسعار الجهة لعناصرها — من مصدر «قابل للطلب» الواحد."""
     from src.services.orderable import item_prices_of
     return item_prices_of(kind, reg, item_ids)
+
+def _item_offers_payload(kind, reg, item_ids):
+    from src.services.orderable import item_offers_of
+    offers = item_offers_of(kind, reg, item_ids) or {}
+    return {str(k): v for k, v in offers.items()}
+
 
 def _fees_of(reg, fulfillment):
     """رسوم من بيانات الجهة نفسها فقط — فارغ يعني تؤكدها الجهة."""
@@ -384,6 +636,7 @@ def providers(current_user, kind):
                 coords[0], coords[1], *reg_coords)
                 if coords and reg_coords else None),
             'item_prices': {str(k): v for k, v in prices.items()},
+            'item_offers': _item_offers_payload(kind, reg, item_ids),
             'service_fee_egp': service_fee,
             'delivery_fee_egp': delivery_fee,
             'home_service': bool(details.get('home_collection')
@@ -407,7 +660,7 @@ def providers(current_user, kind):
 
 # ── تسعير خادمي ──────────────────────────────────────────────
 def _resolve_items(kind, reg, raw_items):
-    """عناصر من كتالوج/قاموس بأسعار الجهة، أو نص حر يدوي للمراجعة."""
+    """Phase 6: عناصر قاموس فقط بـcatalog_item_id ولقطة عرض الجهة."""
     if not isinstance(raw_items, list) or not raw_items:
         return None, _err('no_item')
     if len(raw_items) > 20:
@@ -417,7 +670,7 @@ def _resolve_items(kind, reg, raw_items):
     for entry in raw_items:
         if not isinstance(entry, dict):
             return None, _err('no_item', 400, 'بيانات عنصر غير صالحة.')
-        item_id = entry.get('item_id')
+        item_id = entry.get('catalog_item_id') or entry.get('item_id')
         manual_name = (entry.get('manual_name')
                        or entry.get('name') or '').strip()
         qty = entry.get('quantity') or 1
@@ -426,41 +679,47 @@ def _resolve_items(kind, reg, raw_items):
                 item_id = int(item_id)
             except (TypeError, ValueError):
                 return None, _err('no_item', 400, 'عنصر غير صالح.')
-            name = None
+            row = None
             if kind == 'lab':
                 from src.models.lab_imaging import LabTestCatalog
                 row = db.session.get(LabTestCatalog, item_id)
-                name = row.name_ar if row else None
             elif kind == 'radiology':
                 from src.models.lab_imaging import ImagingExam
                 row = db.session.get(ImagingExam, item_id)
-                name = row.name_ar if row else None
             else:
                 from src.models.drugs import Drug
                 row = db.session.get(Drug, item_id)
-                name = (row.name_ar or row.name_en) if row else None
+            name = ((row.name_ar or row.name_en) if row else None)
             if not name:
                 return None, _err('no_item', 400,
                                   'العنصر المختار غير موجود.')
-            prices = _provider_offers(kind, reg, [item_id])
-            if prices is None:
+            from src.services.orderable import item_offers_of
+            offers = item_offers_of(kind, reg, [item_id])
+            if offers is None:
                 return None, _err(
                     'no_provider', 409,
                     'هذه الجهة لا تقدم العنصر المختار فعلًا — '
                     'اختر جهة أخرى من القائمة.')
+            offer = offers.get(item_id) or {}
             resolved.append({
-                'name': name, 'item_id': item_id, 'quantity': qty,
-                'unit_price_egp': prices.get(item_id),
+                'name': name, 'item_id': item_id,
+                'catalog_item_id': item_id,
+                'code': getattr(row, 'code', None),
+                'category': (getattr(row, 'category', None)
+                             or getattr(row, 'modality', None)
+                             or getattr(row, 'dosage_form', None)),
+                'duration_minutes': offer.get('duration_minutes'),
+                'preparation_note': offer.get('preparation_note'),
+                'quantity': qty,
+                'unit_price_egp': offer.get('price_egp'),
                 'manual': False, 'price_source': 'provider',
             })
         elif manual_name:
-            resolved.append({
-                'name': manual_name[:200], 'item_id': None,
-                'quantity': qty, 'unit_price_egp': None,
-                'manual': True, 'price_source': None,
-            })
+            # Phase 6: لا نص حر في طلب جديد — طلب مراجعة قاموس
+            # منفصل، والطلبات اليدوية القديمة تبقى مقروءة كما هي.
+            return None, _err('catalog_item_required', 400)
         else:
-            return None, _err('no_item')
+            return None, _err('catalog_item_required', 400)
     return resolved, None
 
 
@@ -984,6 +1243,11 @@ def submit(current_user, kind):
         if kind == 'lab':
             from src.models.lab_radiology import LabRequest
             tests = [{'name': i['name'], 'test_id': i['item_id'],
+                      'catalog_item_id': i.get('catalog_item_id'),
+                      'code': i.get('code'),
+                      'category': i.get('category'),
+                      'duration_minutes': i.get('duration_minutes'),
+                      'preparation_note': i.get('preparation_note'),
                       'quantity': i['quantity'],
                       'manual': i['manual']}
                      for i in breakdown['items']]
@@ -1035,6 +1299,10 @@ def submit(current_user, kind):
         else:
             from src.models.medication import PharmacyOrder
             meds = [{'name': i['name'], 'drug_id': i['item_id'],
+                     'catalog_item_id': i.get('catalog_item_id'),
+                     'category': i.get('category'),
+                     'duration_minutes': i.get('duration_minutes'),
+                     'preparation_note': i.get('preparation_note'),
                      'quantity': i['quantity'],
                      'manual': i['manual']}
                     for i in breakdown['items']]

@@ -186,11 +186,22 @@ def set_pharmacy_drug(current_user):
                            drug_id=drug.id)
         db.session.add(row)
     if 'price_egp' in data:
-        row.price_egp = data['price_egp']
+        from src.services.catalog_phase6 import valid_price
+        price, error = valid_price(data['price_egp'])
+        if error:
+            return jsonify({'message': error}), 400
+        row.price_egp = price
     if 'stock_quantity' in data:
         row.stock_quantity = data['stock_quantity']
     if 'is_available' in data:
         row.is_available = bool(data['is_available'])
+    from src.models.catalog_review import ensure_catalog_phase6
+    from src.services.catalog_phase6 import apply_offer_fields
+    ensure_catalog_phase6()
+    error = apply_offer_fields(row, data)
+    if error:
+        db.session.rollback()
+        return jsonify({'message': error}), 400
     db.session.commit()
     return jsonify({'message': 'حُفظ سعر ومخزون صيدليتك لهذا الدواء',
                     'drug': _serialize(drug, _offers([drug.id]))})

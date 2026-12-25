@@ -100,6 +100,9 @@ class LabTestPrice(db.Model):
                         nullable=False, index=True)
     price_egp = db.Column(db.Float)
     in_stock = db.Column(db.Boolean, default=True)
+    # Phase 6: مدة/تحضير يعلنهما المزود نفسه — فارغ = غير معلن
+    duration_minutes = db.Column(db.Integer)
+    preparation_note = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow,
                            onupdate=datetime.utcnow)
@@ -120,6 +123,8 @@ class ImagingPrice(db.Model):
                         nullable=False, index=True)
     price_egp = db.Column(db.Float)
     available = db.Column(db.Boolean, default=True)
+    duration_minutes = db.Column(db.Integer)
+    preparation_note = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow,
                            onupdate=datetime.utcnow)

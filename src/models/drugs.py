@@ -61,6 +61,8 @@ class PharmacyDrug(db.Model):
     price_egp = db.Column(db.Float)
     stock_quantity = db.Column(db.Integer)
     is_available = db.Column(db.Boolean, default=True)
+    duration_minutes = db.Column(db.Integer)
+    preparation_note = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow,
                            onupdate=datetime.utcnow)

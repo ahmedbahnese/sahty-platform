@@ -177,6 +177,10 @@ ERRORS = {
                     'حاليًا. الدليل الطبي للتواصل المباشر فقط — '
                     'لا يستقبل طلبات على صحتي.'),
     'no_item': ('ORDER_NO_ITEM', 'اختر عنصرًا واحدًا على الأقل أولًا.'),
+    'catalog_item_required': (
+        'ORDER_CATALOG_ITEM_REQUIRED',
+        'اختر العنصر من القاموس — الكتابة الحرة لا تدخل الطلب. '
+        'لو مش لاقيه اطلب مراجعته لإضافته للقاموس.'),
     'bad_location': ('ORDER_BAD_LOCATION',
                      'الموقع غير صالح — أدخل العنوان يدويًا أو '
                      'اسمح بالموقع من متصفحك.'),
@@ -685,6 +689,13 @@ def compute_breakdown(items, service_fee=None, delivery_fee=None):
             subtotal += line_total
         lines.append({
             'name': entry.get('name'), 'item_id': entry.get('item_id'),
+            # Phase 6: لقطة قاموس/عرض مجمدة وقت الإرسال
+            'catalog_item_id': entry.get(
+                'catalog_item_id', entry.get('item_id')),
+            'code': entry.get('code'),
+            'category': entry.get('category'),
+            'duration_minutes': entry.get('duration_minutes'),
+            'preparation_note': entry.get('preparation_note'),
             'quantity': qty, 'unit_price_egp': unit,
             'line_total_egp': line_total,
             'manual': bool(entry.get('manual')),
@@ -785,6 +796,11 @@ def timeline_of(kind, item, viewer=None):
 def items_of(kind, item):
     if kind == 'lab':
         return [{'name': t.get('name'), 'item_id': t.get('test_id'),
+                 'catalog_item_id': t.get('catalog_item_id',
+                                          t.get('test_id')),
+                 'code': t.get('code'), 'category': t.get('category'),
+                 'duration_minutes': t.get('duration_minutes'),
+                 'preparation_note': t.get('preparation_note'),
                  'quantity': t.get('quantity') or 1,
                  'manual': not t.get('test_id')}
                 for t in item.tests if isinstance(t, dict)]
@@ -797,6 +813,11 @@ def items_of(kind, item):
                  'item_id': item.provider_service_id, 'quantity': 1,
                  'manual': not item.provider_service_id}]
     return [{'name': m.get('name'), 'item_id': m.get('drug_id'),
+             'catalog_item_id': m.get('catalog_item_id',
+                                      m.get('drug_id')),
+             'category': m.get('category'),
+             'duration_minutes': m.get('duration_minutes'),
+             'preparation_note': m.get('preparation_note'),
              'quantity': m.get('quantity') or 1,
              'manual': not m.get('drug_id')}
             for m in item.medications if isinstance(m, dict)]

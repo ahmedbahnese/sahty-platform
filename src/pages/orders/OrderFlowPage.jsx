@@ -26,6 +26,7 @@ export default function OrderFlowPage() {
   const [searching, setSearching] = useState(false)
   const [items, setItems] = useState([])
   const [manualName, setManualName] = useState('')
+  const [reviewMsg, setReviewMsg] = useState('')
   const [providers, setProviders] = useState([])
   const [provider, setProvider] = useState(null)
   const [fulfillment, setFulfillment] = useState('pickup')
@@ -397,6 +398,7 @@ export default function OrderFlowPage() {
               <li key={row.item_id}>
                 <button type="button" onClick={() => addItem({
                   item_id: row.item_id,
+                  catalog_item_id: row.catalog_item_id || row.item_id,
                   name: lang === 'ar' ? row.name_ar : row.name_en,
                 })}
                   className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-start">
@@ -417,18 +419,28 @@ export default function OrderFlowPage() {
           ) : null}
           <div className="flex gap-2">
             <input value={manualName} onChange={(e) => setManualName(e.target.value)}
-              aria-label={t('عنصر مكتوب يدويًا')}
-              placeholder={t('أو اكتب العنصر يدويًا — يحتاج مراجعة الجهة')}
+              aria-label={t('عنصر غير موجود في القاموس')}
+              placeholder={t('مش لاقي العنصر؟ اكتبه واطلب مراجعته لإضافته للقاموس')}
               className="min-h-11 flex-1 rounded-lg border border-line bg-surface px-3" />
-            <button type="button" disabled={!manualName.trim()}
-              onClick={() => {
-                addItem({ item_id: null, manual_name: manualName.trim(), name: manualName.trim(), manual: true })
-                setManualName('')
+            <button type="button" disabled={!manualName.trim() || busy}
+              onClick={async () => {
+                setBusy(true); setReviewMsg('')
+                try {
+                  const data = await orderApi(token, '/orders/catalog-review', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      kind, proposed_name_ar: manualName.trim(),
+                    }),
+                  })
+                  setReviewMsg(data.message)
+                  setManualName('')
+                } catch (err) { setReviewMsg(err.message) } finally { setBusy(false) }
               }}
               className="min-h-11 rounded-lg bg-brand px-4 font-bold text-brand-contrast disabled:opacity-50">
-              {t('إضافة')}
+              {t('اطلب مراجعته')}
             </button>
           </div>
+          {reviewMsg ? <p role="status" className="text-sm text-ink-muted">{reviewMsg}</p> : null}
           <div className="flex flex-wrap gap-2" aria-label={t('العناصر المختارة')}>
             {items.map((item, index) => (
               <span key={index} className="inline-flex items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm">

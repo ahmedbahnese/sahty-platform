@@ -93,13 +93,26 @@ def set_lab_price(current_user):
                            lab_user_id=current_user.id, test_id=test.id)
         db.session.add(row)
     if 'price_egp' in data:
-        row.price_egp = data['price_egp']
+        from src.services.catalog_phase6 import valid_price
+        price, error = valid_price(data['price_egp'])
+        if error:
+            return jsonify({'message': error}), 400
+        row.price_egp = price
     if 'in_stock' in data:
         row.in_stock = bool(data['in_stock'])
+    from src.models.catalog_review import ensure_catalog_phase6
+    from src.services.catalog_phase6 import apply_offer_fields
+    ensure_catalog_phase6()
+    error = apply_offer_fields(row, data)
+    if error:
+        db.session.rollback()
+        return jsonify({'message': error}), 400
     db.session.commit()
     return jsonify({'message': 'حُفظ سعر وتوافر معملك لهذا التحليل',
                     'test_id': test.id, 'price_egp': row.price_egp,
-                    'in_stock': row.in_stock})
+                    'in_stock': row.in_stock,
+                    'duration_minutes': row.duration_minutes,
+                    'preparation_note': row.preparation_note})
 
 
 @lab_imaging_bp.route('/imaging/prices', methods=['POST'])
@@ -126,13 +139,26 @@ def set_imaging_price(current_user):
                            exam_id=exam.id)
         db.session.add(row)
     if 'price_egp' in data:
-        row.price_egp = data['price_egp']
+        from src.services.catalog_phase6 import valid_price
+        price, error = valid_price(data['price_egp'])
+        if error:
+            return jsonify({'message': error}), 400
+        row.price_egp = price
     if 'available' in data:
         row.available = bool(data['available'])
+    from src.models.catalog_review import ensure_catalog_phase6
+    from src.services.catalog_phase6 import apply_offer_fields
+    ensure_catalog_phase6()
+    error = apply_offer_fields(row, data)
+    if error:
+        db.session.rollback()
+        return jsonify({'message': error}), 400
     db.session.commit()
     return jsonify({'message': 'حُفظ سعر وتوافر مركزك لهذا الفحص',
                     'exam_id': exam.id, 'price_egp': row.price_egp,
-                    'available': row.available})
+                    'available': row.available,
+                    'duration_minutes': row.duration_minutes,
+                    'preparation_note': row.preparation_note})
 
 
 # ── طلبات: تعليمات نهائية / استكمال / مراجعة إجابات / كلى ──────

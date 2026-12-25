@@ -287,7 +287,7 @@ def test_radiology_and_pharmacy_orders_no_cross_access(client):
 
 def test_manual_item_draft_location_and_needs_action(client):
     _, _, headers = _patient()
-    _, reg, lab_headers, _ = _lab_with_price()
+    _, reg, lab_headers, catalog_test = _lab_with_price()
     # مسودة مستقلة لا تظهر مرسلة
     assert client.put('/api/orders/drafts/lab', headers=headers, json={
         'step': 'items',
@@ -296,14 +296,23 @@ def test_manual_item_draft_location_and_needs_action(client):
     draft = client.get('/api/orders/drafts/lab',
                        headers=headers).get_json()['draft']
     assert draft['status'] == 'draft'
-    created = client.post('/api/orders/lab', headers=headers, json={
+    # Phase 6: نص حر بلا catalog_item_id مرفوض خادميًا ولا طلب
+    before = LabRequest.query.count()
+    rejected = client.post('/api/orders/lab', headers=headers, json={
         'confirmed': True, 'provider_registration_id': reg.id,
         'items': [{'manual_name': 'تحليل مكتوب يدويًا',
                    'quantity': 1}]})
+    assert rejected.status_code == 400
+    assert rejected.get_json()['code'] == \
+        'ORDER_CATALOG_ITEM_REQUIRED'
+    assert LabRequest.query.count() == before
+    created = client.post('/api/orders/lab', headers=headers, json={
+        'confirmed': True, 'provider_registration_id': reg.id,
+        'items': [{'catalog_item_id': catalog_test.id,
+                   'quantity': 1}]})
     assert created.status_code == 201, created.get_json()
     order = created.get_json()['order']
-    assert order['manual_review'] is True
-    assert order['price']['total_egp'] is None  # لا سعر مخترع
+    assert order['manual_review'] is False
     assert client.get('/api/orders/drafts/lab',
                       headers=headers).get_json()['draft'] is None
     # جهة تطلب معلومات بسبب، ومريض يستكمل

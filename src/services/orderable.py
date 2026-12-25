@@ -159,6 +159,44 @@ def item_prices_of(kind, reg, item_ids):
     return prices
 
 
+def item_offers_of(kind, reg, item_ids):
+    """Phase 6: عرض الجهة كاملًا لكل عنصر (سعر/مدة/تحضير معلن
+    منها) أو None إن لا تقدم عنصرًا مطلوبًا — لقطة الطلب منه."""
+    if not item_ids:
+        return {}
+    rows = []
+    if kind == 'lab':
+        from src.models.lab_imaging import LabTestPrice
+        rows = [(r.test_id, r) for r in LabTestPrice.query.filter(
+            LabTestPrice.lab_id == reg.id,
+            LabTestPrice.test_id.in_(item_ids),
+            LabTestPrice.in_stock.is_(True)).all()]
+    elif kind == 'radiology':
+        from src.models.lab_imaging import ImagingPrice
+        rows = [(r.exam_id, r) for r in ImagingPrice.query.filter(
+            ImagingPrice.center_id == reg.id,
+            ImagingPrice.exam_id.in_(item_ids),
+            ImagingPrice.available.is_(True)).all()]
+    elif kind == 'pharmacy':
+        from sqlalchemy import or_
+        from src.models.drugs import PharmacyDrug
+        rows = [(r.drug_id, r) for r in PharmacyDrug.query.filter(
+            or_(PharmacyDrug.provider_registration_id == reg.id,
+                PharmacyDrug.pharmacy_user_id == reg.user_id),
+            PharmacyDrug.drug_id.in_(item_ids),
+            PharmacyDrug.is_available.is_(True)).all()]
+    else:
+        return None
+    offers = {item_id: {
+        'price_egp': row.price_egp,
+        'duration_minutes': getattr(row, 'duration_minutes', None),
+        'preparation_note': getattr(row, 'preparation_note', None),
+    } for item_id, row in rows}
+    if set(item_ids) - set(offers):
+        return None
+    return offers
+
+
 def has_offering(user_id, provider_type, reg=None):
     """تقدم شيئًا فعلًا؟ عنصر قائمة متاح / خدمة مفعّلة / تغطية /
     جدول+رسوم — بحسب النوع. للمستشفى: خدمة مفعّلة أو إعدادات
