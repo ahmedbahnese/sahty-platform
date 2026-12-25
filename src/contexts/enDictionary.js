@@ -4315,6 +4315,8 @@ export const EN = {
   'كل يوم': 'Every day',
   'ثلاثة تنبيهات لكل جرعة: قبل الموعد بـ30 دقيقة، عند الموعد، وبعد الموعد بـ30 دقيقة إن لم تُسجَّل.': 'Three alerts per dose: 30 minutes before, at dose time, and 30 minutes after if not recorded.',
   'أضف للتقويم': 'Add to calendar',
+  'اضبط منبه هاتفك بالمواعيد': 'Set your phone alarm for the times',
+  'الموقع ما يقدرش يضبط منبه الهاتف نفسه مباشرة. افتح تطبيق الساعة واضبط منبهًا بكل موعد: أندرويد: الساعة ← المنبه ← +، آيفون: الساعة ← المنبه ← +. وملف التقويم فيه تنبيه صوتي قبل الموعد وعنده حسب إعدادات تقويمك وصوت هاتفك.': 'The site cannot set your phone alarm directly. Open the Clock app and set an alarm for each time: Android: Clock → Alarm → +, iPhone: Clock → Alarm → +. The calendar file includes a sound alert before and at the time, subject to your calendar and phone sound settings.',
   'تعذّر إنشاء ملف التقويم — فعّل التذكير واكتب موعدًا أولًا': 'Could not create the calendar file — enable the reminder and add a time first',
   'تعذّر إنشاء ملف التقويم — تأكد من الإنترنت وحاول مرة أخرى': 'Could not create the calendar file — check your connection and try again',
   'إشعارات تذكير الأدوية': 'Medication reminder notifications',

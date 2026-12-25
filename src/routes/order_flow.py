@@ -1608,6 +1608,24 @@ def ics(current_user, kind, order_id):
             f'DTEND:{end.strftime(fmt)}\r\n'
             f'SUMMARY:طلب {of.CONFIGS[kind]["label_ar"]} '
             f'{kind.upper()}-{item.id}\r\n'
+            'DESCRIPTION:تذكير من صحتي بموعد طلبك. '
+            'لمنبه الهاتف نفسه افتح تطبيق الساعة واضبط منبهًا '
+            'بموعد الطلب — الموقع لا يضبطه مباشرة.\r\n'
+            # تنبيه عرض + منبه صوتي قبل الموعد بـ30 دقيقة وعنده
+            'BEGIN:VALARM\r\nACTION:DISPLAY\r\n'
+            'DESCRIPTION:بعد 30 دقيقة موعد طلبك\r\n'
+            'TRIGGER:-PT30M\r\nEND:VALARM\r\n'
+            'BEGIN:VALARM\r\nACTION:AUDIO\r\n'
+            'ATTACH;VALUE=URI:Glass\r\n'
+            'TRIGGER:-PT30M\r\nREPEAT:2\r\nDURATION:PT1M\r\n'
+            'END:VALARM\r\n'
+            'BEGIN:VALARM\r\nACTION:DISPLAY\r\n'
+            'DESCRIPTION:موعد طلبك الآن\r\n'
+            'TRIGGER:PT0M\r\nEND:VALARM\r\n'
+            'BEGIN:VALARM\r\nACTION:AUDIO\r\n'
+            'ATTACH;VALUE=URI:Glass\r\n'
+            'TRIGGER:PT0M\r\nREPEAT:2\r\nDURATION:PT1M\r\n'
+            'END:VALARM\r\n'
             'END:VEVENT\r\nEND:VCALENDAR\r\n')
     return Response(body, mimetype='text/calendar', headers={
         'Content-Disposition':

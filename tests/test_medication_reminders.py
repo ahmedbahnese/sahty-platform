@@ -309,7 +309,10 @@ def test_ics_two_events_weekdays_until(client, app):
                                    today=date(2026, 12, 25))
     # حدثان منفصلان لكل موعد: 2 موعد × 2 = 4 أحداث
     assert ics.count('BEGIN:VEVENT') == 4
-    assert ics.count('BEGIN:VALARM') == 4
+    # عرض + منبه صوتي لكل حدث (قبل 30 وعند الموعد)
+    assert ics.count('BEGIN:VALARM') == 8
+    assert ics.count('ACTION:AUDIO') == 4
+    assert ics.count('ACTION:DISPLAY') == 4
     assert 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=' in ics
     assert 'DTSTART;TZID=Africa/Cairo:' in ics
     # حدث قبل 30 يبدأ 07:30 وحدث الموعد 08:00

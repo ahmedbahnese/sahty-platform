@@ -6,6 +6,7 @@ import { saveManualLocation } from '../../lib/location'
 import { useAuth } from '../../contexts/AuthContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import OrderTimeline from '../../components/orders/OrderTimeline'
+import { PhoneAlarmGuide } from '../../components/MedicationReminderControls'
 import { ORDER_KINDS, formatDateTime, money, orderApi } from '../../lib/orderFlow'
 import { HomeCareOffers } from './HomeCarePage'
 
@@ -320,6 +321,7 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
           </button>
         ) : null}
       </div>
+      {order.appointment?.confirmed_datetime ? <PhoneAlarmGuide /> : null}
 
       {!providerMode ? (
         <div className="flex flex-wrap gap-2">

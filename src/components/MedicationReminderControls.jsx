@@ -4,7 +4,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 import {
   enableNotifications, isIOS, isStandalone, notificationPermission,
 } from '../lib/push'
-import { Bell, CalendarPlus } from 'lucide-react'
+import { AlarmClock, Bell, CalendarPlus } from 'lucide-react'
 
 // أيام الأسبوع بترتيب العرض المصري (السبت أولًا) وقيم الخادم
 // 0=الاثنين..6=الأحد. لا اختيار = كل يوم.
@@ -107,6 +107,24 @@ export function AddToCalendarButton({ medicationId, medicationName, onError }) {
   )
 }
 
+
+// طلب ضبط منبه الهاتف نفسه: الموقع لا يستطيع ضبطه مباشرة،
+// فالإرشاد صريح بخطوات أندرويد وآيفون، وملف التقويم يحمل
+// تنبيهًا صوتيًا قبل الموعد وعنده حسب إعدادات تقويم الهاتف.
+export function PhoneAlarmGuide({ className = '' }) {
+  const { t } = useLanguage()
+  return (
+    <div className={`rounded-lg border border-amber-200 bg-amber-50 p-3 ${className}`}>
+      <p className="text-sm font-bold text-amber-900 flex items-center gap-2">
+        <AlarmClock size={16} /> {t('اضبط منبه هاتفك بالمواعيد')}
+      </p>
+      <p className="text-sm text-amber-900 mt-1">
+        {t('الموقع ما يقدرش يضبط منبه الهاتف نفسه مباشرة. افتح تطبيق الساعة واضبط منبهًا بكل موعد: أندرويد: الساعة ← المنبه ← +، آيفون: الساعة ← المنبه ← +. وملف التقويم فيه تنبيه صوتي قبل الموعد وعنده حسب إعدادات تقويمك وصوت هاتفك.')}
+      </p>
+    </div>
+  )
+}
+
 // لوحة صلاحية إشعارات التذكير. تظهر بعد أول دواء فقط — صلاحية
 // الإشعارات لا تُطلب عند فتح الموقع، بل بضغطة المستخدم هنا.
 export function ReminderPermissionPanel({ hasMedication }) {
@@ -206,6 +224,7 @@ export function ReminderPermissionPanel({ hasMedication }) {
           {t('أرسل تنبيه المتابعة بعد 30 دقيقة حتى لو أكّدت التناول')}
         </label>
       )}
+      <PhoneAlarmGuide className="mt-3" />
       <p className="text-xs text-gray-600 mt-3">
         {t('ملاحظة: إذا توقفت قاعدة البيانات المجانية (Supabase) عن العمل تتوقف تنبيهات الدفع حتى تعود؛ تنبيهات تقويم الهاتف بعد إضافتها لا تتأثر.')}
       </p>

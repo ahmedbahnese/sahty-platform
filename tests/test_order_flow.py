@@ -191,8 +191,14 @@ def test_lab_order_quote_confirm_idempotent_timeline(client):
             'datetime': '2027-02-01T10:00:00', 'confirm': True})
     assert confirmed.status_code == 200, confirmed.get_json()
     assert confirmed.get_json()['order']['status'] == 'scheduled'
-    assert client.get(f"/api/orders/lab/{order['id']}/ics",
-                      headers=headers).status_code == 200
+    ics = client.get(f"/api/orders/lab/{order['id']}/ics",
+                     headers=headers)
+    assert ics.status_code == 200
+    # تنبيه عرض + منبه صوتي قبل الموعد بـ30 وعنده
+    assert ics.data.count(b'BEGIN:VALARM') == 4
+    assert ics.data.count(b'ACTION:AUDIO') == 2
+    assert b'TRIGGER:-PT30M' in ics.data
+    assert b'TRIGGER:PT0M' in ics.data
 
 
 def test_price_change_needs_patient_approval(client):

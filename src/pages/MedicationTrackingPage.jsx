@@ -6,7 +6,8 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { DetailDrawer } from '../components/orders/OrdersUI'
 import {
-  AddToCalendarButton, ReminderDaysPicker, ReminderPermissionPanel,
+  AddToCalendarButton, PhoneAlarmGuide, ReminderDaysPicker,
+  ReminderPermissionPanel,
   browserTimezone, downloadMedicationCalendar,
 } from '../components/MedicationReminderControls'
 import {
@@ -680,6 +681,7 @@ export default function MedicationTrackingPage({ embedded = false }) {
               {postAdd.calendar === 'error' && (
                 <p role="alert" className="text-sm text-red-700 font-medium">{t(postAdd.error)}</p>
               )}
+              <PhoneAlarmGuide />
               <div className="flex flex-wrap gap-3 justify-end">
                 {(postAdd.calendar === 'error' || postAdd.calendar === 'done') && (
                   <Button type="button" variant="outline" disabled={postAdd.busy}

@@ -560,6 +560,14 @@ def build_medication_ics(med, tz_name, today=None):
                 'BEGIN:VALARM', 'ACTION:DISPLAY',
                 f'DESCRIPTION:{_ics_escape(summary)}',
                 'TRIGGER:PT0M', 'END:VALARM',
+                # منبه صوتي بجانب العرض: يرنّ بصوت نظام التقويم
+                # قدر ما يسمح به الهاتف، قبل الموعد (حدث قبل 30)
+                # وعند الموعد (حدث الموعد). لا يضبط منبه الهاتف
+                # الأصلي — ذلك بيد المستخدم من تطبيق الساعة.
+                'BEGIN:VALARM', 'ACTION:AUDIO',
+                'ATTACH;VALUE=URI:Glass',
+                'TRIGGER:PT0M', 'REPEAT:2', 'DURATION:PT1M',
+                'END:VALARM',
                 'END:VEVENT',
             ]
     lines.append('END:VCALENDAR')
