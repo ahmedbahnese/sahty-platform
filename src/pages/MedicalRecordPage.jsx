@@ -1,3 +1,4 @@
+import { CONDITION_STATUS_LABELS as statusLabels, statusLabel } from '../lib/statusLabels'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { loadTranslator, useLanguage } from '../contexts/LanguageContext'
@@ -105,7 +106,6 @@ export const reportCellText = (cell) => (
 
 const severityColors = { mild: 'bg-yellow-100 text-yellow-800', moderate: 'bg-orange-100 text-orange-800', severe: 'bg-red-100 text-red-800' }
 const statusColors = { active: 'bg-blue-100 text-blue-800', chronic: 'bg-purple-100 text-purple-800', resolved: 'bg-green-100 text-green-800', normal: 'bg-green-100 text-green-800', abnormal: 'bg-orange-100 text-orange-800', critical: 'bg-red-100 text-red-800' }
-const statusLabels = { active: 'نشط', chronic: 'مزمن', resolved: 'شُفي', normal: 'طبيعي', abnormal: 'غير طبيعي', critical: 'حرج' }
 const severityLabels = { mild: 'خفيف', moderate: 'متوسط', severe: 'شديد' }
 const scanTypeLabels = { xray: 'أشعة X', mri: 'رنين مغناطيسي', ct: 'أشعة مقطعية', ultrasound: 'موجات صوتية', pet: 'PET Scan', mammo: 'ماموجرام' }
 const outcomeLabels = { successful: 'ناجحة', complicated: 'مع مضاعفات', failed: 'فاشلة' }
@@ -405,7 +405,7 @@ function DiseasesTab({ api }) {
               <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-4">
                 <FieldRow label={t('اسم المرض')} value={d.name} />
                 <FieldRow label={t('رمز ICD')} value={d.icd_code} />
-                <FieldRow label={t('الحالة')}><Badge className={statusColors[d.status] || 'bg-gray-100'}>{t(statusLabels[d.status] || d.status)}</Badge></FieldRow>
+                <FieldRow label={t('الحالة')}><Badge className={statusColors[d.status] || 'bg-gray-100'}>{t(statusLabel(statusLabels, d.status))}</Badge></FieldRow>
                 <FieldRow label={t('الشدة')}>{d.severity && <Badge className={severityColors[d.severity]}>{t(severityLabels[d.severity])}</Badge>}</FieldRow>
                 <FieldRow label={t('تاريخ التشخيص')} value={d.diagnosis_date} />
                 <FieldRow label={t('الطبيب المعالج')} value={d.treating_doctor} />
@@ -1830,7 +1830,7 @@ function LabTestsTab({ api }) {
                           </td>
                           <td className="px-3 py-2.5 text-center">
                             {row.result_value
-                              ? <Badge className={`text-xs ${statusColors[row.status] || 'bg-gray-100'}`}>{t(statusLabels[row.status] || row.status)}</Badge>
+                              ? <Badge className={`text-xs ${statusColors[row.status] || 'bg-gray-100'}`}>{t(statusLabel(statusLabels, row.status))}</Badge>
                               : <span className="text-gray-300">—</span>}
                           </td>
                           <td className="px-3 py-2.5 text-gray-500 text-xs">{row.lab_name || '—'}</td>
@@ -2212,7 +2212,7 @@ function MedicalReportModal({ api, open, onClose }) {
 
   const sections = summary ? [
     { title: rt('التاريخ المرضي'), emptyText: rt('لا توجد أمراض مسجلة'),
-      items: (summary.diseases || []).map(d => ({ title: d.name, meta: fmt(d.diagnosis_date), body: [rt(statusLabels[d.status] || d.status || ''), d.treating_doctor, d.hospital, d.treatment_summary, d.notes].filter(Boolean).join(' · ') })) },
+      items: (summary.diseases || []).map(d => ({ title: d.name, meta: fmt(d.diagnosis_date), body: [rt(statusLabel(statusLabels, d.status) || ''), d.treating_doctor, d.hospital, d.treatment_summary, d.notes].filter(Boolean).join(' · ') })) },
     { title: rt('العمليات الجراحية'), emptyText: rt('لا توجد عمليات جراحية مسجلة'),
       items: (summary.surgeries || []).map(s => ({ title: s.name, meta: fmt(s.surgery_date), body: [s.hospital, s.surgeon, rt(outcomeLabels[s.outcome] || s.outcome || '')].filter(Boolean).join(' · ') })) },
     { title: rt('⚠ الحساسية'), emptyText: rt('لا توجد حساسية مسجلة'),

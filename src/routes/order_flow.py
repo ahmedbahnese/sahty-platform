@@ -2282,7 +2282,10 @@ def home_care_decline(current_user, order_id):
         'home_care', item, 'offer_rejected', [item.patient_id],
         'مقدم خدمة اعتذر عن الطلب',
         f'{rejections["message_ar"]} لطلب '
-        f'HOME_CARE-{item.id} — طلبك لسه مفتوح لباقي مقدمي '
+        f'HOME_CARE-{item.id}'
+        + (f' — السبب: {rejections["reason_ar"]}'
+           if rejections.get('reason_ar') else '')
+        + ' — طلبك لسه مفتوح لباقي مقدمي '
         'الخدمة. ابعت لحد تاني أو زوّد السعر من صفحة الطلب.',
         dedupe_suffix=f'decline{offer.id}-'
         + offer.decided_at.strftime('%Y%m%d%H%M%S%f'))

@@ -41,6 +41,7 @@ from src.models.provider_foundation import (
     HospitalSettings, ProviderAuditLog, ProviderClosure, ProviderProfile,
     ProviderRequestEvent, ProviderReview, ProviderService,
     ProviderStaffMember, ProviderWorkingHours,
+    UNIFIED_STATUS_LABELS_AR, actor_name_of,
     ensure_provider_foundation_tables, record_request_event, unified_status)
 from src.models.user import User, db
 from src.routes.auth import token_required
@@ -161,8 +162,7 @@ def _audit(owner_id, role, actor, action, target_type='', target_id=None,
     db.session.add(ProviderAuditLog(
         owner_user_id=owner_id, role=role,
         actor_user_id=getattr(actor, 'id', None),
-        actor_name=(getattr(actor, 'username', None)
-                    or getattr(actor, 'email', '') or ''),
+        actor_name=actor_name_of(actor, role) if actor else '',
         action=action, target_type=target_type, target_id=target_id,
         detail=str(detail or '')[:1000]))
 
@@ -307,11 +307,40 @@ def _merged_profile(user_id, role):
         merged['professional_details'] = {
             **defaults['professional_details'],
             **(merged.get('professional_details') or {})}
-    merged.update(user_id=user_id, role=role,
-                  role_label=ROLE_LABELS.get(role, role),
-                  has_precise_location=bool(
-                      merged['latitude'] is not None
-                      and merged['longitude'] is not None))
+    precise = bool(merged['latitude'] is not None
+                   and merged['longitude'] is not None)
+    has_address = bool((merged.get('address') or '').strip()
+                       or (merged.get('city') or '').strip())
+    # ثلاث حالات موقع فقط — لا ادعاء دقة بلا إحداثي
+    location_state = ('precise' if precise else
+                      'address_only' if has_address else 'none')
+    merged.update(
+        user_id=user_id, role=role,
+        role_label=ROLE_LABELS.get(role, role),
+        has_precise_location=precise,
+        location_state=location_state,
+        location_label_ar={
+            'precise': 'موقع دقيق محدد على الخريطة',
+            'address_only': 'عنوان مكتوب — لا موقع خريطة محدد',
+            'none': 'لا موقع محدد بعد',
+        }[location_state],
+        map_url=(f"https://www.google.com/maps?q="
+                 f"{merged['latitude']},{merged['longitude']}"
+                 if precise else None),
+        # بانر الجهة باسمها هي لا اسم الشخص؛ غيابه = استكمال صريح
+        entity_display_name=(merged.get('display_name') or '').strip()
+        or None,
+        entity_name_missing=not (merged.get('display_name')
+                                 or '').strip(),
+        # فارغ = ناقص لصاحبه/الإدارة، ويُخفى من العام (لا «غير متاح»)
+        missing_fields=[
+            {'field': f, 'label_ar': label}
+            for f, label in (
+                ('display_name', 'اسم الجهة'),
+                ('city', 'المدينة'), ('address', 'العنوان'))
+            if not str(merged.get(f) or '').strip()],
+        license_number='',
+    )
     return merged
 
 
@@ -510,6 +539,16 @@ def update_profile(current_user):
         row.image_url = image_url or None
     db.session.flush()
     _sync_underlying(_owner_id(current_user, role), role, row)
+    if ('latitude' in data or 'longitude' in data) and \
+            row.latitude is None and row.longitude is None:
+        # حذف صريح للإحداثي يزيل رابط الخريطة وادعاء الدقة فورًا
+        reg = ProviderRegistration.query.filter_by(
+            user_id=_owner_id(current_user, role),
+            provider_type=role).first()
+        if reg:
+            reg.latitude = reg.longitude = None
+            reg.location_accuracy_m = None
+            reg.location_updated_at = datetime.utcnow()
     db.session.commit()
     return jsonify({
         'message': 'تم حفظ الملف المهني',
@@ -888,15 +927,29 @@ def normalize_clinics(raw):
         phones = item.get('phones') or []
         if isinstance(phones, str):
             phones = [p.strip() for p in phones.replace('،', ',').split(',')]
+        _coords = parse_coords(item.get('latitude'),
+                               item.get('longitude'))
+        _address = str(item.get('address') or '').strip()
+        _city = str(item.get('city') or '').strip()
+        _state = ('precise' if _coords else
+                  'address_only' if (_address or _city) else 'none')
         clinics.append({
+            'location_state': _state,
+            'location_label_ar': {
+                'precise': 'موقع دقيق محدد على الخريطة',
+                'address_only': 'عنوان مكتوب — لا موقع خريطة محدد',
+                'none': 'لا موقع محدد بعد'}[_state],
+            'map_url': (f'https://www.google.com/maps?q='
+                        f'{_coords[0]},{_coords[1]}'
+                        if _coords else None),
             'id': str(item.get('id') or f'clinic-{index + 1}')[:60],
             'name': str(item.get('name') or '').strip()[:200],
             'address': str(item.get('address') or '').strip()[:1000],
             'city': str(item.get('city') or '').strip()[:100],
             'phones': [str(p).strip()[:30] for p in phones
                        if str(p).strip()][:5],
-            'latitude': item.get('latitude'),
-            'longitude': item.get('longitude'),
+            'latitude': _coords[0] if _coords else None,
+            'longitude': _coords[1] if _coords else None,
             'working_hours': hours,
             'service_ids': [int(v) for v in (item.get('service_ids') or [])
                             if str(v).isdigit()][:50],
@@ -1075,8 +1128,15 @@ def public_profile(role, user_id):
     public = {k: profile[k] for k in (
         'user_id', 'role', 'role_label', 'display_name', 'description',
         'specialty', 'image_url', 'address', 'city', 'latitude',
-        'longitude', 'has_precise_location', 'phones', 'service_areas',
+        'longitude', 'has_precise_location', 'location_state',
+        'location_label_ar', 'map_url', 'entity_display_name',
+        'phones', 'service_areas',
         'contact_methods', 'professional_details')}
+    # حقول فارغة تُخفى من العام — لا «غير متاح» ولا ترخيص داخلي
+    public = {k: v for k, v in public.items()
+              if v not in (None, '', [], {}) or k in (
+                  'latitude', 'longitude', 'has_precise_location',
+                  'location_state', 'location_label_ar', 'map_url')}
     if role == 'doctor':
         verification = profile.get('verification') or {}
         public['is_verified'] = bool(verification.get('is_verified'))
@@ -1141,11 +1201,12 @@ def _patient_name(patient_id):
 
 
 def _user_display(user_id):
-    patient = Patient.query.filter_by(user_id=user_id).first()
-    if patient:
-        return f'{patient.first_name} {patient.last_name}'.strip()
+    from src.models.provider_foundation import actor_name_of
     user = User.query.get(user_id) if user_id else None
-    return (user.username or user.email) if user else ''
+    if not user:
+        return ''
+    name = actor_name_of(user)
+    return '' if name == 'غير مسجل' else name
 
 
 def _center_registration_ids(user_id, role):
@@ -1180,15 +1241,18 @@ def _allowed_transitions(entity_type, raw_status, item, current_user, role):
             return ['completed', 'cancelled']
     elif entity_type == 'nursing_request':
         mine = item.nurse_id == current_user.id
-        if getattr(item, 'dispatch_mode', None) and not mine:
-            return []  # عروض من صفحة الطلب — لا قبول من الصندوق
+        if getattr(item, 'dispatch_mode', None):
+            return []  # عروض/إتمام من صفحة الطلب فقط
         if raw_status in ('PENDING', 'UNDER_REVIEW') and not mine:
             if getattr(item, 'requested_nurse_id', None) == current_user.id:
                 return ['under_review', 'accepted', 'rejected']
             return ['under_review', 'accepted']
-        if mine and raw_status in ('UNDER_REVIEW', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'):
-            return ['accepted', 'completed', 'rejected', 'cancelled'] \
-                if raw_status == 'UNDER_REVIEW' else ['completed', 'cancelled']
+        if mine and raw_status == 'UNDER_REVIEW':
+            # لا إتمام قبل قبول أبدًا
+            return ['accepted', 'rejected', 'cancelled']
+        if mine and raw_status in ('ACCEPTED', 'SCHEDULED',
+                                   'IN_PROGRESS'):
+            return ['completed', 'cancelled']
     elif entity_type == 'lab_request':
         if role in ('lab', 'hospital') and unified == 'new':
             return ['accepted', 'rejected']
@@ -1206,10 +1270,7 @@ def _allowed_transitions(entity_type, raw_status, item, current_user, role):
             return ['completed', 'cancelled']
     elif entity_type == 'pharmacy_order':
         if unified == 'new':
-            options = ['accepted', 'rejected', 'cancelled']
-            if item.fulfillment_method != 'delivery':
-                options.append('completed')
-            return options
+            return ['accepted', 'rejected', 'cancelled']
         if unified == 'accepted':
             options = ['cancelled']
             if item.fulfillment_method != 'delivery':
@@ -1231,7 +1292,21 @@ def _inbox_item(entity_type, item, current_user, role, title, subtitle,
         'unified_status': unified_status(entity_type, item.status),
         'scheduled_at': scheduled_at.isoformat() if scheduled_at else None,
         'created_at': item.created_at.isoformat() if item.created_at else None,
-        'detail_path': DETAIL_PATHS[entity_type],
+        'detail_path': (
+            f'/orders/home_care/{item.id}'
+            if entity_type == 'nursing_request' else
+            f'/orders/lab/{item.id}'
+            if entity_type == 'lab_request' else
+            f'/orders/radiology/{item.id}'
+            if entity_type == 'radiology_request' else
+            f'/orders/pharmacy/{item.id}'
+            if entity_type == 'pharmacy_order' else
+            f'/consultations/{item.id}'
+            if entity_type == 'consultation' else
+            DETAIL_PATHS[entity_type]),
+        'status_label_ar': UNIFIED_STATUS_LABELS_AR.get(
+            unified_status(entity_type, item.status),
+            'حالة غير معروفة'),
         'allowed_transitions': _allowed_transitions(
             entity_type, item.status, item, current_user, role),
     }
@@ -1282,17 +1357,36 @@ def _collect_inbox(current_user, role):
             targeted = row.requested_nurse_id == current_user.id
             # خصوصية مراحل: قبل الإسناد الاسم الأول فقط وبلا عنوان
             # تفصيلي لأي مقدم — المنطقة العامة فقط إن وجدت.
-            patient_name = _user_display(row.patient_id)
-            if not mine:
-                patient_name = patient_name.split(' ')[0] if patient_name else ''
+            from src.services.home_care import (
+                description_without_contact, patient_price_payload,
+                short_patient_name)
+            full_name = _user_display(row.patient_id)
+            patient_name = full_name if mine else \
+                short_patient_name(full_name)
+            area = (getattr(row, 'area_label', None)
+                    or ' — '.join(x for x in (
+                        getattr(row, 'city', None),
+                        getattr(row, 'governorate', None)) if x)
+                    or 'غير محدد')
             entry = _inbox_item(
                 'nursing_request', row, current_user, role,
                 row.service_type,
-                row.address if mine else (
-                    getattr(row, 'area_label', None) or ''),
-                patient_name, row.scheduled_at)
-            if getattr(row, 'dispatch_mode', None):
-                entry['detail_path'] = f'/orders/home_care/{row.id}'
+                area if area != 'غير محدد' else '', patient_name,
+                row.scheduled_at if mine else None)
+            entry['inbox_card'] = {
+                'patient_name': patient_name,
+                'area_label': area,
+                'scheduled_at': entry['scheduled_at'],
+                'approx_time': None,
+                'description': (row.description if mine else
+                                description_without_contact(
+                                    row.description))
+                               or 'غير محدد',
+                'patient_price_label_ar': patient_price_payload(
+                    row)['patient_price_label_ar'],
+                'service_type': row.service_type,
+                'detail_url': f'/orders/home_care/{row.id}',
+            }
             items.append(entry)
     elif role in ('lab', 'hospital'):
         reg_ids = _center_registration_ids(
@@ -1450,6 +1544,9 @@ def inbox_transition(current_user, entity_type, entity_id):
     data = request.get_json(silent=True) or {}
     target = data.get('to_status')
     note = str(data.get('note') or '').strip()[:1000]
+    if target == 'rejected' and not note:
+        return jsonify({'message': (
+            'اكتب سبب الرفض — سيصل للمريض كما كتبته حرفيًا')}), 400
     if target not in summary['allowed_transitions']:
         return jsonify({
             'message': 'هذا الانتقال غير متاح لحالة الطلب الحالية — '
@@ -1599,9 +1696,18 @@ def inbox_history(current_user, entity_type, entity_id):
         legacy = [row for row in legacy
                   if (row['created_at'] or '') < first]
     history = sorted(legacy + events, key=lambda r: r['created_at'] or '')
+    from src.models.provider_foundation import (
+        UNIFIED_STATUS_LABELS_AR, actor_label_of)
     for row in history:
-        if not row.get('changed_by_name') and row.get('changed_by_user_id'):
-            row['changed_by_name'] = _user_display(row['changed_by_user_id'])
+        actor_user = (User.query.get(row['changed_by_user_id'])
+                      if row.get('changed_by_user_id') else None)
+        row['actor_label_ar'] = actor_label_of(
+            actor_user, row.get('provider_role')
+            or row.get('actor_role'), row.get('changed_by_name'))
+        row['changed_by_name'] = row['actor_label_ar'].split(
+            ' — ')[0]
+        row['status_label_ar'] = UNIFIED_STATUS_LABELS_AR.get(
+            row.get('unified_status'), 'حالة غير معروفة')
     return jsonify({'history': history})
 
 

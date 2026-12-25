@@ -1,3 +1,4 @@
+import { CONDITION_STATUS_LABELS as DISEASE_STATUS, statusLabel } from '../lib/statusLabels'
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -40,7 +41,6 @@ function fmtDateTime(iso) {
 // ── Label maps ────────────────────────────────────────────────────────────────
 
 const GENDER = { male: 'ذكر', female: 'أنثى' }
-const DISEASE_STATUS = { active: 'نشط', chronic: 'مزمن', resolved: 'شُفي' }
 const DISEASE_STATUS_COLOR = {
   active: 'bg-blue-100 text-blue-800',
   chronic: 'bg-purple-100 text-purple-800',
@@ -359,7 +359,7 @@ export default function ClinicalSummaryPage() {
             rows: diseases.map(d => [
               d.icd_code ? `${d.name} (${d.icd_code})` : d.name,
               fmtDate(d.diagnosis_date),
-              t(DISEASE_STATUS[d.status] || d.status || ''),
+              t(statusLabel(DISEASE_STATUS, d.status) || ''),
               d.treating_doctor || '',
               d.notes || '',
             ]),
@@ -545,7 +545,7 @@ export default function ClinicalSummaryPage() {
                         <td className="py-3 text-gray-600">{fmtDate(d.diagnosis_date)}</td>
                         <td className="py-3">
                           <Badge className={`text-xs ${DISEASE_STATUS_COLOR[d.status] || 'bg-gray-100 text-gray-600'}`}>
-                            {t(DISEASE_STATUS[d.status] || d.status)}
+                            {t(statusLabel(DISEASE_STATUS, d.status))}
                           </Badge>
                         </td>
                         <td className="py-3 text-gray-600">{d.treating_doctor || '—'}</td>

@@ -156,6 +156,9 @@ class NursingServiceRequest(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     def to_dict(self):
+        patient_price = getattr(self, "patient_price_amount", None)
+        if patient_price is None:
+            patient_price = getattr(self, "patient_price_egp", None)
         return {
             "id": self.id,
             "patient_id": self.patient_id,
@@ -163,10 +166,25 @@ class NursingServiceRequest(db.Model):
             "requested_nurse_id": self.requested_nurse_id,
             "provider_service_id": self.provider_service_id,
             "price_snapshot": self.price_snapshot,
+            # سعر مريض مكتوب أولًا — لا «يحدد عند الطلب» معه أبدًا
+            "patient_price_amount": patient_price,
+            "patient_price_label_ar": (
+                f"سعر حدده المريض: {patient_price:g} جنيه"
+                if patient_price is not None
+                else "المريض لم يحدد سعرًا"),
             "price_label": (
-                f"{self.price_snapshot:g} جنيه"
+                f"سعر حدده المريض: {patient_price:g} جنيه"
+                if patient_price is not None
+                else f"{self.price_snapshot:g} جنيه"
                 if self.price_snapshot is not None
                 else "السعر يحدد عند الطلب"),
+            "status_label_ar": {
+                "PENDING": "جديد", "UNDER_REVIEW": "قيد المراجعة",
+                "ACCEPTED": "مقبول", "SCHEDULED": "الموعد مؤكد",
+                "IN_PROGRESS": "قيد التنفيذ", "COMPLETED": "مكتمل",
+                "REJECTED": "مرفوض", "CANCELLED": "ملغي",
+            }.get(self.status, "حالة غير معروفة"),
+            "detail_url": f"/orders/home_care/{self.id}",
             "requested_by_user_id": self.requested_by_user_id,
             "doctor_id": self.doctor_id,
             "requester_role": self.requester_role,

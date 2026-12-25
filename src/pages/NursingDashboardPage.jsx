@@ -1,3 +1,4 @@
+import { NURSING_STATUS_LABELS as STATUS_LABELS, statusLabel } from '../lib/statusLabels'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -17,11 +18,6 @@ import ProviderDocumentsPanel from '../components/ProviderDocumentsPanel'
 // طلباته من هنا ومن صندوق الطلبات الموحد في لوحة التمريض.
 // الألوان من متغيرات CSS فقط، والتواريخ ميلادية.
 
-const STATUS_LABELS = {
-  PENDING: 'جديد', UNDER_REVIEW: 'قيد المراجعة', ACCEPTED: 'مقبول',
-  REJECTED: 'مرفوض', SCHEDULED: 'مجدول', IN_PROGRESS: 'جارٍ التنفيذ',
-  COMPLETED: 'مكتمل', CANCELLED: 'ملغى',
-}
 const GENERIC_SERVICES = [
   'تمريض منزلي — إقامة', 'زيارة تمريض منزلية', 'إجراء تمريضي',
   'متابعة مريض', 'خدمة تمريض أخرى',
@@ -61,6 +57,7 @@ export default function NursingDashboardPage() {
   })
   const [roleDocumentFiles, setRoleDocumentFiles] = useState({})
   const [reviewForms, setReviewForms] = useState({})
+  const [rejectReasons, setRejectReasons] = useState({})
   const headers = useMemo(() => ({
     Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
   }), [token])
@@ -380,6 +377,13 @@ export default function NursingDashboardPage() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="font-black">{t(item.service_type)}</h3>
+                    {item.inbox_card && (
+                      <p className="mt-1 text-sm" style={muted}>
+                        {item.inbox_card.patient_name}
+                        {' · '}<MapPin className="ml-1 inline h-4 w-4" />
+                        {item.inbox_card.area_label}
+                      </p>
+                    )}
                     {item.address && (
                       <p className="mt-1 text-sm" style={muted}>
                         <MapPin className="ml-1 inline h-4 w-4" />{item.address}
@@ -388,20 +392,34 @@ export default function NursingDashboardPage() {
                     <p className="mt-1 text-sm" style={muted}>
                       {item.scheduled_at
                         ? `${t('الموعد')}: ${formatDateTime(item.scheduled_at, lang)} · `
-                        : ''}
-                      {item.price_snapshot != null
-                        ? `${item.price_snapshot} ${t('جنيه')}`
-                        : t('السعر يحدد عند الطلب')}
+                        : `${t('الموعد')}: ${t('غير محدد')} · `}
+                      {t(item.patient_price_label_ar
+                        || item.price_label || 'السعر يحدد عند الطلب')}
                     </p>
-                    {item.description && (
-                      <p className="mt-1 text-sm">{item.description}</p>
+                    {(item.inbox_card?.description
+                      || item.description) && (
+                      <p className="mt-1 text-sm">
+                        {item.inbox_card?.description
+                          || item.description}
+                      </p>
                     )}
+                    {item.rejection_reason && (
+                      <p className="mt-1 text-sm font-semibold">
+                        {t('سبب الرفض')}: {item.rejection_reason}
+                      </p>
+                    )}
+                    <Link to={item.detail_url
+                      || `/orders/home_care/${item.id}`}
+                      className="mt-2 inline-block text-sm font-bold"
+                      style={{ color: 'var(--brand)' }}>
+                      {t('فتح صفحة الطلب')} #{item.id}
+                    </Link>
                   </div>
                   <span className="rounded-full px-3 py-1 text-xs font-bold"
                     style={{
                       background: 'var(--info-surface)', color: 'var(--info)',
                     }}>
-                    {t(STATUS_LABELS[item.status] || item.status)}
+                    {t(item.status_label_ar || statusLabel(STATUS_LABELS, item.status))}
                   </span>
                 </div>
 
@@ -412,10 +430,20 @@ export default function NursingDashboardPage() {
                       className="rounded-xl px-3.5 py-2 text-sm font-bold">
                       <CheckCircle2 className="ml-1 inline h-4 w-4" />{t('قبول')}
                     </button>
+                    <input value={rejectReasons[item.id] || ''}
+                      onChange={(e) => setRejectReasons({
+                        ...rejectReasons, [item.id]: e.target.value,
+                      })}
+                      placeholder={t('سبب الرفض — يصل للمريض كما كتبته')}
+                      aria-label={t('سبب الرفض')}
+                      className="min-w-0 flex-1 rounded-xl px-3 py-2 text-sm"
+                      style={inputStyle} />
                     <button
+                      disabled={!(rejectReasons[item.id] || '').trim()}
                       onClick={() => updateRequest(
-                        item.id, 'reject', { reason: 'غير متاح حاليًا' })}
-                      className="rounded-xl px-3.5 py-2 text-sm font-bold"
+                        item.id, 'reject',
+                        { reason: rejectReasons[item.id].trim() })}
+                      className="rounded-xl px-3.5 py-2 text-sm font-bold disabled:opacity-50"
                       style={{
                         background: 'var(--danger-surface)',
                         color: 'var(--danger)',
@@ -424,7 +452,8 @@ export default function NursingDashboardPage() {
                     </button>
                   </div>
                 )}
-                {isNurse && item.nurse_id === user?.id
+                {isNurse && !item.dispatch_mode
+                  && item.nurse_id === user?.id
                   && ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'].includes(item.status) && (
                   <button
                     onClick={() => updateRequest(

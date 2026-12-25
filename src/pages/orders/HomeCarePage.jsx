@@ -667,6 +667,9 @@ export function HomeCareOffers({ order, providerMode, onChanged }) {
             <p className="font-bold">
               {t(order.provider_rejections.message_ar)}
               {` (${order.provider_rejections.count})`}
+              {order.provider_rejections.reason_ar
+                ? ` — ${t('السبب')}: ${order.provider_rejections.reason_ar}`
+                : ''}
             </p>
             <p className="text-ink-muted">
               {t('طلبك لسه مفتوح لباقي مقدمي الخدمة — تقدر تبعته لحد تاني أو تزوّد السعر.')}

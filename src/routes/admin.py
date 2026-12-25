@@ -65,6 +65,11 @@ def _provider_admin_dict(registration):
     data['effective_status'] = provider_status_effective(
         registration.user_id, registration.provider_type)
     data['status_label_ar'] = data['effective_status']['status_label_ar']
+    if registration.provider_type == 'nurse':
+        # نفس سبب لوحة الممرض حرفيًا — سبب واحد لا تعارض
+        from src.services.home_care import home_care_receiving_reason
+        data['home_care_receiving'] = home_care_receiving_reason(
+            registration.user_id)
     data.update(documents_summary(
         registration.user_id, registration.provider_type, registration))
     return data

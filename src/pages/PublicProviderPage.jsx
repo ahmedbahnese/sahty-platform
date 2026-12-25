@@ -67,6 +67,20 @@ export default function PublicProviderPage() {
             {[profile.address, profile.city].filter(Boolean).join(' — ')}
           </p>
         )}
+        {profile.location_state === 'precise' && profile.map_url && (
+          <a href={profile.map_url} target="_blank" rel="noreferrer"
+            className="mt-1 flex items-center gap-1.5 text-sm font-bold"
+            style={{ color: 'var(--brand)' }}>
+            <MapPin className="h-4 w-4" />
+            {t('الموقع الدقيق على الخريطة')}
+          </a>
+        )}
+        {profile.location_state === 'address_only' && (
+          <p className="mt-1 text-sm"
+            style={{ color: 'var(--text-muted)' }}>
+            {t('عنوان مكتوب — لا موقع خريطة محدد')}
+          </p>
+        )}
         {(profile.phones || []).map((phone) => (
           <a key={phone} href={`tel:${phone}`} dir="ltr"
             className="mt-1 flex items-center gap-1.5 text-sm font-bold"

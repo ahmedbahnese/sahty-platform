@@ -1,3 +1,4 @@
+import { CONDITION_STATUS_LABELS as statusLabels, statusLabel } from '../lib/statusLabels'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
@@ -12,7 +13,6 @@ import {
 const API = '/api/medical-record'
 
 const severityLabels = { mild: 'خفيف', moderate: 'متوسط', severe: 'شديد' }
-const statusLabels   = { active: 'نشط', chronic: 'مزمن', resolved: 'شُفي', normal: 'طبيعي', abnormal: 'غير طبيعي', critical: 'حرج' }
 const scanTypeLabels = { xray: 'أشعة X', mri: 'رنين مغناطيسي', ct: 'أشعة مقطعية', ultrasound: 'موجات صوتية', pet: 'PET Scan', mammo: 'ماموجرام' }
 
 function Section({ title, icon: Icon, color = 'blue', children }) {
@@ -92,7 +92,7 @@ export default function MedicalReportPage() {
         rows: active_diseases.map(d => [
           d.name,
           d.diagnosis_date || '',
-          [d.status && t(statusLabels[d.status] || d.status), d.severity && t(severityLabels[d.severity])].filter(Boolean).join(' · '),
+          [d.status && t(statusLabel(statusLabels, d.status)), d.severity && t(severityLabels[d.severity])].filter(Boolean).join(' · '),
           d.treating_doctor || '',
         ]),
       },
@@ -115,7 +115,7 @@ export default function MedicalReportPage() {
           lab.test_name, lab.test_date,
           [lab.result_value, lab.unit].filter(Boolean).join(' '),
           lab.reference_range,
-          t(statusLabels[lab.status] || lab.status || ''),
+          t(statusLabel(statusLabels, lab.status) || ''),
         ]),
       },
     })
@@ -292,7 +292,7 @@ export default function MedicalReportPage() {
                       {d.diagnosis_date   && <span className="text-xs text-gray-400 mr-2">{d.diagnosis_date}</span>}
                     </div>
                     <div className="flex gap-2">
-                      {d.status   && <span className="text-xs bg-white border rounded-lg px-2 py-0.5 text-gray-700">{t(statusLabels[d.status] || d.status)}</span>}
+                      {d.status   && <span className="text-xs bg-white border rounded-lg px-2 py-0.5 text-gray-700">{t(statusLabel(statusLabels, d.status))}</span>}
                       {d.severity && <span className="text-xs bg-white border rounded-lg px-2 py-0.5 text-gray-700">{t(severityLabels[d.severity])}</span>}
                     </div>
                   </div>
@@ -352,7 +352,7 @@ export default function MedicalReportPage() {
                         <td className="px-3 py-2 text-gray-500 text-xs">{lab.reference_range}</td>
                         <td className="px-3 py-2">
                           <span className={`text-xs px-2 py-0.5 rounded-lg ${lab.status === 'normal' ? 'bg-green-100 text-green-700' : lab.status === 'abnormal' ? 'bg-orange-100 text-orange-700' : lab.status === 'critical' ? 'bg-red-100 text-red-700' : 'bg-gray-100'}`}>
-                            {t(statusLabels[lab.status] || lab.status)}
+                            {t(statusLabel(statusLabels, lab.status))}
                           </span>
                         </td>
                       </tr>

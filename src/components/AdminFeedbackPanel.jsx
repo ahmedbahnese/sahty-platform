@@ -105,7 +105,7 @@ export default function AdminFeedbackPanel({ headers, onMessage }) {
               {item.created_at ? formatCairoDateTime(item.created_at) : ''}
             </span>
             <span className="ms-auto inline-flex items-center gap-1 text-xs font-bold" style={{ color: 'var(--text-muted)' }}>
-              <CheckCircle2 className="h-4 w-4" />{t(STATUS.find(s => s.id === item.status)?.label || item.status)}
+              <CheckCircle2 className="h-4 w-4" />{t(STATUS.find(s => s.id === item.status)?.label || 'حالة غير معروفة')}
             </span>
           </div>
           <h3 className="mt-3 font-extrabold">{item.subject}</h3>

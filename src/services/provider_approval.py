@@ -322,7 +322,8 @@ def audit_provider_event(actor, owner_user_id, provider_type, action,
     """سجل تدقيق دائم: من/متى/ماذا/نتيجة. بلا commit — المستدعي يلتزم
     مع العملية نفسها فلا يُدقَّق نجاح لم يحدث ولا ينجح قرار بلا تدقيق."""
     from src.models.provider_foundation import (
-        ProviderAuditLog, ensure_provider_foundation_tables)
+        ProviderAuditLog, actor_name_of, actor_role_label_ar,
+        ensure_provider_foundation_tables)
     from src.models.user import db
     ensure_provider_foundation_tables()
     safe = {}
@@ -330,12 +331,20 @@ def audit_provider_event(actor, owner_user_id, provider_type, action,
         safe = {k: v for k, v in detail.items()
                 if k not in _AUDIT_FORBIDDEN_KEYS}
     safe['result'] = result
+    try:
+        from flask import g
+        actor_role = getattr(g, 'switched_role', None) or getattr(
+            g, 'current_role', None) or getattr(
+                actor, 'user_type', None)
+    except Exception:
+        actor_role = getattr(actor, 'user_type', None)
+    safe['actor_role'] = actor_role
+    safe['actor_role_label_ar'] = actor_role_label_ar(actor_role)
     row = ProviderAuditLog(
         owner_user_id=owner_user_id,
         role=normalize_provider_type(provider_type),
         actor_user_id=getattr(actor, 'id', None),
-        actor_name=(getattr(actor, 'username', None)
-                    or getattr(actor, 'email', '') or ''),
+        actor_name=actor_name_of(actor, actor_role) if actor else '',
         action=str(action)[:80],
         target_type=str(target_type or '')[:60],
         target_id=target_id,

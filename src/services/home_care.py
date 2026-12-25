@@ -57,6 +57,32 @@ COUNTER_MAX_ROUNDS = 3
 PATIENT_PRICE_MAX_EGP = 50000
 
 
+def short_patient_name(name):
+    """اسم مختصر قبل القبول: الأول + حرف من الأخير فقط."""
+    parts = [x for x in str(name or '').split() if x]
+    if not parts:
+        return 'مريض'
+    if len(parts) == 1:
+        return parts[0]
+    return f'{parts[0]} {parts[-1][0]}.'
+
+
+_CONTACT_RE = re.compile(
+    r'(?:https?://\S+|www\.\S+|wa\.me/\S+|'
+    r'[\w.+-]+@[\w-]+\.[\w.]+|'
+    r'(?:\+?\d[\d\s\-()]{6,}\d))')
+
+
+def description_without_contact(text):
+    """وصف لازم قبل القبول بلا وسيلة تواصل: تُحذف أرقام/روابط/
+    بريد كتبها المريض داخل الوصف، ويبقى باقي الوصف كما هو."""
+    if not text:
+        return None
+    cleaned = _CONTACT_RE.sub(' ', str(text))
+    cleaned = re.sub(r'\s+', ' ', cleaned).strip(' -—،,')
+    return cleaned or None
+
+
 def normalize_area(value):
     """تطبيع منطقة للمطابقة النصية: همزات/تاء/ياء وتشكيل ومسافات."""
     text = unicodedata.normalize('NFKC', str(value or ''))
@@ -327,8 +353,8 @@ def close_pending_offers(item, reason, except_offer_id=None):
 
 def provider_rejections_of(item):
     """اعتذارات مقدمين حالية: مقدم اعتذر ولا عرض نشط/مقبول له
-    الآن. المريض يرى العدد والرسالة فقط — بلا اسم ولا سبب مفصّل
-    يعرّف بصاحبه."""
+    الآن. المريض يرى العدد وسبب الاعتذار الفعلي — بلا اسم
+    ولا أي هوية للمعتذر."""
     from src.models.home_care import OrderOffer
     rows = OrderOffer.query.filter_by(
         kind=KIND, order_id=item.id, status='rejected',
@@ -340,8 +366,17 @@ def provider_rejections_of(item):
                 if o.provider_user_id
                 and o.provider_user_id not in active}
     count = len(declined)
+    # سبب الاعتذار الفعلي يظهر للمريض حرفيًا دون اسم/هوية المعتذر
+    reasons = []
+    for row in sorted(rows, key=lambda o: o.id):
+        if row.provider_user_id in declined:
+            reason = (getattr(row, 'decision_reason', None) or '').strip()
+            if reason and reason not in reasons:
+                reasons.append(reason)
     return {
         'count': count,
+        'reasons_ar': reasons,
+        'reason_ar': reasons[0] if reasons else None,
         'message_ar': (
             'مقدم خدمة اعتذر عن الطلب' if count == 1 else
             f'{count} من مقدمي الخدمة اعتذروا عن الطلب'
@@ -840,12 +875,45 @@ def coverage_complete(user_id):
     return False
 
 
+def home_care_receiving_reason(user_id, category=None,
+                               governorate=None, city=None,
+                               patient_coords=None):
+    """سبب واحد فقط لعدم استقبال زيارة منزلية — نفس السبب في
+    لوحة الممرض ولوحة الإدارة ورفض العرض، بلا رسائل متعارضة.
+    الأولوية: اعتماد/نشر، إيقاف استقبال، خدمة، تغطية، منطقة."""
+    from src.services.provider_approval import provider_status_effective
+    status = provider_status_effective(user_id, 'nurse')
+    if not (status['approved'] and status['visible']):
+        return {'receiving': False, 'code': status['reason_code'],
+                'reason_ar': status['reason_ar']}
+    if not status['accepting_orders']:
+        return {'receiving': False, 'code': 'accepting_stopped',
+                'reason_ar': status['reason_ar']}
+    if not active_services_of(user_id, category):
+        return {'receiving': False, 'code': 'no_active_service',
+                'reason_ar': 'لا خدمة منزلية مفعّلة — فعّل خدمة '
+                             'منزلية من خدماتك لاستقبال الطلبات.'}
+    if not coverage_complete(user_id):
+        return {'receiving': False, 'code': 'coverage_incomplete',
+                'reason_ar': COVERAGE_INCOMPLETE_AR}
+    if governorate and city and not match_coverage(
+            user_id, governorate, city, patient_coords)['matched']:
+        return {'receiving': False, 'code': 'outside_coverage',
+                'reason_ar': 'محافظة/مدينة الطلب خارج تغطيتك '
+                             'الهندسية المعلنة.'}
+    return {'receiving': True, 'code': 'receiving',
+            'reason_ar': COVERAGE_COMPLETE_AR}
+
+
 def coverage_status_of(user_id):
     complete = coverage_complete(user_id)
+    reason = home_care_receiving_reason(user_id)
     return {
         'complete': complete,
-        'message_ar': (COVERAGE_COMPLETE_AR if complete
-                       else COVERAGE_INCOMPLETE_AR),
+        'receiving': reason['receiving'],
+        'reason_code': reason['code'],
+        'reason_ar': reason['reason_ar'],
+        'message_ar': reason['reason_ar'],
         'coverage': [r.owner_dict()
                      for r in coverage_rows_of(user_id,
                                                active_only=False)],

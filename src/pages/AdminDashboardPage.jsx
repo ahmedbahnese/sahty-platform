@@ -65,7 +65,7 @@ function Badge({ status }) {
   }
   return (
     <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cls[color]}`}>
-      {t(STATUS_LABELS[status] || status)}
+      {t(STATUS_LABELS[status] || 'حالة غير معروفة')}
     </span>
   )
 }
@@ -621,8 +621,11 @@ function ApprovalsSection({ headers, onMessage }) {
                       <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{t(meta.label)}</span>
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
-                      {!['doctor', 'nurse'].includes(provider.provider_type) && <span>📋 {provider.license_number}</span>}
-                      <span>📍 {provider.city}</span>
+                      {!['doctor', 'nurse'].includes(provider.provider_type)
+                        && provider.license_number
+                        && !/^(ADMIN-ROLE-|PENDING-)/.test(provider.license_number)
+                        && <span>📋 {provider.license_number}</span>}
+                      {provider.city && <span>📍 {provider.city}</span>}
                       <span>✉️ {provider.user?.email}</span>
                       {provider.phone && <span>📞 {provider.phone}</span>}
                       {provider.has_precise_location
@@ -634,6 +637,10 @@ function ApprovalsSection({ headers, onMessage }) {
                         {provider.effective_status.visible
                           ? t('ظاهر للمرضى') : t('مش ظاهر للمرضى')}
                         {' — '}{t(provider.effective_status.reason_ar)}
+                        {provider.home_care_receiving
+                          && !provider.home_care_receiving.receiving
+                          ? ` · ${t('الزيارة المنزلية')}: ${t(provider.home_care_receiving.reason_ar)}`
+                          : ''}
                       </p>
                     )}
                     {provider.review_note && (

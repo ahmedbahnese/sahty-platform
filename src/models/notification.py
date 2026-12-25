@@ -53,7 +53,7 @@ class Notification(db.Model):
             if entity == 'pharmacy_order':
                 return f'/orders/pharmacy/{rid}?review=1'
             if entity == 'nursing_request':
-                return f'/nursing?request={rid}&review=1'
+                return f'/orders/home_care/{rid}?review=1'
             return '/dashboard'
         if ref == 'appointment':
             return f'/appointments?appointment={rid}' if rid else '/appointments'
@@ -74,9 +74,10 @@ class Notification(db.Model):
         if ref == 'prescription':
             return f'/prescriptions?prescription={rid}' if rid else '/prescriptions'
         if ref == 'nursing_request':
-            if role == 'nurse':
-                return f'/provider?tab=inbox&request=nursing:{rid}'
-            return f'/nursing{q}'
+            # تفاصيل الطلب برقمه دائمًا — لا /nursing العامة
+            return (f'/orders/home_care/{rid}' if rid
+                    else '/provider?tab=inbox' if role == 'nurse'
+                    else '/orders')
         if ref == 'hospital_request':
             if role == 'hospital':
                 return f'/provider?tab=requests&request={rid}'

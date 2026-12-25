@@ -507,12 +507,19 @@ export default function DoctorProfilePage() {
                             .join(' · ')}
                         </p>
                       )}
-                      {clinic.latitude != null && clinic.longitude != null && (
+                      {clinic.location_state === 'precise'
+                        && clinic.map_url && (
                         <a className="mt-1 inline-block text-sm font-bold" style={{ color: 'var(--brand)' }}
-                          href={`https://www.google.com/maps?q=${clinic.latitude},${clinic.longitude}`}
+                          href={clinic.map_url}
                           target="_blank" rel="noreferrer">
-                          {t('موقع العيادة على الخريطة')}
+                          {t('موقع العيادة الدقيق على الخريطة')}
                         </a>
+                      )}
+                      {clinic.location_state === 'address_only' && (
+                        <p className="mt-1 text-sm"
+                          style={{ color: 'var(--text-muted)' }}>
+                          {t('عنوان مكتوب — لا موقع خريطة محدد')}
+                        </p>
                       )}
                     </div>
                   ))}

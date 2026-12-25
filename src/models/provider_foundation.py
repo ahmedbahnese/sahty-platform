@@ -82,6 +82,67 @@ def unified_status(entity_type, raw_status):
     return STATUS_MAP.get(entity_type, {}).get(raw_status, 'under_review')
 
 
+# تسميات موحدة واحدة (مرحلة 4): حالة الصندوق + دور الفاعل.
+UNIFIED_STATUS_LABELS_AR = {
+    'new': 'جديد', 'under_review': 'قيد المراجعة',
+    'accepted': 'مقبول', 'rejected': 'مرفوض',
+    'completed': 'مكتمل', 'cancelled': 'ملغي',
+}
+ACTOR_ROLE_LABELS_AR = {
+    'patient': 'مريض', 'doctor': 'طبيب', 'nurse': 'ممرض',
+    'pharmacy': 'صيدلية', 'lab': 'معمل',
+    'radiology_center': 'مركز أشعة', 'hospital': 'مستشفى',
+    'blood_bank': 'بنك دم', 'admin': 'إدارة المنصة',
+    'super_admin': 'إدارة المنصة',
+}
+
+
+def actor_role_label_ar(role):
+    return ACTOR_ROLE_LABELS_AR.get(role, 'غير مسجل' if not role
+                                    else 'مستخدم')
+
+
+def actor_name_of(user, role=None):
+    """اسم الفاعل الفعلي: اسم الشخص من ملفه، لا username/email
+    ولا «admin» عام. دور مدير مبدّل: اسم الشخص نفسه (الجهة في
+    الدور). بلا اسم حقيقي = «غير مسجل» صراحة، لا اختراع."""
+    if user is None:
+        return 'غير مسجل'
+    uid = getattr(user, 'id', user)
+    try:
+        from src.models.patient import Patient
+        patient = Patient.query.filter_by(user_id=uid).first()
+        if patient:
+            name = f'{patient.first_name} {patient.last_name}'.strip()
+            if name:
+                return name
+    except Exception:
+        db.session.rollback()
+    try:
+        if role in ('doctor', 'nurse'):
+            profile = ProviderProfile.query.filter_by(
+                user_id=uid, role=role).first()
+            if profile and (profile.display_name or '').strip():
+                return profile.display_name.strip()
+    except Exception:
+        db.session.rollback()
+    username = (getattr(user, 'username', None) or '').strip()
+    if username and username.lower() not in ('admin', 'super_admin') \
+            and '@' not in username:
+        return username
+    return 'غير مسجل'
+
+
+def actor_label_of(user, role=None, stored_name=None):
+    name = actor_name_of(user, role) if user is not None else None
+    if (not name or name == 'غير مسجل') and stored_name and \
+            str(stored_name).strip().lower() not in (
+                'admin', 'super_admin') and '@' not in str(stored_name):
+        name = str(stored_name).strip()
+    name = name or 'غير مسجل'
+    return f'{name} — {actor_role_label_ar(role)}'
+
+
 class ProviderProfile(db.Model):
     """الملف المهني الموحّد: صورة/شعار، اسم، وصف، تخصص/نوع منشأة،
     عنوان وموقع خريطة دقيق، أرقام تواصل — لكل دور على حدة حتى
@@ -265,7 +326,16 @@ class ProviderRequestEvent(db.Model):
             'from_status': self.from_status,
             'to_status': self.to_status,
             'unified_status': self.unified_status,
+            'status_label_ar': UNIFIED_STATUS_LABELS_AR.get(
+                self.unified_status, 'حالة غير معروفة'),
             'unified_from_status': getattr(self, 'unified_from_status', None),
+            'from_status_label_ar': UNIFIED_STATUS_LABELS_AR.get(
+                getattr(self, 'unified_from_status', None),
+                'حالة غير معروفة'
+                if getattr(self, 'unified_from_status', None) else None),
+            'actor_role': self.provider_role,
+            'actor_role_label_ar': actor_role_label_ar(
+                self.provider_role),
             'reason': getattr(self, 'reason', None),
             'changed_by_user_id': self.changed_by_user_id,
             'changed_by_name': self.changed_by_name or '',
@@ -755,10 +825,21 @@ def record_request_event(entity_type, entity_id, to_status, changed_by=None,
     """
     try:
         ensure_provider_foundation_tables()
-        name = ''
-        if changed_by is not None:
-            name = (getattr(changed_by, 'username', None)
-                    or getattr(changed_by, 'email', '') or '')
+        # فاعل فعلي + دوره وقت الحدث من الجلسة (تبديل دور المدير
+        # يظهر بدور الجهة واسم الشخص، لا «admin» لكل شيء).
+        try:
+            from flask import g
+            session_role = getattr(g, 'current_role', None)
+            switched = getattr(g, 'switched_role', None)
+        except Exception:
+            session_role = switched = None
+        if switched:
+            provider_role = switched
+        elif session_role and changed_by is not None:
+            # دور الفاعل الفعلي وقت الحدث، لا نوع جهة الطلب
+            provider_role = session_role
+        name = actor_name_of(changed_by, provider_role) \
+            if changed_by is not None else ''
         with db.session.begin_nested():
             db.session.add(ProviderRequestEvent(
                 entity_type=entity_type,

@@ -227,7 +227,7 @@ def test_pool_request_privacy_before_accept(client):
         "/api/provider/inbox", headers=_h(nurse_token)).get_json()
     entry = [i for i in inbox["items"] if i["entity_id"] == item_id][0]
     assert entry["subtitle"] == ""
-    assert entry["patient_name"] == "سارة"  # الاسم الأول فقط قبل القبول
+    assert entry["patient_name"] == "سارة م."  # اسم مختصر قبل القبول
 
 
 def test_review_lifecycle_reply_report_moderation(client):

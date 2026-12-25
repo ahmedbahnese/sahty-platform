@@ -1,3 +1,4 @@
+import { CONDITION_STATUS_LABELS as statusLabels, statusLabel } from '../lib/statusLabels'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -9,7 +10,6 @@ import {
   Syringe, Stethoscope, FlaskConical, Zap, Heart, Printer, X, CalendarDays,
 } from 'lucide-react'
 
-const statusLabels = { active: 'نشط', chronic: 'مزمن', resolved: 'شُفي', normal: 'طبيعي', abnormal: 'غير طبيعي', critical: 'حرج' }
 const severityLabels = { mild: 'خفيف', moderate: 'متوسط', severe: 'شديد' }
 const scanLabels = { xray: 'أشعة X', mri: 'رنين مغناطيسي', ct: 'أشعة مقطعية', ultrasound: 'موجات صوتية', pet: 'PET Scan', mammo: 'ماموجرام' }
 
@@ -193,7 +193,7 @@ export default function PublicMedicalRecordPage() {
             <div className="space-y-2">
               {diseases.map((d, i) => (
                 <Row key={i} onOpen={setLightbox} attachment={d.attachment_data}
-                  title={d.name} meta={join(fmt(d.diagnosis_date), t(statusLabels[d.status] || d.status || ''))}
+                  title={d.name} meta={join(fmt(d.diagnosis_date), t(statusLabel(statusLabels, d.status) || ''))}
                   body={join(d.treating_doctor, d.hospital, d.treatment_summary, d.notes)} />
               ))}
             </div>

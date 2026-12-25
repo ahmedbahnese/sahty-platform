@@ -743,18 +743,38 @@ def timeline_of(kind, item, viewer=None):
                 row.to_status, row.unified_status)
         # بند 2 خصوصية: مريض home_care لا يرى اسم/بريد مقدم
         # اعتذر أو قدّم عرضًا في الخط الزمني — «مقدم خدمة» فقط.
-        actor_name = row.changed_by_name or None
+        from src.models.provider_foundation import (
+            actor_label_of, actor_name_of, actor_role_label_ar)
+        from src.models.user import User
+        actor_user = (db.session.get(User, row.changed_by_user_id)
+                      if row.changed_by_user_id else None)
+        actor_name = actor_name_of(actor_user, row.provider_role) \
+            if actor_user else (row.changed_by_name or 'غير مسجل')
+        if actor_name.lower() in ('admin', 'super_admin') or \
+                '@' in actor_name:
+            actor_name = 'غير مسجل'
+        actor_label = actor_label_of(
+            actor_user, row.provider_role, row.changed_by_name)
         if kind == 'home_care' and viewer is not None \
                 and item.patient_id == viewer.id \
                 and row.changed_by_user_id not in (
                     None, item.patient_id):
+            # سبب الاعتذار يظهر، الاسم لا يظهر أبدًا للمريض
             actor_name = 'مقدم خدمة'
+            actor_label = 'مقدم خدمة'
+        from_flow = getattr(row, 'unified_from_status', None)
         out.append({
-            'from_status': getattr(row, 'unified_from_status', None),
+            'from_status': from_flow,
+            'from_status_label_ar': STATUS_LABELS_AR.get(
+                from_flow, 'حالة غير معروفة' if from_flow else None),
             'to_status': to_flow,
-            'to_status_label_ar': STATUS_LABELS_AR.get(to_flow, to_flow),
+            'to_status_label_ar': STATUS_LABELS_AR.get(
+                to_flow, 'حالة غير معروفة'),
             'actor_name': actor_name,
+            'actor_label_ar': actor_label,
             'actor_role': row.provider_role,
+            'actor_role_label_ar': actor_role_label_ar(
+                row.provider_role),
             'reason': getattr(row, 'reason', None) or row.note or None,
             'created_at': (row.created_at.isoformat() + 'Z'
                            if row.created_at else None),
@@ -951,8 +971,9 @@ def serialize_order(kind, item, viewer=None, detail=False):
         })
     if kind == 'home_care':
         from src.services.home_care import (
-            CATEGORY_LABELS_AR, approx_time_label, nurse_phone_of,
-            nurse_public_dict)
+            CATEGORY_LABELS_AR, approx_time_label,
+            description_without_contact, nurse_phone_of,
+            nurse_public_dict, short_patient_name)
         full = access_level == 'full'
         nurse_id = item.nurse_id or item.requested_nurse_id
         if nurse_id:
@@ -992,9 +1013,11 @@ def serialize_order(kind, item, viewer=None, detail=False):
             'city': getattr(item, 'city', None),
             'access_level': access_level,
             # وصف لازم كتبه المريض ليعرض قبل القبول بلا عنوان/تواصل
-            'description': item.description if (
-                full or getattr(item, 'dispatch_mode', None))
-            else None,
+            'description': (item.description if full else
+                            description_without_contact(
+                                item.description)
+                            if getattr(item, 'dispatch_mode', None)
+                            else None),
             'approx_time': approx_time_label(item),
             'accepted_offer_id': getattr(item, 'accepted_offer_id',
                                          None),
@@ -1014,6 +1037,43 @@ def serialize_order(kind, item, viewer=None, detail=False):
             provider_rejections_of)
         data['price'].update(patient_price_payload(item))
         data['patient_price'] = patient_price_payload(item)
+        # سعر مريض مكتوب لا يُستبدل أبدًا بـ«يحدد عند الطلب»
+        if data['patient_price']['patient_price_amount'] is not None \
+                and getattr(item, 'price_state', None) != 'locked':
+            data['price']['total_label'] = data['patient_price'][
+                'patient_price_label_ar']
+        # كارت صندوق واحد دائمًا: اسم مختصر قبل القبول (كامل
+        # بعده لصاحبه/المسند)، منطقة عامة، موعد، وصف بلا
+        # تواصل، سعر مريض، نوع خدمة — بلا حقل فارغ صامت.
+        from src.models.patient import Patient
+        _patient = Patient.query.filter_by(
+            user_id=item.patient_id).first()
+        _full_name = (f'{_patient.first_name} '
+                      f'{_patient.last_name}'.strip()
+                      if _patient else '')
+        _when = (data['appointment']['confirmed_datetime']
+                 or data['appointment']['proposed_datetime']
+                 or (item.scheduled_at.isoformat() + 'Z'
+                     if getattr(item, 'scheduled_at', None)
+                     and full else None))
+        data['inbox_card'] = {
+            'patient_name': (_full_name if full else
+                             short_patient_name(_full_name)),
+            'area_label': (getattr(item, 'area_label', None)
+                           or ' — '.join(x for x in (
+                               getattr(item, 'city', None),
+                               getattr(item, 'governorate', None))
+                               if x) or 'غير محدد'),
+            'scheduled_at': _when,
+            'approx_time': data.get('approx_time'),
+            'description': data.get('description') or 'غير محدد',
+            'patient_price_label_ar': data['patient_price'][
+                'patient_price_label_ar'],
+            'service_type': item.service_type,
+            'service_category_label_ar': data.get(
+                'service_category_label_ar') or item.service_type,
+            'detail_url': f'/orders/home_care/{item.id}',
+        }
         # نطاق منطقة حقيقي أو رسالة نقص بيانات — للمقدم في
         # البطاقة والتفاصيل المباشرة، وللمريض صاحب الطلب
         if viewer is not None and (

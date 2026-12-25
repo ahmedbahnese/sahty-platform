@@ -1,3 +1,4 @@
+import { INBOX_STATUS_LABELS as STATUS_LABELS, statusLabel } from '../lib/statusLabels'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -93,10 +94,6 @@ const BLOOD_CATEGORIES = [
   ['plasma', 'بلازما'], ['platelets', 'صفائح دموية'],
   ['cryoprecipitate', 'كرايوبريسيبيتيت'], ['other', 'مكون آخر'],
 ]
-const STATUS_LABELS = {
-  new: 'جديد', under_review: 'قيد المراجعة', accepted: 'مقبول',
-  rejected: 'مرفوض', completed: 'مكتمل', cancelled: 'ملغي',
-}
 const TRANSITION_LABELS = {
   under_review: 'بدء المراجعة', accepted: 'قبول', rejected: 'رفض',
   completed: 'إتمام', cancelled: 'إلغاء',
@@ -137,6 +134,7 @@ export default function ProviderWorkspacePage() {
   const tab = params.get('tab') || 'profile'
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [entityName, setEntityName] = useState(null)
 
   const api = useCallback(async (path, options = {}) => {
     const res = await fetch(path, {
@@ -151,6 +149,15 @@ export default function ProviderWorkspacePage() {
     if (!res.ok) throw new Error(data.message || t('تعذر تنفيذ الطلب'))
     return data
   }, [token, t])
+
+  // بانر الجهة باسمها هي (صيدلية/معمل/…) لا اسم الشخص
+  useEffect(() => {
+    api('/api/provider/profile')
+      .then((d) => setEntityName(
+        d.profile?.entity_display_name || ''))
+      .catch(() => setEntityName(''))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
 
   const notify = (text) => { setMessage(text); setError('') }
   const fail = (err) => { setError(err.message); setMessage('') }
@@ -227,6 +234,10 @@ export default function ProviderWorkspacePage() {
                 : isRadiology ? t('لوحة مركز الأشعة')
                   : isBlood ? t('المخزون والفصائل')
             : isNurse ? t('لوحة التمريض') : t('مساحة مقدّم الخدمة')}
+        {entityName ? ` — ${entityName}`
+          : entityName === '' && (isPharmacy || isLab || isRadiology
+            || isHospital || isBlood)
+            ? ` — ${t('استكمل اسم الجهة')}` : ''}
       </h1>
       <p className="mt-1 text-sm" style={muted}>
         {isDoctor
@@ -430,7 +441,28 @@ function ProfileTab({ api, token, notify, fail, user }) {
             </span>
           )}
         <div className="min-w-0">
-          <p className="text-lg font-black">{form.display_name || t(form.role_label)}</p>
+          <p className="text-lg font-black">
+            {form.entity_display_name || form.display_name
+              || t('استكمل اسم الجهة')}
+          </p>
+          {form.missing_fields?.length > 0 && (
+            <p className="mt-1 text-sm font-semibold"
+              style={{ color: 'var(--warning)' }}>
+              {t('ناقص — استكمله')}: {form.missing_fields
+                .map((f) => t(f.label_ar)).join('، ')}
+            </p>
+          )}
+          {form.location_label_ar && (
+            <p className="mt-1 text-sm" style={muted}>
+              {t(form.location_label_ar)}
+              {form.location_state === 'precise' && form.map_url && (
+                <> · <a href={form.map_url} target="_blank"
+                  rel="noreferrer" className="font-bold"
+                  style={{ color: 'var(--brand)' }}>
+                  {t('الموقع على الخريطة')}</a></>
+              )}
+            </p>
+          )}
           <p className="text-sm" style={muted}>
             {t(form.role_label)}
             {' · '}
@@ -1333,7 +1365,7 @@ function InboxTab({ api, notify, fail, lang, user }) {
           </label>
         )}
         <input value={note} onChange={(e) => setNote(e.target.value)}
-          placeholder={t('ملاحظة اختيارية تُرفق بتغيير الحالة التالي')}
+          placeholder={t('سبب الرفض إلزامي ويصل للمريض حرفيًا — أو ملاحظة لتغيير الحالة')}
           className="mt-3 w-full rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
       </section>
 
@@ -1361,9 +1393,24 @@ function InboxTab({ api, notify, fail, lang, user }) {
               </div>
               <span className="rounded-full px-3 py-1 text-xs font-bold"
                 style={{ background: 'var(--info-surface)', color: 'var(--info)' }}>
-                {t(STATUS_LABELS[item.unified_status] || item.unified_status)}
+                {t(item.status_label_ar || statusLabel(STATUS_LABELS, item.unified_status))}
               </span>
             </div>
+            {item.inbox_card && (
+              <div className="mt-2 grid gap-1 text-sm">
+                <p>{item.inbox_card.patient_name}
+                  {' · '}{item.inbox_card.area_label}
+                  {' · '}{item.inbox_card.scheduled_at
+                    ? `${t('الموعد')}: ${formatDateTime(
+                      item.inbox_card.scheduled_at, lang)}`
+                    : `${t('الموعد')}: ${t('غير محدد')}`}</p>
+                <p>{item.inbox_card.description}</p>
+                <p className="font-semibold">
+                  {t(item.inbox_card.patient_price_label_ar)}
+                  {' · '}{t(item.inbox_card.service_type)}
+                </p>
+              </div>
+            )}
             {(item.home_collection || item.home_service) && (
               <p className="mt-1 text-sm font-semibold" style={{ color: 'var(--brand)' }}>
                 {t(item.home_collection ? 'سحب منزلي' : 'أشعة منزلية')}
@@ -1404,8 +1451,9 @@ function InboxTab({ api, notify, fail, lang, user }) {
             <div className="mt-3 flex flex-wrap gap-2">
               {item.allowed_transitions.map((target) => (
                 <button key={target} type="button" style={primaryBtn}
+                  disabled={target === 'rejected' && !note.trim()}
                   onClick={() => transition(item, target)}
-                  className="rounded-xl px-3.5 py-2 text-sm font-bold">
+                  className="rounded-xl px-3.5 py-2 text-sm font-bold disabled:opacity-50">
                   {t((isLab && LAB_TRANSITION_LABELS[target])
                     || TRANSITION_LABELS[target] || target)}
                 </button>
@@ -1427,8 +1475,8 @@ function InboxTab({ api, notify, fail, lang, user }) {
                 {history[key].map((row, index) => (
                   <li key={index} className="rounded-lg px-3 py-2"
                     style={{ background: 'var(--surface-2)' }}>
-                    {t(STATUS_LABELS[row.unified_status] || row.unified_status)}
-                    {' · '}{row.changed_by_name || t('النظام')}
+                    {t(row.status_label_ar || statusLabel(STATUS_LABELS, row.unified_status))}
+                    {' · '}{row.actor_label_ar || row.changed_by_name || t('غير مسجل')}
                     {' · '}{formatDateTime(row.created_at, lang)}
                     {row.note ? ` · ${row.note}` : ''}
                   </li>
@@ -1891,7 +1939,7 @@ function ScheduleTab({ api, fail, lang }) {
                 <span className="flex items-center gap-2">
                   <span className="rounded-full px-2.5 py-1 text-xs font-bold"
                     style={{ background: 'var(--info-surface)', color: 'var(--info)' }}>
-                    {t(STATUS_LABELS[item.unified_status] || item.unified_status)}
+                    {t(item.status_label_ar || statusLabel(STATUS_LABELS, item.unified_status))}
                   </span>
                   <Link to={item.detail_path} style={ghostBtn}
                     className="rounded-lg px-2.5 py-1.5 text-xs font-bold">
@@ -2050,7 +2098,7 @@ function HospitalRequestsTab({ api, notify, fail, lang }) {
               {' '}#{row.id} — {row.patient_name}
             </p>
             <span className="rounded-full px-3 py-1 text-xs font-bold" style={ghostBtn}>
-              {t(STATUS_LABELS[row.unified_status] || row.status)}
+              {t(row.status_label_ar || statusLabel(STATUS_LABELS, row.unified_status))}
               {row.escalation_level ? ` · ${t('تصعيد')} ${row.escalation_level}` : ''}
             </span>
           </div>

@@ -46,7 +46,19 @@ export function OrderCard({ order }) {
             : ''}
           {order.provider_rejections?.count
             ? ` — ${t(order.provider_rejections.message_ar)} (${order.provider_rejections.count})`
+              + (order.provider_rejections.reason_ar
+                ? ` — ${t('السبب')}: ${order.provider_rejections.reason_ar}`
+                : '')
             : ''}
+        </p>
+      ) : null}
+      {order.inbox_card ? (
+        <p className="mt-1 text-sm text-ink-muted">
+          {order.inbox_card.patient_name} · {order.inbox_card.area_label}
+          {' · '}{order.inbox_card.scheduled_at
+            ? formatDateTime(order.inbox_card.scheduled_at, lang)
+            : order.inbox_card.approx_time || t('الموعد غير محدد')}
+          {' · '}{order.inbox_card.description}
         </p>
       ) : null}
       <p className="mt-1 text-sm font-bold text-ink">{t(order.next_step_ar)}</p>
@@ -233,7 +245,7 @@ export function OrderDetail({ kind, id, providerMode = false, onChanged }) {
           <h3 className="font-bold">{t('تحليل وظائف الكلى')}</h3>
           {(order.kidney_results || []).map((k) => (
             <p key={k.id} className="break-words">
-              {t(k.status_label_ar || k.status)}
+              {t(k.status_label_ar || 'حالة غير معروفة')}
               {k.test_date ? ` — ${t('تاريخ التحليل')}: ${k.test_date}` : ''}
               {k.valid_until ? ` — ${t('صالح حتى')}: ${formatDateTime(k.valid_until, lang)}` : ''}
               {k.rejection_reason ? ` — ${k.rejection_reason}` : ''}

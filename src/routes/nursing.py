@@ -50,6 +50,30 @@ def _request_dict(item, viewer_id=None, viewer_role=None):
     """خصوصية صارمة: ممرض غير مسند وغير موجَّه له الطلب لا يرى
     تفاصيل الحالة ولا ملاحظات الزيارة قبل القبول."""
     data = item.to_dict()
+    from src.models.patient import Patient
+    from src.services.home_care import (
+        description_without_contact, short_patient_name)
+    patient = Patient.query.filter_by(user_id=item.patient_id).first()
+    full_name = (f"{patient.first_name} {patient.last_name}".strip()
+                 if patient else "")
+    assigned = item.nurse_id == viewer_id or item.patient_id == viewer_id
+    data["inbox_card"] = {
+        "patient_name": full_name if assigned else
+        short_patient_name(full_name),
+        "area_label": (getattr(item, "area_label", None)
+                       or " — ".join(x for x in (
+                           getattr(item, "city", None),
+                           getattr(item, "governorate", None)) if x)
+                       or "غير محدد"),
+        "scheduled_at": data["scheduled_at"] if assigned else None,
+        "approx_time": None,
+        "description": (item.description if assigned else
+                        description_without_contact(item.description))
+                       or "غير محدد",
+        "patient_price_label_ar": data["patient_price_label_ar"],
+        "service_type": item.service_type,
+        "detail_url": f"/orders/home_care/{item.id}",
+    }
     if viewer_role == "nurse" and item.nurse_id != viewer_id \
             and item.patient_id != viewer_id:
         # خصوصية مراحل: قبل الإسناد لا عنوان تفصيلي ولا ملاحظات
@@ -61,6 +85,11 @@ def _request_dict(item, viewer_id=None, viewer_role=None):
         if not (getattr(item, "dispatch_mode", None)
                 or item.requested_nurse_id == viewer_id):
             data["description"] = None
+        elif data.get("description"):
+            from src.services.home_care import (
+                description_without_contact)
+            data["description"] = description_without_contact(
+                data["description"])
     return data
 
 
@@ -385,7 +414,10 @@ def reject_request(current_user, request_id):
         of.notify_order(
             "home_care", item, "offer_rejected", [item.patient_id],
             "مقدم خدمة اعتذر عن الطلب",
-            f"{rejections['message_ar']} — طلبك لسه مفتوح "
+            f"{rejections['message_ar']}"
+            + (f" — السبب: {rejections['reason_ar']}"
+               if rejections.get('reason_ar') else '')
+            + f" — طلبك لسه مفتوح "
             "لباقي مقدمي الخدمة. ابعت لحد تاني أو زوّد السعر "
             "من صفحة الطلب.",
             dedupe_suffix=f"decline{offer.id}")
@@ -393,10 +425,14 @@ def reject_request(current_user, request_id):
             "message": "اتسجل اعتذارك — الطلب يفضل مفتوحًا "
                        "لباقي مقدمي الخدمة.",
             "request": item.to_dict()})
-    note = (request.get_json(silent=True) or {}).get("reason")
+    note = str((request.get_json(silent=True) or {}).get(
+        "reason") or "").strip()
+    if not note:
+        return jsonify({"message": (
+            "اكتب سبب الرفض — سيصل للمريض كما كتبته حرفيًا")}), 400
     _change_status(item, "REJECTED", current_user.id, note)
     item.rejection_reason = note
-    _notify(item.patient_id, "تم رفض طلب التمريض", note or "تعذر قبول الطلب حالياً.", item.id)
+    _notify(item.patient_id, "تم رفض طلب التمريض", note, item.id)
     db.session.commit()
     return jsonify({"request": item.to_dict()})
 
@@ -406,6 +442,11 @@ def reject_request(current_user, request_id):
 @role_required("nurse")
 def complete_request(current_user, request_id):
     item = db.session.get(NursingServiceRequest, request_id)
+    if item is not None and getattr(item, "dispatch_mode", None):
+        return jsonify({"message": (
+            "طلب رعاية منزلية بعروض: الإتمام من صفحة الطلب "
+            "بعد قبول العرض والوصول وتقرير الزيارة وتأكيد "
+            "المريض — لا إتمام مباشر")}), 409
     if not item or item.nurse_id != current_user.id or item.status not in (
             "ACCEPTED", "SCHEDULED", "IN_PROGRESS"):
         return jsonify({"message": "الطلب غير موجود أو غير مسند إليك"}), 404

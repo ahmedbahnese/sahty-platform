@@ -1,3 +1,4 @@
+import { VACCINATION_STATUS_LABELS as STATUS_LABEL, statusLabel } from '../lib/statusLabels'
 import { useState, useEffect, useCallback } from 'react'
 import { useLanguage } from '../contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,6 @@ const authHdr = () => ({
   Authorization: `Bearer ${localStorage.getItem('token')}`
 })
 
-const STATUS_LABEL = { taken: 'مُؤخذ', recommended: 'موصى به', upcoming: 'قادم', overdue: 'متأخر' }
 const STATUS_COLOR = {
   taken: 'bg-green-100 text-green-700 border-green-200',
   recommended: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -29,7 +29,7 @@ function Badge({ status }) {
       {status === 'taken' && <CheckCircle className="w-3 h-3" />}
       {status === 'overdue' && <AlertTriangle className="w-3 h-3" />}
       {status === 'upcoming' && <Clock className="w-3 h-3" />}
-      {t(STATUS_LABEL[status] || status)}
+      {t(statusLabel(STATUS_LABEL, status))}
     </span>
   )
 }

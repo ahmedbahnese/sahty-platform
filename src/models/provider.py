@@ -76,8 +76,12 @@ class ProviderRegistration(db.Model):
             'provider_type': self.provider_type,
             'provider_label': PROVIDER_ROLES.get(self.provider_type, self.provider_type),
             'legal_name': self.legal_name,
-            'license_number': ('' if self.provider_type in ('doctor', 'nurse')
-                               else self.license_number),
+            # ترخيص داخلي (دور مدير/قيد اعتماد) لا يظهر أبدًا
+            'license_number': (
+                '' if self.provider_type in ('doctor', 'nurse')
+                or str(self.license_number or '').startswith(
+                    ('ADMIN-ROLE-', 'PENDING-', 'ADMIN-'))
+                else self.license_number),
             'phone': self.phone,
             'address': self.address,
             'city': self.city,
