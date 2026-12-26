@@ -102,8 +102,12 @@ def test_no_covering_provider_locked_no_void_order(client):
     _, _, headers = _patient()
     _nurse(area='المعادي')
     before = NursingServiceRequest.query.count()
+    # منطقة لا يغطيها أي اختبار آخر في الجلسة المشتركة (مدينة نصر
+    # صارت مغطاة من اختبارات أدوار المدير التي تسبق هذا الملف)
     res = client.post('/api/orders/home_care', headers=headers,
-                      json=_open_payload())
+                      json=_open_payload(area_label='سيوة',
+                                         governorate='مطروح',
+                                         city='سيوة'))
     assert res.status_code == 409
     assert res.get_json()['code'] == 'ORDER_NO_PROVIDER'
     assert NursingServiceRequest.query.count() == before

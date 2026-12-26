@@ -64,6 +64,14 @@ def app():
     })
     ctx = flask_app.app_context()
     ctx.push()
+    # Import every model module first so create_all builds ALL tables;
+    # otherwise a table exists only if an earlier test happened to
+    # import its model (order-dependent "no such table" failures).
+    import importlib
+    import pkgutil
+    import src.models as _models_pkg
+    for _mod in pkgutil.iter_modules(_models_pkg.__path__):
+        importlib.import_module(f'src.models.{_mod.name}')
     _db.create_all()
     yield flask_app
     _db.drop_all()

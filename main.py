@@ -525,6 +525,15 @@ engine_options = {
     'pool_pre_ping': True,   # detect stale connections
     'pool_recycle':  300,    # recycle connections every 5 minutes
 }
+if database_url.startswith('sqlite:///:memory:'):
+    # A recycled in-memory connection is a brand-new EMPTY database:
+    # after 300s every table vanished (full test suite / long local
+    # runs failed with "no such table"). One static connection instead.
+    from sqlalchemy.pool import StaticPool
+    engine_options = {
+        'poolclass': StaticPool,
+        'connect_args': {'check_same_thread': False},
+    }
 if database_url.startswith(('postgresql://', 'postgresql+psycopg2://')):
     engine_options.update({
         'pool_size': int(os.environ.get('DB_POOL_SIZE', '5' if os.environ.get('VERCEL') == '1' else '10')),

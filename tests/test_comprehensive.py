@@ -22,12 +22,9 @@ from main import app, db
 # ─────────────────────────────────────────────────────────────
 from src.models.terms import CURRENT_TERMS_VERSION
 @pytest.fixture(scope='session')
-def test_app():
-    app.config['TESTING'] = True
-    app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
-    app.config['WTF_CSRF_ENABLED'] = False
-    with app.app_context():
-        db.create_all()
+def test_app(app):
+    # Reuse conftest's session app/DB: a second create_all here races
+    # the shared test database ("database is locked" on file SQLite).
     yield app
 
 
