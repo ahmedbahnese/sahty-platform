@@ -38,6 +38,8 @@ export const EN = {
   'إيقاف مؤقت': 'Pause',
   'سرعة الصوت': 'Voice speed',
   'صوت الرد': 'Reply voice',
+  'تشغيل الرد تلقائيًا': 'Play replies automatically',
+  'تغيير الصوت': 'Change voice',
   'امرأة': 'Woman',
   'رجل': 'Man',
   'المتصفح منع نطق الرد. الرد مكتوب تحت، واضغط زر التشغيل لسماعه.': 'The browser blocked speaking the reply. It is written below; tap the play button to hear it.',

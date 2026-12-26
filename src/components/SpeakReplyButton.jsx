@@ -41,7 +41,29 @@ export function saveVoicePreference(gender, speed) {
   }).catch(() => { /* المحلي يكفي للموقع */ })
 }
 
-export function speakAssistantReply(text) {
+// تشغيل الرد تلقائياً: مفعّل افتراضياً لردود الصوت (مكالمة/رسالة
+// صوتية). إيقافه من الضغطة المطولة يوقفها، وتفعيله صراحةً يجعل
+// ردود الكتابة أيضاً تُنطق تلقائياً.
+export function assistantVoiceAutoplay() {
+  try {
+    return localStorage.getItem('sahty-voice-autoplay') !== '0'
+  } catch {
+    return true
+  }
+}
+
+export function setAssistantVoiceAutoplay(on) {
+  try {
+    localStorage.setItem('sahty-voice-autoplay', on ? '1' : '0')
+  } catch { /* التخزين المحلي اختياري */ }
+}
+
+export function speakAssistantReply(text, { textReply = false } = {}) {
+  try {
+    const pref = localStorage.getItem('sahty-voice-autoplay')
+    if (pref === '0') return null
+    if (textReply && pref !== '1') return null
+  } catch { if (textReply) return null }
   const { spoken } = spokenSummary(text)
   if (!spoken || !voiceProvider.canSpeak) return null
   return voiceProvider.speak(spoken, { gender: assistantVoiceGender(), speed: assistantVoiceSpeed() })

@@ -221,6 +221,7 @@ export default function AIAssistantPage() {
         booking: data.booking || null,
         timestamp: new Date().toISOString()
       })
+      if (data.response && !opts.inputSource) speakAssistantReply(data.response, { textReply: true })
       return data.response || ''
     } catch (error) {
       console.error('خطأ في إرسال الرسالة:', error)

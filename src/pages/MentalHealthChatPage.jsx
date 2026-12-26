@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { buildConversationHistory } from '../lib/conversationContext'
 import VoiceConversation from '../components/VoiceConversation'
+import { speakAssistantReply } from '../components/SpeakReplyButton'
 
 // لا يظهر أي عدّاد للحصة في هذه الصفحة (قرار المنتج): عند نفاد الحصة
 // يعرض الشات نص الخطأ 429 كما يصل من الخادم — وفيه وقت التجدد صراحةً.
@@ -176,6 +177,7 @@ export default function MentalHealthChatPage() {
         const errText = Array.isArray(data.error) ? data.error.join(' ') : data.error
         pushBot(errText || t('وصلت إلى الحد اليومي، حاول غداً.'), { limitHit: true, contextExclude: true })
       } else if (data.success) {
+        if (source === 'text' && data.response) speakAssistantReply(data.response, { textReply: true })
         pushBot(data.response || t('عذراً، لم أتمكن من الرد. حاول مرة أخرى.'), {
           crisis: !!data.crisis_detected,
           referral: !!data.referral_suggested,

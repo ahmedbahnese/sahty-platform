@@ -204,11 +204,39 @@ test('voice chat is one toggle button: press starts, press again stops, no box',
   const vc = await readFile(new URL('../src/components/VoiceConversation.jsx', import.meta.url), 'utf8')
   const floating = await readFile(new URL('../src/components/FloatingAIChat.jsx', import.meta.url), 'utf8')
   // نفس الزر يبدأ ويوقف
-  assert.match(vc, /const toggle = \(\) => \{ if \(active\) stopAll\(\); else start\(\) \}/)
+  assert.match(vc, /if \(active\) stopAll\(\); else start\(\)/)
   assert.match(vc, /onClick=\{toggle\} aria-pressed=\{active\}/)
   // مفيش مربع بدء/إيقاف ولا زر بدء منفصل
   assert.ok(!vc.includes('ابدأ محادثة صوتية'))
   assert.ok(!vc.includes('rounded-lg border'))
+  // لا مربع ولا نصوص حالة: أيقونة الزر فقط
+  for (const gone of ['بسمعك', 'بيجهز الرد', 'المساعد بيتكلم', 'كتم الصوت', 'عودة للكتابة', 'statusText', 'interim']) {
+    assert.ok(!vc.includes(gone), gone)
+  }
   assert.ok(!floating.includes('showVoiceChat'))
   assert.match(floating, /<VoiceConversation onSend=\{sendVoiceText\} accent="blue" compact \/>/)
+})
+
+test('long press opens autoplay + change-voice menu, short press toggles', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const vc = await readFile(new URL('../src/components/VoiceConversation.jsx', import.meta.url), 'utf8')
+  const btn = await readFile(new URL('../src/components/SpeakReplyButton.jsx', import.meta.url), 'utf8')
+  // ضغطة مطولة 500ms تفتح القائمة وتمنع تشغيل/إيقاف المكالمة
+  assert.match(vc, /setTimeout\(\(\) => \{[\s\S]*?longPressedRef\.current = true[\s\S]*?setMenu\('main'\)[\s\S]*?\}, 500\)/)
+  assert.match(vc, /if \(longPressedRef\.current\) \{ longPressedRef\.current = false; return \}/)
+  assert.match(vc, /onPointerDown=\{onPointerDown\}/)
+  assert.match(vc, /onContextMenu=\{\(e\) => e\.preventDefault\(\)\}/)
+  // خيارا القائمة الرئيسية
+  assert.ok(vc.includes('تشغيل الرد تلقائيًا'))
+  assert.ok(vc.includes('تغيير الصوت'))
+  assert.match(vc, /role="menuitemcheckbox" aria-checked=\{autoplay\}/)
+  // قائمة تغيير الصوت: رجل / امرأة / الإعدادات
+  assert.match(vc, /value: 'male', label: 'رجل'/)
+  assert.match(vc, /value: 'female', label: 'امرأة'/)
+  assert.ok(vc.includes('to="/account-settings#preferences"'))
+  assert.ok(vc.includes('الإعدادات'))
+  // التفضيل محفوظ ويوقف النطق التلقائي عند إطفائه
+  assert.ok(btn.includes("sahty-voice-autoplay"))
+  assert.match(btn, /if \(pref === '0'\) return null/)
+  assert.match(vc, /!assistantVoiceAutoplay\(\)/)
 })

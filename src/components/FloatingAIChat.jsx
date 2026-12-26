@@ -290,6 +290,7 @@ export default function FloatingAIChat() {
         booking: data.booking || null,
         time: nowTime()
       })
+      if (data.response && !opts.inputSource) speakAssistantReply(data.response, { textReply: true })
       return data.response || ''
     } catch (err) {
       updateMessage(msgId, { queueStatus: 'sent' })
