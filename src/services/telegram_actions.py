@@ -1720,9 +1720,11 @@ PLACE_ALIASES = {
 }
 FACILITY_WORDS = {
     'مستشفى': 'hospital', 'مستشفيات': 'hospital',
-    'صيدلية': 'pharmacy', 'صيدليات': 'pharmacy',
-    'معمل': 'laboratory', 'معامل': 'laboratory', 'تحاليل': 'laboratory',
-    'أشعة': 'radiology', 'اشعة': 'radiology',
+    'صيدلية': 'pharmacy', 'صيدليات': 'pharmacy', 'صيدليه': 'pharmacy',
+    'مركز أشعة': 'radiology', 'مركز اشعة': 'radiology',
+    'معمل تحاليل': 'laboratory', 'معمل': 'laboratory',
+    'معامل': 'laboratory', 'تحاليل': 'laboratory', 'مختبر': 'laboratory',
+    'أشعة': 'radiology', 'اشعة': 'radiology', 'راديولوجي': 'radiology',
     'بنك دم': 'blood_bank', 'إسعاف': 'ambulance', 'عيادة': 'clinic',
 }
 
@@ -1761,7 +1763,7 @@ def strip_markdown(text):
 def nearest_intent(actor, text, update_id):
     """Deterministic nearest-facility intent, before any AI chat."""
     kind = next((v for k, v in FACILITY_WORDS.items() if k in text), None)
-    nearest = bool(re.search(r'(أقرب|اقرب|قريب مني|قريبة مني|جنبي)', text))
+    nearest = bool(re.search(r'(أقرب|اقرب|قريب|قريبة|جنبي|حواليّ|حواليا|في منطقتي)', text))
     row, _e = get_session(actor['user_id'])
     payload = (row.payload_json or {}) if row else {}
     in_directory = payload.get('flow') == 'directory'
@@ -1770,6 +1772,8 @@ def nearest_intent(actor, text, update_id):
         return None
     slots = dict(payload.get('slots') or {}) if in_directory else {}
     slots['kind'] = kind or slots.get('kind') or 'hospital'
+    if nearest and not area and slots.get('area'):
+        area = slots['area']
     if area:
         slots['area'] = area
         slots['search'] = area.split('،')[0]
@@ -1811,18 +1815,18 @@ def directory_start(actor, update_id):
 
 
 def directory_category(actor, kind, update_id):
-    set_session(actor, 'directory', 'pick_location', {'kind': kind}, {},
+    set_session(actor, 'directory', 'await_location', {'kind': kind}, {},
                 update_id)
-    return ('directory_location',
-            f'تمام، {DIR_LABEL.get(kind, kind)}. تحب أجيب الأقرب '
-            'لموقعك ولا تختار محافظة ومدينة؟',
-            flow_markup(extra_rows=[
-                [{'text': '📍 الأقرب لموقعي',
-                  'callback_data': 'tg:dirloc:share'}],
-                [{'text': '🗺️ اختار محافظة',
-                  'callback_data': 'tg:dirloc:gov'},
-                 {'text': '✍️ اكتب مدينة أو اسم',
-                  'callback_data': 'tg:dirloc:manual'}]]))
+    label = DIR_LABEL.get(kind, kind)
+    return ('directory_share_location',
+            f'تمام، أجيب لك أقرب {label} لموقعك. دوس '
+            '«📍 شارك موقعي» تحت وأنا أحدد الأقرب تلقائيًا، '
+            'أو اكتب منطقتك بس زي «أبيس، الإسكندرية».',
+            {'keyboard': [[{'text': '📍 شارك موقعي',
+                             'request_location': True}],
+                          [{'text': '✍️ اكتب منطقتي'},
+                           {'text': '🏠 القائمة الرئيسية'}]],
+             'resize_keyboard': True, 'one_time_keyboard': True})
 
 
 def _metadata(user_id):

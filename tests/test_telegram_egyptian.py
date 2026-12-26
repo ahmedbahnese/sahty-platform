@@ -229,7 +229,7 @@ def test_directory_category_location_nearest_buttons(client, env):
            for b in row]
     assert 'tg:dir:hospital' in cbs and 'tg:dir:pharmacy' in cbs
     _hook(client, _cb(16704, 'tg:dir:hospital', 690008, 990008))
-    assert 'الأقرب لموقعك' in sent[-1][1]
+    assert 'أقرب' in sent[-1][1] and sent[-1][2]['keyboard'][0][0]['request_location'] is True
     _hook(client, _cb(16705, 'tg:dirloc:share', 690008, 990008))
     assert sent[-1][2]['keyboard'][0][0]['request_location'] is True
     loc = {'update_id': 16706, 'message': {
@@ -343,3 +343,36 @@ def test_exact_live_dialogue_nearest_abis_correction(client, env):
 def test_strip_markdown():
     assert tga.strip_markdown('**تمام**\n# عنوان\n`كود`') == \
         'تمام\nعنوان\nكود'
+
+
+def test_nearest_lab_radiology_pharmacy_share_location(client, env):
+    from src.models.egypt_healthcare import HealthcareDirectoryRecord
+    sent, calls = env
+    user = _link(client, 690103, 990103, 16941)
+    for i, (kind, name) in enumerate([
+            ('laboratory', 'معمل قريب'), ('radiology_center', 'أشعة قريبة'),
+            ('pharmacy', 'صيدلية قريبة')]):
+        db.session.add(HealthcareDirectoryRecord(
+            name_ar=name, name_en=name, facility_type=kind, governorate='الإسكندرية',
+            city='أبيس', address='أبيس', latitude=31.21, longitude=29.97))
+    db.session.commit()
+    cases = [('عاوز أقرب معمل تحاليل', 'laboratory', 'معمل قريب'),
+             ('فين مركز أشعة قريب مني؟', 'radiology', 'أشعة قريبة'),
+             ('عاوز صيدليه جنبي', 'pharmacy', 'صيدلية قريبة')]
+    uid = 16942
+    for text, kind, name in cases:
+        _hook(client, _upd(uid, text, 690103, 990103)); uid += 1
+        assert not calls  # deterministic, before AI
+        assert sent[-1][2]['keyboard'][0][0]['request_location'] is True
+        assert _session(user.id).payload_json['slots']['kind'] == kind
+        loc = {'update_id': uid, 'message': {
+            'location': {'latitude': 31.20, 'longitude': 29.96},
+            'chat': {'id': 690103, 'type': 'private'},
+            'from': {'id': 990103, 'username': 'egy'}}}
+        _hook(client, loc); uid += 1
+        assert name in sent[-1][1]
+        assert 'كم (مسافة مستقيمة)' in sent[-1][1]
+    # Category button immediately requests share-location too.
+    _hook(client, _cb(uid, 'tg:dir:pharmacy', 690103, 990103))
+    assert sent[-1][2]['keyboard'][0][0]['request_location'] is True
+    assert 'أقرب' in sent[-1][1]
