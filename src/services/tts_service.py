@@ -41,7 +41,6 @@ CACHE_MAX = 32
 CACHE_TTL_SECONDS = 15 * 60
 
 _cache = OrderedDict()
-_last_edge_error = ['']
 _lock = Lock()
 
 
@@ -206,11 +205,31 @@ def _edge_speech(text, gender):
     try:
         audio = asyncio.run(asyncio.wait_for(collect(), timeout=25))
     except Exception as exc:
-        raise TTSError(
-            f'edge:{type(exc).__name__}:{str(exc)[:120]}') from exc
+        raise TTSError('الصوت المسجل غير متاح الآن.') from exc
     if len(audio) < 1000:
         raise TTSError('الصوت المسجل غير متاح الآن.')
     return audio
+
+
+def _google_speech(text):
+    # بديل مجاني مجرّب: صوت عربي واحد طبيعي (امرأة)، وللرجل
+    # تخفض الواجهة درجة الصوت عند التشغيل. مقاطع MP3 متصلة.
+    import urllib.parse
+    parts = []
+    for chunk in chunk_tts_text(text):
+        url = ('https://translate.google.com/translate_tts?ie=UTF-8'
+               '&client=tw-ob&tl=ar&q=' + urllib.parse.quote(chunk))
+        request = urllib.request.Request(
+            url, headers={'User-Agent': 'Mozilla/5.0'})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                data = response.read()
+        except Exception as exc:
+            raise TTSError('الصوت المسجل غير متاح الآن.') from exc
+        if len(data) < 500:
+            raise TTSError('الصوت المسجل غير متاح الآن.')
+        parts.append(data)
+    return b''.join(parts)
 
 
 def _speech(chunk, gender, opener=None):
@@ -241,11 +260,16 @@ def synthesize_saved_voice(text, gender='female', opener=None):
         try:
             audio = _edge_speech(clean, gender)
             voice = EDGE_VOICES[gender]
-        except TTSError as edge_exc:
+        except TTSError:
             audio = voice = None
-            _last_edge_error[0] = edge_exc.message
     else:
         audio = voice = None
+    if audio is None and opener is None:
+        try:
+            audio = _google_speech(clean)
+            voice = f'google-ar-{gender}'
+        except TTSError:
+            audio = voice = None
     if audio is None:
         results = [_speech(chunk, gender, opener=opener)
                    for chunk in chunk_tts_text(clean)]

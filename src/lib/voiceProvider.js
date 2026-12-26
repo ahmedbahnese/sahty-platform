@@ -214,6 +214,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
   const Recognition = env.SpeechRecognition || env.webkitSpeechRecognition
   const synthesis = env.speechSynthesis || null
   const savedAudioCache = new Map()
+  const savedVoiceNames = new Map()
   // قفل صوت واحد لكل الأسطح: أي صوت جديد يوقف السابق فوراً،
   // سواء رداً منطوقاً أو تسجيلاً أو معاينة — ممنوع صوتان معاً.
   let activeSpeech = null
@@ -575,6 +576,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
         setSpeed(next) {
           speed = clampVoiceSpeed(next)
           if (audio) audio.playbackRate = speed
+            * (audio.preservesPitch === false ? 0.86 : 1)
           fallback?.setSpeed?.(speed)
         },
       }
@@ -583,6 +585,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
         try {
           const cacheKey = `${gender}|${clean}`
           let url = savedAudioCache.get(cacheKey)
+          let savedVoiceName = savedVoiceNames.get(cacheKey) || ''
           if (!url) {
             const token = env.localStorage?.getItem?.('token')
             const response = await env.fetch('/api/ai/tts', {
@@ -593,9 +596,12 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
               signal: abort?.signal,
             })
             if (!response.ok) throw new Error('tts-unavailable')
+            const serverVoice = response.headers?.get?.('X-Sahty-Voice') || ''
             const blob = await response.blob()
             if (!blob?.size) throw new Error('tts-empty')
             url = env.URL.createObjectURL(blob)
+            savedVoiceName = serverVoice
+            savedVoiceNames.set(cacheKey, serverVoice)
             savedAudioCache.set(cacheKey, url)
             while (savedAudioCache.size > 20) {
               const [oldKey, oldUrl] = savedAudioCache.entries().next().value
@@ -605,8 +611,12 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
           }
           if (interrupted) return
           audio = new env.Audio(url)
+          // صوت Google العربي واحد (امرأة): للرجل درجة أخفض فعلياً.
+          const malePitch = gender === 'male'
+            && savedVoiceName.startsWith('google-ar')
           audio.playbackRate = clampVoiceSpeed(speed)
-          audio.preservesPitch = true
+            * (malePitch ? 0.86 : 1)
+          audio.preservesPitch = !malePitch
           audio.volume = Math.min(1, Math.max(0, volume))
           audio.onended = finish
           audio.onerror = runFallback

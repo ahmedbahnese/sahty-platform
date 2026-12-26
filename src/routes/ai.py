@@ -265,10 +265,8 @@ def ai_tts(current_user):
         audio, voice, cached = synthesize_saved_voice(
             data.get('text', ''), data.get('gender', 'female'))
     except TTSError as exc:
-        from src.services.tts_service import _last_edge_error
         return jsonify({'success': False, 'code': exc.code,
-                        'error': exc.message,
-                        'edge': _last_edge_error[0]}), exc.status
+                        'error': exc.message}), exc.status
     response = Response(audio, mimetype=(
         'audio/wav' if audio.startswith(b'RIFF') else 'audio/mpeg'))
     response.headers['Cache-Control'] = 'private, no-store'
