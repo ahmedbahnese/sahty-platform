@@ -1,4 +1,4 @@
-name: Sahty weekly encrypted backup
+name: Saheaty weekly encrypted backup
 
 on:
   schedule:
