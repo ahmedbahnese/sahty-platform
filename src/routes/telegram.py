@@ -1,8 +1,9 @@
-"""Telegram Phase 2 routes: settings linking + webhook (/start, /help).
+"""Telegram routes: settings linking + webhook all services.
 
-No orders, appointments, assistant answers, or event notifications in this
-phase. The webhook verifies the secret before reading or writing anything,
-never accepts a user_id from Telegram, and replies without medical data.
+The webhook verifies the secret before reading or writing anything and
+never accepts a user_id from Telegram. Private reads/actions require a
+linked account; writes need explicit in-bot confirmation (see
+telegram_actions).
 """
 import hmac
 import os
@@ -11,6 +12,7 @@ from flask import Blueprint, jsonify, request
 
 from src.routes.auth import token_required
 from src.services import telegram_linking as tg
+from src.services import telegram_actions as tga
 from src.services import telegram_services as tgs
 
 telegram_bp = Blueprint('telegram', __name__, url_prefix='/api/telegram')
@@ -182,18 +184,17 @@ def telegram_webhook():
             settings = tg.set_preference(actor['user_id'], category, enabled)
             _reply(chat_id, 'preference_set',
                    tgs.preference_text(settings), actor, tgs.reply_markup())
-        elif text_value in ('👨‍⚕️ الأطباء والدليل', '🤖 المساعد الطبي',
-                            '🧠 الصحة النفسية', '⭐ التقييم',
-                            '🛟 خدمة العملاء'):
-            paths = {'👨‍⚕️ الأطباء والدليل': '/doctors',
-                     '🤖 المساعد الطبي': '/ai-assistant',
-                     '🧠 الصحة النفسية': '/mental-health',
-                     '⭐ التقييم': '/appointments',
-                     '🛟 خدمة العملاء': '/'}
-            _reply(chat_id, 'service_link',
-                   'الخدمة دي بتتجهز داخل تليجرام على مراحل، وتقدر '
-                   f"تستخدمها دلوقتي من هنا: {site}{paths[text_value]}",
+        elif (prompt := tga.menu_prompt(
+                actor, text_value, update_id)) is not None:
+            _reply(chat_id, 'service_prompt', prompt,
                    actor, tgs.reply_markup())
+        elif text_value in ('🧾 طلب جديد', '📖 كل الخدمات'):
+            _reply(chat_id, 'order_help', tga.HELP, actor,
+                   tgs.reply_markup())
+        elif (action := tga.handle(
+                actor, text_value, update_id)) is not None:
+            _reply(chat_id, action[0], action[1], actor,
+                   tgs.reply_markup())
         else:
             _reply(chat_id, 'unsupported',
                    'اختار خدمة من القائمة تحت، أو اكتب /menu', actor,
@@ -202,3 +203,18 @@ def telegram_webhook():
     except tg.TelegramError:
         # Never leak internals to Telegram; a 503 lets Telegram retry.
         return jsonify({'success': False, 'message': 'حاول تاني'}), 503
+
+
+@telegram_bp.route('/dispatch-events', methods=['POST'])
+def telegram_dispatch_events():
+    """Cron/ops trigger: send opted-in event notifications, idempotent."""
+    secret = (os.environ.get('CRON_SECRET')
+              or os.environ.get('TELEGRAM_WEBHOOK_SECRET') or '')
+    provided = (request.headers.get('X-Cron-Secret')
+                or request.headers.get('X-Telegram-Bot-Api-Secret-Token')
+                or '')
+    if not secret or not hmac.compare_digest(provided, secret):
+        return jsonify({'success': False, 'message': 'غير مصرح'}), 401
+    if not tg.telegram_enabled():
+        return jsonify({'success': True, 'sent': 0, 'ignored': 'disabled'})
+    return jsonify({'success': True, 'sent': tga.dispatch_recent_events()})
