@@ -12,48 +12,121 @@
 // وبحفظ اختياري بموافقة المستخدم. Chrome على أندرويد هو الأفضل
 // دعماً؛ Safari على آيفون محدود (قد لا يتوفر التعرف أصلاً).
 
+// أسماء أصوات عربية معروفة في Microsoft/Apple/Google — النوع
+// يُستنتج من الاسم فقط، والمطابقة بكلمة كاملة حتى لا يطابق
+// «man» داخل «woman» أو «Samantha».
 const FEMALE_HINTS = [
   'female', 'woman', 'salma', 'hoda', 'amira', 'laila', 'layla',
-  'mariam', 'noura', 'sara', 'zira', 'samantha', 'google عربي',
-  'microsoft salma', 'microsoft hoda',
+  'mariam', 'maryam', 'noura', 'sara', 'zira', 'samantha', 'zariyah',
+  'amina', 'fatima', 'amal', 'mouna', 'reem', 'rana', 'sana', 'amany',
+  'iman', 'aysha', 'yasmin', 'huda', 'nour', 'dina', 'rasha', 'hala',
 ]
 const MALE_HINTS = [
   'male', 'man', 'hamed', 'shakir', 'tarek', 'omar', 'youssef',
-  'david', 'daniel', 'microsoft hamed', 'microsoft shakir',
+  'david', 'daniel', 'majed', 'maged', 'naayf', 'hamdan', 'moaz',
+  'fahed', 'rami', 'jamal', 'hedi', 'bassel', 'taim', 'laith',
+  'saleh', 'abdullah', 'ali', 'kareem', 'ahmed', 'khalid', 'yusuf',
 ]
 
 export function voiceGenderHint(voice) {
-  const name = String(voice?.name || '').toLowerCase()
-  if (FEMALE_HINTS.some((hint) => name.includes(hint))) return 'female'
-  if (MALE_HINTS.some((hint) => name.includes(hint))) return 'male'
+  const words = String(voice?.name || voice?.voiceURI || '')
+    .toLowerCase().split(/[^a-z]+/).filter(Boolean)
+  if (words.some((word) => FEMALE_HINTS.includes(word))) return 'female'
+  if (words.some((word) => MALE_HINTS.includes(word))) return 'male'
   return null
 }
 
-/** اختيار صوت الجهاز: عربي مصري أولاً، ثم عربي، مع تفضيل النوع. */
+/**
+ * اختيار صوت الجهاز: النوع المطلوب أولاً ثم اللهجة المصرية.
+ * قبل كده كانت اللهجة ترجّح صوت رجل مصري على صوت امرأة عربي،
+ * فاختيار «امرأة» كان يطلع رجل. الصوت المخالف للنوع يُستبعد
+ * عملياً ما دام فيه بديل مطابق.
+ */
 export function pickVoice(voices = [], gender = 'female') {
   const arabic = voices.filter((v) => /^ar([-_]|$)/i.test(v.lang || ''))
   const pool = arabic.length ? arabic : voices
   if (!pool.length) return null
   const score = (voice) => {
     let points = 0
-    if (/^ar[-_]eg/i.test(voice.lang || '')) points += 4
+    const hint = voiceGenderHint(voice)
+    if (hint === gender) points += 8
+    else if (hint) points -= 8
+    if (/^ar[-_]eg/i.test(voice.lang || '')) points += 3
     else if (/^ar/i.test(voice.lang || '')) points += 2
-    if (voiceGenderHint(voice) === gender) points += 3
-    if (voice.default) points += 1
+    if (voice.default) points += 0.5
     return points
   }
   return [...pool].sort((a, b) => score(b) - score(a))[0]
 }
 
-/** تقسيم الرد لجمل مكتملة — النطق يبدأ من أول جملة فوراً. */
-export function splitSentences(text) {
-  const clean = String(text || '')
-    .replace(/[*_`#>]/g, '')
+/**
+ * أجهزة كتير فيها صوت عربي واحد بس بلا نوع معروف (Android غالباً)،
+ * فاختيار امرأة/رجل كان بيطلع نفس الصوت. درجة الصوت تفرّق
+ * الاختيارين فعلياً لما مفيش صوت مطابق للنوع على الجهاز.
+ */
+export function voicePitch(voice, gender = 'female') {
+  const hint = voiceGenderHint(voice)
+  if (hint === gender) return 1
+  if (gender === 'female') return hint === 'male' ? 1.3 : 1.18
+  return hint === 'female' ? 0.78 : 0.88
+}
+
+/**
+ * تنظيف النص قبل النطق: الإيموجي والرموز والماركداون والروابط
+ * لا تُقرأ أبداً — كان الصوت ينطق أسماء الإيموجي والنجوم.
+ * تبقى الحروف والأرقام وعلامات الوقف الطبيعية بس.
+ */
+export function cleanForSpeech(text) {
+  return String(text || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+|www\.\S+/gi, ' ')
+    // eslint-disable-next-line no-misleading-character-class
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{20E3}]/gu, ' ')
+    .replace(/[#*_`>~|\\]/g, ' ')
+    .replace(/°/g, ' درجة ')
+    .replace(/%/g, ' في المية ')
+    .replace(/&/g, ' و ')
+    .replace(/\s*[-–—•·▪◦►]\s*/g, '، ')
+    .replace(/(^|\s)د\.\s+/g, '$1دكتور ')
     .replace(/\s+/g, ' ')
+    .replace(/\s+([.،؟!؛:])/g, '$1')
+    .replace(/([،؛:])\s*([.؟!])/g, '$2')
     .trim()
+}
+
+/** تقسيم الرد لجمل مكتملة بعد التنظيف — بلا تقطيع عند الفاصلة المنقوطة. */
+export function splitSentences(text) {
+  const clean = cleanForSpeech(text)
   if (!clean) return []
-  const parts = clean.match(/[^.!؟?؛;\n]+[.!؟?؛;]?/g) || [clean]
-  return parts.map((part) => part.trim()).filter(Boolean)
+  const guarded = clean.replace(/(\d)\.(\d)/g, '$1<dot>$2')
+  const parts = guarded.match(/[^.!؟?]+[.!؟?]?/g) || [guarded]
+  return parts
+    .map((part) => part.replace(/<dot>/g, '.').trim())
+    .filter((part) => /[\p{L}\p{N}]/u.test(part))
+}
+
+/**
+ * تجميع الجمل في مقاطع نطق واحدة متصلة (حتى ~180 حرفاً):
+ * النطق جملة-جملة كان بيوقف بين كل جملة والتانية فيبان متقطع
+ * وبطيء. المقطع الواحد يقرأ بإيقاع طبيعي متصل، والحد يمنع
+ * تجمّد Chrome مع المقاطع الطويلة جداً.
+ */
+export function chunkForSpeech(text, maxChars = 180) {
+  const chunks = []
+  let current = ''
+  const push = () => { if (current.trim()) chunks.push(current.trim()); current = '' }
+  for (const sentence of splitSentences(text)) {
+    const pieces = sentence.length > maxChars
+      ? sentence.split(/(?<=،)\s+/) : [sentence]
+    for (const piece of pieces) {
+      if (current && current.length + piece.length + 1 > maxChars) push()
+      current = current ? `${current} ${piece}` : piece
+      if (current.length >= maxChars) push()
+    }
+  }
+  push()
+  return chunks
 }
 
 export function countWords(text) {
@@ -237,7 +310,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
      * يرجع متحكماً { interrupt } يوقف الصوت في نفس اللحظة.
      */
     speak(text, { gender = 'female', volume = 1, onSentence, onDone, onError } = {}) {
-      const sentences = splitSentences(text)
+      const sentences = chunkForSpeech(text)
       if (!synthesis || !sentences.length) {
         if (!synthesis && sentences.length) onError?.('synthesis-unsupported')
         onDone?.()
@@ -256,12 +329,16 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
         }
         const sentence = sentences[index]
         index += 1
-        // الأصوات قد تصل متأخرة: أعد الاختيار قبل أول جملة.
-        if (!voice) voice = pickVoice(synthesis.getVoices?.() || [], gender)
+        // الأصوات قد تصل متأخرة (Chrome): أعد الاختيار كل مقطع
+        // حتى لا نعلق على صوت افتراضي وصل قبل الصوت المطلوب.
+        voice = pickVoice(synthesis.getVoices?.() || [], gender) || voice
         const utterance = new env.SpeechSynthesisUtterance(sentence)
         utterance.lang = voice?.lang || 'ar-EG'
         if (voice) utterance.voice = voice
-        utterance.rate = 1
+        // إيقاع مصري طبيعي: أسرع قليلاً من الافتراضي البطيء،
+        // ودرجة صوت تفرّق امرأة/رجل لو الجهاز بصوت واحد.
+        utterance.rate = 1.08
+        utterance.pitch = voicePitch(voice, gender)
         utterance.volume = Math.min(1, Math.max(0, volume))
         // Chrome قد يترك المحرك paused بعد مقاطعة سابقة فيصمت الرد.
         try { synthesis.resume?.() } catch { /* اختياري */ }
@@ -279,13 +356,18 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
         }
         synthesis.speak(utterance)
       }
-      // أصوات الجهاز قد تصل متأخرة في Chrome — لا ننتظرها طويلاً.
-      if (!(synthesis.getVoices?.() || []).length
-          && typeof synthesis.addEventListener === 'function') {
+      // أصوات الجهاز قد تصل متأخرة في Chrome: لو لسه مفيش صوت
+      // عربي، استنى لحظة قصيرة لوصول القائمة الكاملة قبل النطق
+      // بصوت افتراضي غلط النوع.
+      const hasArabic = (synthesis.getVoices?.() || [])
+        .some((v) => /^ar([-_]|$)/i.test(v.lang || ''))
+      // امسح أي نطق قديم عالق في الطابور حتى لا يتداخل أو يؤخر.
+      try { synthesis.cancel() } catch { /* لا صوت أصلاً */ }
+      if (!hasArabic && typeof synthesis.addEventListener === 'function') {
         let waited = false
         const begin = () => { if (!waited) { waited = true; speakNext() } }
         synthesis.addEventListener('voiceschanged', begin, { once: true })
-        setTimeout(begin, 300)
+        setTimeout(begin, 500)
       } else {
         speakNext()
       }

@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createWebSpeechVoiceProvider, pickVoice, splitSentences,
-  spokenSummary, isBargeIn, countWords,
+  spokenSummary, isBargeIn, countWords, cleanForSpeech,
+  chunkForSpeech, voicePitch, voiceGenderHint,
 } from '../src/lib/voiceProvider.js'
 
 test('spoken summary: at most 3 points and 40 words, rest is details', () => {
@@ -110,22 +111,66 @@ test('listen: silence after final ends the sentence', async () => {
   assert.deepEqual(finals, ['أشعر بقلق'])
 })
 
-test('speak: starts at first sentence, interrupt cancels immediately', () => {
+test('speak: short sentences read as one flowing chunk, interrupt cancels', () => {
   const { env, spoken, synthesis } = fakeEnv()
   const provider = createWebSpeechVoiceProvider(env)
   const sentences = []
-  const controller = provider.speak('الجملة الأولى. الجملة الثانية؟ الثالثة!', {
+  const long = `${'اشرب مية وارتاح في مكان هادي. '.repeat(8)}`
+  const controller = provider.speak(long, {
     gender: 'female',
     onSentence: (sentence) => sentences.push(sentence),
   })
-  assert.deepEqual(spoken, ['الجملة الأولى.'])
+  assert.equal(spoken.length, 1, 'starts immediately with first chunk')
+  assert.ok(spoken[0].length > 60, 'chunk merges sentences, no fragmentation')
   synthesis.current.onend()
-  assert.deepEqual(spoken, ['الجملة الأولى.', 'الجملة الثانية؟'])
+  assert.equal(spoken.length, 2)
+  const before = synthesis.cancelled
   controller.interrupt()
-  assert.equal(synthesis.cancelled, 1)
+  assert.equal(synthesis.cancelled, before + 1)
   synthesis.current.onend()
-  assert.equal(spoken.length, 2, 'no sentence after interrupt')
+  assert.equal(spoken.length, 2, 'no chunk after interrupt')
   assert.equal(sentences.length, 2)
+})
+
+test('gender beats dialect: woman never gets the male Egyptian voice', () => {
+  const voices = [
+    { name: 'Microsoft Shakir', lang: 'ar-EG' },
+    { name: 'Microsoft Zariyah', lang: 'ar-SA' },
+  ]
+  assert.equal(pickVoice(voices, 'female').name, 'Microsoft Zariyah')
+  assert.equal(pickVoice(voices, 'male').name, 'Microsoft Shakir')
+  assert.equal(voiceGenderHint({ name: 'Samantha' }), 'female')
+  assert.equal(voiceGenderHint({ name: 'Arabic' }), null)
+})
+
+test('single unknown Arabic voice still sounds distinct per choice', () => {
+  const only = { name: 'Arabic', lang: 'ar-EG' }
+  assert.ok(voicePitch(only, 'female') > 1.1)
+  assert.ok(voicePitch(only, 'male') < 0.95)
+  assert.equal(voicePitch({ name: 'Microsoft Salma' }, 'female'), 1)
+  assert.ok(voicePitch({ name: 'Microsoft Shakir' }, 'female') > 1.2)
+})
+
+test('speech text strips emoji, markdown, symbols and links', () => {
+  const clean = cleanForSpeech(
+    '**أهلًا** 👋🌿 اشرب مية 💧 وارتاح ✅ شوف [التفاصيل](https://x.com/a) #صحتي ★ ٣٨°')
+  assert.ok(!/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}*#\[\]]/u.test(clean), clean)
+  assert.ok(!clean.includes('http'), clean)
+  assert.ok(clean.includes('أهلًا') && clean.includes('التفاصيل'), clean)
+  assert.ok(clean.includes('درجة'), clean)
+  assert.deepEqual(chunkForSpeech('تمام 🌿. اشرب مية 💧. وارتاح.'),
+    ['تمام. اشرب مية. وارتاح.'])
+})
+
+test('speak applies rate and gender pitch to the utterance', () => {
+  const { env, synthesis } = fakeEnv()
+  synthesis.getVoices = () => [{ name: 'Arabic', lang: 'ar-EG' }]
+  const provider = createWebSpeechVoiceProvider(env)
+  provider.speak('أهلًا بيك، أنا معاك.', { gender: 'female' })
+  assert.equal(synthesis.current.rate, 1.08)
+  assert.ok(synthesis.current.pitch > 1.1)
+  provider.speak('أهلًا بيك، أنا معاك.', { gender: 'male' })
+  assert.ok(synthesis.current.pitch < 0.95)
 })
 
 test('unsupported browser reports clear fallback error', () => {

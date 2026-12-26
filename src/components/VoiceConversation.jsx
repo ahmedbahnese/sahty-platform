@@ -190,7 +190,20 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
 
   const changeGender = (next) => {
     setGender(next)
+    genderRef.current = next
     localStorage.setItem('sahty-voice-gender', next)
+    // اسمع الفرق فوراً: لو فيه رد بيتنطق أعد نطقه بالصوت الجديد،
+    // وإلا عيّنة قصيرة — اختيار بلا سماع كان بيبان كأنه ما اشتغلش.
+    if (mutedRef.current) return
+    voiceProvider.prime()
+    if (stateRef.current === 'speaking' && lastReply) {
+      stopSpeaker()
+      speakReply(lastReply)
+    } else if (stateRef.current !== 'speaking') {
+      voiceProvider.speak(
+        next === 'female' ? 'أهلًا، أنا معاك.' : 'أهلًا، أنا معاك.',
+        { gender: next })
+    }
   }
 
   useEffect(() => () => {
