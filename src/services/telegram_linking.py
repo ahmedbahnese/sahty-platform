@@ -421,6 +421,46 @@ def answer_callback_query(callback_id):
         return False
 
 
+_bot_menu_ready = False
+
+
+def _bot_api(method, body):
+    bot_token = os.environ.get('TELEGRAM_BOT_TOKEN')
+    if not bot_token:
+        return False
+    request = urllib.request.Request(
+        f'https://api.telegram.org/bot{bot_token}/{method}',
+        data=json.dumps(body).encode('utf-8'),
+        headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return bool(json.loads(response.read().decode()).get('ok'))
+    except Exception:
+        return False
+
+
+def ensure_bot_menu():
+    """Menu button beside the keyboard (commands), closable by the
+    client; the reply keyboard itself is one-time, not persistent."""
+    global _bot_menu_ready
+    if _bot_menu_ready:
+        return True
+    commands = [
+        {'command': 'menu', 'description': 'القائمة الرئيسية'},
+        {'command': 'start', 'description': 'ابدأ'},
+        {'command': 'notifications', 'description': 'إشعاراتي'},
+        {'command': 'appointments', 'description': 'مواعيدي'},
+        {'command': 'orders', 'description': 'طلباتي'},
+        {'command': 'medications', 'description': 'أدويتي'},
+        {'command': 'help', 'description': 'مساعدة'},
+    ]
+    ok = _bot_api('setMyCommands', {'commands': commands})
+    ok = _bot_api('setChatMenuButton',
+                  {'menu_button': {'type': 'commands'}}) and ok
+    _bot_menu_ready = bool(ok)
+    return _bot_menu_ready
+
+
 def ensure_webhook():
     """Register webhook incl. callback_query for inline buttons."""
     bot_token = os.environ.get('TELEGRAM_BOT_TOKEN')
@@ -430,6 +470,7 @@ def ensure_webhook():
     body = {'url': f'{public_site_url()}/api/telegram/webhook',
             'secret_token': secret,
             'allowed_updates': ['message', 'callback_query']}
+    ensure_bot_menu()
     request = urllib.request.Request(
         f'https://api.telegram.org/bot{bot_token}/setWebhook',
         data=json.dumps(body).encode('utf-8'),

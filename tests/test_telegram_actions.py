@@ -163,7 +163,7 @@ def test_sticky_assistant_mental_until_exit_or_switch(client, env):
     assert 'لم يتم التنفيذ بعد' in env[-1][1]
     _hook(client, _upd(14407, 'إلغاء الإجراء', 670005, 890005))
     _hook(client, _upd(14408, 'رسالة عادية بعد التبديل', 670005, 890005))
-    assert 'اختار خدمة' in env[-1][1]
+    assert '/menu' in env[-1][1]
     # Exit word ends mode; menu also clears it.
     _hook(client, _upd(14409, '🤖 المساعد الطبي', 670005, 890005))
     _hook(client, _upd(14410, 'عندي صداع', 670005, 890005))
@@ -176,7 +176,7 @@ def test_sticky_assistant_mental_until_exit_or_switch(client, env):
     _hook(client, _upd(14413, '🧠 الصحة النفسية', 670005, 890005))
     _hook(client, _upd(14414, '/menu', 670005, 890005))
     _hook(client, _upd(14415, 'رسالة بعد القائمة', 670005, 890005))
-    assert 'اختار خدمة' in env[-1][1]
+    assert '/menu' in env[-1][1]
     # Unlink clears mode: relinked chat starts clean, plain text refused.
     tg.unlink(user.id)
     rows = MessagingPendingAction.query.filter_by(

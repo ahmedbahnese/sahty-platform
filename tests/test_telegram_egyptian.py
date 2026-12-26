@@ -276,3 +276,35 @@ def test_linked_session_aware_expiry_menu_and_callback(client, env):
     assert res.status_code == 200
     assert 'إنهاء المحادثة' in sent[-1][1]
     assert 'معلش، حصلت لخبطة' not in sent[-1][1]
+
+
+def test_menu_not_always_open(client, env):
+    sent, _calls = env
+    _link(client, 690100, 990100, 16911)
+    _hook(client, _upd(16912, '/menu', 690100, 990100))
+    markup = sent[-1][2]
+    assert markup['is_persistent'] is False
+    assert markup['one_time_keyboard'] is True
+    assert 'keyboard' in markup
+    # Choosing a service does not reopen the reply keyboard; inline
+    # step buttons remain instead.
+    _hook(client, _upd(16913, '📅 مواعيدي', 690100, 990100))
+    assert 'keyboard' not in (sent[-1][2] or {})
+    assert 'inline_keyboard' in sent[-1][2]
+
+
+def test_menu_close_button_and_bot_menu_commands(client, env, monkeypatch):
+    from src.services import telegram_linking as tg2
+    sent, _calls = env
+    calls = []
+    monkeypatch.setattr(tg2, '_bot_api',
+                        lambda m, b: calls.append((m, b)) or True)
+    monkeypatch.setattr(tg2, '_bot_menu_ready', False)
+    _link(client, 690101, 990101, 16921)
+    _hook(client, _upd(16922, '/menu', 690101, 990101))
+    assert [c[0] for c in calls] == ['setMyCommands', 'setChatMenuButton']
+    assert calls[1][1]['menu_button']['type'] == 'commands'
+    labels = [b['text'] for row in sent[-1][2]['keyboard'] for b in row]
+    assert '✖️ إغلاق القائمة' in labels
+    _hook(client, _upd(16923, '✖️ إغلاق القائمة', 690101, 990101))
+    assert sent[-1][2] == {'remove_keyboard': True}

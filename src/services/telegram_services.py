@@ -17,6 +17,7 @@ MENU = [
     ['⭐ التقييم', '🛟 خدمة العملاء'],
     ['🧾 طلب جديد', '📖 كل الخدمات'],
     ['⚙️ إعدادات الإشعارات', '🏠 القائمة الرئيسية'],
+    ['✖️ إغلاق القائمة'],
 ]
 SECTIONS = {
     '🔔 إشعاراتي': 'notifications', '/notifications': 'notifications',
@@ -34,8 +35,15 @@ _ensured = False
 
 
 def reply_markup():
+    # Ahmed: menu is NOT always open. It opens only on /menu, /start
+    # or the menu button, and hides after a choice (one-time).
     return {'keyboard': [[{'text': x} for x in row] for row in MENU],
-            'resize_keyboard': True, 'is_persistent': True}
+            'resize_keyboard': True, 'is_persistent': False,
+            'one_time_keyboard': True}
+
+
+def remove_markup():
+    return {'remove_keyboard': True}
 
 
 def menu_text(site):

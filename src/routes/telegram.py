@@ -140,7 +140,7 @@ def telegram_webhook():
             if not actor:
                 _reply(cb_chat['id'], 'unlinked',
                        'حساب تليجرام ده مش مربوط بصحتي.', None,
-                       tgs.reply_markup())
+                       tgs.remove_markup())
                 return jsonify({'success': True})
             result = tga.handle_callback(
                 actor, callback.get('data') or '', update_id)
@@ -222,8 +222,14 @@ def telegram_webhook():
                 actor, location['latitude'], location['longitude'],
                 update_id)
             _reply(chat_id, result[0], result[1], actor, result[2])
+        elif text_value == '✖️ إغلاق القائمة':
+            _reply(chat_id, 'menu_closed',
+                   'تمام، قفلت القائمة. اكتب /menu أو دوس زرار القائمة '
+                   'جنب الكيبورد لو عاوز تفتحها تاني.', actor,
+                   tgs.remove_markup())
         elif command in ('/start', '/help', '/menu') or text_value in (
                 '🏠 القائمة الرئيسية', 'القائمة'):
+            tg.ensure_bot_menu()
             tga.clear_conversation(actor['user_id'])
             _reply(chat_id, 'menu', tgs.menu_text(site), actor,
                    tgs.reply_markup())
@@ -232,16 +238,16 @@ def telegram_webhook():
             data = tgs.read_snapshot(actor['user_id'], section)
             _reply(chat_id, f'read_{section}',
                    tgs.format_snapshot(data, site), actor,
-                   tgs.reply_markup())
+                   tga.flow_markup())
         elif text_value == '⚙️ إعدادات الإشعارات':
             _reply(chat_id, 'preferences',
                    tgs.preference_text(tg.get_settings(actor['user_id'])),
-                   actor, tgs.reply_markup())
+                   actor, tga.flow_markup())
         elif tgs.parse_preference(text_value):
             category, enabled = tgs.parse_preference(text_value)
             settings = tg.set_preference(actor['user_id'], category, enabled)
             _reply(chat_id, 'preference_set',
-                   tgs.preference_text(settings), actor, tgs.reply_markup())
+                   tgs.preference_text(settings), actor, tga.flow_markup())
         elif (prompt := tga.menu_prompt(
                 actor, text_value, update_id)) is not None:
             if isinstance(prompt, tuple):
@@ -264,7 +270,7 @@ def telegram_webhook():
                          'callback_data': 'tg:orderkind:home'}]]))
         elif text_value == '📖 كل الخدمات':
             _reply(chat_id, 'order_help', tga.HELP, actor,
-                   tgs.reply_markup())
+                   tga.flow_markup())
         elif (action := tga.handle(
                 actor, text_value, update_id)) is not None:
             if len(action) > 2:
@@ -279,8 +285,8 @@ def telegram_webhook():
                    markup if markup is not False else None)
         else:
             _reply(chat_id, 'unsupported',
-                   'اختار خدمة من القائمة تحت، أو اكتب /menu', actor,
-                   tgs.reply_markup())
+                   'اكتب /menu عشان تفتح القائمة، أو اكتب طلبك بكلامك.',
+                   actor, tga.flow_markup())
         return jsonify({'success': True})
     except Exception:
         current_app.logger.exception('telegram webhook failed')
