@@ -20,8 +20,8 @@
  * call is network-only; offline it fails fast with a clear Arabic message
  * instead of serving anything stored.
  */
-const SHELL_CACHE = 'sahty-shell-v14'
-const DATA_CACHE = 'sahty-public-data-v14'
+const SHELL_CACHE = 'sahty-shell-v15'
+const DATA_CACHE = 'sahty-public-data-v15'
 const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
 const APP_SHELL = [
   '/',

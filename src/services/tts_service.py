@@ -30,6 +30,11 @@ VOICES = {'female': 'noura', 'male': 'fahad'}
 GEMINI_TTS_MODEL = os.getenv(
     'SAHTY_GEMINI_TTS_MODEL', 'gemini-2.5-flash-preview-tts')
 GEMINI_VOICES = {'female': 'Kore', 'male': 'Charon'}
+# الأساسي الآن: أصوات مصرية عصبية مجانية بلا مفتاح ولا حصة يومية
+# (حصة Gemini TTS المجانية نفدت فكان الرد يرجع لصوت متصفح رجل
+# متقطع وبطيء واختيار «امرأة» لا يعمل). نص كامل في طلب واحد
+# فلا تقطيع بين المقاطع. Groq/Gemini بديلان عند أي فشل.
+EDGE_VOICES = {'female': 'ar-EG-SalmaNeural', 'male': 'ar-EG-ShakirNeural'}
 MAX_TEXT_CHARS = 700
 CHUNK_CHARS = 190  # حد Orpheus لكل طلب 200 حرف
 CACHE_MAX = 32
@@ -181,6 +186,31 @@ def _gemini_speech(chunk, gender, opener=None):
     return out.getvalue()
 
 
+def _edge_speech(text, gender):
+    try:
+        import asyncio
+        import edge_tts
+    except Exception as exc:
+        raise TTSError('الصوت المسجل غير متاح الآن.') from exc
+
+    async def collect():
+        data = b''
+        communicate = edge_tts.Communicate(
+            text, EDGE_VOICES[gender], rate='+8%')
+        async for chunk in communicate.stream():
+            if chunk.get('type') == 'audio':
+                data += chunk.get('data') or b''
+        return data
+
+    try:
+        audio = asyncio.run(asyncio.wait_for(collect(), timeout=25))
+    except Exception as exc:
+        raise TTSError('الصوت المسجل غير متاح الآن.') from exc
+    if len(audio) < 1000:
+        raise TTSError('الصوت المسجل غير متاح الآن.')
+    return audio
+
+
 def _speech(chunk, gender, opener=None):
     try:
         return _groq_speech(chunk, VOICES[gender], opener=opener), VOICES[gender]
@@ -205,10 +235,19 @@ def synthesize_saved_voice(text, gender='female', opener=None):
             _cache.move_to_end(cache_key)
             return hit[1][0], hit[1][1], True
         _cache.pop(cache_key, None)
-    results = [_speech(chunk, gender, opener=opener)
-               for chunk in chunk_tts_text(clean)]
-    audio = _concat_wav([part for part, _voice in results])
-    voice = results[0][1] if results else VOICES[gender]
+    if opener is None:
+        try:
+            audio = _edge_speech(clean, gender)
+            voice = EDGE_VOICES[gender]
+        except TTSError:
+            audio = voice = None
+    else:
+        audio = voice = None
+    if audio is None:
+        results = [_speech(chunk, gender, opener=opener)
+                   for chunk in chunk_tts_text(clean)]
+        audio = _concat_wav([part for part, _voice in results])
+        voice = results[0][1] if results else VOICES[gender]
     with _lock:
         _cache[cache_key] = (now + CACHE_TTL_SECONDS, (audio, voice))
         _cache.move_to_end(cache_key)

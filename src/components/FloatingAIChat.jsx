@@ -12,6 +12,7 @@ import VoicePlayer from './VoicePlayer'
 import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useSerialQueue } from '../lib/chatQueue'
 import { buildConversationHistory, currentAuthToken, recordExecutionContext } from '../lib/conversationContext'
+import { loadChatState, saveChatState, clearChatState } from '../lib/chatPersistence'
 
 const DOC_TYPES = [
   { value: 'lab', label: 'تحليل مخبري', icon: FlaskConical },
@@ -60,7 +61,9 @@ export default function FloatingAIChat() {
   const { t } = useLanguage()
   const [isOpen, setIsOpen] = useState(false)
   const [isMinimized, setIsMinimized] = useState(false)
-  const [messages, setMessages] = useState([
+  const [restored] = useState(() => loadChatState('floating'))
+  const [conversationId, setConversationId] = useState(restored?.conversationId || null)
+  const [messages, setMessages] = useState(() => restored?.messages || [
     {
       id: 1,
       type: 'bot',
@@ -100,6 +103,11 @@ export default function FloatingAIChat() {
   const appendMessage = (msg) => replaceMessages([...messagesRef.current, msg])
   const updateMessage = (id, patch) => replaceMessages(messagesRef.current.map(m => m.id === id ? { ...m, ...patch } : m))
 
+  // المحادثة محفوظة على الجهاز وتُستعاد بعد التحديث (طلب أحمد).
+  useEffect(() => {
+    saveChatState('floating', { messages, conversationId, saveEnabled: true })
+  }, [messages, conversationId])
+
   useEffect(() => {
     // تمرير داخل صندوق الرسائل فقط، ولو المستخدم قريب من الآخر —
     // ما يسرقش التركيز من خانة الكتابة ولا يزعجه وهو بيكتب/بيقرأ فوق.
@@ -122,6 +130,8 @@ export default function FloatingAIChat() {
     })
     if (pendingFile?.previewUrl) URL.revokeObjectURL(pendingFile.previewUrl)
     setPendingFile(null)
+    clearChatState('floating')
+    setConversationId(null)
     replaceMessages([welcomeMessage()])
     setInput('')
     setShowRecorder(false)
@@ -273,9 +283,14 @@ export default function FloatingAIChat() {
       const response = await fetch('/api/ai/voice-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ message: userInput, history: historySnapshot(msgId), ...(opts.inputSource ? { input_source: opts.inputSource } : {}) }), signal
+        body: JSON.stringify({ message: userInput, history: historySnapshot(msgId),
+          ...(localStorage.getItem('token')
+            ? { save_conversation: true, save_consent: true, conversation_id: conversationId }
+            : {}),
+          ...(opts.inputSource ? { input_source: opts.inputSource } : {}) }), signal
       })
       const data = await readJsonSafe(response)
+      if (data.conversation_id) setConversationId(data.conversation_id)
       updateMessage(msgId, { queueStatus: 'sent' })
       appendMessage({
         id: nextId(), type: 'bot',

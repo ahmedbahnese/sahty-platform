@@ -136,6 +136,7 @@ def _user_payload(user, current_role=None, switched_role=None, profile_data=None
         'theme_preference': getattr(user, 'theme_preference', None),
         'voice_gender': getattr(user, 'voice_gender', None),
         'voice_speed': getattr(user, 'voice_speed', None),
+        'assistant_name': getattr(user, 'assistant_name', None),
         'deletion_pending': _deletion_pending_payload(user),
         # موافقة الشروط (Phase 3): الواجهة تعرض شاشة الموافقة عند
         # required، والخادم يمنع الاستخدام العادي حتى تُسجل.
@@ -1302,11 +1303,18 @@ def set_voice_preference(current_user):
         ensure_user_security_columns()
     except Exception:
         pass
+    if 'assistant_name' in data:
+        name = str(data.get('assistant_name') or '').strip()
+        if len(name) > 30 or any(not (ch.isalpha() or ch.isspace())
+                                 for ch in name):
+            return jsonify({'message': 'اسم مساعد غير صالح'}), 400
+        current_user.assistant_name = name or None
     current_user.voice_gender = gender
     current_user.voice_speed = speed
     db.session.commit()
     return jsonify({'message': 'تم حفظ الصوت', 'voice_gender': gender,
-                    'voice_speed': speed}), 200
+                    'voice_speed': speed,
+                    'assistant_name': current_user.assistant_name}), 200
 
 
 @auth_bp.route('/profile', methods=['GET', 'PUT'])

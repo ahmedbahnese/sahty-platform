@@ -4,6 +4,7 @@ import { Bot, Send, Heart, AlertTriangle, Calendar, Video, Phone, Loader2, Shiel
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { buildConversationHistory } from '../lib/conversationContext'
+import { loadChatState, saveChatState, clearChatState } from '../lib/chatPersistence'
 import VoiceConversation from '../components/VoiceConversation'
 import { speakAssistantReply } from '../components/SpeakReplyButton'
 
@@ -47,7 +48,8 @@ export default function MentalHealthChatPage() {
   const { t } = useLanguage()
   const { token, isAuthenticated } = useAuth()
   const navigate = useNavigate()
-  const [messages, setMessages] = useState([
+  const [restored] = useState(() => loadChatState('mental'))
+  const [messages, setMessages] = useState(() => restored?.messages || [
     {
       id: 1, type: 'bot',
       content: t('أهلاً بك، أنا هنا أسمعك بدون أحكام. احكِ لي ما تشعر به — قلق، حزن، توتر، صعوبة في النوم — وسأساعدك خطوة بخطوة. ولو احتجت طبيباً حقيقياً، سأحوّلك إليه.'),
@@ -58,8 +60,9 @@ export default function MentalHealthChatPage() {
   const [inputMessage, setInputMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   // حفظ اختياري بموافقة صريحة (مرحلة 3) — افتراضياً لا حفظ أبداً.
-  const [saveEnabled, setSaveEnabled] = useState(false)
-  const [conversationId, setConversationId] = useState(null)
+  const [saveEnabled, setSaveEnabled] = useState(
+    () => restored ? restored.saveEnabled : true)
+  const [conversationId, setConversationId] = useState(restored?.conversationId || null)
   const [savedConversations, setSavedConversations] = useState([])
   const [saveNotice, setSaveNotice] = useState('')
   const messagesEndRef = useRef(null)
@@ -67,6 +70,11 @@ export default function MentalHealthChatPage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  // المحادثة محفوظة وتُستعاد بعد التحديث (طلب أحمد) حتى يوقف الحفظ.
+  useEffect(() => {
+    saveChatState('mental', { messages, conversationId, saveEnabled })
+  }, [messages, conversationId, saveEnabled])
 
   const startNewConversation = () => {
     setMessages([{
@@ -76,8 +84,9 @@ export default function MentalHealthChatPage() {
       timestamp: new Date().toISOString(),
     }])
     setInputMessage('')
+    clearChatState('mental')
     setConversationId(null)
-    setSaveEnabled(false)
+    setSaveEnabled(true)
   }
 
   const authHeaders = () => ({
@@ -117,8 +126,8 @@ export default function MentalHealthChatPage() {
         content: m.content, timestamp: m.created_at || new Date().toISOString(),
       })))
       setConversationId(id)
-      setSaveEnabled(false)
-      setSaveNotice(t('فتحت محادثة محفوظة — فعّل «حفظ المحادثة» بموافقتك إن أردت حفظ ما تضيفه إليها.'))
+      setSaveEnabled(true)
+      setSaveNotice(t('فتحت محادثة محفوظة — ما تضيفه إليها سيُحفظ أيضاً.'))
     } catch (err) { setSaveNotice(err.message) }
   }
 

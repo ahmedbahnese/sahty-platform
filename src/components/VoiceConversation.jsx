@@ -7,7 +7,7 @@ import {
 import { Link } from 'react-router-dom'
 import {
   assistantVoiceAutoplay, assistantVoiceGender, assistantVoiceSpeed,
-  saveVoicePreference, setAssistantVoiceAutoplay,
+  saveVoicePreference, setAssistantVoiceAutoplay, voiceSampleText,
 } from './SpeakReplyButton'
 
 // محادثة صوتية مجانية داخل المساعد (مرحلة 3): استماع مستمر،
@@ -228,7 +228,7 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
     saveVoicePreference(next, assistantVoiceSpeed())
     if (!activeRef.current) {
       voiceProvider.prime()
-      voiceProvider.speak('أهلًا، أنا معاك.',
+      voiceProvider.speak(voiceSampleText(),
         { gender: next, speed: assistantVoiceSpeed() })
     }
     setMenu(null)

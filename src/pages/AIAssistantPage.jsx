@@ -43,6 +43,7 @@ import { compressImage, formatFileSize } from '../lib/compressImage'
 import { useLanguage } from '../contexts/LanguageContext'
 import { useSerialQueue } from '../lib/chatQueue'
 import { buildConversationHistory, currentAuthToken, recordExecutionContext } from '../lib/conversationContext'
+import { loadChatState, saveChatState, clearChatState } from '../lib/chatPersistence'
 
 // التوكن يتبعت بس لو موجود — ممنوع Bearer null للضيف
 const authHeaders = () => {
@@ -106,8 +107,10 @@ export default function AIAssistantPage() {
   const [reportResult, setReportResult] = useState(null)
   // حفظ المحادثة اختياري صريح — افتراضياً لا حفظ (خصوصية)
   const [isLoggedIn] = useState(() => !!localStorage.getItem('token'))
-  const [saveEnabled, setSaveEnabled] = useState(false)
-  const [conversationId, setConversationId] = useState(null)
+  const [restored] = useState(() => loadChatState('assistant'))
+  const [saveEnabled, setSaveEnabled] = useState(
+    () => restored ? restored.saveEnabled : !!localStorage.getItem('token'))
+  const [conversationId, setConversationId] = useState(restored?.conversationId || null)
   const [savedConversations, setSavedConversations] = useState([])
   const [saveNotice, setSaveNotice] = useState('')
   const [drugInfoName, setDrugInfoName] = useState('')
@@ -160,10 +163,18 @@ export default function AIAssistantPage() {
   ]
 
   useEffect(() => {
-    replaceMessages(welcomeMessages)
+    replaceMessages(restored?.messages || welcomeMessages)
   // welcomeMessages is an immutable initial value for this component.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // المحادثة محفوظة على الجهاز وتُستعاد بعد التحديث (طلب أحمد)،
+  // وتُحفظ في الحساب افتراضياً للمسجل حتى يوقف الحفظ بنفسه.
+  useEffect(() => {
+    if (messages.length) {
+      saveChatState('assistant', { messages, conversationId, saveEnabled })
+    }
+  }, [messages, conversationId, saveEnabled])
 
   useEffect(() => {
     const box = messagesBoxRef.current
@@ -174,8 +185,9 @@ export default function AIAssistantPage() {
     messagesRef.current.forEach(m => { if (m.audioUrl) URL.revokeObjectURL(m.audioUrl) })
     replaceMessages(welcomeMessages.map(m => ({ ...m, timestamp: new Date().toISOString() })))
     setInputMessage('')
+    clearChatState('assistant')
     setConversationId(null)
-    setSaveEnabled(false)
+    setSaveEnabled(isLoggedIn)
     setSaveNotice(t('بدأت محادثة جديدة — سياق المحادثة السابقة لم يعد يُرسل للمساعد.'))
     setShowRecorder(false)
   }
@@ -805,8 +817,8 @@ export default function AIAssistantPage() {
         timestamp: m.created_at || new Date().toISOString(),
       })))
       setConversationId(id)
-      setSaveEnabled(false)
-      setSaveNotice(t('فتحت محادثة محفوظة — فعّل «حفظ المحادثة» إن أردت حفظ ما تضيفه إليها.'))
+      setSaveEnabled(true)
+      setSaveNotice(t('فتحت محادثة محفوظة — ما تضيفه إليها سيُحفظ أيضاً.'))
       setActiveTab('chat')
     } catch (err) { setSaveNotice(err.message) }
   }

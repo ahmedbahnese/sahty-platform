@@ -24,10 +24,29 @@ export function assistantVoiceSpeed() {
   }
 }
 
-export function saveVoicePreference(gender, speed) {
+export function assistantName() {
+  try {
+    return (localStorage.getItem('sahty-assistant-name') || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+/** عيّنة الصوت باسم المساعد الذي اختاره المستخدم — بلا اسم مخترع. */
+export function voiceSampleText() {
+  const name = assistantName()
+  return name
+    ? `أهلًا بيك، أنا ${name}، مساعدك في صحتي.`
+    : 'أهلًا بيك، أنا مساعدك في صحتي.'
+}
+
+export function saveVoicePreference(gender, speed, name) {
   try {
     localStorage.setItem('sahty-voice-gender', gender)
     localStorage.setItem('sahty-voice-speed', String(normalizeVoiceSpeed(speed)))
+    if (name !== undefined) {
+      localStorage.setItem('sahty-assistant-name', String(name || '').trim())
+    }
   } catch { /* التخزين المحلي اختياري */ }
   const token = localStorage.getItem('token')
   if (!token) return
@@ -37,7 +56,9 @@ export function saveVoicePreference(gender, speed) {
     headers: { 'Content-Type': 'application/json',
       Authorization: `Bearer ${token}` },
     body: JSON.stringify({ voice_gender: gender,
-      voice_speed: normalizeVoiceSpeed(speed) }),
+      voice_speed: normalizeVoiceSpeed(speed),
+      assistant_name: name !== undefined ? String(name || '').trim()
+        : assistantName() }),
   }).catch(() => { /* المحلي يكفي للموقع */ })
 }
 

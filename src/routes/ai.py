@@ -267,7 +267,8 @@ def ai_tts(current_user):
     except TTSError as exc:
         return jsonify({'success': False, 'code': exc.code,
                         'error': exc.message}), exc.status
-    response = Response(audio, mimetype='audio/wav')
+    response = Response(audio, mimetype=(
+        'audio/wav' if audio.startswith(b'RIFF') else 'audio/mpeg'))
     response.headers['Cache-Control'] = 'private, no-store'
     response.headers['X-Sahty-Voice'] = voice
     response.headers['X-Sahty-Voice-Cache'] = 'hit' if cached else 'miss'
@@ -376,7 +377,8 @@ def _build_chat_context(current_user):
     """Build patient context dict for AI calls. Safe to call with current_user=None."""
     if current_user is None:
         return {'user_id': None, 'user_type': 'guest'}
-    context = {'user_id': current_user.id, 'user_type': current_user.user_type}
+    context = {'user_id': current_user.id, 'user_type': current_user.user_type,
+               'assistant_name': getattr(current_user, 'assistant_name', None)}
     if current_user.user_type == 'patient':
         patient = Patient.query.filter_by(user_id=current_user.id).first()
         if patient:

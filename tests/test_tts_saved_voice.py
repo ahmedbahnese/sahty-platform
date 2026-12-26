@@ -59,3 +59,29 @@ def test_gemini_fallback_when_groq_fails(monkeypatch=None):
     audio, voice, cached = tts.synthesize_saved_voice('أهلا بيك', 'female', opener=opener)
     assert voice == 'Kore' and audio.startswith(b'RIFF')
     assert any('generativelanguage' in u for u in seen)
+
+def test_edge_egyptian_voices_primary(monkeypatch):
+    # حصة Gemini نفدت فكان اختيار «امرأة» يرجع لصوت متصفح رجل:
+    # الأساسي الآن صوتا مصر عصبيان مميزان، نص كامل بلا تقطيع.
+    seen = []
+    def fake_edge(text, gender):
+        seen.append((text, gender))
+        return b'ID3' + gender.encode() * 400
+    monkeypatch.setattr(tts, '_edge_speech', fake_edge)
+    tts._cache.clear()
+    a, va, _ = tts.synthesize_saved_voice('أهلًا بيك في صحتي', 'female')
+    b, vb, _ = tts.synthesize_saved_voice('أهلًا بيك في صحتي', 'male')
+    assert (va, vb) == ('ar-EG-SalmaNeural', 'ar-EG-ShakirNeural')
+    assert a != b and seen == [('أهلًا بيك في صحتي', 'female'),
+                                ('أهلًا بيك في صحتي', 'male')]
+
+def test_edge_failure_falls_back(monkeypatch):
+    def boom(text, gender):
+        raise tts.TTSError('down')
+    monkeypatch.setattr(tts, '_edge_speech', boom)
+    tts._cache.clear()
+    audio, voice, _ = tts.synthesize_saved_voice(
+        'أهلًا بيك', 'female',
+        opener=lambda req, timeout=None: Resp(wav_bytes()))
+    # opener صريح = مسار البدائل فقط في الاختبار
+    assert voice == 'noura' and audio.startswith(b'RIFF')
