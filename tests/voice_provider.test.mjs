@@ -240,3 +240,78 @@ test('long press opens autoplay + change-voice menu, short press toggles', async
   assert.match(btn, /if \(pref === '0'\) return null/)
   assert.match(vc, /!assistantVoiceAutoplay\(\)/)
 })
+
+
+test('single audio lock: new voice interrupts previous, never two voices', () => {
+  const { env, synthesis } = fakeEnv()
+  const provider = createWebSpeechVoiceProvider(env)
+  const interrupted = []
+  provider.speak('الرد الأول طويل شوية.', {
+    onInterrupted: () => interrupted.push('first'),
+  })
+  assert.equal(provider.isAudioActive(), true)
+  const second = provider.speak('الرد الثاني.', {
+    onInterrupted: () => interrupted.push('second'),
+  })
+  assert.deepEqual(interrupted, ['first'])
+  assert.equal(synthesis.current.text, 'الرد الثاني.')
+  // صوت خارجي (تسجيل/معاينة) يأخذ نفس القفل ويوقف الرد.
+  const audio = {
+    paused: false,
+    pause() { this.paused = true },
+    addEventListener() {},
+  }
+  provider.claimExternalAudio(audio, {
+    onInterrupted: () => interrupted.push('external'),
+  })
+  assert.deepEqual(interrupted, ['first', 'second'])
+  assert.equal(provider.isAudioActive(), true)
+  // ورد جديد يوقف الصوت الخارجي.
+  provider.speak('رد ثالث.')
+  assert.equal(audio.paused, true)
+  assert.deepEqual(interrupted, ['first', 'second', 'external'])
+  second.interrupt() // قديم: لا يوقف الحالي
+  assert.equal(provider.isAudioActive(), true)
+  provider.stopAllAudio()
+  assert.equal(provider.isAudioActive(), false)
+})
+
+test('single listen session: second surface stops the first', () => {
+  const { env } = fakeEnv()
+  const provider = createWebSpeechVoiceProvider(env)
+  let interrupted = 0
+  provider.listen({ onInterrupted: () => { interrupted += 1 } })
+  const first = fakeEnv.last
+  provider.listen({})
+  assert.equal(interrupted, 1)
+  assert.equal(first.stopped, true)
+})
+
+test('transcript never enters composer; errors are anchored popups', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')
+  const [vc, recorder, symptom, speakBtn, player] = await Promise.all([
+    read('../src/components/VoiceConversation.jsx'),
+    read('../src/components/VoiceRecorder.jsx'),
+    read('../src/pages/SymptomCheckerPage.jsx'),
+    read('../src/components/SpeakReplyButton.jsx'),
+    read('../src/components/VoicePlayer.jsx'),
+  ])
+  // فصل التركيز عن خانة الكتابة قبل الميكروفون
+  assert.match(vc, /document\.activeElement\?\.blur/)
+  assert.match(recorder, /document\.activeElement\?\.blur/)
+  // فاحص الأعراض: بطاقة مستقلة ومتابعة كرسالة، لا ملء خانات
+  assert.ok(symptom.includes('setVoiceSymptoms'))
+  assert.ok(symptom.includes('sendFollowUp(text)'))
+  assert.ok(!symptom.includes('setFollowUpInput(prev'))
+  assert.ok(!/setSymptoms\(prev => prev\.map[\s\S]{0,120}text/.test(symptom))
+  // أخطاء الصوت فقاعة فوق الزر لا نص يزحم خانة الكتابة
+  for (const src of [vc, recorder, speakBtn, player]) {
+    assert.match(src, /absolute bottom-full/)
+    assert.match(src, /rounded-2xl[^"]*shadow-xl/)
+  }
+  // كل أسطح التشغيل تمر بالقفل الواحد
+  assert.match(recorder, /claimExternalAudio/)
+  assert.match(player, /claimExternalAudio/)
+  assert.match(recorder, /stopAllAudio/)
+})

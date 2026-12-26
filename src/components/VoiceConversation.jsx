@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Check, ChevronLeft, MicOff, Settings, Square } from 'lucide-react'
+import { AudioLines, Check, ChevronLeft, MicOff, Settings, Square, X } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   voiceProvider, spokenSummary, isBargeIn, VOICE_ERROR_MESSAGES,
@@ -43,9 +43,10 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
     listenerRef.current = null
   }
   const stopSpeaker = () => {
-    speakerRef.current?.interrupt()
+    const speaker = speakerRef.current
     speakerRef.current = null
     spokenNowRef.current = ''
+    speaker?.interrupt()
   }
 
   const failToWriting = (code) => {
@@ -81,6 +82,13 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
         void handleUtterance(text)
       },
       onError: failToWriting,
+      onInterrupted: () => {
+        // سطح آخر أخذ الميكروفون: أقفل هذه الجلسة بدل لخبطة جلستين.
+        activeRef.current = false
+        listenerRef.current = null
+        stopSpeaker()
+        setState('idle')
+      },
     })
   }
 
@@ -92,7 +100,7 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
     }
     setSpeakError('')
     setState('speaking')
-    speakerRef.current = voiceProvider.speak(spoken, {
+    const controller = voiceProvider.speak(spoken, {
       gender: assistantVoiceGender(), speed: assistantVoiceSpeed(),
       onSentence: (sentence) => { spokenNowRef.current = sentence },
       onDone: () => {
@@ -104,7 +112,18 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
         setSpeakError(t('المتصفح منع نطق الرد. الرد مكتوب تحت، واضغط زر التشغيل لسماعه.'))
         if (activeRef.current) startListening()
       },
+      onInterrupted: () => {
+        // صوت آخر أخذ القفل من بره الجلسة: لا نكمل استماعاً فوقه.
+        // مقاطعتنا الداخلية تمسح speakerRef قبل الإيقاف فلا تصل هنا.
+        if (speakerRef.current !== controller) return
+        speakerRef.current = null
+        spokenNowRef.current = ''
+        activeRef.current = false
+        stopListener()
+        setState('idle')
+      },
     })
+    speakerRef.current = controller
     // الاستماع يبقى مفتوحاً أثناء النطق لالتقاط المقاطعة،
     // مع تجاهل صدى صوت الجهاز (isBargeIn).
     if (!listenerRef.current) startListeningKeepSpeaking()
@@ -124,6 +143,12 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
         void handleUtterance(text)
       },
       onError: () => { /* مقاطعة اختيارية — النطق يكمل */ },
+      onInterrupted: () => {
+        activeRef.current = false
+        listenerRef.current = null
+        stopSpeaker()
+        setState('idle')
+      },
     })
   }
 
@@ -147,6 +172,10 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
   const start = () => {
     setError('')
     setSpeakError('')
+    // الكلام المنطوق لا يدخل خانة الكتابة أبداً: نفصل التركيز عنها،
+    // ونوقف أي صوت آخر قبل فتح الميكروفون.
+    try { document.activeElement?.blur?.() } catch { /* اختياري */ }
+    voiceProvider.stopAllAudio()
     // تجهيز النطق داخل ضغطة المستخدم حتى لا يمنعه الهاتف لاحقاً.
     voiceProvider.prime()
     if (!voiceProvider.supported) {
@@ -197,9 +226,11 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
   const changeGender = (next) => {
     setGender(next)
     saveVoicePreference(next, assistantVoiceSpeed())
-    voiceProvider.prime()
-    voiceProvider.speak('أهلًا، أنا معاك.',
-      { gender: next, speed: assistantVoiceSpeed() })
+    if (!activeRef.current) {
+      voiceProvider.prime()
+      voiceProvider.speak('أهلًا، أنا معاك.',
+        { gender: next, speed: assistantVoiceSpeed() })
+    }
     setMenu(null)
   }
 
@@ -284,13 +315,17 @@ export default function VoiceConversation({ onSend, accent = 'blue', compact = f
           )}
         </span>
       )}
-      {error && (
-        <span className="inline-flex items-start gap-1.5 text-sm font-medium text-amber-700" role="alert">
-          <MicOff className="mt-0.5 h-4 w-4 shrink-0" /> {error}
+      {(error || speakError) && (
+        <span role="alert"
+          className="absolute bottom-full start-0 z-50 mb-2 flex w-64 max-w-[80vw] items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800 shadow-xl dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <MicOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{error || speakError}</span>
+          <button type="button" aria-label={t('إغلاق')}
+            onClick={() => { setError(''); setSpeakError('') }}
+            className="shrink-0 rounded-full p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </span>
-      )}
-      {speakError && (
-        <span className="text-xs font-semibold text-amber-700" role="alert">{speakError}</span>
       )}
     </span>
   )

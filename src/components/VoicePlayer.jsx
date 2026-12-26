@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pause, Play } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
+import { voiceProvider } from '../lib/voiceProvider'
 
 // مشغّل صغير مخصص للرسالة الصوتية المرسلة. مشغّل المتصفح الافتراضي
 // بيفشل مع تسجيلات MediaRecorder (webm من غير مدة في البيانات الوصفية
@@ -21,6 +22,10 @@ export default function VoicePlayer({ src, durationSec = 0, className = '' }) {
   const [knownDuration, setKnownDuration] = useState(durationSec || 0)
   const [failed, setFailed] = useState(false)
 
+  useEffect(() => () => {
+    try { audioRef.current?.pause() } catch { /* متوقف */ }
+  }, [])
+
   useEffect(() => {
     setPlaying(false)
     setPos(0)
@@ -39,6 +44,9 @@ export default function VoicePlayer({ src, durationSec = 0, className = '' }) {
       return
     }
     setFailed(false)
+    voiceProvider.claimExternalAudio(audio, {
+      onInterrupted: () => setPlaying(false),
+    })
     try {
       await audio.play()
     } catch {
@@ -63,7 +71,7 @@ export default function VoicePlayer({ src, durationSec = 0, className = '' }) {
   }
 
   return (
-    <div className={`flex items-center gap-2 ${className}`} dir="ltr">
+    <div className={`relative flex items-center gap-2 ${className}`} dir="ltr">
       <button
         type="button"
         onClick={toggle}
@@ -91,7 +99,10 @@ export default function VoicePlayer({ src, durationSec = 0, className = '' }) {
         {formatClock(playing || pos > 0 ? pos : duration)}
       </span>
       {failed && (
-        <span className="shrink-0 text-xs">{t('تعذر تشغيل التسجيل')}</span>
+        <span role="alert"
+          className="absolute bottom-full start-0 z-50 mb-2 w-52 max-w-[80vw] rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800 shadow-xl dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          {t('تعذر تشغيل التسجيل')}
+        </span>
       )}
       <audio
         ref={audioRef}

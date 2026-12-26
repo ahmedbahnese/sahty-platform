@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Mic, Pause, Play, Trash2, Send, X, AlertCircle } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
+import { voiceProvider } from '../lib/voiceProvider'
 
 // مسجّل صوتي على نمط واتساب: تسجيل فعلي بـ MediaRecorder، إيقاف مؤقت
 // واستئناف أثناء التسجيل، ثم معاينة (تشغيل/إيقاف مؤقت/شريط تقدم) قبل
@@ -197,6 +198,9 @@ export default function VoiceRecorder({
 
   const startRecording = useCallback(async () => {
     if (disabled) return
+    // لا صوت آخر أثناء التسجيل، والمنطوق لا يدخل خانة الكتابة.
+    voiceProvider.stopAllAudio()
+    try { document.activeElement?.blur?.() } catch { /* اختياري */ }
     setError(null)
     setNotice(null)
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -408,6 +412,9 @@ export default function VoiceRecorder({
       audio.src = pausedUrlRef.current
     }
     if (playPos >= elapsed - 0.05) audio.currentTime = 0
+    voiceProvider.claimExternalAudio(audio, {
+      onInterrupted: () => setPlaying(false),
+    })
     audio.play().then(() => setPlaying(true)).catch(() => {
       setNotice(t('تعذر سماع التسجيل الآن — يمكنك استئنافه أو إرساله.'))
     })
@@ -437,6 +444,9 @@ export default function VoiceRecorder({
       setPlaying(false)
     } else {
       if (playPos >= duration - 0.05) audio.currentTime = 0
+      voiceProvider.claimExternalAudio(audio, {
+        onInterrupted: () => setPlaying(false),
+      })
       audio.play().then(() => setPlaying(true)).catch(() => {
         reportError(t('تعذر تشغيل التسجيل للمعاينة — يمكنك إرساله أو إعادة تسجيله.'))
       })
@@ -476,6 +486,7 @@ export default function VoiceRecorder({
         try { recorder.stop() } catch { /* ignore */ }
       }
       stopStream()
+      try { audioRef.current?.pause() } catch { /* متوقف */ }
       revokePreview()
     }
   }, [clearTimer, stopLevelMeter, stopStream, revokePreview])
@@ -536,18 +547,18 @@ export default function VoiceRecorder({
   )
 
   return (
-    <div dir="rtl">
-      {error && (
-        <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs text-red-700" role="alert">
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1">{error}</span>
-          <button type="button" onClick={() => setError(null)} className="shrink-0 text-red-400 hover:text-red-600" aria-label={t('إغلاق')}>
-            <X className="h-3.5 w-3.5" />
+    <div dir="rtl" className="relative">
+      {(error || notice) && (
+        <div role={error ? 'alert' : 'status'}
+          className="absolute bottom-full start-0 z-50 mb-2 flex w-72 max-w-[85vw] items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800 shadow-xl dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{error || notice}</span>
+          <button type="button" aria-label={t('إغلاق')}
+            onClick={() => { setError(null); setNotice(null) }}
+            className="shrink-0 rounded-full p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900">
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
-      )}
-      {notice && !error && (
-        <div className="mb-1.5 px-1 text-xs text-amber-700" role="status">{notice}</div>
       )}
 
       <div dir="ltr" className={`flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 shadow-sm ${compact ? 'h-12' : 'h-14'}`}>

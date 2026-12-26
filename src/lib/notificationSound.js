@@ -5,6 +5,8 @@
 // قبل أول تفاعل من المستخدم مع الصفحة، وإشعار Push والموقع مقفول
 // صوته ومستواه من نظام الهاتف (silent:false في عامل الخدمة).
 
+import { voiceProvider } from './voiceProvider.js'
+
 export const NOTIFICATION_SOUND_CATEGORIES = [
   { id: 'medication', label: 'تذكير الأدوية' },
   { id: 'appointment', label: 'مواعيد الأطباء والحجوزات' },
@@ -130,6 +132,12 @@ export async function playNotificationSound(category = 'system', {
 } = {}) {
   const effective = settings || loadNotificationSoundSettings()
   if (!force && !shouldPlayNotificationSound(category, effective)) return false
+  // ممنوع صوتان معاً: النغمة العادية تنتظر/تُلغى أثناء الكلام،
+  // والطوارئ أو معاينة الإعدادات الصريحة توقف الصوت أولاً.
+  if (voiceProvider.isAudioActive()) {
+    if (!force && category !== 'emergency') return false
+    voiceProvider.stopAllAudio()
+  }
   const ctx = getAudioContext()
   if (!ctx) return false
   try {

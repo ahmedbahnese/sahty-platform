@@ -214,10 +214,80 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
   const Recognition = env.SpeechRecognition || env.webkitSpeechRecognition
   const synthesis = env.speechSynthesis || null
   const savedAudioCache = new Map()
+  // قفل صوت واحد لكل الأسطح: أي صوت جديد يوقف السابق فوراً،
+  // سواء رداً منطوقاً أو تسجيلاً أو معاينة — ممنوع صوتان معاً.
+  let activeSpeech = null
+  let activeListener = null
+  let activeExternalAudio = null
+  const claimSpeech = (controller) => {
+    if (activeExternalAudio) {
+      const external = activeExternalAudio
+      activeExternalAudio = null
+      try { external.audio.pause() } catch { /* متوقف */ }
+      external.onInterrupted?.()
+    }
+    if (activeSpeech && activeSpeech !== controller) {
+      const previous = activeSpeech
+      activeSpeech = null
+      previous.interrupt()
+    }
+    activeSpeech = controller
+  }
+  const releaseSpeech = (controller) => {
+    if (activeSpeech === controller) activeSpeech = null
+  }
 
   return {
     supported: Boolean(Recognition),
     canSpeak: Boolean(synthesis) || (typeof env.fetch === 'function' && typeof env.Audio === 'function'),
+
+    /** هل فيه صوت شغال/موقوف مؤقتاً يملك القفل الآن؟ */
+    isAudioActive() {
+      return Boolean(activeSpeech || activeExternalAudio)
+    },
+
+    /** إيقاف كل صوت فوراً (رد منطوق/تسجيل/معاينة). */
+    stopAllAudio() {
+      if (activeExternalAudio) {
+        const external = activeExternalAudio
+        activeExternalAudio = null
+        try { external.audio.pause() } catch { /* متوقف */ }
+        external.onInterrupted?.()
+      }
+      if (activeSpeech) {
+        const current = activeSpeech
+        activeSpeech = null
+        current.interrupt()
+      }
+      try { synthesis?.cancel() } catch { /* لا صوت */ }
+    },
+
+    /**
+     * تسجيل عنصر صوت خارجي (رسالة/معاينة) في نفس القفل:
+     * يوقف أي رد منطوق أو صوت آخر قبل تشغيله.
+     */
+    claimExternalAudio(audio, { onInterrupted } = {}) {
+      if (!audio) return () => {}
+      if (activeSpeech) {
+        const current = activeSpeech
+        activeSpeech = null
+        current.interrupt()
+      }
+      if (activeExternalAudio && activeExternalAudio.audio !== audio) {
+        const previous = activeExternalAudio
+        activeExternalAudio = null
+        try { previous.audio.pause() } catch { /* متوقف */ }
+        previous.onInterrupted?.()
+      }
+      const entry = { audio, onInterrupted }
+      activeExternalAudio = entry
+      const release = () => {
+        if (activeExternalAudio === entry) activeExternalAudio = null
+      }
+      audio.addEventListener?.('pause', release, { once: true })
+      audio.addEventListener?.('ended', release, { once: true })
+      return release
+    },
 
     /**
      * تجهيز النطق داخل ضغطة المستخدم نفسها: Safari/Chrome على
@@ -226,7 +296,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
      * يفتح الباب لنطق الرد لاحقاً.
      */
     prime() {
-      if (!synthesis) return false
+      if (!synthesis || activeSpeech || activeExternalAudio) return false
       try {
         synthesis.resume?.()
         const utterance = new env.SpeechSynthesisUtterance('.')
@@ -245,7 +315,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
      * (أو علامة ترقيم ختامية) => onFinal مرة واحدة لكل جملة.
      * يرجع متحكماً { stop } — إيقاف فوري بلا انتظار.
      */
-    listen({ onInterim, onFinal, onError, silenceMs = 1400 } = {}) {
+    listen({ onInterim, onFinal, onError, onInterrupted, silenceMs = 1400 } = {}) {
       if (!Recognition) {
         onError?.('unsupported')
         return { stop() {} }
@@ -310,41 +380,83 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
           try { recognition.start() } catch { /* onError سيتولى */ }
         }
       }
-      try {
-        recognition.start()
-      } catch {
-        onError?.('service-not-allowed')
-      }
-      return {
+      const controller = {
         stop() {
+          if (stopped) return
           stopped = true
+          if (activeListener === controller) activeListener = null
           clearTimeout(silenceTimer)
           try { recognition.stop() } catch { /* متوقف أصلاً */ }
           try { recognition.abort?.() } catch { /* اختياري */ }
         },
       }
+      // جلسة استماع واحدة فقط في الصفحة كلها (عائم/صفحة/نفسية).
+      if (activeListener && activeListener !== controller) {
+        const previous = activeListener
+        activeListener = null
+        previous.stop()
+        previous.onInterrupted?.()
+      }
+      controller.onInterrupted = onInterrupted
+      activeListener = controller
+      try {
+        recognition.start()
+      } catch {
+        controller.stop()
+        onError?.('service-not-allowed')
+      }
+      return controller
     },
 
     /**
      * نطق جملة-جملة: يبدأ بأول جملة مكتملة فوراً.
      * يرجع متحكماً { interrupt } يوقف الصوت في نفس اللحظة.
      */
-    speakBrowser(text, { gender = 'female', speed: initialSpeed = 1, volume = 1, onSentence, onDone, onError } = {}) {
+    speakBrowser(text, { gender = 'female', speed: initialSpeed = 1, volume = 1, onSentence, onDone, onError, onInterrupted, _claim = true } = {}) {
       let speed = initialSpeed
       const sentences = chunkForSpeech(text)
       if (!synthesis || !sentences.length) {
+        if (sentences.length && _claim) {
+          claimSpeech({ interrupt() { onInterrupted?.() } })
+          activeSpeech = null
+        }
         if (!synthesis && sentences.length) onError?.('synthesis-unsupported')
         onDone?.()
-        return { interrupt() {} }
+        return { interrupt() {}, pause() {}, resume() {}, setSpeed() {} }
       }
       let interrupted = false
+      let finished = false
       let index = 0
       const startedAt = Date.now()
       let voice = pickVoice(synthesis.getVoices?.() || [], gender)
+      const controller = {
+        interrupt() {
+          if (interrupted || finished) return
+          interrupted = true
+          releaseSpeech(controller)
+          try { synthesis.cancel() } catch { /* لا صوت أصلاً */ }
+          onInterrupted?.()
+        },
+        pause() {
+          if (!interrupted && !finished) {
+            try { synthesis.pause() } catch { /* اختياري */ }
+          }
+        },
+        resume() {
+          if (!interrupted && !finished
+              && (!_claim || activeSpeech === controller)) {
+            try { synthesis.resume() } catch { /* اختياري */ }
+          }
+        },
+        setSpeed(next) { speed = clampVoiceSpeed(next) },
+      }
+      if (_claim) claimSpeech(controller)
 
       const speakNext = () => {
         if (interrupted) return
         if (index >= sentences.length) {
+          finished = true
+          releaseSpeech(controller)
           onDone?.()
           return
         }
@@ -386,22 +498,13 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
       try { synthesis.cancel() } catch { /* لا صوت أصلاً */ }
       if (!hasArabic && typeof synthesis.addEventListener === 'function') {
         let waited = false
-        const begin = () => { if (!waited) { waited = true; speakNext() } }
+        const begin = () => { if (!waited && !interrupted) { waited = true; speakNext() } }
         synthesis.addEventListener('voiceschanged', begin, { once: true })
         setTimeout(begin, 500)
       } else {
         speakNext()
       }
-      return {
-        interrupt() {
-          interrupted = true
-          try { synthesis.cancel() } catch { /* لا صوت أصلاً */ }
-        },
-        pause() { try { synthesis.pause() } catch { /* اختياري */ } },
-        resume() { try { synthesis.resume() } catch { /* اختياري */ } },
-        // سرعة utterance الجاري لا تتغير في المتصفح؛ تطبق من المقطع التالي.
-        setSpeed(next) { speed = clampVoiceSpeed(next) },
-      }
+      return controller
     },
 
     /**
@@ -411,7 +514,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
      */
     speak(text, options = {}) {
       const { gender = 'female', speed: initialSpeed = 1, volume = 1,
-        onSentence, onDone } = options
+        onSentence, onDone, onError, onInterrupted } = options
       let speed = initialSpeed
       const clean = cleanForSpeech(text)
       const canSaved = typeof env.fetch === 'function'
@@ -419,15 +522,63 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
         && typeof env.URL?.createObjectURL === 'function' && clean
       if (!canSaved) return this.speakBrowser(text, options)
       let interrupted = false
+      let finished = false
+      let fallbackStarted = false
       let audio = null
       let fallback = null
       const abort = typeof env.AbortController === 'function'
         ? new env.AbortController() : null
       const startedAt = Date.now()
-      const runFallback = () => {
-        if (interrupted) return
-        fallback = this.speakBrowser(text, { ...options, speed })
+      const finish = () => {
+        if (interrupted || finished) return
+        finished = true
+        releaseSpeech(controller)
+        onDone?.()
       }
+      const runFallback = () => {
+        if (interrupted || finished || fallbackStarted) return
+        fallbackStarted = true
+        try { audio?.pause() } catch { /* متوقف */ }
+        fallback = this.speakBrowser(text, {
+          ...options, speed, _claim: false,
+          onDone: finish,
+          onError: (code) => {
+            if (interrupted || finished) return
+            finished = true
+            releaseSpeech(controller)
+            onError?.(code)
+          },
+          onInterrupted: undefined,
+        })
+      }
+      const controller = {
+        interrupt() {
+          if (interrupted || finished) return
+          interrupted = true
+          releaseSpeech(controller)
+          abort?.abort()
+          try { audio?.pause() } catch { /* متوقف */ }
+          fallback?.interrupt()
+          try { synthesis?.cancel() } catch { /* لا صوت */ }
+          onInterrupted?.()
+        },
+        pause() {
+          if (interrupted || finished) return
+          try { audio?.pause() } catch { /* متوقف */ }
+          fallback?.pause?.()
+        },
+        resume() {
+          if (interrupted || finished || activeSpeech !== controller) return
+          try { audio?.play() } catch { /* اختياري */ }
+          fallback?.resume?.()
+        },
+        setSpeed(next) {
+          speed = clampVoiceSpeed(next)
+          if (audio) audio.playbackRate = speed
+          fallback?.setSpeed?.(speed)
+        },
+      }
+      claimSpeech(controller)
       ;(async () => {
         try {
           const cacheKey = `${gender}|${clean}`
@@ -457,7 +608,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
           audio.playbackRate = clampVoiceSpeed(speed)
           audio.preservesPitch = true
           audio.volume = Math.min(1, Math.max(0, volume))
-          audio.onended = () => { if (!interrupted) onDone?.() }
+          audio.onended = finish
           audio.onerror = runFallback
           await audio.play()
           // تشغيل في الخلفية: جلسة وسائط النظام تبقي الصوت ظاهراً
@@ -481,28 +632,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
           if (!interrupted) runFallback()
         }
       })()
-      return {
-        interrupt() {
-          interrupted = true
-          abort?.abort()
-          try { audio?.pause() } catch { /* متوقف */ }
-          fallback?.interrupt()
-          try { synthesis?.cancel() } catch { /* لا صوت */ }
-        },
-        pause() {
-          try { audio?.pause() } catch { /* متوقف */ }
-          fallback?.pause?.()
-        },
-        resume() {
-          try { audio?.play() } catch { /* اختياري */ }
-          fallback?.resume?.()
-        },
-        setSpeed(next) {
-          speed = clampVoiceSpeed(next)
-          if (audio) audio.playbackRate = speed
-          fallback?.setSpeed?.(speed)
-        },
-      }
+      return controller
     },
   }
 }

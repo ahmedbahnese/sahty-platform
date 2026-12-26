@@ -57,6 +57,7 @@ function UrgencyBadge({ level }) {
 export default function SymptomCheckerPage() {
   const { t } = useLanguage()
   const [symptoms, setSymptoms] = useState([''])
+  const [voiceSymptoms, setVoiceSymptoms] = useState([]) // منطوق: بطاقات مستقلة، لا خانة كتابة
   const [image, setImage] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
   const [imageInfo, setImageInfo] = useState(null) // {name, originalSize, finalSize}
@@ -127,7 +128,7 @@ export default function SymptomCheckerPage() {
     setImageError(null)
   }
 
-  // ── صوت: تسجيل فعلي يتبعت للتفريغ، والنص يملأ الخانة للمراجعة قبل الإرسال ──
+  // ── صوت: التفريغ لا يدخل خانة الكتابة أبداً — عرض كرسالة/بطاقة ──
   const executeTranscribe = async (blob, mimeType, target, signal) => {
     setVoiceError(null)
     try {
@@ -150,11 +151,9 @@ export default function SymptomCheckerPage() {
       }
       setFailedVoice(null)
       if (target.kind === 'symptom') {
-        setSymptoms(prev => prev.map((s, i) => (
-          i === target.idx ? (s.trim() ? `${s.trim()} ${text}` : text) : s
-        )))
+        setVoiceSymptoms(prev => [...prev, text])
       } else {
-        setFollowUpInput(prev => (prev.trim() ? `${prev.trim()} ${text}` : text))
+        sendFollowUp(text)
       }
     } catch (err) {
       if (err?.name === 'AbortError') {
@@ -242,7 +241,7 @@ export default function SymptomCheckerPage() {
   }
 
   const startCheck = () => {
-    const valid = symptoms.filter(s => s.trim())
+    const valid = [...symptoms.filter(s => s.trim()), ...voiceSymptoms]
     if (!valid.length) return
     const generation = generationRef.current
     const userContent = `الأعراض:\n${valid.map(s => `• ${s}`).join('\n')}${image ? '\n(+ صورة مرفقة)' : ''}`
@@ -274,10 +273,11 @@ export default function SymptomCheckerPage() {
     }
   }
 
-  const sendFollowUp = () => {
-    const userText = followUpInput.trim()
+  const sendFollowUp = (voiceText) => {
+    const userText = (typeof voiceText === 'string'
+      ? voiceText : followUpInput).trim()
     if (!userText) return
-    setFollowUpInput('')
+    if (typeof voiceText !== 'string') setFollowUpInput('')
     const generation = generationRef.current
     const msgId = nextId()
     appendMessage({ id: msgId, role: 'user', content: userText, contextKind: 'symptom', queueStatus: queue.running ? 'queued' : 'sending' })
@@ -288,6 +288,7 @@ export default function SymptomCheckerPage() {
     generationRef.current += 1
     queue.clearPending()
     setSymptoms([''])
+    setVoiceSymptoms([])
     clearImage()
     replaceMessages([])
     setPhase('input')
@@ -353,6 +354,18 @@ export default function SymptomCheckerPage() {
                   </div>
                 ))}
               </div>
+              {voiceSymptoms.map((text, i) => (
+                <div key={`voice-${i}`}
+                  className="mt-2 flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-gray-800">
+                  <Mic className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" aria-hidden="true" />
+                  <span className="flex-1">{text}</span>
+                  <button type="button" aria-label={t('حذف')}
+                    onClick={() => setVoiceSymptoms(prev => prev.filter((_, idx) => idx !== i))}
+                    className="shrink-0 text-gray-400 hover:text-red-500">
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
               <button onClick={addSymptom} className="mt-2 flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 transition-colors">
                 <Plus className="w-4 h-4" /> {t('إضافة عرض آخر')}
               </button>
@@ -433,13 +446,13 @@ export default function SymptomCheckerPage() {
 
             <Button
               onClick={startCheck}
-              disabled={!symptoms.some(s => s.trim())}
+              disabled={!symptoms.some(s => s.trim()) && !voiceSymptoms.length}
               className="w-full bg-blue-600 hover:bg-blue-700 h-12 text-base font-semibold"
             >
               <Stethoscope className="w-5 h-5 ml-2" />
               {t('ابدأ فحص الأعراض')}
             </Button>
-            {!symptoms.some(s => s.trim()) && (
+            {!symptoms.some(s => s.trim()) && !voiceSymptoms.length && (
               <p className="mt-2 text-center text-xs" style={{ color: 'var(--text-muted)' }}>{t('اكتب عرضًا واحدًا على الأقل لتفعيل بدء الفحص')}</p>
             )}
           </div>

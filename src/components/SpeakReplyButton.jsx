@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pause, Play } from 'lucide-react'
+import { Pause, Play, X } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   voiceProvider, spokenSummary, normalizeVoiceSpeed, nextVoiceSpeed,
@@ -101,6 +101,7 @@ export default function SpeakReplyButton({ text }) {
       gender: assistantVoiceGender(), speed,
       onDone: () => { setPlaying(false); setPaused(false) },
       onError: () => { setPlaying(false); setPaused(false); setFailed(true) },
+      onInterrupted: () => { setPlaying(false); setPaused(false) },
     })
   }
 
@@ -112,7 +113,7 @@ export default function SpeakReplyButton({ text }) {
   }
 
   return (
-    <span className="mt-1 inline-flex flex-wrap items-center gap-1.5">
+    <span className="relative mt-1 inline-flex flex-wrap items-center gap-1.5">
       <button type="button" onClick={toggle} aria-pressed={playing && !paused}
         aria-label={playing && !paused ? t('إيقاف مؤقت') : t('تشغيل الرد صوتيًا')}
         title={playing && !paused ? t('إيقاف مؤقت') : t('تشغيل الرد صوتيًا')}
@@ -128,8 +129,16 @@ export default function SpeakReplyButton({ text }) {
         x{speed}
       </button>
       {failed && (
-        <span className="text-xs font-semibold text-amber-700" role="alert">
-          {t('النطق غير متاح في هذا المتصفح الآن. الرد مكتوب أمامك، وجرّب Chrome لسماعه.')}
+        <span role="alert"
+          className="absolute bottom-full start-0 z-50 mb-2 flex w-64 max-w-[80vw] items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800 shadow-xl dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <span className="flex-1">
+            {t('النطق غير متاح في هذا المتصفح الآن. الرد مكتوب أمامك، وجرّب Chrome لسماعه.')}
+          </span>
+          <button type="button" aria-label={t('إغلاق')}
+            onClick={() => setFailed(false)}
+            className="shrink-0 rounded-full p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </span>
       )}
     </span>
