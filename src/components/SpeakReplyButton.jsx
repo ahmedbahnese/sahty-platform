@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Square, Volume2 } from 'lucide-react'
+import { Pause, Play } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
-import { voiceProvider, spokenSummary, clampVoiceSpeed } from '../lib/voiceProvider'
+import {
+  voiceProvider, spokenSummary, normalizeVoiceSpeed, nextVoiceSpeed,
+} from '../lib/voiceProvider'
 
-// زر «اسمع الرد» تحت كل رد من المساعد: الرد نص دائماً، والصوت
-// مجاني من متصفح الجهاز. وجود الزر بضغطة المستخدم يضمن النطق
-// حتى لو منع المتصفح النطق التلقائي بعد انتظار الشبكة.
+// بجوار كل رد: زر تشغيل ▶ يتحول لإيقاف مؤقت ⏸ أثناء التشغيل،
+// وشارة سرعة x1 -> x1.5 -> x2 -> x1 محفوظة على الجهاز والحساب.
 
 export function assistantVoiceGender() {
   try {
@@ -15,13 +16,29 @@ export function assistantVoiceGender() {
   }
 }
 
-/** نطق رد المساعد تلقائياً بعد رسالة صوتية من المستخدم. */
 export function assistantVoiceSpeed() {
   try {
-    return clampVoiceSpeed(localStorage.getItem('sahty-voice-speed'))
+    return normalizeVoiceSpeed(localStorage.getItem('sahty-voice-speed'))
   } catch {
     return 1
   }
+}
+
+export function saveVoicePreference(gender, speed) {
+  try {
+    localStorage.setItem('sahty-voice-gender', gender)
+    localStorage.setItem('sahty-voice-speed', String(normalizeVoiceSpeed(speed)))
+  } catch { /* التخزين المحلي اختياري */ }
+  const token = localStorage.getItem('token')
+  if (!token) return
+  // حفظ مع الحساب حتى يعمل اختيار الصوت في تليجرام أيضاً.
+  fetch('/api/auth/voice-preference', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ voice_gender: gender,
+      voice_speed: normalizeVoiceSpeed(speed) }),
+  }).catch(() => { /* المحلي يكفي للموقع */ })
 }
 
 export function speakAssistantReply(text) {
@@ -32,44 +49,61 @@ export function speakAssistantReply(text) {
 
 export default function SpeakReplyButton({ text }) {
   const { t } = useLanguage()
-  const [speaking, setSpeaking] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [paused, setPaused] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [speed, setSpeed] = useState(assistantVoiceSpeed)
   const controllerRef = useRef(null)
 
   useEffect(() => () => controllerRef.current?.interrupt(), [])
-
   if (!text?.trim()) return null
 
   const toggle = () => {
-    if (speaking) {
-      controllerRef.current?.interrupt()
-      controllerRef.current = null
-      setSpeaking(false)
+    if (playing && !paused) {
+      controllerRef.current?.pause()
+      setPaused(true)
+      return
+    }
+    if (playing && paused) {
+      controllerRef.current?.resume()
+      setPaused(false)
       return
     }
     setFailed(false)
-    if (!voiceProvider.canSpeak) {
-      setFailed(true)
-      return
-    }
+    if (!voiceProvider.canSpeak) { setFailed(true); return }
     voiceProvider.prime()
     const { spoken } = spokenSummary(text)
-    setSpeaking(true)
+    setPlaying(true)
+    setPaused(false)
     controllerRef.current = voiceProvider.speak(spoken || text, {
-      gender: assistantVoiceGender(), speed: assistantVoiceSpeed(),
-      onDone: () => setSpeaking(false),
-      onError: () => { setSpeaking(false); setFailed(true) },
+      gender: assistantVoiceGender(), speed,
+      onDone: () => { setPlaying(false); setPaused(false) },
+      onError: () => { setPlaying(false); setPaused(false); setFailed(true) },
     })
   }
 
+  const cycleSpeed = () => {
+    const next = nextVoiceSpeed(speed)
+    setSpeed(next)
+    saveVoicePreference(assistantVoiceGender(), next)
+    controllerRef.current?.setSpeed?.(next)
+  }
+
   return (
-    <span className="mt-1 inline-flex flex-wrap items-center gap-2">
-      <button type="button" onClick={toggle} aria-pressed={speaking}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-bold text-gray-700 hover:bg-gray-200 dark:bg-slate-800 dark:text-slate-100">
-        {speaking
-          ? <Square className="h-3.5 w-3.5" aria-hidden="true" />
-          : <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />}
-        {speaking ? t('إيقاف الصوت') : t('اسمع الرد')}
+    <span className="mt-1 inline-flex flex-wrap items-center gap-1.5">
+      <button type="button" onClick={toggle} aria-pressed={playing && !paused}
+        aria-label={playing && !paused ? t('إيقاف مؤقت') : t('تشغيل الرد صوتيًا')}
+        title={playing && !paused ? t('إيقاف مؤقت') : t('تشغيل الرد صوتيًا')}
+        className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-slate-800 dark:text-slate-100">
+        {playing && !paused
+          ? <Pause className="h-4 w-4" aria-hidden="true" />
+          : <Play className="h-4 w-4" aria-hidden="true" />}
+      </button>
+      <button type="button" onClick={cycleSpeed} dir="ltr"
+        aria-label={t('سرعة الصوت')}
+        title={t('سرعة الصوت')}
+        className="inline-flex h-9 min-w-11 items-center justify-center rounded-full bg-gray-100 px-2 text-xs font-bold text-gray-700 hover:bg-gray-200 dark:bg-slate-800 dark:text-slate-100">
+        x{speed}
       </button>
       {failed && (
         <span className="text-xs font-semibold text-amber-700" role="alert">

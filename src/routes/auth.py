@@ -134,6 +134,8 @@ def _user_payload(user, current_role=None, switched_role=None, profile_data=None
         'must_change_password': bool(getattr(user, 'must_change_password', False)),
         'has_local_password': _has_local_password(user),
         'theme_preference': getattr(user, 'theme_preference', None),
+        'voice_gender': getattr(user, 'voice_gender', None),
+        'voice_speed': getattr(user, 'voice_speed', None),
         'deletion_pending': _deletion_pending_payload(user),
         # موافقة الشروط (Phase 3): الواجهة تعرض شاشة الموافقة عند
         # required، والخادم يمنع الاستخدام العادي حتى تُسجل.
@@ -1279,6 +1281,32 @@ def set_theme_preference(current_user):
     current_user.theme_preference = pref
     db.session.commit()
     return jsonify({'message': 'تم حفظ المظهر', 'theme_preference': pref}), 200
+
+
+@auth_bp.route('/voice-preference', methods=['PUT'])
+@token_required
+def set_voice_preference(current_user):
+    """حفظ صوت الرد وسرعته مع الحساب (الموقع وتليجرام)."""
+    data = request.get_json(silent=True) or {}
+    gender = data.get('voice_gender')
+    if gender not in ('female', 'male'):
+        return jsonify({'message': 'اختيار صوت غير صالح'}), 400
+    try:
+        speed = float(data.get('voice_speed'))
+    except (TypeError, ValueError):
+        return jsonify({'message': 'سرعة صوت غير صالحة'}), 400
+    if speed not in (1, 1.5, 2):
+        return jsonify({'message': 'سرعة صوت غير صالحة'}), 400
+    try:
+        from src.models.user import ensure_user_security_columns
+        ensure_user_security_columns()
+    except Exception:
+        pass
+    current_user.voice_gender = gender
+    current_user.voice_speed = speed
+    db.session.commit()
+    return jsonify({'message': 'تم حفظ الصوت', 'voice_gender': gender,
+                    'voice_speed': speed}), 200
 
 
 @auth_bp.route('/profile', methods=['GET', 'PUT'])

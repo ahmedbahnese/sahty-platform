@@ -438,6 +438,48 @@ def send_telegram_message(chat_id, text_value, reply_markup=None):
     return message_id
 
 
+def send_telegram_audio(chat_id, wav_bytes, caption=None):
+    """Send assistant voice reply as audio; Telegram's answer decides.
+
+    sendVoice needs OGG/Opus, so the saved WAV goes via sendAudio,
+    falling back to sendDocument if Telegram refuses the format.
+    """
+    bot_token = os.getenv('TELEGRAM_BOT_TOKEN', '').strip()
+    if not bot_token or not wav_bytes:
+        return None
+    import uuid
+    for method, field, filename, mime in (
+            ('sendAudio', 'audio', 'sahty-voice.wav', 'audio/wav'),
+            ('sendDocument', 'document', 'sahty-voice.wav', 'audio/wav')):
+        boundary = uuid.uuid4().hex
+        parts = []
+        def field_part(name, value):
+            return (f'--{boundary}\r\nContent-Disposition: form-data; '
+                    f'name="{name}"\r\n\r\n{value}\r\n').encode()
+        parts.append(field_part('chat_id', str(chat_id)))
+        if caption:
+            parts.append(field_part('caption', caption[:200]))
+        parts.append((
+            f'--{boundary}\r\nContent-Disposition: form-data; '
+            f'name="{field}"; filename="{filename}"\r\n'
+            f'Content-Type: {mime}\r\n\r\n').encode())
+        parts.append(wav_bytes)
+        parts.append(f'\r\n--{boundary}--\r\n'.encode())
+        request = urllib.request.Request(
+            f'https://api.telegram.org/bot{bot_token}/{method}',
+            data=b''.join(parts),
+            headers={'Content-Type':
+                     f'multipart/form-data; boundary={boundary}'})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                data = json.loads(response.read().decode('utf-8'))
+        except Exception:
+            continue
+        if data.get('ok'):
+            return (data.get('result') or {}).get('message_id')
+    return None
+
+
 def record_outbound(chat_id, service_type, provider_message_id,
                     user_id=None, link_id=None):
     status = 'sent' if provider_message_id else 'failed'

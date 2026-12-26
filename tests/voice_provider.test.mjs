@@ -187,3 +187,14 @@ test('word count helper', () => {
   assert.equal(countWords('واحد اثنين ثلاثة'), 3)
   assert.equal(countWords(''), 0)
 })
+
+test('speed badge cycle x1 -> x1.5 -> x2 -> x1', async () => {
+  const { nextVoiceSpeed, normalizeVoiceSpeed, VOICE_SPEEDS } =
+    await import('../src/lib/voiceProvider.js')
+  assert.deepEqual(VOICE_SPEEDS, [1, 1.5, 2])
+  assert.equal(nextVoiceSpeed(1), 1.5)
+  assert.equal(nextVoiceSpeed(1.5), 2)
+  assert.equal(nextVoiceSpeed(2), 1)
+  assert.equal(normalizeVoiceSpeed(1.25), 1)
+  assert.equal(normalizeVoiceSpeed('bad'), 1)
+})

@@ -191,11 +191,23 @@ export const VOICE_ERROR_MESSAGES = {
   aborted: '',
 }
 
-export const VOICE_SPEEDS = [1, 1.25, 1.5, 1.75, 2]
+export const VOICE_SPEEDS = [1, 1.5, 2]
 export function clampVoiceSpeed(speed) {
   const value = Number(speed)
   if (!Number.isFinite(value)) return 1
   return Math.min(2, Math.max(1, value))
+}
+/** أقرب سرعة من دورة الشارة x1 ثم x1.5 ثم x2. */
+export function normalizeVoiceSpeed(speed) {
+  const value = clampVoiceSpeed(speed)
+  return VOICE_SPEEDS.reduce((best, option) => (
+    Math.abs(option - value) < Math.abs(best - value) ? option : best), 1)
+}
+/** ضغطة الشارة: x1 -> x1.5 -> x2 -> x1. */
+export function nextVoiceSpeed(speed) {
+  const current = normalizeVoiceSpeed(speed)
+  const index = VOICE_SPEEDS.indexOf(current)
+  return VOICE_SPEEDS[(index + 1) % VOICE_SPEEDS.length]
 }
 
 export function createWebSpeechVoiceProvider(env = globalThis) {
@@ -317,7 +329,8 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
      * نطق جملة-جملة: يبدأ بأول جملة مكتملة فوراً.
      * يرجع متحكماً { interrupt } يوقف الصوت في نفس اللحظة.
      */
-    speakBrowser(text, { gender = 'female', speed = 1, volume = 1, onSentence, onDone, onError } = {}) {
+    speakBrowser(text, { gender = 'female', speed: initialSpeed = 1, volume = 1, onSentence, onDone, onError } = {}) {
+      let speed = initialSpeed
       const sentences = chunkForSpeech(text)
       if (!synthesis || !sentences.length) {
         if (!synthesis && sentences.length) onError?.('synthesis-unsupported')
@@ -384,6 +397,10 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
           interrupted = true
           try { synthesis.cancel() } catch { /* لا صوت أصلاً */ }
         },
+        pause() { try { synthesis.pause() } catch { /* اختياري */ } },
+        resume() { try { synthesis.resume() } catch { /* اختياري */ } },
+        // سرعة utterance الجاري لا تتغير في المتصفح؛ تطبق من المقطع التالي.
+        setSpeed(next) { speed = clampVoiceSpeed(next) },
       }
     },
 
@@ -393,8 +410,9 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
      * (شبكة/حد مجاني/منع تشغيل) يرجع لصوت المتصفح فوراً.
      */
     speak(text, options = {}) {
-      const { gender = 'female', speed = 1, volume = 1,
+      const { gender = 'female', speed: initialSpeed = 1, volume = 1,
         onSentence, onDone } = options
+      let speed = initialSpeed
       const clean = cleanForSpeech(text)
       const canSaved = typeof env.fetch === 'function'
         && typeof env.Audio === 'function'
@@ -408,7 +426,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
       const startedAt = Date.now()
       const runFallback = () => {
         if (interrupted) return
-        fallback = this.speakBrowser(text, options)
+        fallback = this.speakBrowser(text, { ...options, speed })
       }
       ;(async () => {
         try {
@@ -442,6 +460,18 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
           audio.onended = () => { if (!interrupted) onDone?.() }
           audio.onerror = runFallback
           await audio.play()
+          // تشغيل في الخلفية: جلسة وسائط النظام تبقي الصوت ظاهراً
+          // وقابلاً للإيقاف من شاشة القفل/الإشعارات حيث يدعم الجهاز.
+          try {
+            if (env.navigator?.mediaSession && env.MediaMetadata) {
+              env.navigator.mediaSession.metadata = new env.MediaMetadata(
+                { title: 'صحتي — رد المساعد', artist: 'صحتي' })
+              env.navigator.mediaSession.setActionHandler?.('pause',
+                () => audio?.pause())
+              env.navigator.mediaSession.setActionHandler?.('play',
+                () => audio?.play())
+            }
+          } catch { /* اختياري */ }
           if (!interrupted) {
             onSentence?.(clean, { voiceName: gender === 'male'
               ? 'saved-male' : 'saved-female',
@@ -458,6 +488,19 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
           try { audio?.pause() } catch { /* متوقف */ }
           fallback?.interrupt()
           try { synthesis?.cancel() } catch { /* لا صوت */ }
+        },
+        pause() {
+          try { audio?.pause() } catch { /* متوقف */ }
+          fallback?.pause?.()
+        },
+        resume() {
+          try { audio?.play() } catch { /* اختياري */ }
+          fallback?.resume?.()
+        },
+        setSpeed(next) {
+          speed = clampVoiceSpeed(next)
+          if (audio) audio.playbackRate = speed
+          fallback?.setSpeed?.(speed)
         },
       }
     },

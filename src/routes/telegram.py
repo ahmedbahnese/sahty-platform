@@ -109,6 +109,25 @@ def _reply(chat_id, service_type, text_value, actor=None, markup=None):
         chat_id, service_type, message_id,
         user_id=(actor or {}).get('user_id'),
         link_id=(actor or {}).get('link_id'))
+    # رد صوتي بعد النص للمساعد/الصحة النفسية بصوت الحساب المحفوظ
+    # (الإعدادات). مختصر، وأي فشل لا يمس الرد النصي.
+    if (service_type in ('assistant', 'mental') and message_id
+            and (actor or {}).get('user_id') and text_value):
+        try:
+            from src.models.user import User
+            from src.services.tts_service import synthesize_saved_voice
+            user = User.query.get(actor['user_id'])
+            gender = getattr(user, 'voice_gender', None) or 'female'
+            spoken = ' '.join(str(text_value).split()[:40])[:300]
+            audio, _voice, _cached = synthesize_saved_voice(
+                spoken, gender)
+            voice_id = tg.send_telegram_audio(chat_id, audio)
+            tg.record_outbound(
+                chat_id, f'{service_type}_voice', voice_id,
+                user_id=actor.get('user_id'),
+                link_id=actor.get('link_id'))
+        except Exception:
+            pass
 
 
 @telegram_bp.route('/webhook', methods=['POST'])

@@ -6,6 +6,7 @@ import AgeDobField from '../components/AgeDobField'
 import ProfilePhotoEditor from '../components/ProfilePhotoEditor'
 import PrivacyDataPanel from '../components/PrivacyDataPanel'
 import NotificationSoundSettings from '../components/NotificationSoundSettings'
+import VoiceSettings from '../components/VoiceSettings'
 import TelegramSettings from '../components/TelegramSettings'
 import { ArrowRight, Check, Facebook, Globe, LockKeyhole, Moon, Monitor, Phone, Sun, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Bell, LogOut, Stethoscope, Clock3 } from 'lucide-react'
 import { OFFICIAL_FACEBOOK_URL } from '../lib/socialLinks'
@@ -417,6 +418,9 @@ export default function AccountSettingsPage() {
                 </div>
               </div>
               <p className="pb-1 text-xs text-ink-muted">{t('اختيار المظهر محفوظ مع حسابك وعلى هذا الجهاز.')}</p>
+            </div>
+            <div className={cardClass}>
+              <VoiceSettings />
             </div>
             <div className={cardClass}>
               <NotificationSoundSettings />

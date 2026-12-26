@@ -3,8 +3,10 @@ import { Mic, MicOff, Square, Volume2, VolumeX, Keyboard } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   voiceProvider, spokenSummary, isBargeIn, VOICE_ERROR_MESSAGES,
-  VOICE_SPEEDS, clampVoiceSpeed,
 } from '../lib/voiceProvider'
+import SpeakReplyButton, {
+  assistantVoiceGender, assistantVoiceSpeed,
+} from './SpeakReplyButton'
 
 // محادثة صوتية مجانية داخل المساعد (مرحلة 3): استماع مستمر،
 // رد منطوق مختصر (أهم 3 نقاط، ≤40 كلمة)، مقاطعة فورية، ثم عودة
@@ -17,18 +19,12 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   const [interim, setInterim] = useState('')
   const [error, setError] = useState('')
   const [muted, setMuted] = useState(false)
-  const [gender, setGender] = useState(
-    () => localStorage.getItem('sahty-voice-gender') || 'female')
-  const [speed, setSpeed] = useState(
-    () => clampVoiceSpeed(localStorage.getItem('sahty-voice-speed')))
   const [lastReply, setLastReply] = useState('')
   const [speakError, setSpeakError] = useState('')
   const [latency, setLatency] = useState(null)
 
   const activeRef = useRef(false)
   const mutedRef = useRef(false)
-  const genderRef = useRef(gender)
-  const speedRef = useRef(speed)
   const listenerRef = useRef(null)
   const speakerRef = useRef(null)
   const spokenNowRef = useRef('')
@@ -36,8 +32,6 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   const busyRef = useRef(false)
   stateRef.current = state
   mutedRef.current = muted
-  genderRef.current = gender
-  speedRef.current = speed
 
   const accentBtn = accent === 'violet'
     ? 'bg-violet-600 hover:bg-violet-700' : 'bg-blue-600 hover:bg-blue-700'
@@ -101,7 +95,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
     setSpeakError('')
     setState('speaking')
     speakerRef.current = voiceProvider.speak(spoken, {
-      gender: genderRef.current, speed: speedRef.current,
+      gender: assistantVoiceGender(), speed: assistantVoiceSpeed(),
       onSentence: (sentence) => { spokenNowRef.current = sentence },
       onDone: () => {
         spokenNowRef.current = ''
@@ -109,7 +103,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
       },
       onError: () => {
         // لا صمت بلا تفسير: الرد مكتوب، ونقول ليه مفيش صوت.
-        setSpeakError(t('المتصفح منع نطق الرد. الرد مكتوب تحت، واضغط «اسمع الرد» لسماعه.'))
+        setSpeakError(t('المتصفح منع نطق الرد. الرد مكتوب تحت، واضغط زر التشغيل لسماعه.'))
         if (activeRef.current) startListening()
       },
     })
@@ -193,40 +187,6 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
     }
   }
 
-  const changeGender = (next) => {
-    setGender(next)
-    genderRef.current = next
-    localStorage.setItem('sahty-voice-gender', next)
-    // اسمع الفرق فوراً: لو فيه رد بيتنطق أعد نطقه بالصوت الجديد،
-    // وإلا عيّنة قصيرة — اختيار بلا سماع كان بيبان كأنه ما اشتغلش.
-    if (mutedRef.current) return
-    voiceProvider.prime()
-    if (stateRef.current === 'speaking' && lastReply) {
-      stopSpeaker()
-      speakReply(lastReply)
-    } else if (stateRef.current !== 'speaking') {
-      voiceProvider.speak(
-        next === 'female' ? 'أهلًا، أنا معاك.' : 'أهلًا، أنا معاك.',
-        { gender: next, speed: speedRef.current })
-    }
-  }
-
-  const changeSpeed = (next) => {
-    const value = clampVoiceSpeed(next)
-    setSpeed(value)
-    speedRef.current = value
-    localStorage.setItem('sahty-voice-speed', String(value))
-    if (mutedRef.current) return
-    voiceProvider.prime()
-    if (stateRef.current === 'speaking' && lastReply) {
-      stopSpeaker()
-      speakReply(lastReply)
-    } else if (stateRef.current !== 'speaking') {
-      voiceProvider.speak('أهلًا، أنا معاك.',
-        { gender: genderRef.current, speed: value })
-    }
-  }
-
   useEffect(() => () => {
     activeRef.current = false
     listenerRef.current?.stop()
@@ -234,7 +194,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   }, [])
 
   const statusText = {
-    idle: t('محادثة صوتية مجانية — اضغط واتكلم، والمساعد يرد صوتاً باختصار.'),
+    idle: '',
     listening: t('بسمعك… اتكلم براحتك'),
     thinking: t('المساعد بيجهز الرد…'),
     speaking: t('المساعد بيتكلم — قاطعه في أي وقت بكلامك أو بالزر'),
@@ -272,23 +232,6 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
             </button>
           </>
         )}
-        <label className="inline-flex min-h-11 items-center gap-2 text-sm text-gray-600">
-          {t('صوت الرد')}
-          <select value={gender} onChange={(e) => changeGender(e.target.value)}
-            className="min-h-11 rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm dark:bg-slate-800">
-            <option value="female">{t('امرأة')}</option>
-            <option value="male">{t('رجل')}</option>
-          </select>
-        </label>
-        <label className="inline-flex min-h-11 items-center gap-2 text-sm text-gray-600">
-          {t('سرعة الصوت')}
-          <select value={speed} onChange={(e) => changeSpeed(e.target.value)}
-            className="min-h-11 rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm dark:bg-slate-800">
-            {VOICE_SPEEDS.map((value) => (
-              <option key={value} value={value} dir="ltr">x{value}</option>
-            ))}
-          </select>
-        </label>
       </div>
 
       {statusText && (
@@ -316,19 +259,13 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
           <span className="mb-1 block text-xs font-bold text-gray-500">{t('رد المساعد مكتوباً:')}</span>
           {lastReply}
           <span className="mt-2 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => { voiceProvider.prime(); speakReply(lastReply) }}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gray-200 px-2.5 py-1 text-xs font-bold text-gray-700 hover:bg-gray-300 dark:bg-slate-700 dark:text-slate-100">
-              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('اسمع الرد')}
-            </button>
+            <SpeakReplyButton text={lastReply} />
             {speakError && (
               <span className="text-xs font-semibold text-amber-700" role="alert">{speakError}</span>
             )}
           </span>
         </div>
       )}
-      <p className="mt-2 text-xs leading-5 text-gray-400">
-        {t('صوت الرد مسجل محفوظ في صحتي لامرأة ورجل وسرعته من x1 إلى x2، وعند تعذره يرجع صوت متصفحك؛ التعرف على الكلام قد يحتاج إنترنت ويعالجه متصفحك. Chrome على أندرويد الأفضل، وSafari على آيفون محدود. الرد المنطوق مختصر، والتفاصيل كاملة نصاً في المحادثة.')}
-      </p>
     </div>
   )
 }
