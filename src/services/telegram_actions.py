@@ -1367,7 +1367,7 @@ def handle(actor, text_value, update_id, _depth=0):
         set_session(actor, 'directory', 'await_location', slots, {},
                     update_id)
         return ('directory_ask_area',
-                'اكتب منطقتك بس، زي «أبيس، الإسكندرية».',
+                'اكتب منطقتك بس (المحافظة والمدينة أو الحي).',
                 {'remove_keyboard': True})
     if text in EXIT_WORDS:
         clear_conversation(user_id)
@@ -1780,7 +1780,8 @@ def nearest_intent(actor, text, update_id):
     if area:
         slots['area'] = area
         slots['search'] = area.split('،')[0]
-        if 'الإسكندرية' in area:
+        if 'الإسكندرية' in area or 'أبيس' in area:
+            # أبيس حي في الإسكندرية: governorate enables widening.
             slots['governorate'] = 'الإسكندرية'
         set_session(actor, 'directory', 'results', slots, {}, update_id)
         result = directory_results(actor, slots, update_id)
@@ -1790,7 +1791,7 @@ def nearest_intent(actor, text, update_id):
     label = DIR_LABEL.get(slots['kind'], 'منشأة')
     return ('directory_share_location',
             f'تمام، أجيب لك أقرب {label}. دوس «📍 شارك موقعي» تحت، '
-            'أو اكتب منطقتك بس زي «أبيس، الإسكندرية» وأنا أكمل.',
+            'أو اكتب منطقتك بس (المحافظة والمدينة أو الحي) وأنا أكمل.',
             {'keyboard': [[{'text': '📍 شارك موقعي',
                              'request_location': True}],
                           [{'text': '✍️ اكتب منطقتي'},
@@ -1824,7 +1825,7 @@ def directory_category(actor, kind, update_id):
     return ('directory_share_location',
             f'تمام، أجيب لك أقرب {label} لموقعك. دوس '
             '«📍 شارك موقعي» تحت وأنا أحدد الأقرب تلقائيًا، '
-            'أو اكتب منطقتك بس زي «أبيس، الإسكندرية».',
+            'أو اكتب منطقتك بس (المحافظة والمدينة أو الحي).',
             {'keyboard': [[{'text': '📍 شارك موقعي',
                              'request_location': True}],
                           [{'text': '✍️ اكتب منطقتي'},
@@ -1884,6 +1885,11 @@ def directory_cities(actor, governorate, page, update_id):
 
 
 def directory_results(actor, slots, update_id, lat=None, lng=None):
+    def fetch(params):
+        status, data = _api(actor['user_id'], 'GET', '/api/facilities',
+                            params=params)
+        return status, (data.get('facilities') or [])
+
     params = {'type': slots.get('kind'), 'per_page': 10}
     if slots.get('governorate'):
         params['governorate'] = slots['governorate']
@@ -1893,15 +1899,28 @@ def directory_results(actor, slots, update_id, lat=None, lng=None):
         params['search'] = slots['search']
     if lat is not None and lng is not None:
         params.update({'nearest': '1', 'lat': lat, 'lng': lng})
-    status, data = _api(actor['user_id'], 'GET', '/api/facilities',
-                        params=params)
-    rows = data.get('facilities') or []
+    status, rows = fetch(params)
+    widened = False
+    if (status != 200 or not rows) and lat is None \
+            and slots.get('governorate') \
+            and (slots.get('search') or slots.get('city')):
+        # No facility registered in the exact district/city (e.g.
+        # أبيس): widen to the whole governorate instead of returning
+        # nothing. Distance stays honestly unknown without shared
+        # coordinates; results are not claimed nearest-sorted.
+        wide = {'type': slots.get('kind'), 'per_page': 10,
+                'governorate': slots['governorate']}
+        status, rows = fetch(wide)
+        widened = bool(rows)
     label = DIR_LABEL.get(slots.get('kind'), 'منشآت')
     if status != 200 or not rows:
         area = slots.get('area')
         return ('directory_none',
                 f'دورت على {label}'
                 + (f' في {area}' if area else '')
+                + (f" وفي {slots['governorate']} كلها"
+                   if area and slots.get('governorate')
+                   and slots['governorate'] not in area else '')
                 + ' ومفيش نتيجة مطابقة مسجلة دلوقتي. '
                 + ('جرّب منطقة قريبة أو بحث جديد، ومش هسألك عن '
                    'موقعك تاني.' if area else
@@ -1911,8 +1930,17 @@ def directory_results(actor, slots, update_id, lat=None, lng=None):
                      'callback_data': 'tg:dirloc:share'},
                     {'text': '🗺️ محافظة تانية',
                      'callback_data': 'tg:dirloc:gov'}]]))
-    lines = [f'{label} — دي أقرب النتايج:' if lat is not None
-             else f'{label} — دي النتايج:']
+    if widened:
+        area = slots.get('area') or slots.get('city') or ''
+        lines = [
+            f"مفيش {label} مسجلة في {area} نفسها، "
+            f"فوسّعت البحث لـ{slots['governorate']} كلها. "
+            'دي منشآت موثقة هناك، والمسافة منك غير محددة '
+            'من غير مشاركة موقعك:']
+    elif lat is not None:
+        lines = [f'{label} — دي أقرب النتايج:']
+    else:
+        lines = [f'{label} — دي النتايج:']
     for r in rows[:10]:
         name = r.get('name_ar') or r.get('name_en') or 'منشأة'
         place = '، '.join(x for x in (r.get('city'),
@@ -1922,8 +1950,9 @@ def directory_results(actor, slots, update_id, lat=None, lng=None):
             f'• {name}' + (f' — {place}' if place else '')
             + (f'\n  📏 {dist:.1f} كم (مسافة مستقيمة)'
                if isinstance(dist, (int, float))
-               else ('\n  📏 المسافة غير محددة' if lat is not None
-                     else ''))
+               else ('\n  📏 المسافة غير محددة'
+                     if lat is not None or widened
+                     or slots.get('area') else ''))
             + (f"\n  📞 {r.get('phone') or r.get('phone_numbers')}"
                if (r.get('phone') or r.get('phone_numbers')) else '')
             + (f"\n  {r.get('address') or r.get('full_address')}"
@@ -1934,10 +1963,11 @@ def directory_results(actor, slots, update_id, lat=None, lng=None):
              'callback_data': 'tg:dirloc:share'},
             {'text': '🔄 بحث جديد', 'callback_data': 'tg:directory'}]])
 
-
 def directory_location(actor, lat, lng, update_id):
     row, _e = get_session(actor['user_id'])
     slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
     if not slots.get('kind'):
         slots['kind'] = 'hospital'
+    for key in ('search', 'city', 'governorate'):
+        slots.pop(key, None)
     return directory_results(actor, slots, update_id, lat=lat, lng=lng)

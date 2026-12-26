@@ -470,6 +470,7 @@ def answer_callback_query(callback_id):
 
 
 _bot_menu_ready = False
+_webhook_ready = False
 
 
 def _bot_api(method, body):
@@ -510,7 +511,17 @@ def ensure_bot_menu():
 
 
 def ensure_webhook():
-    """Register webhook incl. callback_query for inline buttons."""
+    """Register webhook incl. callback_query for inline buttons.
+
+    Production was first registered with allowed_updates=['message']
+    only, so Telegram never delivered inline-button clicks at all
+    (text worked, callbacks were silent). Re-registering from the
+    first ordinary message after each deploy self-heals that; the
+    per-process flag keeps it to once per instance.
+    """
+    global _webhook_ready
+    if _webhook_ready:
+        return True
     bot_token = os.environ.get('TELEGRAM_BOT_TOKEN')
     secret = os.environ.get('TELEGRAM_WEBHOOK_SECRET')
     if not bot_token or not secret:
@@ -519,12 +530,6 @@ def ensure_webhook():
             'secret_token': secret,
             'allowed_updates': ['message', 'callback_query']}
     ensure_bot_menu()
-    request = urllib.request.Request(
-        f'https://api.telegram.org/bot{bot_token}/setWebhook',
-        data=json.dumps(body).encode('utf-8'),
-        headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return bool(json.loads(response.read().decode()).get('ok'))
-    except Exception:
-        return False
+    ok = _bot_api('setWebhook', body)
+    _webhook_ready = bool(ok)
+    return _webhook_ready

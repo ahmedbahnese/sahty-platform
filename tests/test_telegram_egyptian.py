@@ -300,9 +300,14 @@ def test_menu_close_button_and_bot_menu_commands(client, env, monkeypatch):
     monkeypatch.setattr(tg2, '_bot_api',
                         lambda m, b: calls.append((m, b)) or True)
     monkeypatch.setattr(tg2, '_bot_menu_ready', False)
+    monkeypatch.setattr(tg2, '_webhook_ready', False)
+    monkeypatch.setenv('TELEGRAM_BOT_TOKEN', 'test-token')
     _link(client, 690101, 990101, 16921)
+    # First ordinary message (/start link) self-heals webhook.
     _hook(client, _upd(16922, '/menu', 690101, 990101))
-    assert [c[0] for c in calls] == ['setMyCommands', 'setChatMenuButton']
+    assert [c[0] for c in calls] == [
+        'setMyCommands', 'setChatMenuButton', 'setWebhook']
+    assert calls[2][1]['allowed_updates'] == ['message', 'callback_query']
     assert calls[1][1]['menu_button']['type'] == 'commands'
     labels = [b['text'] for row in sent[-1][2]['keyboard'] for b in row]
     assert '✖️ إغلاق القائمة' in labels
@@ -402,3 +407,59 @@ def test_site_is_button_never_raw_link(client, env):
             if b.get('url')]
     assert 1 <= len(urls) <= 3
     assert all(b['text'] == '🌐 موقع صحتي' for b in urls)
+
+
+def test_inline_callbacks_ack_and_action_and_widened_nearest(
+        client, env, monkeypatch):
+    """Live residual: inline specialty/directory/end/share/gov clicks
+    were silent because production webhook allowed only messages;
+    nearest in a district with no facility must widen to governorate."""
+    from src.models.egypt_healthcare import HealthcareDirectoryRecord
+    sent, _calls = env
+    acks = []
+    monkeypatch.setattr(tg, 'answer_callback_query',
+                        lambda cid: acks.append(cid) or True)
+    _link(client, 690104, 990104, 16951)
+    db.session.add_all([
+        HealthcareDirectoryRecord(
+            name_ar='مستشفى الإسكندرية الموثقة', name_en='Alex Hospital',
+            facility_type='hospital', governorate='الإسكندرية',
+            city='سموحة', address='سموحة', phone='0300000000'),
+        HealthcareDirectoryRecord(
+            name_ar='معمل الإسكندرية الموثق', name_en='Alex Lab',
+            facility_type='laboratory', governorate='الإسكندرية',
+            city='محرم بك', address='محرم بك')])
+    db.session.commit()
+    uid = 16952
+    for data, expect in [
+            ('tg:doctors', 'تخصص'), ('tg:directory', 'بتدور'),
+            ('tg:dir:hospital', 'شارك موقعي'),
+            ('tg:dirloc:gov', 'المحافظة'),
+            ('tg:dirloc:share', 'شارك موقعي'),
+            ('tg:end', 'إنهاء المحادثة')]:
+        before = len(sent)
+        res = _hook(client, _cb(uid, data, 690104, 990104)); uid += 1
+        assert res.status_code == 200
+        assert acks[-1] == f'cb{uid - 1}'  # acked before handling
+        assert len(sent) > before  # never silent
+        assert expect in sent[-1][1] or expect in str(sent[-1][2])
+    # Nearest prompt has no specific-area example.
+    _hook(client, _upd(uid, 'أقرب مستشفى', 690104, 990104)); uid += 1
+    assert 'أبيس' not in sent[-1][1]
+    assert 'المحافظة والمدينة أو الحي' in sent[-1][1]
+    # District with no registered facility widens to Alexandria.
+    _hook(client, _upd(uid, 'أنا في أبيس إسكندرية', 690104, 990104))
+    uid += 1
+    assert 'مستشفى الإسكندرية الموثقة' in sent[-1][1]
+    assert 'وسّعت البحث' in sent[-1][1]
+    assert 'المسافة غير محددة' in sent[-1][1]
+    assert 'مفيش نتيجة' not in sent[-1][1]
+    # The two buttons on that result work too.
+    cbs = [b.get('callback_data') for row in sent[-1][2]['inline_keyboard']
+           for b in row]
+    assert 'tg:dirloc:share' in cbs
+    _hook(client, _cb(uid, 'tg:dirloc:share', 690104, 990104)); uid += 1
+    assert sent[-1][2]['keyboard'][0][0]['request_location'] is True
+    _hook(client, _upd(uid, 'أقرب معمل', 690104, 990104)); uid += 1
+    assert 'معمل' in sent[-1][1] and 'الإسكندرية' in sent[-1][1]
+    assert 'مفيش نتيجة' not in sent[-1][1]

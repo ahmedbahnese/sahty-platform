@@ -124,6 +124,9 @@ def telegram_webhook():
     update_id = update.get('update_id')
     callback = update.get('callback_query') or {}
     if callback:
+        # Ack first, before any DB work, so the button never spins
+        # silently even if handling later fails or is a duplicate.
+        tg.answer_callback_query(callback.get('id'))
         cb_message = callback.get('message') or {}
         cb_chat = cb_message.get('chat') or {}
         cb_sender = callback.get('from') or {}
@@ -142,7 +145,6 @@ def telegram_webhook():
                     user_id=(actor or {}).get('user_id'),
                     link_id=(actor or {}).get('link_id')):
                 return jsonify({'success': True, 'duplicate': True})
-            tg.answer_callback_query(callback.get('id'))
             if not actor:
                 _reply(cb_chat['id'], 'unlinked',
                        'حساب تليجرام ده مش مربوط بصحتي.', None,
@@ -182,6 +184,7 @@ def telegram_webhook():
             or chat.get('type') != 'private'):
         return jsonify({'success': True, 'ignored': 'unsupported'})
 
+    tg.ensure_webhook()
     site = tg.public_site_url()
     actor = None
     parts = text_value.split(maxsplit=1)
@@ -239,7 +242,7 @@ def telegram_webhook():
                    tgs.remove_markup())
         elif command in ('/start', '/help', '/menu') or text_value in (
                 '🏠 القائمة الرئيسية', 'القائمة'):
-            tg.ensure_bot_menu()
+            tg.ensure_webhook()
             tga.clear_conversation(actor['user_id'])
             _reply(chat_id, 'menu', tgs.menu_text(site), actor,
                    tgs.reply_markup())
