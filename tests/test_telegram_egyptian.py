@@ -308,3 +308,38 @@ def test_menu_close_button_and_bot_menu_commands(client, env, monkeypatch):
     assert '✖️ إغلاق القائمة' in labels
     _hook(client, _upd(16923, '✖️ إغلاق القائمة', 690101, 990101))
     assert sent[-1][2] == {'remove_keyboard': True}
+
+
+def test_exact_live_dialogue_nearest_abis_correction(client, env):
+    sent, calls = env
+    user = _link(client, 690102, 990102, 16931)
+    _hook(client, _upd(16932, '🧠 الصحة النفسية', 690102, 990102))
+    _hook(client, _upd(16933, 'عاوز أقرب مستشفى', 690102, 990102))
+    # Deterministic: location button offered, AI never asked coordinates.
+    assert not calls
+    assert 'شارك موقعي' in str(sent[-1][2])
+    assert 'إحداثيات' not in sent[-1][1]
+    _hook(client, _upd(16934, 'أنا في أبيس إسكندرية', 690102, 990102))
+    assert not calls
+    assert 'أبيس، الإسكندرية' in sent[-1][1]
+    assert 'أيس' not in sent[-1][1].replace('أبيس', '')
+    assert 'شارك موقعك' not in sent[-1][1]
+    slots = _session(user.id).payload_json['slots']
+    assert slots['area'] == 'أبيس، الإسكندرية'
+    assert slots['kind'] == 'hospital'
+    # Correction: no invented pregnancy/feminine, no AI call.
+    _hook(client, _upd(16935, '🧠 الصحة النفسية', 690102, 990102))
+    _hook(client, _upd(16936, 'أنا راجل مش حامل', 690102, 990102))
+    assert not calls
+    assert 'صحّحتها' in sent[-1][1]
+    assert 'حملك' not in sent[-1][1]
+    # Unknown callback still replies (ack in route + message).
+    before = len(sent)
+    res = _hook(client, _cb(16937, 'tg:unknown:x', 690102, 990102))
+    assert res.status_code == 200 and len(sent) == before + 1
+    assert 'القائمة الرئيسية' in sent[-1][1]
+
+
+def test_strip_markdown():
+    assert tga.strip_markdown('**تمام**\n# عنوان\n`كود`') == \
+        'تمام\nعنوان\nكود'

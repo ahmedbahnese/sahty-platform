@@ -403,6 +403,8 @@ def summary_context(summary):
         parts.append('مش موجود: ' + '، '.join(summary['negated']))
     if summary.get('trend'):
         parts.append(f"الاتجاه: {summary['trend']}")
+    if summary.get('gender'):
+        parts.append(f"الجنس كما صحّحه المستخدم: {summary['gender']}")
     return '، '.join(parts)
 
 
@@ -675,19 +677,23 @@ def _order_status(user_id, kind, order_id):
 def _assistant(user_id, message, mental=False, context=None):
     path = '/api/ai/mental-chat' if mental else '/api/ai/chat'
     payload = {'message': message}
+    guard = ('رد بمصري طبيعي بسيط ومن غير Markdown أو عناوين أو نجوم. '
+             'متخترعش جنس أو حمل أو حالة طبية مش مذكورة، ولو المستخدم '
+             'صحّح معلومة اعتمد تصحيحه فورًا ومتكررش السؤال.')
+    payload['history'] = [{'role': 'user', 'content': guard}]
     if context:
         # Structured summary only; raw prior messages are never stored
         # or replayed.
-        payload['history'] = [{'role': 'user', 'content': (
+        payload['history'].append({'role': 'user', 'content': (
             f'ملخص منظم سابق: {context}. كمّل الحوار من هنا بمصري '
             'طبيعي قصير ودافي، ومتسألش عن معلومة موجودة في الملخص، '
             'ولو صحّح معلومة اعتمد التصحيح، واسأل سؤال متابعة واحد '
-            'بس لو محتاج.')}]
+            'بس لو محتاج.')})
     status, data = _api(user_id, 'POST', path, payload)
     reply = _message_of(data, '')
     if status != 200 or not reply:
         return reply or 'معلش، الرد اتأخر من عندي. ابعت رسالتك تاني وأنا معاك.'
-    return reply[:3900]
+    return strip_markdown(reply)[:3900]
 
 
 # ── write execution (after explicit confirmation) ────────────────────
@@ -1107,6 +1113,20 @@ def chat_reply(actor, flow, text, update_id):
         return ('mental' if mental else 'assistant',
                 'العفو، ده واجبي 🌿 أنا موجود لو احتجت تكمل أو '
                 'تسأل عن حاجة تانية.', flow_markup())
+    if re.search(r'(أنا راجل|انا راجل|أنا ذكر|مش حامل|مش ست|مش بنت)', text):
+        summary['gender'] = 'ذكر'
+        summary.pop('pregnancy', None)
+        set_session(actor, flow, 'chat', {}, summary, update_id)
+        return ('mental' if mental else 'assistant',
+                'تمام، فهمت وصحّحتها عندي. نكمل من مكان ما وقفنا، '
+                'قولي إيه اللي مضايقك دلوقتي؟', flow_markup())
+    if re.search(r'(أنا ست|انا ست|أنا بنت|انا بنت|أنا أنثى)', text) \
+            and 'مش' not in text:
+        summary['gender'] = 'أنثى'
+        set_session(actor, flow, 'chat', {}, summary, update_id)
+        return ('mental' if mental else 'assistant',
+                'تمام، فهمت وصحّحتها عندي. نكمل، قوليلي إيه اللي '
+                'مضايقك دلوقتي؟', flow_markup())
     message = text
     if _is_reference(text) and summary_context(summary):
         message = (f'{text} (المقصود من كلامنا اللي فات: '
@@ -1280,7 +1300,9 @@ def handle_callback(actor, data, update_id):
         if payload.get('state') == 'pick_item':
             return _item_list_reply(slots.get('kind'), slots)
         return 'page', 'صفحة تانية من النتايج.', flow_markup()
-    return 'callback_unknown', 'اختيار غير معروف.', flow_markup()
+    return ('callback_unknown',
+            'معلش، الاختيار ده مش متاح دلوقتي. دوس القائمة الرئيسية '
+            'أو اكتب طلبك بكلامك.', flow_markup())
 
 
 def tgs_snapshot(user_id, section):
@@ -1335,12 +1357,24 @@ def handle(actor, text_value, update_id, _depth=0):
                    if flow else ''), flow_markup())
     if text in ('مساعدة الخدمات', '/services', 'كل الخدمات'):
         return 'services_help', HELP
+    if text == '✍️ اكتب منطقتي':
+        row_s, _e = get_session(user_id)
+        slots = dict((row_s.payload_json or {}).get('slots') or {}) \
+            if row_s else {'kind': 'hospital'}
+        set_session(actor, 'directory', 'await_location', slots, {},
+                    update_id)
+        return ('directory_ask_area',
+                'اكتب منطقتك بس، زي «أبيس، الإسكندرية».',
+                {'remove_keyboard': True})
     if text in EXIT_WORDS:
         clear_conversation(user_id)
         return 'conversation_exit', (
             'تم إنهاء المحادثة. اختار خدمة من القائمة تحت، '
             'أو اكتب /menu')
 
+    nearest = nearest_intent(actor, text, update_id)
+    if nearest is not None:
+        return nearest
     # Explicit assistant/mental commands enter the session flow.
     match = re.match(r'^(?:اسأل|اسال|مساعد)\s+(.+)$', text, re.S)
     if match:
@@ -1677,6 +1711,86 @@ def menu_prompt(actor, label, update_id):
     return None
 
 
+PLACE_ALIASES = {
+    'أبيس': 'أبيس', 'ابيس': 'أبيس', 'أبيس الإسكندرية': 'أبيس، الإسكندرية',
+    'ابيس اسكندرية': 'أبيس، الإسكندرية',
+    'أبيس اسكندرية': 'أبيس، الإسكندرية',
+    'إسكندرية': 'الإسكندرية', 'اسكندرية': 'الإسكندرية',
+    'الاسكندرية': 'الإسكندرية',
+}
+FACILITY_WORDS = {
+    'مستشفى': 'hospital', 'مستشفيات': 'hospital',
+    'صيدلية': 'pharmacy', 'صيدليات': 'pharmacy',
+    'معمل': 'laboratory', 'معامل': 'laboratory', 'تحاليل': 'laboratory',
+    'أشعة': 'radiology', 'اشعة': 'radiology',
+    'بنك دم': 'blood_bank', 'إسعاف': 'ambulance', 'عيادة': 'clinic',
+}
+
+
+def normalize_place(text):
+    value = re.sub(r'\s+', ' ', (text or '').strip(' ؟?!.,'))
+    for alias in sorted(PLACE_ALIASES, key=len, reverse=True):
+        value = value.replace(alias, PLACE_ALIASES[alias])
+    return value
+
+
+def extract_area(text):
+    normalized = normalize_place(text)
+    for alias in sorted(PLACE_ALIASES, key=len, reverse=True):
+        if alias in text or PLACE_ALIASES[alias] in normalized:
+            # Prefer the fuller Abis+Alexandria form when present.
+            if 'أبيس' in normalized and 'الإسكندرية' in normalized:
+                return 'أبيس، الإسكندرية'
+            return PLACE_ALIASES[alias]
+    match = re.search(
+        r'(?:أنا في|انا في|ساكن في|منطقة|حي|في)\s+([\u0600-\u06FF ]{2,40})$',
+        normalized)
+    return match.group(1).strip() if match else None
+
+
+def strip_markdown(text):
+    value = text or ''
+    value = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', value)
+    value = re.sub(r'(\*\*|__)(.+?)\1', r'\2', value, flags=re.S)
+    value = re.sub(r'^\s*#{1,6}\s+', '', value, flags=re.M)
+    value = re.sub(r'[*_`#]+', '', value)
+    value = re.sub(r'^\s*[-•]\s+', '• ', value, flags=re.M)
+    return value.strip()
+
+
+def nearest_intent(actor, text, update_id):
+    """Deterministic nearest-facility intent, before any AI chat."""
+    kind = next((v for k, v in FACILITY_WORDS.items() if k in text), None)
+    nearest = bool(re.search(r'(أقرب|اقرب|قريب مني|قريبة مني|جنبي)', text))
+    row, _e = get_session(actor['user_id'])
+    payload = (row.payload_json or {}) if row else {}
+    in_directory = payload.get('flow') == 'directory'
+    area = extract_area(text)
+    if not nearest and not (in_directory and area):
+        return None
+    slots = dict(payload.get('slots') or {}) if in_directory else {}
+    slots['kind'] = kind or slots.get('kind') or 'hospital'
+    if area:
+        slots['area'] = area
+        slots['search'] = area.split('،')[0]
+        if 'الإسكندرية' in area:
+            slots['governorate'] = 'الإسكندرية'
+        set_session(actor, 'directory', 'results', slots, {}, update_id)
+        result = directory_results(actor, slots, update_id)
+        return (result[0],
+                f'تمام، فهمت إنك في {area}. ' + result[1], result[2])
+    set_session(actor, 'directory', 'await_location', slots, {}, update_id)
+    label = DIR_LABEL.get(slots['kind'], 'منشأة')
+    return ('directory_share_location',
+            f'تمام، أجيب لك أقرب {label}. دوس «📍 شارك موقعي» تحت، '
+            'أو اكتب منطقتك بس زي «أبيس، الإسكندرية» وأنا أكمل.',
+            {'keyboard': [[{'text': '📍 شارك موقعي',
+                             'request_location': True}],
+                          [{'text': '✍️ اكتب منطقتي'},
+                           {'text': '🏠 القائمة الرئيسية'}]],
+             'resize_keyboard': True, 'one_time_keyboard': True})
+
+
 # ── directory like website: category → location → nearest ────────────
 
 DIR_CATEGORIES = [
@@ -1777,9 +1891,14 @@ def directory_results(actor, slots, update_id, lat=None, lng=None):
     rows = data.get('facilities') or []
     label = DIR_LABEL.get(slots.get('kind'), 'منشآت')
     if status != 200 or not rows:
+        area = slots.get('area')
         return ('directory_none',
-                f'دورت على {label} ومفيش نتيجة مطابقة دلوقتي. '
-                'جرّب مدينة تانية أو شارك موقعك للأقرب.',
+                f'دورت على {label}'
+                + (f' في {area}' if area else '')
+                + ' ومفيش نتيجة مطابقة مسجلة دلوقتي. '
+                + ('جرّب منطقة قريبة أو بحث جديد، ومش هسألك عن '
+                   'موقعك تاني.' if area else
+                   'جرّب مدينة تانية أو شارك موقعك للأقرب.'),
                 flow_markup(extra_rows=[[
                     {'text': '📍 الأقرب لموقعي',
                      'callback_data': 'tg:dirloc:share'},
