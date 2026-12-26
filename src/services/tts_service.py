@@ -41,6 +41,7 @@ CACHE_MAX = 32
 CACHE_TTL_SECONDS = 15 * 60
 
 _cache = OrderedDict()
+_last_edge_error = ['']
 _lock = Lock()
 
 
@@ -205,7 +206,8 @@ def _edge_speech(text, gender):
     try:
         audio = asyncio.run(asyncio.wait_for(collect(), timeout=25))
     except Exception as exc:
-        raise TTSError('الصوت المسجل غير متاح الآن.') from exc
+        raise TTSError(
+            f'edge:{type(exc).__name__}:{str(exc)[:120]}') from exc
     if len(audio) < 1000:
         raise TTSError('الصوت المسجل غير متاح الآن.')
     return audio
@@ -239,8 +241,9 @@ def synthesize_saved_voice(text, gender='female', opener=None):
         try:
             audio = _edge_speech(clean, gender)
             voice = EDGE_VOICES[gender]
-        except TTSError:
+        except TTSError as edge_exc:
             audio = voice = None
+            _last_edge_error[0] = edge_exc.message
     else:
         audio = voice = None
     if audio is None:
