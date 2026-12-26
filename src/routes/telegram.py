@@ -11,6 +11,7 @@ from flask import Blueprint, jsonify, request
 
 from src.routes.auth import token_required
 from src.services import telegram_linking as tg
+from src.services import telegram_services as tgs
 
 telegram_bp = Blueprint('telegram', __name__, url_prefix='/api/telegram')
 
@@ -94,8 +95,8 @@ def telegram_clear_log(current_user):
         return _error(exc)
 
 
-def _reply(chat_id, service_type, text_value, actor=None):
-    message_id = tg.send_telegram_message(chat_id, text_value)
+def _reply(chat_id, service_type, text_value, actor=None, markup=None):
+    message_id = tg.send_telegram_message(chat_id, text_value, markup)
     tg.record_outbound(
         chat_id, service_type, message_id,
         user_id=(actor or {}).get('user_id'),
@@ -147,7 +148,8 @@ def telegram_webhook():
                    'تم ربط حسابك في صحتي بتليجرام بنجاح ✅\n'
                    'إشعارات تليجرام مقفولة حاليًا، وتقدر تفتح اللي '
                    'تحتاجه من إعدادات صحتي: '
-                   f'{site}/account-settings#notifications', actor)
+                   f'{site}/account-settings#notifications', actor,
+                   tgs.reply_markup())
             return jsonify({'success': True})
 
         actor = tg.resolve_actor(chat_id, telegram_user_id)
@@ -161,15 +163,41 @@ def telegram_webhook():
             _reply(chat_id, 'unlinked',
                    'حساب تليجرام ده مش مربوط بصحتي. سجّل دخولك وفعّل '
                    f'الربط من الإعدادات: {site}/login')
-        elif command in ('/start', '/help'):
-            _reply(chat_id, 'help',
-                   'أهلًا بيك في صحتي. حسابك مربوط ✅\n'
-                   'تقدر تدير الربط وإشعارات تليجرام من إعدادات صحتي: '
-                   f'{site}/account-settings#notifications', actor)
+        elif command in ('/start', '/help', '/menu') or text_value in (
+                '🏠 القائمة الرئيسية', 'القائمة'):
+            _reply(chat_id, 'menu', tgs.menu_text(site), actor,
+                   tgs.reply_markup())
+        elif text_value in tgs.SECTIONS or command in tgs.SECTIONS:
+            section = tgs.SECTIONS.get(text_value) or tgs.SECTIONS[command]
+            data = tgs.read_snapshot(actor['user_id'], section)
+            _reply(chat_id, f'read_{section}',
+                   tgs.format_snapshot(data, site), actor,
+                   tgs.reply_markup())
+        elif text_value == '⚙️ إعدادات الإشعارات':
+            _reply(chat_id, 'preferences',
+                   tgs.preference_text(tg.get_settings(actor['user_id'])),
+                   actor, tgs.reply_markup())
+        elif tgs.parse_preference(text_value):
+            category, enabled = tgs.parse_preference(text_value)
+            settings = tg.set_preference(actor['user_id'], category, enabled)
+            _reply(chat_id, 'preference_set',
+                   tgs.preference_text(settings), actor, tgs.reply_markup())
+        elif text_value in ('👨‍⚕️ الأطباء والدليل', '🤖 المساعد الطبي',
+                            '🧠 الصحة النفسية', '⭐ التقييم',
+                            '🛟 خدمة العملاء'):
+            paths = {'👨‍⚕️ الأطباء والدليل': '/doctors',
+                     '🤖 المساعد الطبي': '/ai-assistant',
+                     '🧠 الصحة النفسية': '/mental-health',
+                     '⭐ التقييم': '/appointments',
+                     '🛟 خدمة العملاء': '/'}
+            _reply(chat_id, 'service_link',
+                   'الخدمة دي بتتجهز داخل تليجرام على مراحل، وتقدر '
+                   f"تستخدمها دلوقتي من هنا: {site}{paths[text_value]}",
+                   actor, tgs.reply_markup())
         else:
             _reply(chat_id, 'unsupported',
-                   'الخدمة دي لسه مش متاحة على تليجرام. تقدر تستخدم '
-                   f'صحتي من الموقع: {site}', actor)
+                   'اختار خدمة من القائمة تحت، أو اكتب /menu', actor,
+                   tgs.reply_markup())
         return jsonify({'success': True})
     except tg.TelegramError:
         # Never leak internals to Telegram; a 503 lets Telegram retry.

@@ -28,7 +28,7 @@ def telegram_env(monkeypatch):
     sent = []
     monkeypatch.setattr(
         tg, 'send_telegram_message',
-        lambda chat_id, text: sent.append((chat_id, text)) or 9001)
+        lambda chat_id, text, markup=None: sent.append((chat_id, text)) or 9001)
     return sent
 
 

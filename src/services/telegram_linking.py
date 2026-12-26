@@ -367,14 +367,16 @@ def consume_link_token(raw_token, chat_id, telegram_user_id, username):
     return {'user_id': link.user_id, 'link_id': link.id}
 
 
-def send_telegram_message(chat_id, text_value):
+def send_telegram_message(chat_id, text_value, reply_markup=None):
     """Send one reply; success is claimed only on Telegram's own answer."""
     bot_token = os.environ.get('TELEGRAM_BOT_TOKEN')
     if not bot_token:
         return None
-    payload = json.dumps({
-        'chat_id': chat_id, 'text': text_value,
-        'disable_web_page_preview': True}).encode('utf-8')
+    body = {'chat_id': chat_id, 'text': text_value,
+            'disable_web_page_preview': True}
+    if reply_markup:
+        body['reply_markup'] = reply_markup
+    payload = json.dumps(body).encode('utf-8')
     request = urllib.request.Request(
         f'https://api.telegram.org/bot{bot_token}/sendMessage',
         data=payload, headers={'Content-Type': 'application/json'})
