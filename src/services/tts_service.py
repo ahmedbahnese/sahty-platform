@@ -9,6 +9,7 @@ GROQ_API_KEY الموجود أصلاً. لا خدمة مدفوعة جديدة.
 لا يُكتب على قرص ولا قاعدة بيانات ولا رابط عام. عند أي فشل يرجع
 العميل لصوت المتصفح.
 """
+import base64
 import hashlib
 import io
 import json
@@ -24,6 +25,11 @@ from threading import Lock
 GROQ_TTS_URL = 'https://api.groq.com/openai/v1/audio/speech'
 GROQ_TTS_MODEL = os.getenv('SAHTY_TTS_MODEL', 'canopylabs/orpheus-arabic-saudi')
 VOICES = {'female': 'noura', 'male': 'fahad'}
+# بديل مجاني فعلي عند فشل Groq (شروط نموذج Orpheus قد لا تكون مقبولة):
+# Gemini TTS بمفتاح GEMINI_API_KEY الموجود، صوت امرأة/رجل مميزان.
+GEMINI_TTS_MODEL = os.getenv(
+    'SAHTY_GEMINI_TTS_MODEL', 'gemini-2.5-flash-preview-tts')
+GEMINI_VOICES = {'female': 'Kore', 'male': 'Charon'}
 MAX_TEXT_CHARS = 700
 CHUNK_CHARS = 190  # حد Orpheus لكل طلب 200 حرف
 CACHE_MAX = 32
@@ -129,6 +135,60 @@ def _groq_speech(chunk, voice, opener=None):
     return audio
 
 
+def _gemini_speech(chunk, gender, opener=None):
+    key = os.getenv('GEMINI_API_KEY', '').strip()
+    if not key:
+        raise TTSError('الصوت المسجل غير مهيأ على الخادم.')
+    payload = json.dumps({
+        'contents': [{'parts': [{'text':
+            'اقرأ النص التالي بالعربية المصرية بصوت طبيعي واضح: '
+            + chunk}]}],
+        'generationConfig': {
+            'responseModalities': ['AUDIO'],
+            'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {
+                'voiceName': GEMINI_VOICES[gender]}}},
+        },
+    }).encode('utf-8')
+    request = urllib.request.Request(
+        'https://generativelanguage.googleapis.com/v1beta/models/'
+        f'{GEMINI_TTS_MODEL}:generateContent',
+        data=payload, method='POST',
+        headers={'x-goog-api-key': key,
+                 'Content-Type': 'application/json'})
+    open_fn = opener or urllib.request.urlopen
+    try:
+        with open_fn(request, timeout=25) as response:
+            data = json.loads(response.read().decode('utf-8'))
+    except urllib.error.HTTPError as exc:
+        status = 429 if exc.code == 429 else 503
+        raise TTSError('الصوت المسجل غير متاح الآن.', status=status) from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise TTSError('الصوت المسجل غير متاح الآن.') from exc
+    try:
+        inline = (data['candidates'][0]['content']['parts'][0]
+                  ['inlineData']['data'])
+        pcm = base64.b64decode(inline)
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise TTSError('الصوت المسجل غير متاح الآن.') from exc
+    if not pcm:
+        raise TTSError('الصوت المسجل غير متاح الآن.')
+    out = io.BytesIO()
+    with wave.open(out, 'wb') as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(24000)
+        wav.writeframes(pcm)
+    return out.getvalue()
+
+
+def _speech(chunk, gender, opener=None):
+    try:
+        return _groq_speech(chunk, VOICES[gender], opener=opener), VOICES[gender]
+    except TTSError:
+        return (_gemini_speech(chunk, gender, opener=opener),
+                GEMINI_VOICES[gender])
+
+
 def synthesize_saved_voice(text, gender='female', opener=None):
     """يرجع (wav_bytes, voice_name, from_cache)."""
     gender = gender if gender in VOICES else 'female'
@@ -143,14 +203,15 @@ def synthesize_saved_voice(text, gender='female', opener=None):
         hit = _cache.get(cache_key)
         if hit and hit[0] > now:
             _cache.move_to_end(cache_key)
-            return hit[1], VOICES[gender], True
+            return hit[1][0], hit[1][1], True
         _cache.pop(cache_key, None)
-    parts = [_groq_speech(chunk, VOICES[gender], opener=opener)
-             for chunk in chunk_tts_text(clean)]
-    audio = _concat_wav(parts)
+    results = [_speech(chunk, gender, opener=opener)
+               for chunk in chunk_tts_text(clean)]
+    audio = _concat_wav([part for part, _voice in results])
+    voice = results[0][1] if results else VOICES[gender]
     with _lock:
-        _cache[cache_key] = (now + CACHE_TTL_SECONDS, audio)
+        _cache[cache_key] = (now + CACHE_TTL_SECONDS, (audio, voice))
         _cache.move_to_end(cache_key)
         while len(_cache) > CACHE_MAX:
             _cache.popitem(last=False)
-    return audio, VOICES[gender], False
+    return audio, voice, False

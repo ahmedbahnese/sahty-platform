@@ -43,3 +43,19 @@ def test_empty_rejected():
         assert False
     except tts.TTSError as exc:
         assert exc.status == 400
+
+def test_gemini_fallback_when_groq_fails(monkeypatch=None):
+    import base64, urllib.error
+    os.environ['GEMINI_API_KEY'] = 'test-gemini'
+    seen = []
+    def opener(req, timeout=None):
+        seen.append(req.full_url)
+        if 'groq.com' in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 400, 'terms', {}, None)
+        payload = {'candidates': [{'content': {'parts': [
+            {'inlineData': {'data': base64.b64encode(b'\x02\x00' * 50).decode()}}]}}]}
+        return Resp(json.dumps(payload).encode())
+    tts._cache.clear()
+    audio, voice, cached = tts.synthesize_saved_voice('أهلا بيك', 'female', opener=opener)
+    assert voice == 'Kore' and audio.startswith(b'RIFF')
+    assert any('generativelanguage' in u for u in seen)
