@@ -135,3 +135,71 @@ def test_multi_intent_egyptian_connectors(client, env):
     _hook(client, _upd(16302, 'مواعيدي وكمان طلباتي', 690004, 990004))
     assert 'مواعيد' in sent[-1][1] or 'لا يوجد' in sent[-1][1]
     assert 'طلب' in sent[-1][1]
+
+
+def _cb(uid, data, chat, tg_user):
+    return {'update_id': uid, 'callback_query': {
+        'id': f'cb{uid}', 'data': data,
+        'message': {'chat': {'id': chat, 'type': 'private'}},
+        'from': {'id': tg_user, 'username': 'egy'}}}
+
+
+def test_never_silence_ack_then_fallback_on_ai_failure(
+        client, env, monkeypatch):
+    sent, _calls = env
+    _link(client, 690005, 990005, 16401)
+    _hook(client, _upd(16402, '🧠 الصحة النفسية', 690005, 990005))
+
+    def boom(*a, **k):
+        raise TimeoutError('ai timeout')
+    monkeypatch.setattr(tga, '_assistant', boom)
+    before = len(sent)
+    res = _hook(client, _upd(16403, 'أنا تعبان نفسيًا', 690005, 990005))
+    assert res.status_code == 200
+    assert len(sent) >= before + 2  # ack + fallback, never silence
+    assert 'أنا معاك وبفكر' in sent[-2][1]
+    assert 'معلش' in sent[-1][1] and 'فاكر كلامنا' in sent[-1][1]
+    # Exit always replies.
+    _hook(client, _upd(16404, 'إنهاء المحادثة', 690005, 990005))
+    assert 'إنهاء المحادثة' in sent[-1][1] or 'القائمة' in sent[-1][1]
+
+
+def test_never_silence_on_handler_exception(client, env, monkeypatch):
+    sent, _calls = env
+    _link(client, 690006, 990006, 16501)
+    monkeypatch.setattr(
+        tga, 'handle',
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError('db down')))
+    res = _hook(client, _upd(16502, 'مواعيدي', 690006, 990006))
+    # مواعيدي is a section read; use a handle-routed text instead.
+    res = _hook(client, _upd(16503, 'كلام حر', 690006, 990006))
+    assert res.status_code == 200
+    assert 'معلش' in sent[-1][1]
+
+
+def test_clear_buttons_every_step(client, env):
+    sent, _calls = env
+    _link(client, 690007, 990007, 16601)
+    _hook(client, _upd(16602, '🧾 طلب جديد', 690007, 990007))
+    cbs = [b.get('callback_data') for row in sent[-1][2]['inline_keyboard']
+           for b in row]
+    assert 'tg:orderkind:lab' in cbs and 'tg:orderkind:home' in cbs
+    assert 'tg:menu' in cbs and 'tg:end' in cbs
+    _hook(client, _cb(16603, 'tg:orderkind:lab', 690007, 990007))
+    assert 'عنصر' in sent[-1][1]
+    _hook(client, _upd(16604, '🛟 خدمة العملاء', 690007, 990007))
+    cbs = [b.get('callback_data') for row in sent[-1][2]['inline_keyboard']
+           for b in row]
+    assert 'tg:support:complaint' in cbs
+    _hook(client, _cb(16605, 'tg:support:complaint', 690007, 990007))
+    assert 'شكواك' in sent[-1][1] or 'شكوى' in sent[-1][1]
+    _hook(client, _upd(16606, 'الرد اتأخر عليّا جدًا', 690007, 990007))
+    assert 'تأكيد' in sent[-1][1]
+    cbs = [b.get('callback_data') for row in sent[-1][2]['inline_keyboard']
+           for b in row]
+    assert 'tg:confirm' in cbs and 'tg:cancel' in cbs
+    # Specialty buttons instead of typing.
+    _hook(client, _upd(16607, 'عاوز دكتور', 690007, 990007))
+    cbs = [b.get('callback_data') for row in sent[-1][2]['inline_keyboard']
+           for b in row]
+    assert 'tg:spec:قلب' in cbs

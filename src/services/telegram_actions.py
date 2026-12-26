@@ -265,7 +265,8 @@ def flow_markup(links=None, extra_rows=None):
     rows = list(extra_rows or [])
     for label, url in (links or [])[:3]:
         rows.append([{'text': label, 'url': url}])
-    rows.append([{'text': '🏠 القائمة الرئيسية',
+    rows.append([{'text': '↩️ رجوع', 'callback_data': 'tg:menu'},
+                 {'text': '🏠 القائمة الرئيسية',
                   'callback_data': 'tg:menu'},
                  {'text': 'إنهاء المحادثة',
                   'callback_data': 'tg:end'}])
@@ -816,8 +817,17 @@ def start_booking(actor, specialty, update_id):
         set_session(actor, 'booking_doctor', 'ask_specialty', {}, {},
                     update_id)
         return ('booking_ask_specialty',
-                'تمام، تحب دكتور تخصص إيه؟ قولي التخصص بس وأنا أجيبلك المتاحين.',
-                flow_markup())
+                'تمام، تحب دكتور تخصص إيه؟ دوس على التخصص أو اكتبه:',
+                flow_markup(extra_rows=[
+                    [{'text': '❤️ قلب', 'callback_data': 'tg:spec:قلب'},
+                     {'text': '🩺 باطنة', 'callback_data': 'tg:spec:باطنة'},
+                     {'text': '👶 أطفال', 'callback_data': 'tg:spec:أطفال'}],
+                    [{'text': '🦴 عظام', 'callback_data': 'tg:spec:عظام'},
+                     {'text': '🦷 أسنان', 'callback_data': 'tg:spec:أسنان'},
+                     {'text': '👁️ عيون', 'callback_data': 'tg:spec:عيون'}],
+                    [{'text': '🧠 نفسية', 'callback_data': 'tg:spec:نفسية'},
+                     {'text': '🤰 نساء', 'callback_data': 'tg:spec:نساء'},
+                     {'text': '✨ جلدية', 'callback_data': 'tg:spec:جلدية'}]]))
     rows, message = _doctors_rows(actor['user_id'], specialty)
     if rows is None:
         return 'booking_refused', message, flow_markup()
@@ -1012,7 +1022,15 @@ def home_step(actor, slots, text, update_id):
         nxt = keys[len(slots)]
         set_session(actor, 'home_visit', f'home_{nxt}', slots, {},
                     update_id)
-        return 'home_ask', missing[0], flow_markup()
+        markup = flow_markup()
+        if nxt == 'category':
+            markup = flow_markup(extra_rows=[
+                [{'text': '🩺 زيارة تمريضية',
+                  'callback_data': 'tg:homecat:زيارة تمريضية'},
+                 {'text': '🏠 إقامة', 'callback_data': 'tg:homecat:إقامة'}],
+                [{'text': '💉 إجراء', 'callback_data': 'tg:homecat:إجراء'},
+                 {'text': '📋 أخرى', 'callback_data': 'tg:homecat:أخرى'}]])
+        return 'home_ask', missing[0], markup
     payload = {'kind': 'home_care', 'governorate': slots['governorate'],
                'city': slots['city'],
                'service_category': HOME_CATEGORIES[slots['category']],
@@ -1070,8 +1088,19 @@ def chat_reply(actor, flow, text, update_id):
     if _is_reference(text) and summary_context(summary):
         message = (f'{text} (المقصود من كلامنا اللي فات: '
                    f'{summary_context(summary)})')
-    reply = _assistant(actor['user_id'], message, mental=mental,
-                       context=summary_context(summary) or None)
+    if actor.get('chat_id'):
+        # Immediate ack: AI can take ~26s (primary+fallback) against a
+        # 30s function limit; the user must never face silence.
+        tg.send_telegram_message(
+            actor['chat_id'],
+            'تمام، أنا معاك وبفكر في كلامك… ثواني وأرد عليك 🌿'
+            if mental else 'تمام، فهمتك… ثواني وأرد عليك.')
+    try:
+        reply = _assistant(actor['user_id'], message, mental=mental,
+                           context=summary_context(summary) or None)
+    except Exception:
+        reply = ('معلش، الرد اتأخر عليّا المرة دي. أنا لسه معاك '
+                 'وفاكر كلامنا، ابعت آخر رسالة تاني وأرد على طول.')
     # Acknowledge a correction in plain Egyptian before the answer.
     if before.get('age') and summary.get('age') != before.get('age'):
         reply = (f"تمام، عدّلتها عندي: عمرك {summary['age']} سنة.\n"
@@ -1135,6 +1164,27 @@ def handle_callback(actor, data, update_id):
         set_session(actor, 'booking_doctor', 'ask_name', slots, {},
                     update_id)
         return 'booking_ask_name', 'اكتب الاسم الصح بس.', flow_markup()
+    if data.startswith('tg:spec:'):
+        return start_booking(actor, data.split(':', 2)[2], update_id)
+    if data.startswith('tg:orderkind:'):
+        kind = data.split(':', 2)[2]
+        if kind == 'home':
+            return start_home(actor, update_id)
+        return start_order(actor, kind, '', update_id)
+    if data.startswith('tg:support:'):
+        kind = data.split(':', 2)[2]
+        labels = {'complaint': 'شكوى', 'suggestion': 'اقتراح',
+                  'inquiry': 'استفسار'}
+        set_session(actor, 'support', 'ask_support',
+                    {'type': kind, 'label': labels.get(kind, kind)},
+                    {}, update_id)
+        return ('support_ask',
+                f"تمام، اكتب {labels.get(kind, kind)}ك في رسالة واحدة "
+                'وأنا أجهزها لك للتأكيد قبل الإرسال.', flow_markup())
+    if data.startswith('tg:homecat:'):
+        row, _e = get_session(user_id)
+        slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+        return home_step(actor, slots, data.split(':', 2)[2], update_id)
     parts = data.split(':')
     if len(parts) >= 3 and parts[1] == 'doctor':
         return pick_doctor(actor, int(parts[2]), update_id)
@@ -1256,7 +1306,9 @@ def handle(actor, text_value, update_id, _depth=0):
         payload = row_s.payload_json or {}
         flow, state = payload.get('flow'), payload.get('state')
         slots = dict(payload.get('slots') or {})
-        structured = text.startswith(COMMAND_STARTERS)
+        structured = text.startswith(COMMAND_STARTERS) or bool(
+            re.search(r'(احجز|عاوز دكتور|عايز دكتور|طلب جديد|'
+                      r'زيارة منزلية|مواعيدي|طلباتي)', text))
         if state == 'ask_specialty' and not structured:
             return start_booking(actor, text, update_id)
         if state == 'ask_item' and not structured:
@@ -1287,6 +1339,17 @@ def handle(actor, text_value, update_id, _depth=0):
             return handle_callback(actor, 'tg:name:yes', update_id)
         if state == 'confirm_name' and text in ('لأ', 'لا'):
             return handle_callback(actor, 'tg:name:no', update_id)
+        if state == 'ask_support' and not structured:
+            if len(text) < 5:
+                return ('clarify', 'اكتب الرسالة كاملة شوية عشان '
+                        'توصل واضحة لخدمة العملاء.', flow_markup())
+            _store_pending(actor, 'support', {
+                'type': slots.get('type', 'inquiry'),
+                'subject': f"{slots.get('label', 'رسالة')} عبر تليجرام",
+                'message': text[:5000]}, update_id)
+            return ('support_pending', _confirm_prompt(
+                f"إرسال {slots.get('label', 'رسالة')} لخدمة العملاء"),
+                confirm_markup())
         if flow in ('medical_chat', 'mental_health') and not structured:
             return chat_reply(actor, flow, text, update_id)
         if structured:
@@ -1534,5 +1597,9 @@ def menu_prompt(actor, label, update_id):
         return ('للتقييم بعد اكتمال الموعد اكتب:\n'
                 'قيّم طبيب <رقم الطبيب> موعد <رقم الموعد> <1-5> <تعليق>')
     if label == '🛟 خدمة العملاء':
-        return 'اكتب: شكوى: <النص> أو اقتراح: <النص> أو استفسار: <النص>'
+        return ('أهلًا بيك، إحنا سامعينك. دوس نوع الرسالة:',
+                flow_markup(extra_rows=[[
+                    {'text': '📣 شكوى', 'callback_data': 'tg:support:complaint'},
+                    {'text': '💡 اقتراح', 'callback_data': 'tg:support:suggestion'},
+                    {'text': '❓ استفسار', 'callback_data': 'tg:support:inquiry'}]]))
     return None

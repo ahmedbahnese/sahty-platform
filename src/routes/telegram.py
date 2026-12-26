@@ -128,6 +128,8 @@ def telegram_webhook():
             return jsonify({'success': True, 'ignored': 'unsupported'})
         try:
             actor = tg.resolve_actor(cb_chat['id'], cb_sender['id'])
+            if actor:
+                actor['chat_id'] = cb_chat['id']
             if not tg.record_inbound(
                     update_id, cb_chat['id'], 'callback',
                     user_id=(actor or {}).get('user_id'),
@@ -151,8 +153,15 @@ def telegram_webhook():
                        markup if markup is not False
                        else None)
             return jsonify({'success': True})
-        except tg.TelegramError:
-            return jsonify({'success': False, 'message': 'حاول تاني'}), 503
+        except Exception:
+            try:
+                _reply(cb_chat['id'], 'fallback',
+                       'معلش، حصلت لخبطة عندي لحظة. أنا معاك، '
+                       'دوس الاختيار تاني أو اكتب /menu.', actor,
+                       tga.flow_markup())
+            except Exception:
+                pass
+            return jsonify({'success': True, 'fallback': True})
     message = update.get('message') or {}
     chat = message.get('chat') or {}
     sender = message.get('from') or {}
@@ -165,6 +174,7 @@ def telegram_webhook():
         return jsonify({'success': True, 'ignored': 'unsupported'})
 
     site = tg.public_site_url()
+    actor = None
     parts = text_value.split(maxsplit=1)
     command = parts[0].split('@')[0].lower() if parts else ''
     argument = parts[1].strip() if len(parts) > 1 else ''
@@ -192,6 +202,8 @@ def telegram_webhook():
             return jsonify({'success': True})
 
         actor = tg.resolve_actor(chat_id, telegram_user_id)
+        if actor:
+            actor['chat_id'] = chat_id
         service = 'help' if command in ('/start', '/help') else 'unsupported'
         if not tg.record_inbound(
                 update_id, chat_id, service,
@@ -224,9 +236,25 @@ def telegram_webhook():
                    tgs.preference_text(settings), actor, tgs.reply_markup())
         elif (prompt := tga.menu_prompt(
                 actor, text_value, update_id)) is not None:
-            _reply(chat_id, 'service_prompt', prompt,
-                   actor, tga.flow_markup())
-        elif text_value in ('🧾 طلب جديد', '📖 كل الخدمات'):
+            if isinstance(prompt, tuple):
+                _reply(chat_id, 'service_prompt', prompt[0],
+                       actor, prompt[1])
+            else:
+                _reply(chat_id, 'service_prompt', prompt,
+                       actor, tga.flow_markup())
+        elif text_value == '🧾 طلب جديد':
+            _reply(chat_id, 'order_kind',
+                   'تمام، تحب تطلب إيه؟ دوس على الخدمة:',
+                   actor, tga.flow_markup(extra_rows=[
+                       [{'text': '🧪 تحاليل معمل',
+                         'callback_data': 'tg:orderkind:lab'},
+                        {'text': '🩻 أشعة',
+                         'callback_data': 'tg:orderkind:radiology'}],
+                       [{'text': '💊 صيدلية',
+                         'callback_data': 'tg:orderkind:pharmacy'},
+                        {'text': '🏠 زيارة منزلية',
+                         'callback_data': 'tg:orderkind:home'}]]))
+        elif text_value == '📖 كل الخدمات':
             _reply(chat_id, 'order_help', tga.HELP, actor,
                    tgs.reply_markup())
         elif (action := tga.handle(
@@ -246,9 +274,19 @@ def telegram_webhook():
                    'اختار خدمة من القائمة تحت، أو اكتب /menu', actor,
                    tgs.reply_markup())
         return jsonify({'success': True})
-    except tg.TelegramError:
-        # Never leak internals to Telegram; a 503 lets Telegram retry.
-        return jsonify({'success': False, 'message': 'حاول تاني'}), 503
+    except Exception:
+        # Never silence: inbound update_id is already recorded, so a
+        # 503 retry would be deduped and the user would hear nothing.
+        # Send an Egyptian fallback and ack the update instead.
+        try:
+            _reply(chat_id, 'fallback',
+                   'معلش، حصلت لخبطة عندي لحظة وأنا بجهز الرد. '
+                   'أنا معاك، ابعت رسالتك تاني أو اكتب /menu '
+                   'ونكمل من مكان ما وقفنا.', actor,
+                   tga.flow_markup())
+        except Exception:
+            pass
+        return jsonify({'success': True, 'fallback': True})
 
 
 @telegram_bp.route('/dispatch-events', methods=['POST'])
