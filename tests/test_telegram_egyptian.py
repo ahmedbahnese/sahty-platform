@@ -203,3 +203,47 @@ def test_clear_buttons_every_step(client, env):
     cbs = [b.get('callback_data') for row in sent[-1][2]['inline_keyboard']
            for b in row]
     assert 'tg:spec:قلب' in cbs
+
+
+def test_directory_category_location_nearest_buttons(client, env):
+    from src.models.egypt_healthcare import HealthcareDirectoryRecord
+    sent, _calls = env
+    _link(client, 690008, 990008, 16701)
+    db.session.add_all([
+        HealthcareDirectoryRecord(
+            name_ar='مستشفى قريب', name_en='Near Hospital',
+            facility_type='hospital', governorate='القاهرة',
+            city='مدينة نصر', address='شارع مصطفى النحاس',
+            phone='0220000000', latitude=30.06, longitude=31.34),
+        HealthcareDirectoryRecord(
+            name_ar='مستشفى بلا موقع', name_en='No Coords Hospital',
+            facility_type='hospital', governorate='القاهرة',
+            city='حلوان', address='حلوان')])
+    db.session.commit()
+    _hook(client, _upd(16702, '👨‍⚕️ الأطباء والدليل', 690008, 990008))
+    cbs = [b.get('callback_data') for row in sent[-1][2]['inline_keyboard']
+           for b in row]
+    assert 'tg:doctors' in cbs and 'tg:directory' in cbs
+    _hook(client, _cb(16703, 'tg:directory', 690008, 990008))
+    cbs = [b.get('callback_data') for row in sent[-1][2]['inline_keyboard']
+           for b in row]
+    assert 'tg:dir:hospital' in cbs and 'tg:dir:pharmacy' in cbs
+    _hook(client, _cb(16704, 'tg:dir:hospital', 690008, 990008))
+    assert 'الأقرب لموقعك' in sent[-1][1]
+    _hook(client, _cb(16705, 'tg:dirloc:share', 690008, 990008))
+    assert sent[-1][2]['keyboard'][0][0]['request_location'] is True
+    loc = {'update_id': 16706, 'message': {
+        'location': {'latitude': 30.05, 'longitude': 31.33},
+        'chat': {'id': 690008, 'type': 'private'},
+        'from': {'id': 990008, 'username': 'egy'}}}
+    _hook(client, loc)
+    assert 'مستشفى قريب' in sent[-1][1]
+    assert 'كم (مسافة مستقيمة)' in sent[-1][1]
+    assert 'المسافة غير محددة' in sent[-1][1]  # no invented distance
+    assert sent[-1][1].index('مستشفى قريب') < sent[-1][1].index(
+        'مستشفى بلا موقع')
+    # Governorate → city buttons path.
+    _hook(client, _cb(16707, 'tg:dirloc:gov', 690008, 990008))
+    assert 'المحافظة' in sent[-1][1]
+    _hook(client, _cb(16708, 'tg:gov:القاهرة', 690008, 990008))
+    assert 'مدينة' in sent[-1][1]

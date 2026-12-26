@@ -168,6 +168,7 @@ def telegram_webhook():
     chat_id = chat.get('id')
     telegram_user_id = sender.get('id')
     text_value = (message.get('text') or '').strip()
+    location = message.get('location') or {}
     if (not isinstance(update_id, int) or not isinstance(chat_id, int)
             or not isinstance(telegram_user_id, int)
             or chat.get('type') != 'private'):
@@ -214,6 +215,11 @@ def telegram_webhook():
             _reply(chat_id, 'unlinked',
                    'حساب تليجرام ده مش مربوط بصحتي. سجّل دخولك وفعّل '
                    f'الربط من الإعدادات: {site}/login')
+        elif location.get('latitude') is not None:
+            result = tga.directory_location(
+                actor, location['latitude'], location['longitude'],
+                update_id)
+            _reply(chat_id, result[0], result[1], actor, result[2])
         elif command in ('/start', '/help', '/menu') or text_value in (
                 '🏠 القائمة الرئيسية', 'القائمة'):
             tga.clear_conversation(actor['user_id'])

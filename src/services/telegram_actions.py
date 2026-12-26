@@ -1164,6 +1164,50 @@ def handle_callback(actor, data, update_id):
         set_session(actor, 'booking_doctor', 'ask_name', slots, {},
                     update_id)
         return 'booking_ask_name', 'اكتب الاسم الصح بس.', flow_markup()
+    if data == 'tg:doctors':
+        return start_booking(actor, None, update_id)
+    if data == 'tg:directory':
+        return directory_start(actor, update_id)
+    if data.startswith('tg:dir:'):
+        return directory_category(actor, data.split(':', 2)[2], update_id)
+    if data == 'tg:dirloc:share':
+        row, _e = get_session(user_id)
+        slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+        set_session(actor, 'directory', 'await_location', slots, {},
+                    update_id)
+        return ('directory_share_location',
+                'دوس زر «📍 شارك موقعي» تحت عشان أجيب الأقرب ليك. '
+                'موقعك بيستخدم للترتيب بس ومش بيتحفظ في المحادثة.',
+                {'keyboard': [[{'text': '📍 شارك موقعي',
+                                 'request_location': True}],
+                              [{'text': '🏠 القائمة الرئيسية'}]],
+                 'resize_keyboard': True, 'one_time_keyboard': True})
+    if data == 'tg:dirloc:gov':
+        return directory_governorates(actor, 0, update_id)
+    if data == 'tg:dirloc:manual':
+        row, _e = get_session(user_id)
+        slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+        set_session(actor, 'directory', 'ask_manual', slots, {},
+                    update_id)
+        return ('directory_manual',
+                'اكتب اسم المدينة أو المنشأة بس وأنا أدوّر لك.',
+                flow_markup())
+    if data.startswith('tg:govpage:'):
+        return directory_governorates(actor, int(data.rsplit(':',1)[1]), update_id)
+    if data.startswith('tg:gov:'):
+        return directory_cities(actor, data.split(':',2)[2], 0, update_id)
+    if data.startswith('tg:citypage:'):
+        row, _e = get_session(user_id)
+        slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+        return directory_cities(actor, slots.get('governorate',''),
+                                int(data.rsplit(':',1)[1]), update_id)
+    if data.startswith('tg:city:'):
+        row, _e = get_session(user_id)
+        slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+        city = data.split(':',2)[2]
+        if city:
+            slots['city'] = city
+        return directory_results(actor, slots, update_id)
     if data.startswith('tg:spec:'):
         return start_booking(actor, data.split(':', 2)[2], update_id)
     if data.startswith('tg:orderkind:'):
@@ -1309,6 +1353,9 @@ def handle(actor, text_value, update_id, _depth=0):
         structured = text.startswith(COMMAND_STARTERS) or bool(
             re.search(r'(احجز|عاوز دكتور|عايز دكتور|طلب جديد|'
                       r'زيارة منزلية|مواعيدي|طلباتي)', text))
+        if state == 'ask_manual' and not structured:
+            slots['search'] = text
+            return directory_results(actor, slots, update_id)
         if state == 'ask_specialty' and not structured:
             return start_booking(actor, text, update_id)
         if state == 'ask_item' and not structured:
@@ -1577,10 +1624,12 @@ def handle(actor, text_value, update_id, _depth=0):
 def menu_prompt(actor, label, update_id):
     """Menu buttons that start an in-bot flow instead of a site link."""
     if label == '👨‍⚕️ الأطباء والدليل':
-        set_session(actor, 'booking_doctor', 'ask_specialty', {}, {},
-                    update_id)
-        return ('تحب تحجز دكتور تخصص إيه؟ اكتب التخصص، أو ابحث: '
-                'دليل مستشفى/صيدلية/معمل/أشعة/بنك دم <بحث>')
+        return ('تمام، تحب إيه؟',
+                flow_markup(extra_rows=[
+                    [{'text': '👨‍⚕️ دكتور بالتخصص',
+                      'callback_data': 'tg:doctors'}],
+                    [{'text': '🏥 دليل منشآت (مستشفى/صيدلية/معمل…)',
+                      'callback_data': 'tg:directory'}]]))
     if label == '🤖 المساعد الطبي':
         set_session(actor, 'medical_chat', 'chat', {}, {}, update_id)
         return ('أهلًا بيك 👋 أنا معاك، احكيلي إيه اللي تعبك؟ '
@@ -1603,3 +1652,143 @@ def menu_prompt(actor, label, update_id):
                     {'text': '💡 اقتراح', 'callback_data': 'tg:support:suggestion'},
                     {'text': '❓ استفسار', 'callback_data': 'tg:support:inquiry'}]]))
     return None
+
+
+# ── directory like website: category → location → nearest ────────────
+
+DIR_CATEGORIES = [
+    ('hospital', '🏥 مستشفى'), ('pharmacy', '💊 صيدلية'),
+    ('laboratory', '🧪 معمل'), ('radiology', '🩻 أشعة'),
+    ('blood_bank', '🩸 بنك دم'), ('ambulance', '🚑 إسعاف'),
+    ('clinic', '🏨 عيادة')]
+DIR_LABEL = dict(DIR_CATEGORIES)
+
+
+def directory_start(actor, update_id):
+    set_session(actor, 'directory', 'pick_category', {}, {}, update_id)
+    rows = [[{'text': label, 'callback_data': f'tg:dir:{key}'}
+             for key, label in DIR_CATEGORIES[i:i + 2]]
+            for i in range(0, len(DIR_CATEGORIES), 2)]
+    return ('directory_category',
+            'تمام، بتدور على إيه؟ دوس على النوع:', flow_markup(extra_rows=rows))
+
+
+def directory_category(actor, kind, update_id):
+    set_session(actor, 'directory', 'pick_location', {'kind': kind}, {},
+                update_id)
+    return ('directory_location',
+            f'تمام، {DIR_LABEL.get(kind, kind)}. تحب أجيب الأقرب '
+            'لموقعك ولا تختار محافظة ومدينة؟',
+            flow_markup(extra_rows=[
+                [{'text': '📍 الأقرب لموقعي',
+                  'callback_data': 'tg:dirloc:share'}],
+                [{'text': '🗺️ اختار محافظة',
+                  'callback_data': 'tg:dirloc:gov'},
+                 {'text': '✍️ اكتب مدينة أو اسم',
+                  'callback_data': 'tg:dirloc:manual'}]]))
+
+
+def _metadata(user_id):
+    status, data = _api(user_id, 'GET', '/api/facilities/metadata')
+    return data if status == 200 else {}
+
+
+def directory_governorates(actor, page, update_id):
+    row, _e = get_session(actor['user_id'])
+    slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+    govs = _metadata(actor['user_id']).get('governorates') or []
+    slots['page'] = page
+    set_session(actor, 'directory', 'pick_governorate', slots, {},
+                update_id)
+    chunk = govs[page * 8:(page + 1) * 8]
+    rows = [[{'text': g, 'callback_data': f'tg:gov:{g}'}
+             for g in chunk[i:i + 2]] for i in range(0, len(chunk), 2)]
+    nav = []
+    if page > 0:
+        nav.append({'text': '⬅️ السابق',
+                    'callback_data': f'tg:govpage:{page - 1}'})
+    if (page + 1) * 8 < len(govs):
+        nav.append({'text': 'التالي ➡️',
+                    'callback_data': f'tg:govpage:{page + 1}'})
+    if nav:
+        rows.append(nav)
+    return ('directory_gov', 'اختار المحافظة:', flow_markup(extra_rows=rows))
+
+
+def directory_cities(actor, governorate, page, update_id):
+    row, _e = get_session(actor['user_id'])
+    slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+    slots.update({'governorate': governorate, 'page': page})
+    set_session(actor, 'directory', 'pick_city', slots, {}, update_id)
+    cities = (_metadata(actor['user_id']).get('cities_by_governorate')
+              or {}).get(governorate) or []
+    if not cities:
+        return directory_results(actor, slots, update_id)
+    chunk = cities[page * 8:(page + 1) * 8]
+    rows = [[{'text': c, 'callback_data': f'tg:city:{c}'}
+             for c in chunk[i:i + 2]] for i in range(0, len(chunk), 2)]
+    nav = [{'text': 'كل المحافظة', 'callback_data': 'tg:city:'}]
+    if page > 0:
+        nav.append({'text': '⬅️ السابق',
+                    'callback_data': f'tg:citypage:{page - 1}'})
+    if (page + 1) * 8 < len(cities):
+        nav.append({'text': 'التالي ➡️',
+                    'callback_data': f'tg:citypage:{page + 1}'})
+    rows.append(nav)
+    return ('directory_city', f'اختار مدينة في {governorate}:',
+            flow_markup(extra_rows=rows))
+
+
+def directory_results(actor, slots, update_id, lat=None, lng=None):
+    params = {'type': slots.get('kind'), 'per_page': 10}
+    if slots.get('governorate'):
+        params['governorate'] = slots['governorate']
+    if slots.get('city'):
+        params['city'] = slots['city']
+    if slots.get('search'):
+        params['search'] = slots['search']
+    if lat is not None and lng is not None:
+        params.update({'nearest': '1', 'lat': lat, 'lng': lng})
+    status, data = _api(actor['user_id'], 'GET', '/api/facilities',
+                        params=params)
+    rows = data.get('facilities') or []
+    label = DIR_LABEL.get(slots.get('kind'), 'منشآت')
+    if status != 200 or not rows:
+        return ('directory_none',
+                f'دورت على {label} ومفيش نتيجة مطابقة دلوقتي. '
+                'جرّب مدينة تانية أو شارك موقعك للأقرب.',
+                flow_markup(extra_rows=[[
+                    {'text': '📍 الأقرب لموقعي',
+                     'callback_data': 'tg:dirloc:share'},
+                    {'text': '🗺️ محافظة تانية',
+                     'callback_data': 'tg:dirloc:gov'}]]))
+    lines = [f'{label} — دي أقرب النتايج:' if lat is not None
+             else f'{label} — دي النتايج:']
+    for r in rows[:10]:
+        name = r.get('name_ar') or r.get('name_en') or 'منشأة'
+        place = '، '.join(x for x in (r.get('city'),
+                                      r.get('governorate')) if x)
+        dist = r.get('distance_km')
+        lines.append(
+            f'• {name}' + (f' — {place}' if place else '')
+            + (f'\n  📏 {dist:.1f} كم (مسافة مستقيمة)'
+               if isinstance(dist, (int, float))
+               else ('\n  📏 المسافة غير محددة' if lat is not None
+                     else ''))
+            + (f"\n  📞 {r.get('phone') or r.get('phone_numbers')}"
+               if (r.get('phone') or r.get('phone_numbers')) else '')
+            + (f"\n  {r.get('address') or r.get('full_address')}"
+               if (r.get('address') or r.get('full_address')) else ''))
+    return 'directory_results', '\n'.join(lines)[:3900], flow_markup(
+        extra_rows=[[
+            {'text': '📍 الأقرب لموقعي',
+             'callback_data': 'tg:dirloc:share'},
+            {'text': '🔄 بحث جديد', 'callback_data': 'tg:directory'}]])
+
+
+def directory_location(actor, lat, lng, update_id):
+    row, _e = get_session(actor['user_id'])
+    slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+    if not slots.get('kind'):
+        slots['kind'] = 'hospital'
+    return directory_results(actor, slots, update_id, lat=lat, lng=lng)
