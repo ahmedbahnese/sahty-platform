@@ -714,6 +714,78 @@ def compute_breakdown(items, service_fee=None, delivery_fee=None):
         'service_fee_egp': service, 'delivery_fee_egp': delivery,
         'total_egp': total, 'all_priced': all_priced and bool(lines),
         'currency': 'EGP',
+        # Phase 7: تُختم عند الإرسال (stamp_price_ceilings)
+        'provider_ceiling_egp': None, 'patient_ceiling_egp': None,
+        'max_total_egp': None,
+    }
+
+
+def stamp_price_ceilings(breakdown, patient_ceiling=None):
+    """سقفان (قرار أحمد): سعر كتالوج الجهة سقفها، والمريض قد
+    يرفع سقفه هو صراحة. الفعّال max_total = سقف المريض إن كتبه
+    (يرفع أو يحدّ)، وإلا إجمالي الكتالوج المكتمل، وإلا لا سقف
+    متفق (طلب قديم/ناقص سعر بلا حد معلن — لا اختراع)."""
+    provider_ceiling = (breakdown.get('total_egp')
+                        if breakdown.get('all_priced') else None)
+    breakdown['provider_ceiling_egp'] = provider_ceiling
+    breakdown['patient_ceiling_egp'] = patient_ceiling
+    breakdown['max_total_egp'] = (
+        patient_ceiling if patient_ceiling is not None
+        else provider_ceiling)
+    return breakdown
+
+
+def price_summary_of(item, breakdown):
+    """كائن price_summary واحد يبنيه الخادم ويُعرض كما هو في
+    كل الأسطح (بند 2): سطور بمصدر سعرها + فرعي/رسوم/إجمالي/
+    حالة/سقفان. طلب قديم بلا سقف = max_total None صراحة."""
+    state = getattr(item, 'price_state', None) or 'estimated' \
+        if item is not None else 'estimated'
+    max_total = breakdown.get('max_total_egp')
+    if max_total is None and item is not None:
+        max_total = getattr(item, 'max_total_egp', None)
+    total = breakdown.get('total_egp')
+    if total is None and item is not None:
+        total = getattr(item, 'total_egp', None)
+    return {
+        'items': [{
+            'catalog_item_id': line.get('catalog_item_id',
+                                        line.get('item_id')),
+            'name_snapshot': line.get('name'),
+            'quantity': line.get('quantity') or 1,
+            'unit_price_egp': line.get('unit_price_egp'),
+            'line_total_egp': line.get('line_total_egp'),
+            'source': line.get('price_source') or (
+                'provider' if line.get('unit_price_egp') is not None
+                else None),
+        } for line in breakdown.get('items') or []],
+        'subtotal_egp': breakdown.get('subtotal_egp'),
+        'service_fee_egp': breakdown.get('service_fee_egp'),
+        'delivery_fee_egp': breakdown.get('delivery_fee_egp'),
+        'fees_egp': round((breakdown.get('service_fee_egp') or 0)
+                          + (breakdown.get('delivery_fee_egp') or 0), 2)
+        if breakdown.get('service_fee_egp') is not None
+        or breakdown.get('delivery_fee_egp') is not None else None,
+        'total_egp': total,
+        'all_priced': bool(breakdown.get('all_priced')),
+        'state': state,
+        'state_label_ar': PRICE_LABELS_AR.get(state),
+        'provider_ceiling_egp': breakdown.get(
+            'provider_ceiling_egp',
+            getattr(item, 'provider_ceiling_egp', None)
+            if item is not None else None),
+        'patient_ceiling_egp': breakdown.get(
+            'patient_ceiling_egp',
+            getattr(item, 'patient_ceiling_egp', None)
+            if item is not None else None),
+        'max_total_egp': max_total,
+        'currency': 'EGP',
+        'label_ar': (
+            f'{total:g} جنيه' if total is not None else
+            'السعر بعد قبول الجهة'
+            + (f' — حدك الأقصى {max_total:g} جنيه'
+               if max_total is not None else
+               ' — بلا حد أقصى متفق')),
     }
 
 
@@ -727,6 +799,13 @@ def set_price(kind, item, breakdown, price_state, actor, reason=None,
     item.delivery_fee_egp = breakdown.get('delivery_fee_egp')
     item.total_egp = breakdown.get('total_egp')
     item.price_state = price_state
+    for _col in ('provider_ceiling_egp', 'patient_ceiling_egp',
+                 'max_total_egp'):
+        if breakdown.get(_col) is not None or \
+                getattr(item, _col, None) is None:
+            setattr(item, _col, breakdown.get(_col))
+        else:  # إعادة حساب لا تمحو سقفًا متفقًا
+            breakdown[_col] = getattr(item, _col)
     if kind in ('lab', 'radiology'):
         item.confirmed_price_egp = breakdown.get('total_egp')
     db.session.add(OrderPriceHistory(
@@ -931,6 +1010,7 @@ def serialize_order(kind, item, viewer=None, detail=False):
             'state_label_ar': PRICE_LABELS_AR.get(
                 getattr(item, 'price_state', None) or 'estimated'),
             'breakdown': breakdown,
+            'price_summary': price_summary_of(item, breakdown),
             'total_egp': getattr(item, 'total_egp', None),
             'total_label': (
                 f"{item.total_egp:g} جنيه — سعر نهائي بعرض مقبول"

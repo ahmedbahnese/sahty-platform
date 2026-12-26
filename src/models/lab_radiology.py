@@ -95,6 +95,10 @@ class LabRequest(db.Model):
     service_fee_egp = db.Column(db.Float)
     delivery_fee_egp = db.Column(db.Float)
     total_egp = db.Column(db.Float)
+    # Phase 7: سقفا سعر (كتالوج الجهة / يرفعه المريض) وفعّال
+    provider_ceiling_egp = db.Column(db.Float)
+    patient_ceiling_egp = db.Column(db.Float)
+    max_total_egp = db.Column(db.Float)
     appointment_state = db.Column(db.String(20), default='none')
     proposed_datetime = db.Column(db.DateTime)
     address_snapshot_json = db.Column(db.Text)
@@ -247,6 +251,10 @@ class RadiologyRequest(db.Model):
     service_fee_egp = db.Column(db.Float)
     delivery_fee_egp = db.Column(db.Float)
     total_egp = db.Column(db.Float)
+    # Phase 7: سقفا سعر (كتالوج الجهة / يرفعه المريض) وفعّال
+    provider_ceiling_egp = db.Column(db.Float)
+    patient_ceiling_egp = db.Column(db.Float)
+    max_total_egp = db.Column(db.Float)
     appointment_state = db.Column(db.String(20), default='none')
     proposed_datetime = db.Column(db.DateTime)
     address_snapshot_json = db.Column(db.Text)

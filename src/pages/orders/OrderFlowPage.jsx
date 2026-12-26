@@ -47,6 +47,7 @@ export default function OrderFlowPage() {
   const [kidneyDate, setKidneyDate] = useState('')
   const [kidneyMsg, setKidneyMsg] = useState('')
   const [quote, setQuote] = useState(null)
+  const [patientCeiling, setPatientCeiling] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [success, setSuccess] = useState(null)
@@ -241,6 +242,7 @@ export default function OrderFlowPage() {
           idempotency_key: idempotencyKey.current,
           provider_registration_id: provider.registration_id,
           fulfillment, items, notes,
+          patient_ceiling_egp: patientCeiling || null,
           location_mode: (useSavedLocation && savedLocation)
             ? 'account' : 'this_order',
           proposed_datetime: proposed || null,
@@ -662,6 +664,21 @@ export default function OrderFlowPage() {
               <p>{t('رسوم توصيل/منزلي')}: {money(quote.price?.breakdown?.delivery_fee_egp)}</p>
               <p className="text-base font-bold">
                 {t('الإجمالي')}: {money(quote.price?.breakdown?.total_egp)}
+              </p>
+              {quote.price?.price_summary?.provider_ceiling_egp != null ? (
+                <p>{t('سقف سعر الجهة المعلن')}: {money(quote.price.price_summary.provider_ceiling_egp)}</p>
+              ) : (
+                <p className="font-bold">{t('السعر بعد قبول الجهة — اكتب حدك الأقصى')}</p>
+              )}
+              <label className="block font-bold">
+                {t('حدك الأقصى للسعر بالجنيه (اختياري إن السعر معلن)')}
+                <input type="number" min="1" inputMode="decimal"
+                  value={patientCeiling}
+                  onChange={(e) => setPatientCeiling(e.target.value)}
+                  className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-surface px-3" />
+              </label>
+              <p className="text-ink-muted">
+                {t('أي سعر فوق حدك الأقصى لن يُنفذ إلا بموافقتك الصريحة.')}
               </p>
               <p className="text-ink-muted">{t(quote.note)}</p>
               <p>{t('الموعد')}: {proposed

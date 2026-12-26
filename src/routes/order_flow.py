@@ -723,6 +723,22 @@ def _resolve_items(kind, reg, raw_items):
     return resolved, None
 
 
+def _patient_ceiling(data):
+    """سقف يكتبه المريض صراحة (Phase 7) — موجب محدود أو None."""
+    raw = (data or {}).get('patient_ceiling_egp')
+    if raw is None or raw == '':
+        return None, None
+    try:
+        value = round(float(raw), 2)
+    except (TypeError, ValueError):
+        value = -1
+    if value <= 0 or value > 1000000:
+        return None, _err(
+            'price_changed', 400,
+            'الحد الأقصى للسعر مبلغ موجب بالجنيه — راجعه.')
+    return value, None
+
+
 def _quote(kind, data):
     reg = of.eligible_provider(
         kind, data.get('provider_registration_id'))
@@ -772,7 +788,11 @@ def quote(current_user):
                      'address': reg.address, 'phone': reg.phone},
         'price': {'state': 'estimated',
                   'state_label_ar': of.PRICE_LABELS_AR['estimated'],
-                  'breakdown': breakdown},
+                  'breakdown': breakdown,
+                  'price_summary': of.price_summary_of(
+                      None, of.stamp_price_ceilings(
+                          dict(breakdown),
+                          _patient_ceiling(data)[0]))},
         'manual_review': any(i['manual']
                              for i in breakdown['items']),
         'note': 'السعر من أسعار الجهة المعلنة؛ إن نقص سعر عنصر '
@@ -1195,6 +1215,15 @@ def submit(current_user, kind):
     reg, breakdown, err = _quote(kind, data)
     if err:
         return err
+    patient_ceiling, ceiling_err = _patient_ceiling(data)
+    if ceiling_err:
+        return ceiling_err
+    if not breakdown.get('all_priced') and patient_ceiling is None:
+        return _err(
+            'price_changed', 400,
+            'السعر بعد قبول الجهة — اكتب حدًا أقصى بالجنيه توافق '
+            'عليه قبل الإرسال، وأي سعر فوقه يحتاج موافقتك.')
+    of.stamp_price_ceilings(breakdown, patient_ceiling)
     fulfillment = data.get('fulfillment') or 'pickup'
     # الموقع بالتحديد أو اليدوي يُحفظ مع الطلب (لقطة منظفة) —
     # العنوان التفصيلي لازم للتوصيل/المنزلي فقط، والمحافظة/
@@ -1693,29 +1722,66 @@ def propose_price(current_user, kind, order_id):
     if not reason:
         return _err('price_changed', 400,
                     'اكتب سبب تأكيد/تعديل السعر.')
+    if getattr(item, 'price_state', None) == 'locked':
+        return _err('price_changed', 409,
+                    'السعر مقفل نهائيًا — لا تعديل بعد القفل.')
     breakdown = of.price_breakdown_of(item) or of.compute_breakdown(
         of.items_of(kind, item))
-    # أسعار عناصر من الجهة (بنفس ترتيب العناصر) أو إجمالي صريح
+    ceilings = {k: breakdown.get(k, getattr(item, k, None)) for k in
+                ('provider_ceiling_egp', 'patient_ceiling_egp',
+                 'max_total_egp')}
+    # أسعار عناصر من الجهة بنفس الترتيب — لا إجمالي حر (Phase 7)
     unit_prices = data.get('unit_prices')
     if isinstance(unit_prices, list):
         for line, unit in zip(breakdown['items'], unit_prices):
             if unit is not None:
-                line['unit_price_egp'] = round(float(unit), 2)
+                try:
+                    unit = round(float(unit), 2)
+                except (TypeError, ValueError):
+                    unit = -1
+                if unit < 0:
+                    return _err('price_changed', 400,
+                                'سعر عنصر لا يكون سالبًا.')
+                line['unit_price_egp'] = unit
                 line['price_source'] = 'provider'
     service_fee = data.get('service_fee_egp',
                            breakdown.get('service_fee_egp'))
     delivery_fee = data.get('delivery_fee_egp',
                             breakdown.get('delivery_fee_egp'))
+    for fee in (service_fee, delivery_fee):
+        if fee is not None:
+            try:
+                fee_ok = float(fee) >= 0
+            except (TypeError, ValueError):
+                fee_ok = False
+            if not fee_ok:
+                return _err('price_changed', 400,
+                            'الرسوم لا تكون سالبة.')
     breakdown = of.compute_breakdown(
         breakdown['items'], service_fee, delivery_fee)
-    if data.get('total_egp') is not None:
-        breakdown['total_egp'] = round(float(data['total_egp']), 2)
-        breakdown['all_priced'] = True
+    breakdown.update(ceilings)
     if breakdown['total_egp'] is None:
         return _err('price_changed', 400,
-                    'أدخل أسعار كل العناصر أو إجماليًا مؤكدًا.')
-    of.set_price(kind, item, breakdown, 'provider_confirmed',
-                 current_user, reason=reason)
+                    'أدخل أسعار كل العناصر — لا إجمالي حر بلا سطور.')
+    if data.get('total_egp') is not None:
+        try:
+            sent_total = round(float(data['total_egp']), 2)
+        except (TypeError, ValueError):
+            sent_total = -1
+        if sent_total != breakdown['total_egp']:
+            return _err(
+                'price_changed', 400,
+                'الإجمالي المرسل لا يساوي مجموع السطور والرسوم — '
+                'صحّح أسعار العناصر.')
+    max_total = ceilings['max_total_egp']
+    within = max_total is not None and \
+        breakdown['total_egp'] <= max_total
+    # داخل السقف المتفق: قفل مباشر (موافقة المريض المسبقة بالسقف)
+    # فوقه/بلا سقف: بانتظار موافقة صريحة ولا تنفيذ قبلها
+    of.set_price(kind, item, breakdown,
+                 'locked' if within else 'provider_confirmed',
+                 current_user, reason=reason,
+                 approved_by=None)
     of.record_event(kind, item, of.flow_status_of(kind, item),
                     of.flow_status_of(kind, item), current_user,
                     reason=f'سعر مؤكد من الجهة: {reason}')
@@ -1725,9 +1791,12 @@ def propose_price(current_user, kind, order_id):
     notify = of.notify_order(
         kind, item, 'price_provider_confirmed',
         [patient_row.user_id if patient_row else None],
-        'سعر يحتاج موافقتك',
+        'سعر نهائي داخل حدك الأقصى' if within
+        else 'سعر يحتاج موافقتك',
         f'أكدت الجهة سعر طلب {kind.upper()}-{item.id}: '
-        f'{breakdown["total_egp"]:g} جنيه. لن يُنفَّذ إلا بموافقتك.',
+        f'{breakdown["total_egp"]:g} جنيه. '
+        + ('داخل الحد الأقصى المتفق — أصبح نهائيًا.' if within
+           else 'فوق الحد المتفق — لن يُنفَّذ إلا بموافقتك.'),
         dedupe_suffix=datetime.utcnow().strftime('%Y%m%d%H%M%S%f'))
     return jsonify({'order': of.serialize_order(kind, item,
                                                 detail=True),
@@ -1752,6 +1821,9 @@ def approve_price(current_user, kind, order_id):
         return _err('price_changed', 409,
                     'لا يوجد سعر معدّل بانتظار موافقتك.')
     breakdown = of.price_breakdown_of(item)
+    if breakdown.get('total_egp') is not None:
+        breakdown['patient_ceiling_egp'] = breakdown['total_egp']
+        breakdown['max_total_egp'] = breakdown['total_egp']
     of.set_price(kind, item, breakdown, 'patient_accepted',
                  current_user, reason='وافق المريض على السعر',
                  approved_by=current_user)

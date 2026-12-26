@@ -1,5 +1,9 @@
 // قاموس الإنجليزية — يُحمَّل عند اختيار الإنجليزية فقط حتى لا يثقل البداية العربية.
 export const EN = {
+  'سقف سعر الجهة المعلن': 'Provider declared price ceiling',
+  'السعر بعد قبول الجهة — اكتب حدك الأقصى': 'Price after provider acceptance — enter your maximum',
+  'حدك الأقصى للسعر بالجنيه (اختياري إن السعر معلن)': 'Your maximum price in EGP (optional if price is declared)',
+  'أي سعر فوق حدك الأقصى لن يُنفذ إلا بموافقتك الصريحة.': 'Any price above your maximum will not proceed without your explicit approval.',
   'صوت الإشعارات': 'Notification sound',
   'كل إشعار له نغمة خاصة به. تحكم هنا في تشغيل الصوت ومستواه وكل نوع لوحده، ويُحفظ اختيارك على هذا الجهاز ويُطبق فوراً. صوت الإشعار والموقع مقفول يقرره نظام هاتفك.': 'Every notification has its own tone. Control sound on/off, volume, and each type here; your choice is saved on this device and applies immediately. Notification sound while the site is closed is decided by your phone system.',
   'تشغيل صوت الإشعارات': 'Notification sound on',
