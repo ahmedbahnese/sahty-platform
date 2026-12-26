@@ -167,8 +167,10 @@ test('speak applies rate and gender pitch to the utterance', () => {
   synthesis.getVoices = () => [{ name: 'Arabic', lang: 'ar-EG' }]
   const provider = createWebSpeechVoiceProvider(env)
   provider.speak('أهلًا بيك، أنا معاك.', { gender: 'female' })
-  assert.equal(synthesis.current.rate, 1.08)
+  assert.equal(synthesis.current.rate, 1.05)
   assert.ok(synthesis.current.pitch > 1.1)
+  provider.speak('أهلًا بيك، أنا معاك.', { gender: 'female', speed: 2 })
+  assert.equal(synthesis.current.rate, 2.1)
   provider.speak('أهلًا بيك، أنا معاك.', { gender: 'male' })
   assert.ok(synthesis.current.pitch < 0.95)
 })

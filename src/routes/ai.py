@@ -2,7 +2,7 @@
 مسارات API لخدمات الذكاء الاصطناعي
 """
 
-from flask import Blueprint, request, jsonify, current_app, g
+from flask import Blueprint, request, jsonify, current_app, g, Response
 from werkzeug.utils import secure_filename
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -249,6 +249,29 @@ def require_clinical_ai_review():
 def ai_usage(current_user):
     """الحصة اليومية المجانية المتبقية — تتجدد في منتصف الليل بتوقيت القاهرة."""
     return jsonify({'success': True, 'usage': _usage_payload(current_user)})
+
+
+@ai_bp.route('/tts', methods=['POST'])
+@optional_token
+def ai_tts(current_user):
+    """صوت مسجل محفوظ (امرأة/رجل) لرد المساعد — Groq Orpheus المجاني.
+
+    الصوت خاص: private/no-store، وكاش ذاكرة قصير بمفتاح بصمة بلا نص.
+    الفشل يرجع كوداً واضحاً فتستخدم الواجهة صوت المتصفح بديلاً.
+    """
+    from src.services.tts_service import TTSError, synthesize_saved_voice
+    data = request.get_json(silent=True) or {}
+    try:
+        audio, voice, cached = synthesize_saved_voice(
+            data.get('text', ''), data.get('gender', 'female'))
+    except TTSError as exc:
+        return jsonify({'success': False, 'code': exc.code,
+                        'error': exc.message}), exc.status
+    response = Response(audio, mimetype='audio/wav')
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['X-Sahty-Voice'] = voice
+    response.headers['X-Sahty-Voice-Cache'] = 'hit' if cached else 'miss'
+    return response
 
 
 # ── أدوات حجز الأطباء داخل المساعد (backend حقيقي) ────────────────────

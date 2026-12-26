@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Square, Volume2 } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
-import { voiceProvider, spokenSummary } from '../lib/voiceProvider'
+import { voiceProvider, spokenSummary, clampVoiceSpeed } from '../lib/voiceProvider'
 
 // زر «اسمع الرد» تحت كل رد من المساعد: الرد نص دائماً، والصوت
 // مجاني من متصفح الجهاز. وجود الزر بضغطة المستخدم يضمن النطق
@@ -16,10 +16,18 @@ export function assistantVoiceGender() {
 }
 
 /** نطق رد المساعد تلقائياً بعد رسالة صوتية من المستخدم. */
+export function assistantVoiceSpeed() {
+  try {
+    return clampVoiceSpeed(localStorage.getItem('sahty-voice-speed'))
+  } catch {
+    return 1
+  }
+}
+
 export function speakAssistantReply(text) {
   const { spoken } = spokenSummary(text)
   if (!spoken || !voiceProvider.canSpeak) return null
-  return voiceProvider.speak(spoken, { gender: assistantVoiceGender() })
+  return voiceProvider.speak(spoken, { gender: assistantVoiceGender(), speed: assistantVoiceSpeed() })
 }
 
 export default function SpeakReplyButton({ text }) {
@@ -48,7 +56,7 @@ export default function SpeakReplyButton({ text }) {
     const { spoken } = spokenSummary(text)
     setSpeaking(true)
     controllerRef.current = voiceProvider.speak(spoken || text, {
-      gender: assistantVoiceGender(),
+      gender: assistantVoiceGender(), speed: assistantVoiceSpeed(),
       onDone: () => setSpeaking(false),
       onError: () => { setSpeaking(false); setFailed(true) },
     })

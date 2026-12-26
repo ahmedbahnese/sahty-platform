@@ -1,10 +1,10 @@
 // طبقة الصوت الوحيدة في صحتي (مرحلة 3) — واجهتان فقط:
 //   provider.listen(...)  كلام المستخدم -> نص (speech-to-text)
 //   provider.speak(...)   نص الرد -> صوت (text-to-speech)
-// التنفيذ الحالي مجاني بالكامل: Web Speech API في المتصفح
-// (SpeechRecognition + speechSynthesis)، بلا أي مزوّد مدفوع وبلا
-// خادم صوت. استبدال الطبقة لاحقاً بمزوّد آخر لا يغيّر المساعدين:
-// يكفي تنفيذ listen/speak بنفس العقد.
+// التنفيذ مجاني بالكامل: نطق الرد بصوت مسجل محفوظ في صحتي
+// (امرأة/رجل مميزان فعلياً عبر Groq Orpheus على خطته المجانية،
+// كاش خاص قصير بلا رابط عام)، وعند أي فشل صوت المتصفح بديلاً.
+// الاستماع Web Speech API. لا مزوّد مدفوع.
 //
 // حدود صادقة: التعرف على الكلام في أغلب المتصفحات (Chrome خاصة)
 // يعالج الصوت عبر الإنترنت عند مزوّد المتصفح، فلا ضمان بلا
@@ -191,13 +191,21 @@ export const VOICE_ERROR_MESSAGES = {
   aborted: '',
 }
 
+export const VOICE_SPEEDS = [1, 1.25, 1.5, 1.75, 2]
+export function clampVoiceSpeed(speed) {
+  const value = Number(speed)
+  if (!Number.isFinite(value)) return 1
+  return Math.min(2, Math.max(1, value))
+}
+
 export function createWebSpeechVoiceProvider(env = globalThis) {
   const Recognition = env.SpeechRecognition || env.webkitSpeechRecognition
   const synthesis = env.speechSynthesis || null
+  const savedAudioCache = new Map()
 
   return {
     supported: Boolean(Recognition),
-    canSpeak: Boolean(synthesis),
+    canSpeak: Boolean(synthesis) || (typeof env.fetch === 'function' && typeof env.Audio === 'function'),
 
     /**
      * تجهيز النطق داخل ضغطة المستخدم نفسها: Safari/Chrome على
@@ -309,7 +317,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
      * نطق جملة-جملة: يبدأ بأول جملة مكتملة فوراً.
      * يرجع متحكماً { interrupt } يوقف الصوت في نفس اللحظة.
      */
-    speak(text, { gender = 'female', volume = 1, onSentence, onDone, onError } = {}) {
+    speakBrowser(text, { gender = 'female', speed = 1, volume = 1, onSentence, onDone, onError } = {}) {
       const sentences = chunkForSpeech(text)
       if (!synthesis || !sentences.length) {
         if (!synthesis && sentences.length) onError?.('synthesis-unsupported')
@@ -337,7 +345,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
         if (voice) utterance.voice = voice
         // إيقاع مصري طبيعي: أسرع قليلاً من الافتراضي البطيء،
         // ودرجة صوت تفرّق امرأة/رجل لو الجهاز بصوت واحد.
-        utterance.rate = 1.08
+        utterance.rate = Math.min(2.1, 1.05 * clampVoiceSpeed(speed))
         utterance.pitch = voicePitch(voice, gender)
         utterance.volume = Math.min(1, Math.max(0, volume))
         // Chrome قد يترك المحرك paused بعد مقاطعة سابقة فيصمت الرد.
@@ -375,6 +383,81 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
         interrupt() {
           interrupted = true
           try { synthesis.cancel() } catch { /* لا صوت أصلاً */ }
+        },
+      }
+    },
+
+    /**
+     * صوت مسجل محفوظ أولاً (امرأة/رجل حقيقيان، سرعة x1-x2 بلا
+     * تغيير درجة الصوت)، وكاش جلسة خاص في الذاكرة. أي فشل
+     * (شبكة/حد مجاني/منع تشغيل) يرجع لصوت المتصفح فوراً.
+     */
+    speak(text, options = {}) {
+      const { gender = 'female', speed = 1, volume = 1,
+        onSentence, onDone } = options
+      const clean = cleanForSpeech(text)
+      const canSaved = typeof env.fetch === 'function'
+        && typeof env.Audio === 'function'
+        && typeof env.URL?.createObjectURL === 'function' && clean
+      if (!canSaved) return this.speakBrowser(text, options)
+      let interrupted = false
+      let audio = null
+      let fallback = null
+      const abort = typeof env.AbortController === 'function'
+        ? new env.AbortController() : null
+      const startedAt = Date.now()
+      const runFallback = () => {
+        if (interrupted) return
+        fallback = this.speakBrowser(text, options)
+      }
+      ;(async () => {
+        try {
+          const cacheKey = `${gender}|${clean}`
+          let url = savedAudioCache.get(cacheKey)
+          if (!url) {
+            const token = env.localStorage?.getItem?.('token')
+            const response = await env.fetch('/api/ai/tts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+              body: JSON.stringify({ text: clean, gender }),
+              signal: abort?.signal,
+            })
+            if (!response.ok) throw new Error('tts-unavailable')
+            const blob = await response.blob()
+            if (!blob?.size) throw new Error('tts-empty')
+            url = env.URL.createObjectURL(blob)
+            savedAudioCache.set(cacheKey, url)
+            while (savedAudioCache.size > 20) {
+              const [oldKey, oldUrl] = savedAudioCache.entries().next().value
+              savedAudioCache.delete(oldKey)
+              env.URL.revokeObjectURL?.(oldUrl)
+            }
+          }
+          if (interrupted) return
+          audio = new env.Audio(url)
+          audio.playbackRate = clampVoiceSpeed(speed)
+          audio.preservesPitch = true
+          audio.volume = Math.min(1, Math.max(0, volume))
+          audio.onended = () => { if (!interrupted) onDone?.() }
+          audio.onerror = runFallback
+          await audio.play()
+          if (!interrupted) {
+            onSentence?.(clean, { voiceName: gender === 'male'
+              ? 'saved-male' : 'saved-female',
+              startLatencyMs: Date.now() - startedAt })
+          }
+        } catch {
+          if (!interrupted) runFallback()
+        }
+      })()
+      return {
+        interrupt() {
+          interrupted = true
+          abort?.abort()
+          try { audio?.pause() } catch { /* متوقف */ }
+          fallback?.interrupt()
+          try { synthesis?.cancel() } catch { /* لا صوت */ }
         },
       }
     },

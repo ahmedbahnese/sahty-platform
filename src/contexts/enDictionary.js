@@ -4396,6 +4396,7 @@ export const EN = {
   "عودة للكتابة": "Back to typing",
   "صوت الرد": "Reply voice",
   "امرأة": "Woman",
+  "سرعة الصوت": "Voice speed",
   "رجل": "Man",
   "كشف نهاية الجملة": "End-of-sentence detection",
   "ثانية": "seconds",

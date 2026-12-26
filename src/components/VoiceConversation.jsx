@@ -3,6 +3,7 @@ import { Mic, MicOff, Square, Volume2, VolumeX, Keyboard } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   voiceProvider, spokenSummary, isBargeIn, VOICE_ERROR_MESSAGES,
+  VOICE_SPEEDS, clampVoiceSpeed,
 } from '../lib/voiceProvider'
 
 // محادثة صوتية مجانية داخل المساعد (مرحلة 3): استماع مستمر،
@@ -18,6 +19,8 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   const [muted, setMuted] = useState(false)
   const [gender, setGender] = useState(
     () => localStorage.getItem('sahty-voice-gender') || 'female')
+  const [speed, setSpeed] = useState(
+    () => clampVoiceSpeed(localStorage.getItem('sahty-voice-speed')))
   const [lastReply, setLastReply] = useState('')
   const [speakError, setSpeakError] = useState('')
   const [latency, setLatency] = useState(null)
@@ -25,6 +28,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   const activeRef = useRef(false)
   const mutedRef = useRef(false)
   const genderRef = useRef(gender)
+  const speedRef = useRef(speed)
   const listenerRef = useRef(null)
   const speakerRef = useRef(null)
   const spokenNowRef = useRef('')
@@ -33,6 +37,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   stateRef.current = state
   mutedRef.current = muted
   genderRef.current = gender
+  speedRef.current = speed
 
   const accentBtn = accent === 'violet'
     ? 'bg-violet-600 hover:bg-violet-700' : 'bg-blue-600 hover:bg-blue-700'
@@ -96,7 +101,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
     setSpeakError('')
     setState('speaking')
     speakerRef.current = voiceProvider.speak(spoken, {
-      gender: genderRef.current,
+      gender: genderRef.current, speed: speedRef.current,
       onSentence: (sentence) => { spokenNowRef.current = sentence },
       onDone: () => {
         spokenNowRef.current = ''
@@ -202,7 +207,23 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
     } else if (stateRef.current !== 'speaking') {
       voiceProvider.speak(
         next === 'female' ? 'أهلًا، أنا معاك.' : 'أهلًا، أنا معاك.',
-        { gender: next })
+        { gender: next, speed: speedRef.current })
+    }
+  }
+
+  const changeSpeed = (next) => {
+    const value = clampVoiceSpeed(next)
+    setSpeed(value)
+    speedRef.current = value
+    localStorage.setItem('sahty-voice-speed', String(value))
+    if (mutedRef.current) return
+    voiceProvider.prime()
+    if (stateRef.current === 'speaking' && lastReply) {
+      stopSpeaker()
+      speakReply(lastReply)
+    } else if (stateRef.current !== 'speaking') {
+      voiceProvider.speak('أهلًا، أنا معاك.',
+        { gender: genderRef.current, speed: value })
     }
   }
 
@@ -259,6 +280,15 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
             <option value="male">{t('رجل')}</option>
           </select>
         </label>
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm text-gray-600">
+          {t('سرعة الصوت')}
+          <select value={speed} onChange={(e) => changeSpeed(e.target.value)}
+            className="min-h-11 rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm dark:bg-slate-800">
+            {VOICE_SPEEDS.map((value) => (
+              <option key={value} value={value} dir="ltr">x{value}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {statusText && (
@@ -297,7 +327,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
         </div>
       )}
       <p className="mt-2 text-xs leading-5 text-gray-400">
-        {t('الصوت مجاني من متصفحك بلا تسجيل خام محفوظ في صحتي؛ التعرف على الكلام قد يحتاج إنترنت ويعالجه متصفحك. Chrome على أندرويد الأفضل، وSafari على آيفون محدود. الرد المنطوق مختصر، والتفاصيل كاملة نصاً في المحادثة.')}
+        {t('صوت الرد مسجل محفوظ في صحتي لامرأة ورجل وسرعته من x1 إلى x2، وعند تعذره يرجع صوت متصفحك؛ التعرف على الكلام قد يحتاج إنترنت ويعالجه متصفحك. Chrome على أندرويد الأفضل، وSafari على آيفون محدود. الرد المنطوق مختصر، والتفاصيل كاملة نصاً في المحادثة.')}
       </p>
     </div>
   )
