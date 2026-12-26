@@ -4396,7 +4396,6 @@ export const EN = {
   "بسمعك… اتكلم براحتك": "Listening… speak freely",
   "المساعد بيجهز الرد…": "The assistant is preparing the reply…",
   "المساعد بيتكلم — قاطعه بكلامك": "The assistant is speaking — interrupt by talking",
-  "ابدأ محادثة صوتية": "Start voice conversation",
   "قاطع وتكلم": "Interrupt and talk",
   "إيقاف المحادثة": "Stop conversation",
   "الصوت مكتوم": "Voice muted",
