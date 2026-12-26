@@ -108,10 +108,10 @@ def test_unlinked_and_cancelled_write_nothing(client, env):
     _hook(client, _upd(14202, 'اقتراح: إضافة خدمة جديدة للموقع',
                        670003, 890003))
     _hook(client, _upd(14203, 'إلغاء الإجراء', 670003, 890003))
-    assert 'لم يتم تنفيذ شيء' in env[-1][1]
+    assert 'ما نفّذتش حاجة' in env[-1][1]
     assert Feedback.query.count() == before
     _hook(client, _upd(14204, 'تأكيد', 670003, 890003))
-    assert 'لا يوجد إجراء' in env[-1][1]
+    assert 'مفيش حاجة مستنية تأكيدك' in env[-1][1]
     assert Feedback.query.count() == before
 
 
@@ -148,7 +148,7 @@ def test_sticky_assistant_mental_until_exit_or_switch(client, env):
     user, _patient = _linked(client, chat=670005, tg_user=890005)
     # Mental: choose once, consecutive plain messages stay in mode.
     _hook(client, _upd(14401, '🧠 الصحة النفسية', 670005, 890005))
-    assert 'من غير ما تختار' in env[-1][1]
+    assert 'أنا مساعدك النفسي' in env[-1][1]
     _hook(client, _upd(14402, 'أنا قلقان', 670005, 890005))
     assert env[-1][1] == 'رد: أنا قلقان'
     _hook(client, _upd(14403, 'ومش عارف أنام', 670005, 890005))

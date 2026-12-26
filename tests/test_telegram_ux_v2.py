@@ -123,7 +123,7 @@ def test_01_02_medical_five_messages_correction_no_menu(client, env):
             'لأ أنا عندي 40 سنة', 'والحرارة عالية', 'أعمل إيه؟']):
         _hook(client, _upd(15003 + i, text, 680001, 980001))
         assert 'اختار خدمة' not in env[-1][1]
-        assert env[-1][1].startswith('رد[')
+        assert 'رد[' in env[-1][1]
     summary = _session(user.id).payload_json['summary']
     assert summary['age'] == 40  # correction edited only age
     assert summary['symptom'] in ('صداع', 'حرارة')

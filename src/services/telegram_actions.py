@@ -62,7 +62,9 @@ HOME_CATEGORIES = {
 _AR_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789')
 
 HELP = (
-    'خدمات صحتي داخل تليجرام:\n'
+    'أهلًا بيك 👋 دي خدمات صحتي هنا في تليجرام، اكتب طلبك بكلامك '
+    'العادي وأنا هفهمك:\n'
+    '«عاوز دكتور قلب» • «مواعيدي» • «طلباتي» • «عندي صداع»\n'
     '👨‍⚕️ طبيب <التخصص> — بحث أطباء | مواعيد طبيب <رقم>\n'
     '📅 احجز طبيب <رقم> <YYYY-MM-DD> <HH:MM> | إلغاء موعد <رقم>\n'
     '🏥 دليل مستشفى/صيدلية/معمل/أشعة/بنك دم <بحث>\n'
@@ -108,7 +110,7 @@ def _api(user_id, method, path, payload=None, params=None):
             db.session.commit()
 
 
-def _message_of(data, fallback='تعذر تنفيذ الطلب الآن.'):
+def _message_of(data, fallback='معلش، الطلب ده ما كملش دلوقتي. جرّب تاني بعد شوية.'):
     if isinstance(data, dict):
         for key in ('message', 'error', 'reply', 'response', 'answer'):
             value = data.get(key)
@@ -295,25 +297,67 @@ def _is_emergency(text):
 
 _SYMPTOMS = ('صداع', 'ألم', 'وجع', 'حرارة', 'سخونية', 'كحة', 'دوخة',
              'غثيان', 'قيء', 'إسهال', 'قلق', 'اكتئاب', 'أرق',
-             'تعب', 'إرهاق', 'حساسية', 'طفح')
+             'تعب', 'إرهاق', 'حساسية', 'طفح', 'مغص', 'إمساك',
+             'خفقان', 'تنميل', 'تورم', 'حرقان')
+_BODY = ('راسي', 'رأسي', 'دماغي', 'بطني', 'ضهري', 'ظهري', 'رجلي',
+         'دراعي', 'صدري', 'رقبتي', 'عيني', 'ودني', 'سناني', 'مفاصلي')
+_SEVERITY = ('شديد', 'جامد', 'قوي', 'خفيف', 'بسيط', 'متوسط')
+_NEGATION = ('مفيش', 'ما فيش', 'مش عندي', 'معنديش', 'لا يوجد', 'بدون')
+_REFERENCE = ('ده', 'دي', 'هو', 'هي', 'نفسه', 'نفسها', 'كده', 'الموضوع ده')
 
 
 def update_summary(summary, text):
-    """Structured limited summary only — never raw message text."""
+    """Structured limited summary only — never raw message text.
+
+    Corrections replace only their field; negations remove a symptom;
+    severity/body-part/associated symptoms enrich follow-up context.
+    """
     summary = dict(summary or {})
-    age = re.search(r'(?:عندي|عمري|سنّي|سني)\s*(\d{1,3})\s*سنة', text)
-    if age:
+    age = re.search(
+        r'(?:عندي|عمري|سنّي|سني|أنا|انا|لأ|لا)?\s*(\d{1,3})\s*سنة', text)
+    if age and 0 < int(age.group(1)) < 130:
         summary['age'] = int(age.group(1))
     duration = re.search(
-        r'من\s+(يومين|يوم|أسبوع|اسبوع|شهر|ساعتين|ساعة|\d+\s*'
-        r'(?:يوم|أيام|ايام|أسبوع|ساعة|ساعات))', text)
+        r'من\s+(يومين|يوم|أسبوع|اسبوع|شهر|ساعتين|ساعة|امبارح|النهارده|'
+        r'\d+\s*(?:يوم|أيام|ايام|أسبوع|ساعة|ساعات))', text)
     if duration:
         summary['duration'] = duration.group(1)
-    for symptom in _SYMPTOMS:
-        if symptom in text:
-            summary['symptom'] = symptom
-            summary.setdefault('topic', symptom)
+    negated = any(n in text for n in _NEGATION)
+    found = [x for x in _SYMPTOMS if x in text]
+    if negated and found:
+        gone = set(found)
+        if summary.get('symptom') in gone:
+            summary.pop('symptom', None)
+        summary['associated'] = [x for x in summary.get('associated', [])
+                                 if x not in gone]
+        summary['negated'] = sorted(
+            set(summary.get('negated', [])) | gone)
+    elif found:
+        # Keep the established main symptom; a passing word («أقلق»)
+        # must not replace it. New symptoms join as associated.
+        if not summary.get('symptom'):
+            summary['symptom'] = found[0]
+            summary.setdefault('topic', found[0])
+        extra = [x for x in found
+                 if x != summary.get('symptom')
+                 and x not in summary.get('associated', [])]
+        if extra:
+            summary['associated'] = (
+                summary.get('associated', []) + extra)[:4]
+        summary['negated'] = [x for x in summary.get('negated', [])
+                              if x not in found]
+    for part in _BODY:
+        if part in text:
+            summary['body_part'] = part
             break
+    for level in _SEVERITY:
+        if level in text:
+            summary['severity'] = level
+            break
+    if any(x in text for x in ('بيزيد', 'زاد', 'أسوأ', 'اسوأ')):
+        summary['trend'] = 'بيزيد'
+    elif any(x in text for x in ('بيقل', 'قلّ', 'أحسن', 'احسن', 'خف')):
+        summary['trend'] = 'بيتحسن'
     return summary
 
 
@@ -323,9 +367,24 @@ def summary_context(summary):
         parts.append(f"العمر {summary['age']} سنة")
     if summary.get('symptom'):
         parts.append(f"العرض الأساسي: {summary['symptom']}")
+    if summary.get('body_part'):
+        parts.append(f"المكان: {summary['body_part']}")
+    if summary.get('severity'):
+        parts.append(f"الشدة: {summary['severity']}")
     if summary.get('duration'):
         parts.append(f"المدة: {summary['duration']}")
+    if summary.get('associated'):
+        parts.append('أعراض مصاحبة: ' + '، '.join(summary['associated']))
+    if summary.get('negated'):
+        parts.append('مش موجود: ' + '، '.join(summary['negated']))
+    if summary.get('trend'):
+        parts.append(f"الاتجاه: {summary['trend']}")
     return '، '.join(parts)
+
+
+def _is_reference(text):
+    return any(re.search(rf'(?:^|\s){re.escape(x)}(?:\s|$|[؟?])', text)
+               for x in _REFERENCE)
 
 
 def profile_name(user_id):
@@ -355,8 +414,9 @@ def _finish_pending(row, consumed=True):
 
 
 def _confirm_prompt(summary):
-    return (f'{summary}\n\nلم يتم التنفيذ بعد. اكتب «تأكيد» للتنفيذ '
-            'أو «إلغاء الإجراء» للتراجع. ينتهي خلال 15 دقيقة.')
+    return (f'تمام، راجع معايا:\n{summary}\n\nلسه ما نفّذتش حاجة (لم يتم التنفيذ بعد). '
+            'لو كده صح دوس «تأكيد»، ولو عاوز تغيّر حاجة دوس '
+            '«إلغاء الإجراء» ونرجع لنفس الخطوة. التأكيد صالح 15 دقيقة.')
 
 
 # ── event notifications ──────────────────────────────────────────────
@@ -478,7 +538,7 @@ def _directory(user_id, facility_type, query):
         'type': facility_type, 'search': query, 'per_page': 10})
     rows = data.get('facilities') or []
     if status != 200 or not rows:
-        return 'لا توجد نتائج مطابقة في الدليل لهذا البحث.'
+        return 'دورت ومفيش نتيجة مطابقة دلوقتي. جرّب اسم أقصر أو مدينة تانية؟'
     lines = ['🏥 نتائج الدليل:']
     for row in rows[:10]:
         name = row.get('name_ar') or row.get('name_en') or 'منشأة'
@@ -499,7 +559,7 @@ def _doctors(user_id, specialty):
     if status != 200:
         return _message_of(data)
     if not rows:
-        return data.get('message') or 'لا يوجد أطباء مطابقون حاليًا.'
+        return data.get('message') or 'مفيش دكتور مطابق متاح دلوقتي. تحب أدوّر في تخصص تاني؟'
     lines = ['👨‍⚕️ الأطباء:']
     for row in rows[:10]:
         fee = row.get('consultation_fee')
@@ -594,12 +654,15 @@ def _assistant(user_id, message, mental=False, context=None):
     if context:
         # Structured summary only; raw prior messages are never stored
         # or replayed.
-        payload['history'] = [{'role': 'user',
-                               'content': f'ملخص منظم سابق: {context}'}]
+        payload['history'] = [{'role': 'user', 'content': (
+            f'ملخص منظم سابق: {context}. كمّل الحوار من هنا بمصري '
+            'طبيعي قصير ودافي، ومتسألش عن معلومة موجودة في الملخص، '
+            'ولو صحّح معلومة اعتمد التصحيح، واسأل سؤال متابعة واحد '
+            'بس لو محتاج.')}]
     status, data = _api(user_id, 'POST', path, payload)
     reply = _message_of(data, '')
     if status != 200 or not reply:
-        return reply or 'تعذر الرد الآن، حاول تاني بعد شوية.'
+        return reply or 'معلش، الرد اتأخر من عندي. ابعت رسالتك تاني وأنا معاك.'
     return reply[:3900]
 
 
@@ -753,7 +816,7 @@ def start_booking(actor, specialty, update_id):
         set_session(actor, 'booking_doctor', 'ask_specialty', {}, {},
                     update_id)
         return ('booking_ask_specialty',
-                'تحب تحجز دكتور تخصص إيه؟ اكتب التخصص بس.',
+                'تمام، تحب دكتور تخصص إيه؟ قولي التخصص بس وأنا أجيبلك المتاحين.',
                 flow_markup())
     rows, message = _doctors_rows(actor['user_id'], specialty)
     if rows is None:
@@ -803,7 +866,7 @@ def pick_slot(actor, doctor_id, date, time, update_id):
         set_session(actor, 'booking_doctor', 'ask_name', slots, {},
                     update_id)
         return ('booking_ask_name',
-                'أسجل الحجز باسم مين؟ اكتب الاسم بس في رسالة لوحده.',
+                'آخر خطوة صغيرة: أسجل الحجز باسم مين؟ اكتب الاسم بس.',
                 flow_markup())
     return _booking_pending(actor, slots, name, update_id)
 
@@ -887,7 +950,7 @@ def pick_item(actor, kind, item_id, update_id):
                          'callback_data':
                          f"tg:prov:{kind}:{item_id}:{r['id']}"}])
     buttons += _page_buttons(len(slots['results']), 0)
-    return (f'order_{kind}_providers', '🏢 اختار الجهة:',
+    return (f'order_{kind}_providers', 'تمام، دي الجهات المتاحة — اختار اللي يناسبك:',
             flow_markup(extra_rows=buttons))
 
 
@@ -921,11 +984,11 @@ def pick_provider(actor, kind, item_id, provider_id, ceiling, update_id):
            else f' بحد أقصى {ceiling} جنيه')), confirm_markup())
 
 
-HOME_STEPS = [('governorate', 'المحافظة إيه؟'),
-              ('city', 'المدينة أو الحي إيه؟'),
-              ('category', 'نوع الخدمة: زيارة تمريضية، إقامة، إجراء، أخرى؟'),
-              ('description', 'وصف مختصر للخدمة المطلوبة؟'),
-              ('address', 'العنوان التفصيلي؟')]
+HOME_STEPS = [('governorate', 'تمام، الزيارة في محافظة إيه؟'),
+              ('city', 'والمدينة أو الحي إيه؟'),
+              ('category', 'محتاج زيارة تمريضية ولا إقامة ولا إجراء معين؟'),
+              ('description', 'احكيلي باختصار محتاج إيه بالظبط؟'),
+              ('address', 'وآخر حاجة، العنوان التفصيلي إيه؟')]
 
 
 def start_home(actor, update_id):
@@ -985,12 +1048,37 @@ def chat_reply(actor, flow, text, update_id):
                     'زي ما هو. كمّل هنا في أي خدمة تانية عادي.',
                     flow_markup(links=[(label, f'{site}{path}')]))
     row, _e = get_session(actor['user_id'])
-    summary = update_summary(
-        (row.payload_json or {}).get('summary') if row else {}, text)
+    before = (row.payload_json or {}).get('summary') if row else {}
+    summary = update_summary(before, text)
     set_session(actor, flow, 'chat', {}, summary, update_id)
     mental = flow == 'mental_health'
-    reply = _assistant(actor['user_id'], text, mental=mental,
+    clean = text.strip(' ؟?!.,')
+    if clean in ('ازيك', 'إزيك', 'عامل إيه', 'عامل ايه', 'أهلًا',
+                 'اهلا', 'السلام عليكم'):
+        name = profile_name(actor['user_id'])
+        first = f' {name.split()[0]}' if name else ''
+        return ('mental' if mental else 'assistant',
+                f'أهلًا{first} 👋 أنا معاك. '
+                + ('احكيلي، حاسس بإيه دلوقتي؟' if mental else
+                   'قولي، إيه اللي تعبك أو أقدر أساعدك في إيه؟'),
+                flow_markup())
+    if clean in ('شكرًا', 'شكرا', 'تسلم', 'ربنا يخليك'):
+        return ('mental' if mental else 'assistant',
+                'العفو، ده واجبي 🌿 أنا موجود لو احتجت تكمل أو '
+                'تسأل عن حاجة تانية.', flow_markup())
+    message = text
+    if _is_reference(text) and summary_context(summary):
+        message = (f'{text} (المقصود من كلامنا اللي فات: '
+                   f'{summary_context(summary)})')
+    reply = _assistant(actor['user_id'], message, mental=mental,
                        context=summary_context(summary) or None)
+    # Acknowledge a correction in plain Egyptian before the answer.
+    if before.get('age') and summary.get('age') != before.get('age'):
+        reply = (f"تمام، عدّلتها عندي: عمرك {summary['age']} سنة.\n"
+                 + reply)
+    elif summary.get('negated') and not before.get('negated'):
+        reply = ('فهمت، شلت ' + ' و'.join(summary['negated'])
+                 + ' من اللي فهمناه.\n' + reply)
     return ('mental' if mental else 'assistant'), reply, flow_markup()
 
 
@@ -1012,7 +1100,7 @@ def handle_callback(actor, data, update_id):
         row, _e = get_session(user_id)
         if data == 'tg:resume:no' or not row:
             clear_session(user_id)
-            return ('resume_no', 'تمام، بدأنا من الأول. اختار خدمة.',
+            return ('resume_no', 'تمام، نبدأ من الأول على راحتك. تحب نعمل إيه؟',
                     flow_markup())
         touch_session(row)
         payload = row.payload_json or {}
@@ -1099,8 +1187,9 @@ def handle(actor, text_value, update_id, _depth=0):
     # Multi-intent: «احجز دكتور قلب ومواعيدي» — handle both, in order.
     if _depth == 0:
         multi = re.split(
-            r'\s+و(?=(?:احجز|مواعيدي|طلباتي|حالة طلب|اسأل|اطلب|'
-            r'زيارة منزلية)\b)', text, maxsplit=1)
+            r'\s+(?:و|وكمان|وبعدين|وبرضه|كمان)\s*(?=(?:احجز|مواعيدي|'
+            r'طلباتي|حالة طلب|اسأل|اطلب|زيارة منزلية|عاوز|عايز)\b)',
+            text, maxsplit=1)
         if len(multi) == 2 and multi[0] and multi[1]:
             first = handle(actor, multi[0], update_id, _depth=1)
             second = handle(actor, multi[1], update_id, _depth=1)
@@ -1113,7 +1202,7 @@ def handle(actor, text_value, update_id, _depth=0):
     if text in ('تأكيد', 'تاكيد', 'أكد', 'اكد'):
         row = _pending(user_id)
         if not row or row.action_type == 'conversation':
-            return 'confirm_none', 'لا يوجد إجراء بانتظار التأكيد.'
+            return 'confirm_none', 'مفيش حاجة مستنية تأكيدك دلوقتي. تحب نبدأ طلب أو حجز؟'
         reply = _execute(actor, row)
         _finish_pending(row, consumed=True)
         return f'action_{row.action_type}', reply, flow_markup()
@@ -1124,7 +1213,7 @@ def handle(actor, text_value, update_id, _depth=0):
         row_s, _e = get_session(user_id)
         flow = (row_s.payload_json or {}).get('flow') if row_s else None
         return ('action_cancelled',
-                'تم إلغاء الإجراء — لم يتم تنفيذ شيء.'
+                'تمام، لغيت الإجراء وما نفّذتش حاجة.'
                 + (f' لسه في نفس الخدمة ({flow})، كمّل أو اختار غيرها.'
                    if flow else ''), flow_markup())
     if text in ('مساعدة الخدمات', '/services', 'كل الخدمات'):
@@ -1431,14 +1520,16 @@ def menu_prompt(actor, label, update_id):
                 'دليل مستشفى/صيدلية/معمل/أشعة/بنك دم <بحث>')
     if label == '🤖 المساعد الطبي':
         set_session(actor, 'medical_chat', 'chat', {}, {}, update_id)
-        return ('اكتب سؤالك للمساعد الطبي، وكمل رسايلك معاه على طول '
-                'من غير ما تختاره تاني. للخروج «إنهاء المحادثة» '
-                'أو القائمة الرئيسية.')
+        return ('أهلًا بيك 👋 أنا معاك، احكيلي إيه اللي تعبك؟ '
+                'وكمل رسايلك عادي من غير ما تختارني تاني، '
+                'وأنا فاكر سياق كلامنا.')
     if label == '🧠 الصحة النفسية':
         set_session(actor, 'mental_health', 'chat', {}, {}, update_id)
-        return ('اكتب رسالتك وكمل على طول من غير ما تختار الصحة '
-                'النفسية تاني. للخروج «إنهاء المحادثة» أو القائمة. '
-                'لو في خطر فوري اتصل بالإسعاف 123.')
+        return ('اتكلم، أنا معاك 🌿 أنا مساعدك النفسي، سامعك ومن غير '
+                'أي أحكام. احكيلي براحتك وكمل رسايلك عادي، وأنا فاكر '
+                'كلامنا من غير ما تختارني تاني. لو عاوز تخرج دوس '
+                '«إنهاء المحادثة» أو «القائمة الرئيسية». ولو في خطر '
+                'فوري اتصل بالإسعاف 123.')
     if label == '⭐ التقييم':
         return ('للتقييم بعد اكتمال الموعد اكتب:\n'
                 'قيّم طبيب <رقم الطبيب> موعد <رقم الموعد> <1-5> <تعليق>')
