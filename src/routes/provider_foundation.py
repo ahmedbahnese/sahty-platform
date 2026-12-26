@@ -36,7 +36,9 @@ from src.models.provider import PROVIDER_ROLES, ProviderRegistration
 from src.models.provider_foundation import (
     BLOOD_COMPONENTS, BLOOD_TYPES, BloodCompatibilityCheck,
     BloodDonationOffer, BloodUnit,
-    HOSPITAL_PERMISSIONS, HOSPITAL_REQUEST_PERMISSION,
+    HOSPITAL_DEPARTMENT_TYPES, HOSPITAL_PERMISSIONS,
+    HOSPITAL_REQUEST_PERMISSION, DepartmentCatalogItem,
+    HospitalProviderDepartment,
     HOSPITAL_REQUEST_TYPES, PROVIDER_FOUNDATION_ROLES, HospitalRequest,
     HospitalSettings, ProviderAuditLog, ProviderClosure, ProviderProfile,
     ProviderRequestEvent, ProviderReview, ProviderService,
@@ -155,6 +157,35 @@ def _manager_only(current_user, role):
         return jsonify({
             'message': 'هذا الإجراء لمدير المستشفى فقط حسب صلاحيتك'}), 403
     return None
+
+
+def _department_member(current_user, role, department):
+    """عضوية قسم محدد؛ المدير/المالك للكل، والصلاحية العامة القديمة
+    تعمل فقط إن لم يُربط العضو بقسم محدد."""
+    permission = _hospital_permission(current_user, role)
+    if permission == 'manager':
+        return True
+    member = _staff_member(current_user, role)
+    if member and getattr(member, 'department_id', None):
+        return member.department_id == department.id
+    return permission == department.department_type
+
+
+def _can_see_hospital_request(current_user, role, row):
+    permission = _hospital_permission(current_user, role)
+    if permission in ('manager', 'reception'):
+        return True
+    member = _staff_member(current_user, role)
+    if member and getattr(member, 'department_id', None):
+        return row.department_id == member.department_id
+    return HOSPITAL_REQUEST_PERMISSION.get(row.request_type) == permission
+
+
+def _department_payload(department):
+    items = DepartmentCatalogItem.query.filter_by(
+        department_id=department.id).order_by(
+        DepartmentCatalogItem.id).all()
+    return department.to_dict([i.to_dict() for i in items])
 
 
 def _audit(owner_id, role, actor, action, target_type='', target_id=None,
@@ -1453,8 +1484,7 @@ def _collect_inbox(current_user, role):
             'pharmacy': 'طلب صيدلية/صرف',
         }
         for row in rows:
-            if permission not in ('manager', 'reception') and \
-                    HOSPITAL_REQUEST_PERMISSION.get(row.request_type) != permission:
+            if not _can_see_hospital_request(current_user, role, row):
                 continue  # كل قسم يرى طلباته فقط
             items.append(_inbox_item(
                 'hospital_request', row, current_user, role,
@@ -2208,6 +2238,44 @@ def create_hospital_request(current_user):
                         + _state['reason_ar']),
             'reason_code': _state['reason_code'],
         }), 409
+    department = None
+    items_snapshot = []
+    if request_type in ('lab', 'radiology', 'pharmacy'):
+        try:
+            department_id = int(data.get('department_id'))
+        except (TypeError, ValueError):
+            return jsonify({'code': 'DEPARTMENT_REQUIRED', 'message': (
+                'اختر قسم المستشفى أولًا — طلبات المعمل والأشعة '
+                'والصيدلية تصل لقسمها فقط')}), 400
+        department = HospitalProviderDepartment.query.filter_by(
+            id=department_id, hospital_user_id=hospital_user_id,
+            department_type=request_type, is_active=True).first()
+        if not department:
+            return jsonify({'code': 'DEPARTMENT_MISMATCH', 'message': (
+                'هذا القسم لا يتبع المستشفى المختار أو لا يطابق '
+                'نوع الطلب')}), 400
+        if not department.accepting_orders:
+            return jsonify({'code': 'DEPARTMENT_STOPPED', 'message': (
+                'هذا القسم موقوف الاستقبال حاليًا — اختر قسمًا آخر')}), 409
+        raw_items = data.get('items') or []
+        if not isinstance(raw_items, list):
+            return jsonify({'message': 'عناصر الطلب غير صالحة'}), 400
+        for raw in raw_items:
+            if not isinstance(raw, dict):
+                return jsonify({'message': 'عنصر طلب غير صالح'}), 400
+            try:
+                catalog_item_id = int(raw.get('catalog_item_id'))
+                qty = int(raw.get('quantity') or 1)
+            except (TypeError, ValueError):
+                return jsonify({'message': (
+                    'كل عنصر يحتاج catalog_item_id من قائمة القسم')}), 400
+            offer = DepartmentCatalogItem.query.filter_by(
+                department_id=department.id,
+                catalog_item_id=catalog_item_id, is_available=True).first()
+            if not offer or qty <= 0:
+                return jsonify({'message': (
+                    'عنصر غير متاح في قائمة هذا القسم')}), 409
+            items_snapshot.append({**offer.to_dict(), 'quantity': qty})
     patient_name = str(data.get('patient_name') or '').strip()[:200]
     contact_phone = str(data.get('contact_phone') or '').strip()[:30]
     if not patient_name or not contact_phone:
@@ -2233,7 +2301,9 @@ def create_hospital_request(current_user):
         contact_phone=contact_phone, priority=priority,
         description=str(data.get('description') or '').strip()[:1000],
         location_note=str(data.get('location_note') or '').strip()[:500],
-        status='new')
+        status='new',
+        department_id=department.id if department else None,
+        items_snapshot=items_snapshot)
     db.session.add(row)
     db.session.flush()
     record_request_event('hospital_request', row.id, 'new',
@@ -2249,8 +2319,14 @@ def create_hospital_request(current_user):
         for member in ProviderStaffMember.query.filter_by(
                 owner_user_id=hospital_user_id, role='hospital',
                 is_active=True).all():
-            if member.permission in ('reception', 'manager') or \
-                    HOSPITAL_REQUEST_PERMISSION.get(request_type) == member.permission:
+            if member.permission in ('reception', 'manager') or (
+                    department is not None and (
+                        getattr(member, 'department_id', None) == department.id
+                        or (not getattr(member, 'department_id', None)
+                            and member.permission == request_type))) or (
+                    department is None
+                    and HOSPITAL_REQUEST_PERMISSION.get(request_type)
+                    == member.permission):
                 recipients.add(member.member_user_id)
     labels = {'ambulance': 'طلب إسعاف جديد', 'emergency': 'طلب طوارئ جديد',
               'lab': 'طلب تحاليل جديد', 'radiology': 'طلب أشعة جديد',
@@ -2278,16 +2354,23 @@ def list_hospital_requests(current_user):
     permission = _hospital_permission(current_user, role)
     rows = HospitalRequest.query.filter_by(hospital_user_id=owner_id) \
         .order_by(HospitalRequest.created_at.desc()).limit(300).all()
-    if permission not in ('manager', 'reception'):
-        rows = [r for r in rows
-                if HOSPITAL_REQUEST_PERMISSION.get(r.request_type) == permission]
+    rows = [r for r in rows
+            if _can_see_hospital_request(current_user, role, r)]
+    department_filter = request.args.get('department_id')
+    if department_filter == 'unclassified':
+        rows = [r for r in rows if not r.department_id]
+    elif department_filter:
+        try:
+            rows = [r for r in rows
+                    if r.department_id == int(department_filter)]
+        except ValueError:
+            return jsonify({'message': 'قسم غير صالح'}), 400
     type_filter = request.args.get('type')
     if type_filter:
         rows = [r for r in rows if r.request_type == type_filter]
     counts = {t: 0 for t in HOSPITAL_REQUEST_TYPES}
     for row in HospitalRequest.query.filter_by(hospital_user_id=owner_id).all():
-        if permission in ('manager', 'reception') or \
-                HOSPITAL_REQUEST_PERMISSION.get(row.request_type) == permission:
+        if _can_see_hospital_request(current_user, role, row):
             counts[row.request_type] = counts.get(row.request_type, 0) + 1
     return jsonify({'requests': [r.to_dict() for r in rows],
                     'counts': counts, 'permission': permission,
@@ -2307,8 +2390,7 @@ def hospital_request_transition(current_user, request_id):
     permission = _hospital_permission(current_user, role)
     row = HospitalRequest.query.filter_by(
         id=request_id, hospital_user_id=owner_id).first()
-    if not row or (permission not in ('manager', 'reception') and
-                   HOSPITAL_REQUEST_PERMISSION.get(row.request_type) != permission):
+    if not row or not _can_see_hospital_request(current_user, role, row):
         return jsonify({'message': 'الطلب غير موجود في قسمك'}), 404
     data = request.get_json(silent=True) or {}
     action = str(data.get('action') or '').strip()
@@ -2347,6 +2429,197 @@ def hospital_request_transition(current_user, request_id):
                 note or f'طلب مستشفى #{row.id}', 'hospital_request', row.id)
     db.session.commit()
     return jsonify({'message': 'تم تحديث الطلب', 'request': row.to_dict()})
+
+
+@provider_foundation_bp.route(
+    '/hospital/<int:hospital_user_id>/departments', methods=['GET'])
+@token_required
+def public_hospital_departments(current_user, hospital_user_id):
+    """أقسام مستشفى معتمد للاختيار؛ الموقوف يظهر بسبب ولا يُختار."""
+    reg = ProviderRegistration.query.filter_by(
+        user_id=hospital_user_id, provider_type='hospital',
+        status='approved').first()
+    if not reg:
+        return jsonify({'message': 'المستشفى غير معتمد على المنصة'}), 404
+    rows = HospitalProviderDepartment.query.filter_by(
+        hospital_user_id=hospital_user_id, is_active=True).order_by(
+        HospitalProviderDepartment.id).all()
+    return jsonify({'departments': [_department_payload(r) for r in rows]})
+
+
+@provider_foundation_bp.route('/hospital/departments',
+                              methods=['GET', 'POST'])
+@token_required
+def hospital_departments(current_user):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    owner_id = _owner_id(current_user, role)
+    if request.method == 'GET':
+        rows = HospitalProviderDepartment.query.filter_by(
+            hospital_user_id=owner_id, is_active=True).order_by(
+            HospitalProviderDepartment.id).all()
+        rows = [r for r in rows
+                if _department_member(current_user, role, r)
+                or _hospital_permission(current_user, role) == 'reception']
+        return jsonify({'departments': [_department_payload(r) for r in rows],
+                        'permission': _hospital_permission(current_user, role)})
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
+    data = request.get_json(silent=True) or {}
+    dtype = str(data.get('department_type') or '').strip()
+    name = str(data.get('name') or '').strip()[:200]
+    if dtype not in HOSPITAL_DEPARTMENT_TYPES or not name:
+        return jsonify({'message': 'نوع القسم واسمه مطلوبان'}), 400
+    reg = ProviderRegistration.query.filter_by(
+        user_id=owner_id, provider_type='hospital').first()
+    row = HospitalProviderDepartment(
+        hospital_user_id=owner_id,
+        provider_registration_id=reg.id if reg else None,
+        department_type=dtype, name=name,
+        accepting_orders=bool(data.get('accepting_orders', True)))
+    db.session.add(row)
+    try:
+        db.session.flush()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'يوجد قسم بنفس الاسم والنوع'}), 409
+    _audit(owner_id, 'hospital', current_user, 'department_created',
+           'hospital_provider_department', row.id, f'type={dtype}')
+    db.session.commit()
+    return jsonify({'message': 'تم إنشاء القسم',
+                    'department': _department_payload(row)}), 201
+
+
+@provider_foundation_bp.route('/hospital/departments/<int:department_id>',
+                              methods=['PUT'])
+@token_required
+def hospital_department_update(current_user, department_id):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    denial = _manager_only(current_user, role)
+    if denial:
+        return denial
+    owner_id = _owner_id(current_user, role)
+    row = HospitalProviderDepartment.query.filter_by(
+        id=department_id, hospital_user_id=owner_id).first()
+    if not row:
+        return jsonify({'message': 'القسم غير موجود'}), 404
+    data = request.get_json(silent=True) or {}
+    if 'name' in data:
+        row.name = str(data['name'] or '').strip()[:200] or row.name
+    if 'accepting_orders' in data:
+        row.accepting_orders = bool(data['accepting_orders'])
+    if 'is_active' in data:
+        row.is_active = bool(data['is_active'])
+    _audit(owner_id, 'hospital', current_user, 'department_updated',
+           'hospital_provider_department', row.id,
+           f"accepting={bool(row.accepting_orders)}")
+    db.session.commit()
+    return jsonify({'message': 'تم حفظ القسم',
+                    'department': _department_payload(row)})
+
+
+@provider_foundation_bp.route(
+    '/hospital/departments/<int:department_id>/items',
+    methods=['GET', 'POST'])
+@token_required
+def hospital_department_items(current_user, department_id):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    owner_id = _owner_id(current_user, role)
+    department = HospitalProviderDepartment.query.filter_by(
+        id=department_id, hospital_user_id=owner_id, is_active=True).first()
+    if not department or not _department_member(
+            current_user, role, department):
+        return jsonify({'message': 'القسم غير موجود في صلاحيتك'}), 403
+    if request.method == 'GET':
+        return jsonify({'department': _department_payload(department)})
+    if department.department_type == 'other':
+        return jsonify({'message': 'قائمة العناصر لأقسام الصيدلية والمعمل والأشعة'}), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        catalog_item_id = int(data.get('catalog_item_id'))
+    except (TypeError, ValueError):
+        return jsonify({'message': 'اختر عنصرًا من القاموس'}), 400
+    name = code = ''
+    if department.department_type == 'lab':
+        from src.models.lab_imaging import LabTestCatalog
+        catalog = LabTestCatalog.query.get(catalog_item_id)
+        if catalog:
+            name, code = catalog.name_ar, catalog.code
+    elif department.department_type == 'radiology':
+        from src.models.lab_imaging import ImagingExam
+        catalog = ImagingExam.query.get(catalog_item_id)
+        if catalog:
+            name, code = catalog.name_ar, catalog.code
+    else:
+        from src.models.drugs import Drug
+        catalog = Drug.query.get(catalog_item_id)
+        if catalog:
+            name = catalog.name_ar or catalog.name_en
+    if not catalog:
+        return jsonify({'message': 'العنصر غير موجود في القاموس'}), 404
+    price = data.get('price_egp')
+    if price not in (None, ''):
+        try:
+            price = float(price)
+        except (TypeError, ValueError):
+            return jsonify({'message': 'السعر يجب أن يكون رقمًا'}), 400
+        if price < 0:
+            return jsonify({'message': 'السعر لا يكون سالبًا'}), 400
+    else:
+        price = None
+    row = DepartmentCatalogItem.query.filter_by(
+        department_id=department.id,
+        catalog_item_id=catalog_item_id).first()
+    if row is None:
+        row = DepartmentCatalogItem(
+            department_id=department.id,
+            catalog_kind=department.department_type,
+            catalog_item_id=catalog_item_id)
+        db.session.add(row)
+    row.name_snapshot, row.code_snapshot = name, code
+    row.price_egp = price
+    row.duration_minutes = data.get('duration_minutes') or None
+    row.preparation_note = str(data.get('preparation_note') or '')[:1000]
+    row.is_available = bool(data.get('is_available', True))
+    _audit(owner_id, 'hospital', current_user, 'department_item_saved',
+           'department_catalog_item', catalog_item_id,
+           f'department={department.id}')
+    db.session.commit()
+    return jsonify({'message': 'تم حفظ عنصر القسم', 'item': row.to_dict()}), 201
+
+
+@provider_foundation_bp.route(
+    '/hospital/departments/<int:department_id>/inbox', methods=['GET'])
+@token_required
+def hospital_department_inbox(current_user, department_id):
+    role, denial = _require_provider(current_user)
+    if denial:
+        return denial
+    if role != 'hospital':
+        return jsonify({'message': 'هذه الصفحة للمستشفيات فقط'}), 403
+    owner_id = _owner_id(current_user, role)
+    department = HospitalProviderDepartment.query.filter_by(
+        id=department_id, hospital_user_id=owner_id, is_active=True).first()
+    if not department or not _department_member(
+            current_user, role, department):
+        return jsonify({'message': 'صندوق القسم لأعضائه فقط'}), 403
+    rows = HospitalRequest.query.filter_by(
+        hospital_user_id=owner_id, department_id=department.id).order_by(
+        HospitalRequest.created_at.desc()).limit(300).all()
+    return jsonify({'department': _department_payload(department),
+                    'requests': [r.to_dict() for r in rows]})
 
 
 @provider_foundation_bp.route('/hospital/staff', methods=['GET', 'POST'])
@@ -2396,9 +2669,16 @@ def hospital_staff(current_user):
         user_type='hospital', is_active=True, must_change_password=True)
     db.session.add(member)
     db.session.flush()
+    department_id = data.get('department_id')
+    if department_id:
+        dept = HospitalProviderDepartment.query.filter_by(
+            id=department_id, hospital_user_id=owner_id).first()
+        if not dept or dept.department_type != permission:
+            return jsonify({'message': 'القسم لا يطابق صلاحية المستخدم'}), 400
     row = ProviderStaffMember(
         owner_user_id=owner_id, member_user_id=member.id, role='hospital',
         permission=permission, display_name=display_name, is_active=True,
+        department_id=int(department_id) if department_id else None,
         created_by_user_id=current_user.id)
     db.session.add(row)
     _audit(owner_id, 'hospital', current_user, 'staff_created',
@@ -2443,6 +2723,16 @@ def hospital_staff_member(current_user, staff_id):
         if data['permission'] not in HOSPITAL_PERMISSIONS:
             return jsonify({'message': 'صلاحية غير صالحة'}), 400
         row.permission = data['permission']
+    if 'department_id' in data:
+        dept_id = data['department_id']
+        if dept_id:
+            dept = HospitalProviderDepartment.query.filter_by(
+                id=dept_id, hospital_user_id=owner_id).first()
+            if not dept or dept.department_type != row.permission:
+                return jsonify({'message': 'القسم لا يطابق صلاحية المستخدم'}), 400
+            row.department_id = dept.id
+        else:
+            row.department_id = None
     if 'display_name' in data:
         row.display_name = str(data['display_name'] or '').strip()[:200]
     if 'is_active' in data:

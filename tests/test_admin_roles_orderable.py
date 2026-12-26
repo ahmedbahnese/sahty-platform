@@ -17,7 +17,8 @@ from src.models.medication import PharmacyOrder
 from src.models.patient import Patient
 from src.models.provider import ProviderRegistration
 from src.models.provider_foundation import (
-    ProviderAuditLog, ProviderService, ensure_provider_foundation_tables)
+    HospitalProviderDepartment, ProviderAuditLog, ProviderService,
+    ensure_provider_foundation_tables)
 from src.models.user import User, db
 from src.routes.auth import _issue_session
 from src.services.orderable import (
@@ -343,7 +344,11 @@ def test_doctor_and_hospital_same_orderable_source(client):
     db.session.add(ProviderService(
         user_id=admin.id, role="hospital", name="معمل المستشفى",
         category="lab", is_active=True))
-    db.session.commit()
+    dept = HospitalProviderDepartment(
+        hospital_user_id=admin.id, provider_registration_id=reg.id,
+        department_type="lab", name="معمل المستشفى", accepting_orders=True)
+    db.session.add(dept); db.session.commit()
+    payload["department_id"] = dept.id
     published = client.put(
         "/api/auth/role-profile/publish",
         json={"published": True, "role": "hospital"},

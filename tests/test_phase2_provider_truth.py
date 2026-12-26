@@ -17,7 +17,7 @@ from src.models.patient import Patient
 from src.models.professional import NurseProfile
 from src.models.provider import ProviderRegistration
 from src.models.provider_document import ProviderDocument
-from src.models.provider_foundation import ProviderAuditLog
+from src.models.provider_foundation import HospitalProviderDepartment, ProviderAuditLog
 from src.models.user import User, db
 from src.services.provider_approval import (
     ProviderStatusError, provider_status_effective, set_accepting_orders)
@@ -268,10 +268,14 @@ def test_lab_and_hospital_stopped_direct_order_409(client):
     assert 'موقوف استقبال' in res.get_json()['message']
     # صحيح: مستشفى يستقبل
     ok = _reg('hospital')
+    dept = HospitalProviderDepartment(hospital_user_id=ok.user_id,
+        provider_registration_id=ok.id, department_type='lab',
+        name='معمل المستشفى', accepting_orders=True)
+    db.session.add(dept); db.session.commit()
     res = client.post('/api/provider/hospital/requests',
                       headers=headers, json={
                           'hospital_user_id': ok.user_id,
-                          'request_type': 'lab',
+                          'request_type': 'lab', 'department_id': dept.id,
                           'patient_name': 'مريض',
                           'contact_phone': '01098765432'})
     assert res.status_code == 201, res.get_json()

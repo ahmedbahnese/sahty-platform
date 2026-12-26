@@ -444,6 +444,7 @@ class ProviderStaffMember(db.Model):
     role = db.Column(db.String(40), nullable=False, default='hospital')
     permission = db.Column(db.String(30), nullable=False, default='reception')
     display_name = db.Column(db.String(200), default='')
+    department_id = db.Column(db.Integer, index=True)  # Phase 9
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
@@ -457,6 +458,7 @@ class ProviderStaffMember(db.Model):
             'owner_user_id': self.owner_user_id,
             'member_user_id': self.member_user_id,
             'permission': self.permission,
+            'department_id': self.department_id,
             'display_name': self.display_name or '',
             'is_active': bool(self.is_active),
             'email': getattr(member, 'email', None),
@@ -561,6 +563,8 @@ class HospitalRequest(db.Model):
     escalation_level = db.Column(db.Integer, default=0, nullable=False)
     rejection_reason = db.Column(db.Text, default='')
     handled_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    department_id = db.Column(db.Integer, index=True)  # Phase 9
+    items_snapshot = db.Column(db.JSON, default=list)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(
         db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
@@ -570,6 +574,10 @@ class HospitalRequest(db.Model):
         return {
             'id': self.id,
             'hospital_user_id': self.hospital_user_id,
+            'department_id': self.department_id,
+            'department_label_ar': ('قسم محدد' if self.department_id
+                                    else 'غير مصنف'),
+            'items_snapshot': self.items_snapshot or [],
             'request_type': self.request_type,
             'patient_user_id': self.patient_user_id,
             'patient_name': self.patient_name or '',
@@ -586,6 +594,81 @@ class HospitalRequest(db.Model):
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }
 
+
+
+# ── Phase 9: أقسام المستشفى ككيان طلب ─────────────────────────────
+HOSPITAL_DEPARTMENT_TYPES = ('pharmacy', 'lab', 'radiology', 'other')
+HOSPITAL_DEPARTMENT_LABELS_AR = {
+    'pharmacy': 'صيدلية المستشفى', 'lab': 'معمل المستشفى',
+    'radiology': 'أشعة المستشفى', 'other': 'قسم آخر'}
+
+
+class HospitalProviderDepartment(db.Model):
+    """قسم طلب تابع لحساب مستشفى معتمد، بقائمة واستقبال مستقلين."""
+    __tablename__ = 'hospital_provider_departments'
+    id = db.Column(db.Integer, primary_key=True)
+    hospital_user_id = db.Column(db.Integer, db.ForeignKey('users.id'),
+                                 nullable=False, index=True)
+    provider_registration_id = db.Column(db.Integer, index=True)
+    department_type = db.Column(db.String(20), nullable=False, index=True)
+    name = db.Column(db.String(200), nullable=False, default='')
+    accepting_orders = db.Column(db.Boolean, default=True, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           onupdate=datetime.utcnow, nullable=False)
+    __table_args__ = (db.UniqueConstraint(
+        'hospital_user_id', 'department_type', 'name',
+        name='uq_hospital_department_name'),)
+
+    def to_dict(self, items=None):
+        return {'id': self.id, 'hospital_user_id': self.hospital_user_id,
+                'provider_registration_id': self.provider_registration_id,
+                'department_type': self.department_type,
+                'department_type_label_ar': HOSPITAL_DEPARTMENT_LABELS_AR.get(
+                    self.department_type, 'قسم'),
+                'name': self.name or '',
+                'accepting_orders': bool(self.accepting_orders),
+                'is_active': bool(self.is_active),
+                'acceptance_mode': 'instant',
+                'items': items or []}
+
+
+class DepartmentCatalogItem(db.Model):
+    """عنصر قاموس يعلنه القسم نفسه بسعره/مدته/تحضيره فقط."""
+    __tablename__ = 'department_catalog_items'
+    id = db.Column(db.Integer, primary_key=True)
+    department_id = db.Column(
+        db.Integer, db.ForeignKey('hospital_provider_departments.id'),
+        nullable=False, index=True)
+    catalog_kind = db.Column(db.String(20), nullable=False)
+    catalog_item_id = db.Column(db.Integer, nullable=False, index=True)
+    name_snapshot = db.Column(db.String(300), default='')
+    code_snapshot = db.Column(db.String(100), default='')
+    price_egp = db.Column(db.Float)
+    duration_minutes = db.Column(db.Integer)
+    preparation_note = db.Column(db.Text, default='')
+    is_available = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           onupdate=datetime.utcnow, nullable=False)
+    __table_args__ = (db.UniqueConstraint(
+        'department_id', 'catalog_item_id',
+        name='uq_department_catalog_item'),)
+
+    def to_dict(self):
+        return {'id': self.id, 'department_id': self.department_id,
+                'catalog_kind': self.catalog_kind,
+                'catalog_item_id': self.catalog_item_id,
+                'name_snapshot': self.name_snapshot or '',
+                'code_snapshot': self.code_snapshot or '',
+                'price_egp': self.price_egp,
+                'price_label': (f'{self.price_egp:g} جنيه'
+                                if self.price_egp is not None
+                                else 'السعر يحدد عند الطلب'),
+                'duration_minutes': self.duration_minutes,
+                'preparation_note': self.preparation_note or '',
+                'is_available': bool(self.is_available)}
 
 
 # ── مرحلة 8: المخزون والفصائل (بنك الدم) ─────────────────────────────
@@ -739,6 +822,7 @@ _MODELS = (
     ProviderProfile, ProviderService, ProviderWorkingHours,
     ProviderClosure, ProviderRequestEvent, OrderReceiptLog, ProviderReview,
     ProviderStaffMember, ProviderAuditLog, HospitalSettings, HospitalRequest,
+    HospitalProviderDepartment, DepartmentCatalogItem,
     BloodUnit, BloodCompatibilityCheck, BloodDonationOffer,
 )
 _ensured_engines = set()
@@ -772,6 +856,9 @@ _EXTRA_COLUMNS = {
         'provider_service_id': 'INTEGER',
     },
     # مرحلة 7 (الأشعة): أشعة منزلية
+    'provider_staff_members': {'department_id': 'INTEGER'},
+    'hospital_requests': {'department_id': 'INTEGER',
+                          'items_snapshot': 'JSON'},
     'radiology_requests': {
         'home_service': 'BOOLEAN DEFAULT FALSE',
         'home_address': 'TEXT',
@@ -838,7 +925,13 @@ def _backfill_acceptance_modes():
                 for stmt in (
                     'ALTER TABLE public.order_receipt_log ENABLE ROW LEVEL SECURITY',
                     'REVOKE ALL ON TABLE public.order_receipt_log FROM anon',
-                    'REVOKE ALL ON TABLE public.order_receipt_log FROM authenticated'):
+                    'REVOKE ALL ON TABLE public.order_receipt_log FROM authenticated',
+                    'ALTER TABLE public.hospital_provider_departments ENABLE ROW LEVEL SECURITY',
+                    'REVOKE ALL ON TABLE public.hospital_provider_departments FROM anon',
+                    'REVOKE ALL ON TABLE public.hospital_provider_departments FROM authenticated',
+                    'ALTER TABLE public.department_catalog_items ENABLE ROW LEVEL SECURITY',
+                    'REVOKE ALL ON TABLE public.department_catalog_items FROM anon',
+                    'REVOKE ALL ON TABLE public.department_catalog_items FROM authenticated'):
                     try: conn.execute(text(stmt))
                     except Exception: pass
     except Exception:

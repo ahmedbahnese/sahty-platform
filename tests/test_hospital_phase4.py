@@ -11,6 +11,8 @@ import uuid
 from werkzeug.security import generate_password_hash
 
 from src.models.provider import ProviderRegistration
+from src.models.provider_foundation import HospitalProviderDepartment
+DEPTS={}
 from src.models.user import User, db
 
 
@@ -44,6 +46,13 @@ def _make_hospital():
         status="approved", details={})
     db.session.add(reg)
     db.session.commit()
+    for dtype in ("lab", "radiology", "pharmacy"):
+        dept = HospitalProviderDepartment(
+            hospital_user_id=user.id, provider_registration_id=reg.id,
+            department_type=dtype, name=f"قسم {dtype}",
+            accepting_orders=True)
+        db.session.add(dept); db.session.commit()
+        DEPTS[(user.id, dtype)] = dept.id
     return user, reg
 
 
@@ -108,6 +117,7 @@ def test_hospital_requests_separated_accept_reject_escalate(client):
                                headers=_h(ptoken), json={
                                    "hospital_user_id": hospital.id,
                                    "request_type": rtype,
+                                   "department_id": DEPTS[(hospital.id, rtype)],
                                    "patient_name": "مريض",
                                    "contact_phone": "0100"})
         assert response.status_code == 201, response.get_json()
@@ -152,7 +162,9 @@ def test_hospital_staff_permissions_server_side(client):
     for rtype in ("lab", "pharmacy"):
         client.post("/api/provider/hospital/requests", headers=_h(ptoken),
                     json={"hospital_user_id": hospital.id,
-                          "request_type": rtype, "patient_name": "مريض",
+                          "request_type": rtype,
+                          "department_id": DEPTS[(hospital.id, rtype)],
+                                   "department_id": DEPTS[(hospital.id, rtype)], "patient_name": "مريض",
                           "contact_phone": "0100"})
 
     # المدير يضيف مستخدم معمل بكلمة سر مؤقتة مولّدة تظهر مرة واحدة
@@ -209,6 +221,7 @@ def test_reception_sees_all_and_other_hospital_isolated(client):
     ptoken = _login(client, patient)
     client.post("/api/provider/hospital/requests", headers=_h(ptoken),
                 json={"hospital_user_id": hospital.id, "request_type": "lab",
+                      "department_id": DEPTS[(hospital.id, "lab")],
                       "patient_name": "مريض", "contact_phone": "0100"})
     email = f"rec-{uuid.uuid4().hex}@test.com"
     client.post("/api/provider/hospital/staff", headers=_h(token), json={

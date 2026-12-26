@@ -2039,12 +2039,21 @@ function HospitalRequestsTab({ api, notify, fail, lang }) {
   const { t } = useLanguage()
   const [data, setData] = useState(null)
   const [typeFilter, setTypeFilter] = useState('')
+  const [deptFilter, setDeptFilter] = useState('')
+  const [departments, setDepartments] = useState([])
+  const [deptForm, setDeptForm] = useState({ department_type: 'lab', name: '' })
+  const [itemForm, setItemForm] = useState({ department_id: '', catalog_item_id: '', price_egp: '' })
   const [notes, setNotes] = useState({})
   const load = useCallback(() => {
-    api(`/api/provider/hospital/requests${typeFilter ? `?type=${typeFilter}` : ''}`)
+    const qs = new URLSearchParams()
+    if (typeFilter) qs.set('type', typeFilter)
+    if (deptFilter) qs.set('department_id', deptFilter)
+    api(`/api/provider/hospital/requests${qs.toString() ? `?${qs}` : ''}`)
       .then(setData).catch(fail)
+    api('/api/provider/hospital/departments')
+      .then((d) => setDepartments(d.departments || [])).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, typeFilter])
+  }, [api, typeFilter, deptFilter])
   useEffect(load, [load])
 
   const act = async (row, action) => {
@@ -2085,6 +2094,41 @@ function HospitalRequestsTab({ api, notify, fail, lang }) {
           ))}
         </div>
       </section>
+      <section className="rounded-2xl p-4 shadow-sm sm:p-5" style={card}>
+        <h3 className="font-black">{t('أقسام المستشفى')}</h3>
+        <p className="mt-1 text-sm" style={muted}>{t('كل قسم له قائمته وصندوقه واستقباله المستقل، والطلب يصل لقسمه فقط.')}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setDeptFilter('')} className="rounded-full px-3 py-1.5 text-sm font-bold" style={!deptFilter ? primaryBtn : ghostBtn}>{t('كل الأقسام')}</button>
+          <button type="button" onClick={() => setDeptFilter('unclassified')} className="rounded-full px-3 py-1.5 text-sm font-bold" style={deptFilter === 'unclassified' ? primaryBtn : ghostBtn}>{t('غير مصنف')}</button>
+          {departments.map((d) => (
+            <span key={d.id} className="inline-flex items-center gap-1">
+              <button type="button" onClick={() => setDeptFilter(String(d.id))} className="rounded-full px-3 py-1.5 text-sm font-bold" style={deptFilter === String(d.id) ? primaryBtn : ghostBtn}>
+                {d.name} · {t(d.accepting_orders ? 'يستقبل' : 'موقوف الاستقبال')} ({d.items?.length || 0})
+              </button>
+              <button type="button" aria-label={t('تبديل استقبال القسم')} onClick={async () => { try { await api(`/api/provider/hospital/departments/${d.id}`, { method: 'PUT', body: JSON.stringify({ accepting_orders: !d.accepting_orders }) }); notify('تم حفظ القسم'); load() } catch (err) { fail(err) } }} className="rounded-full px-2 py-1.5 text-xs font-bold" style={ghostBtn}>{t(d.accepting_orders ? 'إيقاف' : 'تشغيل')}</button>
+            </span>
+          ))}
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+          <select value={deptForm.department_type} onChange={(e) => setDeptForm({ ...deptForm, department_type: e.target.value })} className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+            <option value="lab">{t('معمل')}</option><option value="radiology">{t('أشعة')}</option><option value="pharmacy">{t('صيدلية')}</option><option value="other">{t('قسم آخر')}</option>
+          </select>
+          <input value={deptForm.name} onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })} placeholder={t('اسم القسم')} className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          <button type="button" onClick={async () => { try { await api('/api/provider/hospital/departments', { method: 'POST', body: JSON.stringify(deptForm) }); setDeptForm({ ...deptForm, name: '' }); notify('تم إنشاء القسم'); load() } catch (err) { fail(err) } }} className="rounded-xl px-3.5 py-2 text-sm font-bold" style={primaryBtn}>{t('إضافة قسم')}</button>
+        </div>
+        <div className="mt-2 grid gap-2 sm:grid-cols-4">
+          <select value={itemForm.department_id} onChange={(e) => setItemForm({ ...itemForm, department_id: e.target.value })} className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle}>
+            <option value="">{t('اختر القسم')}</option>
+            {departments.filter((d) => d.department_type !== 'other').map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          <input value={itemForm.catalog_item_id} onChange={(e) => setItemForm({ ...itemForm, catalog_item_id: e.target.value })} placeholder={t('رقم العنصر في القاموس')} inputMode="numeric" className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          <input value={itemForm.price_egp} onChange={(e) => setItemForm({ ...itemForm, price_egp: e.target.value })} placeholder={t('سعر القسم (اختياري)')} inputMode="decimal" className="rounded-xl px-3 py-2.5 text-sm" style={inputStyle} />
+          <button type="button" onClick={async () => { try { await api(`/api/provider/hospital/departments/${itemForm.department_id}/items`, { method: 'POST', body: JSON.stringify({ catalog_item_id: Number(itemForm.catalog_item_id), price_egp: itemForm.price_egp }) }); notify('تم حفظ عنصر القسم'); load() } catch (err) { fail(err) } }} className="rounded-xl px-3.5 py-2 text-sm font-bold" style={ghostBtn}>{t('إضافة عنصر للقسم')}</button>
+        </div>
+        {departments.map((d) => d.items?.length > 0 && (
+          <p key={`items-${d.id}`} className="mt-2 text-sm" style={muted}>{d.name}: {d.items.map((i) => `${i.name_snapshot} (${i.price_label})`).join('، ')}</p>
+        ))}
+      </section>
       {data.requests.length === 0 && (
         <section className="rounded-2xl p-6 text-center shadow-sm" style={card}>
           <p className="font-bold">{t('لا طلبات في هذا القسم بعد')}</p>
@@ -2107,6 +2151,8 @@ function HospitalRequestsTab({ api, notify, fail, lang }) {
             {' · '}<span dir="ltr">{row.contact_phone}</span>
             {' · '}{formatDateTime(row.created_at, lang)}
           </p>
+          <p className="mt-1 text-sm" style={muted}>{t('القسم')}: {departments.find((d) => d.id === row.department_id)?.name || t(row.department_label_ar || 'غير مصنف')}</p>
+          {row.items_snapshot?.length > 0 && <p className="mt-1 text-sm">{row.items_snapshot.map((i) => `${i.name_snapshot} × ${i.quantity} (${i.price_label})`).join('، ')}</p>}
           {row.description && <p className="mt-1 text-sm">{row.description}</p>}
           {row.location_note && (
             <p className="mt-1 text-sm" style={muted}>{t('المكان')}: {row.location_note}</p>
