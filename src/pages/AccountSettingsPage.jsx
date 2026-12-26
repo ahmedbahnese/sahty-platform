@@ -6,7 +6,8 @@ import AgeDobField from '../components/AgeDobField'
 import ProfilePhotoEditor from '../components/ProfilePhotoEditor'
 import PrivacyDataPanel from '../components/PrivacyDataPanel'
 import NotificationSoundSettings from '../components/NotificationSoundSettings'
-import { ArrowRight, Check, Facebook, Globe, LockKeyhole, Moon, Monitor, Phone, Sun, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, LogOut, Stethoscope, Clock3 } from 'lucide-react'
+import TelegramSettings from '../components/TelegramSettings'
+import { ArrowRight, Check, Facebook, Globe, LockKeyhole, Moon, Monitor, Phone, Sun, Save, ShieldCheck, SlidersHorizontal, Trash2, UserRound, Bell, LogOut, Stethoscope, Clock3 } from 'lucide-react'
 import { OFFICIAL_FACEBOOK_URL } from '../lib/socialLinks'
 import { useThemePreference } from '../lib/theme'
 
@@ -19,6 +20,7 @@ const tabFromHash = (hash) => ({
   '#personal': 'personal', '#profile': 'personal',
   '#security': 'security', '#password': 'security',
   '#preferences': 'preferences', '#settings': 'preferences',
+  '#notifications': 'notifications',
   '#delete': 'delete',
   '#privacy': 'privacy',
 }[hash] || 'personal')
@@ -211,6 +213,7 @@ export default function AccountSettingsPage() {
     { id: 'personal', label: 'شخصي', icon: UserRound },
     { id: 'security', label: 'الأمان', icon: ShieldCheck },
     { id: 'preferences', label: 'التفضيلات', icon: SlidersHorizontal },
+    { id: 'notifications', label: 'الإشعارات', icon: Bell },
     { id: 'privacy', label: 'الخصوصية', icon: ShieldCheck },
     { id: 'delete', label: 'حذف الحساب', icon: Trash2 },
   ]
@@ -485,6 +488,15 @@ export default function AccountSettingsPage() {
               <button type="button" onClick={async () => { await logout(); navigate('/login', { replace: true }) }}
                 className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
                 style={{ background: 'var(--danger-solid)', color: 'var(--on-danger)' }}><LogOut className="h-4 w-4" /> {t('تسجيل الخروج')}</button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'notifications' && (
+          <div role="tabpanel" className="grid gap-5">
+            <TelegramSettings />
+            <div className={cardClass}>
+              <NotificationSoundSettings />
             </div>
           </div>
         )}

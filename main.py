@@ -79,6 +79,10 @@ from src.routes.feedback import feedback_bp, Feedback
 from src.routes.blood_bank import blood_bank_bp
 from src.routes.doctor import doctor_bp
 from src.routes.notification import notification_bp
+from src.routes.telegram import telegram_bp
+from src.models.telegram import (  # noqa: F401 — ربط تليجرام مرحلة 2
+    TelegramLink, MessagingNotificationPreference, TelegramMessage,
+    MessagingPendingAction)
 from src.routes.vaccination import vaccination_bp
 from src.routes.hospital import hospital_bp, emergency_service_bp
 from src.routes.egypt_healthcare import egypt_healthcare_bp
@@ -474,6 +478,8 @@ app.register_blueprint(feedback_bp)
 app.register_blueprint(blood_bank_bp)
 app.register_blueprint(doctor_bp)
 app.register_blueprint(notification_bp)
+app.register_blueprint(telegram_bp)
+limiter.limit('60 per minute; 600 per hour')(telegram_bp)
 app.register_blueprint(vaccination_bp)
 app.register_blueprint(hospital_bp)
 app.register_blueprint(emergency_service_bp)
