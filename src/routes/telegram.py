@@ -167,15 +167,18 @@ def telegram_webhook():
                    f'الربط من الإعدادات: {site}/login')
         elif command in ('/start', '/help', '/menu') or text_value in (
                 '🏠 القائمة الرئيسية', 'القائمة'):
+            tga.clear_conversation(actor['user_id'])
             _reply(chat_id, 'menu', tgs.menu_text(site), actor,
                    tgs.reply_markup())
         elif text_value in tgs.SECTIONS or command in tgs.SECTIONS:
+            tga.clear_conversation(actor['user_id'])
             section = tgs.SECTIONS.get(text_value) or tgs.SECTIONS[command]
             data = tgs.read_snapshot(actor['user_id'], section)
             _reply(chat_id, f'read_{section}',
                    tgs.format_snapshot(data, site), actor,
                    tgs.reply_markup())
         elif text_value == '⚙️ إعدادات الإشعارات':
+            tga.clear_conversation(actor['user_id'])
             _reply(chat_id, 'preferences',
                    tgs.preference_text(tg.get_settings(actor['user_id'])),
                    actor, tgs.reply_markup())
@@ -189,6 +192,7 @@ def telegram_webhook():
             _reply(chat_id, 'service_prompt', prompt,
                    actor, tgs.reply_markup())
         elif text_value in ('🧾 طلب جديد', '📖 كل الخدمات'):
+            tga.clear_conversation(actor['user_id'])
             _reply(chat_id, 'order_help', tga.HELP, actor,
                    tgs.reply_markup())
         elif (action := tga.handle(

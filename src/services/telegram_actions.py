@@ -27,6 +27,18 @@ from src.models.user import User, db
 from src.services import telegram_linking as tg
 
 PENDING_TTL = timedelta(minutes=15)
+# Assistant/mental-health conversation stays sticky until the user exits
+# (menu / إنهاء المحادثة) or picks another service; refreshed per message.
+CONVERSATION_TTL = timedelta(hours=24)
+STICKY_MODES = ('assistant', 'mental')
+EXIT_WORDS = ('إنهاء المحادثة', 'انهاء المحادثة', 'خروج', '/exit', '/stop')
+# Structured service commands switch out of a sticky conversation.
+COMMAND_STARTERS = (
+    'دليل ', 'طبيب ', 'أطباء ', 'اطباء ', 'مواعيد طبيب ', 'احجز طبيب ',
+    'إلغاء موعد ', 'قبول بديل موعد ', 'رفض بديل موعد ', 'كتالوج ',
+    'جهات ', 'طلب ', 'حالة طلب ', 'إلغاء طلب ', 'موافقة سعر ',
+    'زيارة منزلية', 'دواء جديد', 'سجل دواء ', 'قيّم طبيب ',
+    'شكوى:', 'اقتراح:', 'استفسار:')
 KIND_AR = {'معمل': 'lab', 'أشعة': 'radiology', 'صيدلية': 'pharmacy',
            'زيارة': 'home_care', 'منزلية': 'home_care'}
 KIND_LABEL = {'lab': 'معمل', 'radiology': 'أشعة', 'pharmacy': 'صيدلية',
@@ -137,6 +149,8 @@ def _store_pending(actor, action_type, payload, update_id):
     if old:
         old.cancelled_at = datetime.utcnow()
         old.payload_json = {}
+    ttl = (CONVERSATION_TTL if action_type == 'conversation'
+           else PENDING_TTL)
     row = MessagingPendingAction(
         user_id=actor['user_id'], channel='telegram',
         link_id=actor['link_id'], action_type=action_type,
@@ -144,10 +158,19 @@ def _store_pending(actor, action_type, payload, update_id):
         confirmation_token_hash=hashlib.sha256(
             secrets.token_bytes(32)).digest(),
         idempotency_key=f'tg:{update_id}:{secrets.token_hex(8)}',
-        expires_at=datetime.utcnow() + PENDING_TTL)
+        expires_at=datetime.utcnow() + ttl)
     db.session.add(row)
     db.session.commit()
     return row
+
+
+def clear_conversation(user_id):
+    """Exit sticky assistant/mental mode (menu, other service, unlink
+    already cancels pending rows in telegram_linking.unlink)."""
+    conv = _pending(user_id, 'conversation')
+    if conv:
+        _finish_pending(conv, consumed=False)
+    return conv is not None
 
 
 def _finish_pending(row, consumed=True):
@@ -513,27 +536,45 @@ def handle(actor, text_value, update_id):
         return 'action_cancelled', 'تم إلغاء الإجراء — لم يتم تنفيذ شيء.'
     if text in ('مساعدة الخدمات', '/services', 'كل الخدمات'):
         return 'services_help', HELP
+    if text in EXIT_WORDS:
+        clear_conversation(user_id)
+        return 'conversation_exit', (
+            'تم إنهاء المحادثة. اختار خدمة من القائمة تحت، '
+            'أو اكتب /menu')
 
-    # Conversation mode set by menu buttons (assistant/mental/search).
-    conv = _pending(user_id, 'conversation')
-    mode = (conv.payload_json or {}).get('mode') if conv else None
-    if mode and not text.startswith('/'):
-        _finish_pending(conv, consumed=True)
-        if mode == 'assistant':
-            return 'assistant', _assistant(user_id, text)
-        if mode == 'mental':
-            return 'mental', _assistant(user_id, text, mental=True)
-        if mode == 'doctors':
-            return 'doctors', _doctors(user_id, text)
-        if mode == 'directory':
-            return 'directory', _directory(user_id, 'hospital', text)
-
+    # Explicit assistant/mental commands also enter sticky mode.
     match = re.match(r'^(?:اسأل|اسال|مساعد)\s+(.+)$', text, re.S)
     if match:
+        _store_pending(actor, 'conversation', {'mode': 'assistant'},
+                       update_id)
         return 'assistant', _assistant(user_id, match.group(1))
     match = re.match(r'^(?:صحة نفسية|نفسية)\s+(.+)$', text, re.S)
     if match:
+        _store_pending(actor, 'conversation', {'mode': 'mental'},
+                       update_id)
         return 'mental', _assistant(user_id, match.group(1), mental=True)
+
+    # Sticky conversation: assistant/mental keep receiving plain
+    # messages until exit/menu/other service. Search modes are one-shot.
+    conv = _pending(user_id, 'conversation')
+    mode = (conv.payload_json or {}).get('mode') if conv else None
+    if mode and not text.startswith('/'):
+        if mode in STICKY_MODES and text.startswith(COMMAND_STARTERS):
+            clear_conversation(user_id)  # switch to that service below
+        elif mode == 'assistant':
+            conv.expires_at = datetime.utcnow() + CONVERSATION_TTL
+            db.session.commit()
+            return 'assistant', _assistant(user_id, text)
+        elif mode == 'mental':
+            conv.expires_at = datetime.utcnow() + CONVERSATION_TTL
+            db.session.commit()
+            return 'mental', _assistant(user_id, text, mental=True)
+        elif mode == 'doctors':
+            _finish_pending(conv, consumed=True)
+            return 'doctors', _doctors(user_id, text)
+        elif mode == 'directory':
+            _finish_pending(conv, consumed=True)
+            return 'directory', _directory(user_id, 'hospital', text)
 
     match = re.match(
         r'^دليل\s+(بنك دم|مستشفيات|مستشفى|صيدليات|صيدلية|معامل|معمل|'
@@ -735,15 +776,20 @@ def menu_prompt(actor, label, update_id):
     if label == '🤖 المساعد الطبي':
         _store_pending(actor, 'conversation', {'mode': 'assistant'},
                        update_id)
-        return 'اكتب سؤالك للمساعد الطبي في الرسالة الجاية.'
+        return ('اكتب سؤالك للمساعد الطبي، وكمل رسايلك معاه على طول '
+                'من غير ما تختاره تاني. للخروج اكتب «إنهاء المحادثة» '
+                'أو اختار خدمة تانية من القائمة.')
     if label == '🧠 الصحة النفسية':
         _store_pending(actor, 'conversation', {'mode': 'mental'},
                        update_id)
-        return ('اكتب رسالتك في الرسالة الجاية. لو في خطر فوري '
-                'اتصل بالإسعاف 123.')
+        return ('اكتب رسالتك وكمل على طول من غير ما تختار الصحة '
+                'النفسية تاني. للخروج اكتب «إنهاء المحادثة» أو '
+                'اختار خدمة تانية. لو في خطر فوري اتصل بالإسعاف 123.')
     if label == '⭐ التقييم':
+        clear_conversation(actor['user_id'])
         return ('للتقييم بعد اكتمال الموعد اكتب:\n'
                 'قيّم طبيب <رقم الطبيب> موعد <رقم الموعد> <1-5> <تعليق>')
     if label == '🛟 خدمة العملاء':
+        clear_conversation(actor['user_id'])
         return 'اكتب: شكوى: <النص> أو اقتراح: <النص> أو استفسار: <النص>'
     return None

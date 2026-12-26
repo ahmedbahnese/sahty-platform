@@ -142,3 +142,55 @@ def test_event_notification_opt_in_idempotent(client, env):
     count = len(env)
     assert tga.dispatch_notification(note) is False
     assert len(env) == count
+
+
+def test_sticky_assistant_mental_until_exit_or_switch(client, env):
+    user, _patient = _linked(client, chat=670005, tg_user=890005)
+    # Mental: choose once, consecutive plain messages stay in mode.
+    _hook(client, _upd(14401, '🧠 الصحة النفسية', 670005, 890005))
+    assert 'من غير ما تختار' in env[-1][1]
+    _hook(client, _upd(14402, 'أنا قلقان', 670005, 890005))
+    assert env[-1][1] == 'رد: أنا قلقان'
+    _hook(client, _upd(14403, 'ومش عارف أنام', 670005, 890005))
+    assert env[-1][1] == 'رد: ومش عارف أنام'
+    # Assistant explicit command switches and sticks too.
+    _hook(client, _upd(14404, 'اسأل ما أعراض الجفاف؟', 670005, 890005))
+    assert env[-1][1] == 'رد: ما أعراض الجفاف؟'
+    _hook(client, _upd(14405, 'وإيه علاجه؟', 670005, 890005))
+    assert env[-1][1] == 'رد: وإيه علاجه؟'
+    # Structured service command switches out instead of being swallowed.
+    _hook(client, _upd(14406, 'شكوى: تأخر الرد عليّ', 670005, 890005))
+    assert 'لم يتم التنفيذ بعد' in env[-1][1]
+    _hook(client, _upd(14407, 'إلغاء الإجراء', 670005, 890005))
+    _hook(client, _upd(14408, 'رسالة عادية بعد التبديل', 670005, 890005))
+    assert 'اختار خدمة' in env[-1][1]
+    # Exit word ends mode; menu also clears it.
+    _hook(client, _upd(14409, '🤖 المساعد الطبي', 670005, 890005))
+    _hook(client, _upd(14410, 'عندي صداع', 670005, 890005))
+    assert env[-1][1] == 'رد: عندي صداع'
+    _hook(client, _upd(14411, 'إنهاء المحادثة', 670005, 890005))
+    assert 'تم إنهاء المحادثة' in env[-1][1]
+    _hook(client, _upd(14412, 'لسه عندي صداع', 670005, 890005))
+    assert 'اختار خدمة' in env[-1][1]
+    _hook(client, _upd(14413, '🧠 الصحة النفسية', 670005, 890005))
+    _hook(client, _upd(14414, '/menu', 670005, 890005))
+    _hook(client, _upd(14415, 'رسالة بعد القائمة', 670005, 890005))
+    assert 'اختار خدمة' in env[-1][1]
+    # Unlink clears mode: relinked chat starts clean, plain text refused.
+    tg.unlink(user.id)
+    rows = MessagingPendingAction.query.filter_by(
+        user_id=user.id, action_type='conversation').all()
+    assert rows and all(r.cancelled_at or r.consumed_at for r in rows)
+
+
+def test_sticky_unlinked_and_wrong_secret_write_nothing(client, env):
+    before = MessagingPendingAction.query.count()
+    _hook(client, _upd(14501, '🧠 الصحة النفسية', 670006, 890006))
+    assert 'مش مربوط' in env[-1][1]
+    _hook(client, _upd(14502, 'أنا قلقان', 670006, 890006))
+    assert 'مش مربوط' in env[-1][1]
+    assert MessagingPendingAction.query.count() == before
+    res = _hook(client, _upd(14503, '🧠 الصحة النفسية', 670006, 890006),
+                secret='wrong')
+    assert res.status_code == 401
+    assert MessagingPendingAction.query.count() == before
