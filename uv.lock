@@ -500,7 +500,7 @@ wheels = [
 ]
 
 [[package]]
-name = "sahty-platform"
+name = "saheaty-platform"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
