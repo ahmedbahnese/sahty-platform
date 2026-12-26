@@ -13,7 +13,7 @@ discards it. Payloads are cleared on consume/cancel.
 import hashlib
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from flask import current_app
 from sqlalchemy import event
@@ -81,6 +81,29 @@ HELP = (
     'أي كتابة تحتاج «تأكيد» بعد المراجعة، و«إلغاء الإجراء» للتراجع.')
 
 
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _db_now():
+    # Stored values stay naive UTC (existing rows/SQLite); only
+    # Python-side comparisons normalize to aware via _aware().
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _aware(value):
+    # PostgreSQL timestamptz returns aware datetimes; SQLite returns
+    # naive. Comparing either against naive utcnow() raised TypeError
+    # in production for every linked user with a session row, which
+    # the webhook turned into the instant fallback (and stuck state,
+    # because /menu clear hit the same comparison).
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
 def _norm(text):
     return (text or '').strip().translate(_AR_DIGITS)
 
@@ -105,8 +128,8 @@ def _api(user_id, method, path, payload=None, params=None):
         db.session.rollback()
         row = db.session.get(type(session), session.id)
         if row is not None:
-            row.revoked_at = datetime.utcnow()
-            row.expires_at = datetime.utcnow()
+            row.revoked_at = _db_now()
+            row.expires_at = _db_now()
             db.session.commit()
 
 
@@ -122,7 +145,7 @@ def _message_of(data, fallback='معلش، الطلب ده ما كملش دلو�
 # ── pending actions ──────────────────────────────────────────────────
 
 def _clear_expired(user_id):
-    now = datetime.utcnow()
+    now = _db_now()
     rows = MessagingPendingAction.query.filter(
         MessagingPendingAction.user_id == user_id,
         MessagingPendingAction.consumed_at.is_(None),
@@ -146,7 +169,7 @@ def _pending(user_id, action_type=None):
         MessagingPendingAction.channel == 'telegram',
         MessagingPendingAction.consumed_at.is_(None),
         MessagingPendingAction.cancelled_at.is_(None),
-        MessagingPendingAction.expires_at > datetime.utcnow())
+        MessagingPendingAction.expires_at > _db_now())
     if action_type:
         query = query.filter_by(action_type=action_type)
     else:
@@ -164,7 +187,7 @@ def _store_pending(actor, action_type, payload, update_id):
     else:
         old = _pending(actor['user_id'])
     if old:
-        old.cancelled_at = datetime.utcnow()
+        old.cancelled_at = _db_now()
         old.payload_json = {}
     ttl = (CONVERSATION_TTL if action_type in SESSION_TYPES
            else PENDING_TTL)
@@ -179,7 +202,7 @@ def _store_pending(actor, action_type, payload, update_id):
         confirmation_token_hash=hashlib.sha256(
             secrets.token_bytes(32)).digest(),
         idempotency_key=idem,
-        expires_at=datetime.utcnow() + ttl)
+        expires_at=_db_now() + ttl)
     db.session.add(row)
     db.session.commit()
     return row
@@ -212,10 +235,10 @@ def get_session(user_id):
                 'mental': 'mental_health'}.get(mode, mode or 'menu')
         row.payload_json = {'flow': flow, 'state': 'chat', 'slots': {},
                             'summary': {}, 'version': 1}
-    expired = row.expires_at <= datetime.utcnow()
+    expired = _aware(row.expires_at) <= _now()
     if expired:
         retain = (row.payload_json or {}).get('retain_until')
-        if retain and datetime.fromisoformat(retain) <= datetime.utcnow():
+        if retain and _aware(retain) <= _now():
             _finish_pending(row, consumed=False)
             return None, False
     return row, expired
@@ -227,12 +250,12 @@ def set_session(actor, flow, state, slots, summary, update_id):
         if row else 1
     payload = {'flow': flow, 'state': state, 'slots': slots or {},
                'summary': summary or {}, 'version': version,
-               'last_at': datetime.utcnow().isoformat(),
-               'retain_until': (datetime.utcnow()
+               'last_at': _now().isoformat(),
+               'retain_until': (_now()
                                 + SESSION_RETAIN).isoformat()}
     if row and row.action_type == 'session':
         row.payload_json = payload
-        row.expires_at = datetime.utcnow() + CONVERSATION_TTL
+        row.expires_at = _db_now() + CONVERSATION_TTL
         db.session.commit()
         return row
     return _store_pending(actor, 'session', payload, update_id)
@@ -240,12 +263,12 @@ def set_session(actor, flow, state, slots, summary, update_id):
 
 def touch_session(row):
     payload = dict(row.payload_json or {})
-    payload['last_at'] = datetime.utcnow().isoformat()
-    payload['retain_until'] = (datetime.utcnow()
+    payload['last_at'] = _now().isoformat()
+    payload['retain_until'] = (_now()
                                + SESSION_RETAIN).isoformat()
     payload['version'] = int(payload.get('version') or 0) + 1
     row.payload_json = payload
-    row.expires_at = datetime.utcnow() + CONVERSATION_TTL
+    row.expires_at = _db_now() + CONVERSATION_TTL
     db.session.commit()
 
 

@@ -8,7 +8,7 @@ telegram_actions).
 import hmac
 import os
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from src.routes.auth import token_required
 from src.services import telegram_linking as tg
@@ -126,6 +126,7 @@ def telegram_webhook():
                 or not isinstance(cb_sender.get('id'), int)
                 or cb_chat.get('type') != 'private'):
             return jsonify({'success': True, 'ignored': 'unsupported'})
+        actor = None
         try:
             actor = tg.resolve_actor(cb_chat['id'], cb_sender['id'])
             if actor:
@@ -154,6 +155,7 @@ def telegram_webhook():
                        else None)
             return jsonify({'success': True})
         except Exception:
+            current_app.logger.exception('telegram callback failed')
             try:
                 _reply(cb_chat['id'], 'fallback',
                        'معلش، حصلت لخبطة عندي لحظة. أنا معاك، '
@@ -281,6 +283,7 @@ def telegram_webhook():
                    tgs.reply_markup())
         return jsonify({'success': True})
     except Exception:
+        current_app.logger.exception('telegram webhook failed')
         # Never silence: inbound update_id is already recorded, so a
         # 503 retry would be deduped and the user would hear nothing.
         # Send an Egyptian fallback and ack the update instead.

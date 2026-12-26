@@ -247,3 +247,32 @@ def test_directory_category_location_nearest_buttons(client, env):
     assert 'المحافظة' in sent[-1][1]
     _hook(client, _cb(16708, 'tg:gov:القاهرة', 690008, 990008))
     assert 'مدينة' in sent[-1][1]
+
+
+def test_linked_session_aware_expiry_menu_and_callback(client, env):
+    """Production regression: Postgres timestamptz is aware; comparing
+    it with naive utcnow() made every linked message instant-fallback
+    and /menu could not clear the stuck mental-health session."""
+    from datetime import datetime, timedelta, timezone
+    sent, _calls = env
+    user = _link(client, 690099, 990099, 16901)
+    _hook(client, _upd(16902, '🧠 الصحة النفسية', 690099, 990099))
+    row = _session(user.id)
+    assert row.payload_json['flow'] == 'mental_health'
+    # Simulate the aware datetime psycopg returns for timestamptz.
+    row.expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    db.session.flush()
+    assert row.expires_at.tzinfo is not None
+    _hook(client, _upd(16903, '/menu', 690099, 990099))
+    assert 'معلش، حصلت لخبطة' not in sent[-1][1]
+    assert 'اختار خدمة' in sent[-1][1] or 'القائمة' in sent[-1][1]
+    assert _session(user.id).cancelled_at is not None
+    # Callback path with an aware-expiry session also replies.
+    _hook(client, _upd(16904, '🧠 الصحة النفسية', 690099, 990099))
+    row = _session(user.id)
+    row.expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    db.session.flush()
+    res = _hook(client, _cb(16905, 'tg:end', 690099, 990099))
+    assert res.status_code == 200
+    assert 'إنهاء المحادثة' in sent[-1][1]
+    assert 'معلش، حصلت لخبطة' not in sent[-1][1]
