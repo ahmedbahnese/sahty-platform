@@ -992,7 +992,19 @@ def serialize_order(kind, item, viewer=None, detail=False):
         access_level = access_level_of(viewer, item) or 'preview'
         if access_level != 'full':
             address = None
+    from src.services.acceptance import KIND_MODES, payload as _acc
+    _receipt = None
+    if viewer is not None and is_assigned_provider(viewer, kind, item):
+        try:
+            from src.models.provider_foundation import OrderReceiptLog
+            _row = OrderReceiptLog.query.filter_by(
+                kind=kind, order_id=item.id,
+                provider_user_id=viewer.id).first()
+            _receipt = _row.to_dict() if _row else None
+        except Exception:
+            db.session.rollback()
     data = {
+        **_acc(KIND_MODES[kind]), 'receipt': _receipt,
         'kind': kind, 'id': item.id,
         'order_number': f'{kind.upper()}-{item.id}',
         'status': flow, 'status_label_ar': STATUS_LABELS_AR[flow],

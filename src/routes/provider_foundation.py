@@ -596,7 +596,7 @@ def upload_profile_image(current_user):
 
 # ── الخدمات ──────────────────────────────────────────────────────────
 
-def _service_payload(data, row=None):
+def _service_payload(data, row=None, role=None):
     row = row or ProviderService()
     name = str(data.get('name', row.name or '')).strip()
     if not name:
@@ -687,6 +687,12 @@ def _service_payload(data, row=None):
         row.details = cleaned
     if 'is_active' in data:
         row.is_active = bool(data['is_active'])
+    from src.services.acceptance import validate_mode
+    mode, mode_error = validate_mode(
+        role or row.role, data.get('acceptance_mode', row.acceptance_mode))
+    if mode_error:
+        return None, mode_error
+    row.acceptance_mode = mode
     return row, None
 
 
@@ -727,7 +733,7 @@ def create_service(current_user):
     error = _category_error(role, data)
     if error:
         return jsonify({'message': error}), 400
-    row, error = _service_payload(data)
+    row, error = _service_payload(data, role=role)
     if error:
         return jsonify({'message': error}), 400
     row.user_id = _owner_id(current_user, role)
@@ -758,7 +764,7 @@ def update_service(current_user, service_id):
     error = _category_error(role, data)
     if error:
         return jsonify({'message': error}), 400
-    row, error = _service_payload(data, row)
+    row, error = _service_payload(data, row, role=role)
     if error:
         return jsonify({'message': error}), 400
     db.session.commit()
@@ -1281,7 +1287,21 @@ def _allowed_transitions(entity_type, raw_status, item, current_user, role):
 
 def _inbox_item(entity_type, item, current_user, role, title, subtitle,
                 patient_name, scheduled_at=None, extra=None):
+    from src.models.provider_foundation import record_receipt
+    from src.services.acceptance import default_mode, payload as acc_payload
+    _kind = {'lab_request': 'lab', 'radiology_request': 'radiology',
+             'pharmacy_order': 'pharmacy',
+             'nursing_request': 'home_care'}.get(entity_type, entity_type)
+    _receipt = record_receipt(_kind, item.id, current_user.id, 'received')
     payload = {
+        **acc_payload(default_mode(role)),
+        'id': item.id, 'kind': _kind,
+        'order_number': f'{_kind.upper()}-{item.id}',
+        'receipt': _receipt.to_dict() if _receipt else None,
+        'alternative_status': getattr(item, 'alternative_status', None),
+        'alternative_date': (item.alternative_date.isoformat()
+                             if getattr(item, 'alternative_date', None)
+                             else None),
         'entity_type': entity_type,
         'entity_label': ENTITY_LABELS[entity_type],
         'entity_id': item.id,
@@ -1479,6 +1499,7 @@ def inbox(current_user):
     if denial:
         return denial
     items = _collect_inbox(current_user, role)
+    db.session.commit()
     counts = {status: 0 for status in
               ('new', 'under_review', 'accepted', 'rejected',
                'completed', 'cancelled')}
@@ -1610,6 +1631,11 @@ def inbox_transition(current_user, entity_type, entity_id):
     item.status = raw_target
     if hasattr(item, 'updated_at'):
         item.updated_at = datetime.utcnow()
+    from src.models.provider_foundation import record_receipt
+    _kind = {'lab_request': 'lab', 'radiology_request': 'radiology',
+             'pharmacy_order': 'pharmacy',
+             'nursing_request': 'home_care'}.get(entity_type, entity_type)
+    record_receipt(_kind, item.id, current_user.id, 'acted', target)
     record_request_event(
         entity_type, item.id, raw_target, changed_by=current_user,
         from_status=previous, provider_user_id=current_user.id,

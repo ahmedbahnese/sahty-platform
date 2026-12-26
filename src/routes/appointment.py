@@ -721,3 +721,90 @@ def mark_notifications_read(current_user):
     query.update({'is_read': True}, synchronize_session=False)
     db.session.commit()
     return jsonify({'message': 'تم التحديث'}), 200
+
+
+# ── Phase 8: بديل ميعاد الطبيب بموافقة المريض ─────────────────────
+@appointment_bp.route('/<int:appt_id>/propose-alternative', methods=['POST'])
+@token_required
+def propose_alternative(current_user, appt_id):
+    from src.models.provider_foundation import (
+        ensure_provider_foundation_tables, record_receipt)
+    ensure_provider_foundation_tables()
+    doctor = Doctor.query.filter_by(user_id=current_user.id).first()
+    appt = Appointment.query.get(appt_id)
+    if not doctor or not appt or appt.doctor_id != doctor.id:
+        return jsonify({'message': 'غير مصرح — الموعد ليس من مواعيدك.'}), 403
+    from src.services.provider_approval import approval_state
+    approved, reason, reg = approval_state(current_user.id, 'doctor')
+    if not doctor.is_verified or (reg is not None and not approved):
+        return jsonify({'message': f'لا استقبال قبل الاعتماد — {reason}'}), 403
+    if appt.status not in ('scheduled', 'confirmed'):
+        return jsonify({'message': 'لا بديل لموعد مكتمل أو ملغي.'}), 409
+    data = request.get_json(silent=True) or {}
+    try:
+        when = datetime.fromisoformat(
+            str(data.get('alternative_date') or '').replace('Z', ''))
+    except ValueError:
+        return jsonify({'message': 'اختر تاريخ ووقت البديل أولًا.'}), 400
+    if when <= datetime.utcnow():
+        return jsonify({'message': 'الميعاد البديل يجب أن يكون في المستقبل.'}), 400
+    conflict = Appointment.query.filter(
+        Appointment.doctor_id == doctor.id, Appointment.id != appt.id,
+        Appointment.appointment_date == when,
+        Appointment.status.in_(['scheduled', 'confirmed'])).first()
+    if conflict:
+        return jsonify({'message': 'هذا الميعاد محجوز عندك بالفعل.'}), 409
+    appt.alternative_date = when
+    appt.alternative_note = str(data.get('note') or '').strip()[:500] or None
+    appt.alternative_status = 'pending'
+    record_receipt('appointment', appt.id, current_user.id, 'acted',
+                   'propose_alternative')
+    patient = Patient.query.get(appt.patient_id)
+    if patient:
+        _notify(patient.user_id, 'اقترح الطبيب ميعادًا بديلًا',
+                f'الميعاد المقترح {when.strftime("%Y-%m-%d %H:%M")} — '
+                'لن يتغير موعدك إلا بموافقتك.', ref_id=appt.id)
+    db.session.commit()
+    return jsonify({'message': 'أُرسل البديل — موعدك الأصلي كما هو حتى يوافق المريض.',
+                    'appointment': _enrich(appt)})
+
+
+@appointment_bp.route('/<int:appt_id>/alternative/respond', methods=['POST'])
+@token_required
+def respond_alternative(current_user, appt_id):
+    from src.models.provider_foundation import (
+        ensure_provider_foundation_tables)
+    ensure_provider_foundation_tables()
+    patient = Patient.query.filter_by(user_id=current_user.id).first()
+    appt = Appointment.query.get(appt_id)
+    if not patient or not appt or appt.patient_id != patient.id:
+        return jsonify({'message': 'غير مصرح — الموعد ليس موعدك.'}), 403
+    if appt.alternative_status != 'pending' or not appt.alternative_date:
+        return jsonify({'message': 'لا يوجد ميعاد بديل بانتظار ردك.'}), 409
+    data = request.get_json(silent=True) or {}
+    if data.get('accept') is True:
+        conflict = Appointment.query.filter(
+            Appointment.doctor_id == appt.doctor_id,
+            Appointment.id != appt.id,
+            Appointment.appointment_date == appt.alternative_date,
+            Appointment.status.in_(['scheduled', 'confirmed'])).first()
+        if conflict:
+            return jsonify({'message': 'الميعاد البديل لم يعد متاحًا.'}), 409
+        appt.appointment_date = appt.alternative_date
+        appt.alternative_status = 'accepted'
+        appt.status = 'scheduled'
+        _record_history(appt, 'scheduled',
+                        'قبل المريض الميعاد البديل الذي اقترحه الطبيب',
+                        current_user.id)
+        message = 'تم قبول الميعاد البديل وتحديث موعدك.'
+    elif data.get('accept') is False:
+        appt.alternative_status = 'rejected'
+        message = 'رفضت البديل — موعدك الأصلي كما هو.'
+    else:
+        return jsonify({'message': 'اختر قبول البديل أو رفضه.'}), 400
+    doctor = Doctor.query.get(appt.doctor_id)
+    if doctor:
+        _notify(doctor.user_id, 'رد المريض على الميعاد البديل', message,
+                ref_id=appt.id)
+    db.session.commit()
+    return jsonify({'message': message, 'appointment': _enrich(appt)})

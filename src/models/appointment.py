@@ -34,7 +34,11 @@ class Appointment(db.Model):
     # مرحلة 3 (الطبيب): العيادة والخدمة المختارة عند الحجز
     clinic_id = db.Column(db.String(60))
     provider_service_id = db.Column(db.Integer)
-    
+    # Phase 8: بديل ميعاد يقترحه الطبيب ولا يسري إلا بقبول المريض
+    alternative_date = db.Column(db.DateTime)
+    alternative_note = db.Column(db.Text)
+    alternative_status = db.Column(db.String(20))  # pending/accepted/rejected
+
     # تذكيرات
     reminder_sent = db.Column(db.Boolean, default=False)
     reminder_sent_at = db.Column(db.DateTime)
@@ -66,6 +70,11 @@ class Appointment(db.Model):
             'meeting_id': self.meeting_id,
             'clinic_id': self.clinic_id,
             'provider_service_id': self.provider_service_id,
+            'alternative_date': self.alternative_date.isoformat() if getattr(self, 'alternative_date', None) else None,
+            'alternative_note': getattr(self, 'alternative_note', None),
+            'alternative_status': getattr(self, 'alternative_status', None),
+            'acceptance_mode': 'appointment',
+            'acceptance_mode_label_ar': 'حجز بموعد',
             'reminder_sent': self.reminder_sent,
             'reminder_sent_at': self.reminder_sent_at.isoformat() if self.reminder_sent_at else None,
             'for_family_member_id': self.for_family_member_id,

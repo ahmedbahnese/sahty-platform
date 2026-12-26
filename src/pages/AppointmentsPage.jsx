@@ -97,6 +97,16 @@ function AppointmentCard({ appt, onAction, userType, reviewed }) {
           </div>
         )}
 
+        {userType === 'patient' && appt.alternative_status === 'pending' && (
+          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-sm" role="status">
+            <p>{t('اقترح الطبيب ميعادًا بديلًا')}: {appt.alternative_date?.slice(0, 16).replace('T', ' ')}</p>
+            <p>{t('موعدك الأصلي كما هو حتى توافق.')}</p>
+            <div className="mt-2 flex gap-2">
+              <Button size="sm" onClick={() => onAction('alternative_accept', appt)}>{t('قبول البديل')}</Button>
+              <Button size="sm" variant="outline" onClick={() => onAction('alternative_reject', appt)}>{t('رفض البديل')}</Button>
+            </div>
+          </div>
+        )}
         {/* أزرار الإجراءات */}
         <div className="mt-4 flex flex-wrap gap-2">
           {userType === 'patient' && ['scheduled', 'confirmed'].includes(appt.status) && (
@@ -450,6 +460,17 @@ export default function AppointmentsPage() {
   }
 
   const handleAction = async (type, appt) => {
+    if (type.startsWith('alternative_')) {
+      const res = await fetch(`${API}/appointments/${appt.id}/alternative/respond`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accept: type === 'alternative_accept' }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) { updateAppt(data.appointment); showToast(data.message) }
+      else showToast(data.message || 'تعذر الرد على البديل')
+      return
+    }
     if (type === 'confirm') {
       const res = await fetch(`${API}/appointments/${appt.id}/confirm`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }

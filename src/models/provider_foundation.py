@@ -16,6 +16,7 @@ ProviderRegistration) من غير تكرار أو حذف:
 from datetime import datetime
 
 from src.models.user import db
+from src.services.acceptance import default_mode, payload as acceptance_payload
 
 PROVIDER_FOUNDATION_ROLES = (
     'doctor', 'nurse', 'hospital', 'lab',
@@ -217,6 +218,7 @@ class ProviderService(db.Model):
     requirements = db.Column(db.Text, default='')
     duration_minutes = db.Column(db.Integer)
     delivery_places = db.Column(db.JSON, default=list)  # clinic/home/online/...
+    acceptance_mode = db.Column(db.String(20))  # Phase 8
     # تفاصيل تخصصية بإدخال المزود (مرحلة 5+): صيام/عينة/مدة نتيجة/
     # سحب منزلي ورسومه/مناطق/قيود/مخزون... لا قيمة مخترعة أبدًا.
     details = db.Column(db.JSON, default=dict)
@@ -241,6 +243,7 @@ class ProviderService(db.Model):
             'requirements': self.requirements or '',
             'duration_minutes': self.duration_minutes,
             'delivery_places': self.delivery_places or [],
+            **acceptance_payload(self.acceptance_mode or default_mode(self.role)),
             'details': self.details or {},
             'is_active': bool(self.is_active),
             'created_at': self.created_at.isoformat() if self.created_at else None,
@@ -342,6 +345,32 @@ class ProviderRequestEvent(db.Model):
             'note': self.note or '',
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
+
+
+class OrderReceiptLog(db.Model):
+    """Phase 8: من استلم/فتح/تصرف ومتى — صف واحد لكل مقدم وطلب."""
+    __tablename__ = 'order_receipt_log'
+    id = db.Column(db.Integer, primary_key=True)
+    kind = db.Column(db.String(40), nullable=False, index=True)
+    order_id = db.Column(db.Integer, nullable=False, index=True)
+    provider_user_id = db.Column(
+        db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    received_at = db.Column(db.DateTime, default=datetime.utcnow,
+                            nullable=False)
+    first_opened_at = db.Column(db.DateTime)
+    acted_at = db.Column(db.DateTime)
+    last_action = db.Column(db.String(60), default='')
+    __table_args__ = (db.UniqueConstraint(
+        'kind', 'order_id', 'provider_user_id',
+        name='uq_order_receipt_provider'),)
+    def to_dict(self):
+        return {'received_at': self.received_at.isoformat() + 'Z'
+                if self.received_at else None,
+                'first_opened_at': self.first_opened_at.isoformat() + 'Z'
+                if self.first_opened_at else None,
+                'acted_at': self.acted_at.isoformat() + 'Z'
+                if self.acted_at else None,
+                'last_action': self.last_action or ''}
 
 
 class ProviderReview(db.Model):
@@ -708,7 +737,7 @@ class BloodDonationOffer(db.Model):
 
 _MODELS = (
     ProviderProfile, ProviderService, ProviderWorkingHours,
-    ProviderClosure, ProviderRequestEvent, ProviderReview,
+    ProviderClosure, ProviderRequestEvent, OrderReceiptLog, ProviderReview,
     ProviderStaffMember, ProviderAuditLog, HospitalSettings, HospitalRequest,
     BloodUnit, BloodCompatibilityCheck, BloodDonationOffer,
 )
@@ -723,7 +752,8 @@ _EXTRA_COLUMNS = {
         'professional_details': 'JSON',
     },
     'provider_services': {'category': "VARCHAR(60) DEFAULT ''",
-                          'details': 'JSON'},
+                          'details': 'JSON',
+                          'acceptance_mode': 'VARCHAR(20)'},
     'nursing_service_requests': {
         'requested_nurse_id': 'INTEGER',
         'provider_service_id': 'INTEGER',
@@ -733,6 +763,9 @@ _EXTRA_COLUMNS = {
     'appointments': {
         'clinic_id': 'VARCHAR(60)',
         'provider_service_id': 'INTEGER',
+        'alternative_date': 'TIMESTAMP',
+        'alternative_note': 'TEXT',
+        'alternative_status': 'VARCHAR(20)',
     },
     'consultations': {
         'duration_minutes': 'INTEGER',
@@ -792,6 +825,58 @@ def _ensure_audit_rls():
             pass
 
 
+def _backfill_acceptance_modes():
+    from sqlalchemy import text
+    try:
+        with db.engine.begin() as conn:
+            conn.execute(text(
+                "UPDATE provider_services SET acceptance_mode = CASE "
+                "WHEN role='doctor' THEN 'appointment' "
+                "WHEN role='nurse' THEN 'offer' ELSE 'instant' END "
+                "WHERE acceptance_mode IS NULL OR acceptance_mode=''"))
+            if db.engine.dialect.name == 'postgresql':
+                for stmt in (
+                    'ALTER TABLE public.order_receipt_log ENABLE ROW LEVEL SECURITY',
+                    'REVOKE ALL ON TABLE public.order_receipt_log FROM anon',
+                    'REVOKE ALL ON TABLE public.order_receipt_log FROM authenticated'):
+                    try: conn.execute(text(stmt))
+                    except Exception: pass
+    except Exception:
+        try: db.session.rollback()
+        except Exception: pass
+
+
+def record_receipt(kind, order_id, provider_user_id, event='received',
+                   action=''):
+    """Idempotent receipt; caller commits. Never breaks main flow."""
+    if not provider_user_id:
+        return None
+    try:
+        ensure_provider_foundation_tables()
+        with db.session.begin_nested():
+            row = OrderReceiptLog.query.filter_by(
+                kind=kind, order_id=order_id,
+                provider_user_id=provider_user_id).first()
+            if row is None:
+                row = OrderReceiptLog(kind=kind, order_id=order_id,
+                                      provider_user_id=provider_user_id)
+                db.session.add(row)
+            now = datetime.utcnow()
+            if event == 'opened' and not row.first_opened_at:
+                row.first_opened_at = now
+            if event == 'acted':
+                row.acted_at = now
+                row.last_action = (action or '')[:60]
+                if not row.first_opened_at:
+                    row.first_opened_at = now
+            db.session.flush()
+            return row
+    except Exception:
+        try: db.session.rollback()
+        except Exception: pass
+        return None
+
+
 def ensure_provider_foundation_tables():
     """إنشاء ذاتي آمن (checkfirst) بنفس نمط المشروع في الإنتاج."""
     try:
@@ -805,6 +890,7 @@ def ensure_provider_foundation_tables():
             model.__table__.create(db.engine, checkfirst=True)
         _ensure_extra_columns()
         _ensure_audit_rls()
+        _backfill_acceptance_modes()
         _ensured_engines.add(engine_key)
     except Exception:
         try:

@@ -1495,6 +1495,11 @@ def provider_orders(current_user):
     if group in _GROUPS:
         rows = [(k, i) for k, i in rows
                 if of.flow_status_of(k, i) in _GROUPS[group]]
+    from src.models.provider_foundation import record_receipt
+    for k, i in rows:
+        if of.is_assigned_provider(current_user, k, i):
+            record_receipt(k, i.id, current_user.id, 'received')
+    db.session.commit()
     return jsonify({'orders': [of.serialize_order(k, i, viewer=current_user)
                                for k, i in rows]})
 
@@ -1518,6 +1523,10 @@ def detail(current_user, kind, order_id):
                   ['area_label', 'address', 'contact', 'documents',
                    'description', 'visit_notes'])
         log_access(item, current_user, level, fields)
+    if of.is_assigned_provider(current_user, kind, item):
+        from src.models.provider_foundation import record_receipt
+        record_receipt(kind, item.id, current_user.id, 'opened')
+        db.session.commit()
     return jsonify({'order': of.serialize_order(
         kind, item, viewer=current_user, detail=True)})
 
@@ -1677,6 +1686,9 @@ def transition(current_user, kind, order_id):
         db.session.add(NursingRequestStatusHistory(
             request_id=item.id, status=item.status,
             changed_by=current_user.id, note=reason))
+    if is_provider:
+        from src.models.provider_foundation import record_receipt
+        record_receipt(kind, item.id, current_user.id, 'acted', to_flow)
     db.session.commit()
     reg = of.provider_registration_of(kind, item)
     recipients = [reg.user_id if reg else None]

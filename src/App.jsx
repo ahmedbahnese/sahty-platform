@@ -386,7 +386,7 @@ function AppContent() {
           <Route path="/orders/new/home_care" element={<RoleRoute roles={['patient']}><HomeCareOrderPage /></RoleRoute>} />
           <Route path="/orders/new/:kind" element={<RoleRoute roles={['patient']}><OrderFlowPage /></RoleRoute>} />
           <Route path="/orders/:kind/:id" element={<RoleRoute roles={['patient', 'nurse', 'lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><MyOrdersPage /></RoleRoute>} />
-          <Route path="/provider/orders" element={<RoleRoute roles={['nurse', 'lab', 'radiology_center', 'pharmacy', 'admin', 'super_admin']}><ProviderOrdersPage /></RoleRoute>} />
+          <Route path="/provider/orders" element={<RoleRoute roles={['doctor', 'nurse', 'lab', 'radiology_center', 'pharmacy', 'hospital', 'admin', 'super_admin']}><ProviderOrdersPage /></RoleRoute>} />
           {/* الرابط القديم يفتح قسم تذكير ومتابعة الأدوية داخل الصيدلية والأدوية */}
           <Route path="/medications" element={<RoleRoute roles={['patient', 'doctor', 'pharmacy']}><PharmacyServicesPage /></RoleRoute>} />
 
