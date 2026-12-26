@@ -116,6 +116,43 @@ def telegram_webhook():
 
     update = request.get_json(silent=True) or {}
     update_id = update.get('update_id')
+    callback = update.get('callback_query') or {}
+    if callback:
+        cb_message = callback.get('message') or {}
+        cb_chat = cb_message.get('chat') or {}
+        cb_sender = callback.get('from') or {}
+        if (not isinstance(update_id, int)
+                or not isinstance(cb_chat.get('id'), int)
+                or not isinstance(cb_sender.get('id'), int)
+                or cb_chat.get('type') != 'private'):
+            return jsonify({'success': True, 'ignored': 'unsupported'})
+        try:
+            actor = tg.resolve_actor(cb_chat['id'], cb_sender['id'])
+            if not tg.record_inbound(
+                    update_id, cb_chat['id'], 'callback',
+                    user_id=(actor or {}).get('user_id'),
+                    link_id=(actor or {}).get('link_id')):
+                return jsonify({'success': True, 'duplicate': True})
+            tg.answer_callback_query(callback.get('id'))
+            if not actor:
+                _reply(cb_chat['id'], 'unlinked',
+                       'حساب تليجرام ده مش مربوط بصحتي.', None,
+                       tgs.reply_markup())
+                return jsonify({'success': True})
+            result = tga.handle_callback(
+                actor, callback.get('data') or '', update_id)
+            if result[0] == 'menu':
+                _reply(cb_chat['id'], 'menu',
+                       tgs.menu_text(tg.public_site_url()), actor,
+                       tgs.reply_markup())
+            else:
+                markup = result[2] if len(result) > 2 else None
+                _reply(cb_chat['id'], result[0], result[1], actor,
+                       markup if markup is not False
+                       else None)
+            return jsonify({'success': True})
+        except tg.TelegramError:
+            return jsonify({'success': False, 'message': 'حاول تاني'}), 503
     message = update.get('message') or {}
     chat = message.get('chat') or {}
     sender = message.get('from') or {}
@@ -171,14 +208,12 @@ def telegram_webhook():
             _reply(chat_id, 'menu', tgs.menu_text(site), actor,
                    tgs.reply_markup())
         elif text_value in tgs.SECTIONS or command in tgs.SECTIONS:
-            tga.clear_conversation(actor['user_id'])
             section = tgs.SECTIONS.get(text_value) or tgs.SECTIONS[command]
             data = tgs.read_snapshot(actor['user_id'], section)
             _reply(chat_id, f'read_{section}',
                    tgs.format_snapshot(data, site), actor,
                    tgs.reply_markup())
         elif text_value == '⚙️ إعدادات الإشعارات':
-            tga.clear_conversation(actor['user_id'])
             _reply(chat_id, 'preferences',
                    tgs.preference_text(tg.get_settings(actor['user_id'])),
                    actor, tgs.reply_markup())
@@ -190,15 +225,22 @@ def telegram_webhook():
         elif (prompt := tga.menu_prompt(
                 actor, text_value, update_id)) is not None:
             _reply(chat_id, 'service_prompt', prompt,
-                   actor, tgs.reply_markup())
+                   actor, tga.flow_markup())
         elif text_value in ('🧾 طلب جديد', '📖 كل الخدمات'):
-            tga.clear_conversation(actor['user_id'])
             _reply(chat_id, 'order_help', tga.HELP, actor,
                    tgs.reply_markup())
         elif (action := tga.handle(
                 actor, text_value, update_id)) is not None:
+            if len(action) > 2:
+                markup = action[2]
+            elif action[0].endswith('_pending'):
+                markup = tga.confirm_markup(
+                    links=[('كمّل على الموقع', site)])
+            else:
+                markup = tga.flow_markup(
+                    links=[('افتح صحتي', site)])
             _reply(chat_id, action[0], action[1], actor,
-                   tgs.reply_markup())
+                   markup if markup is not False else None)
         else:
             _reply(chat_id, 'unsupported',
                    'اختار خدمة من القائمة تحت، أو اكتب /menu', actor,
@@ -221,4 +263,6 @@ def telegram_dispatch_events():
         return jsonify({'success': False, 'message': 'غير مصرح'}), 401
     if not tg.telegram_enabled():
         return jsonify({'success': True, 'sent': 0, 'ignored': 'disabled'})
-    return jsonify({'success': True, 'sent': tga.dispatch_recent_events()})
+    return jsonify({'success': True,
+                    'sent': tga.dispatch_recent_events(),
+                    'webhook': tg.ensure_webhook()})

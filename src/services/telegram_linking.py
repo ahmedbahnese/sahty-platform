@@ -403,3 +403,39 @@ def record_outbound(chat_id, service_type, provider_message_id,
         direction='outbound', service_type=service_type, status=status,
         provider_message_id=provider_message_id))
     db.session.commit()
+
+
+def answer_callback_query(callback_id):
+    bot_token = os.environ.get('TELEGRAM_BOT_TOKEN')
+    if not bot_token or not callback_id:
+        return False
+    payload = json.dumps(
+        {'callback_query_id': callback_id}).encode('utf-8')
+    request = urllib.request.Request(
+        f'https://api.telegram.org/bot{bot_token}/answerCallbackQuery',
+        data=payload, headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return bool(json.loads(response.read().decode()).get('ok'))
+    except Exception:
+        return False
+
+
+def ensure_webhook():
+    """Register webhook incl. callback_query for inline buttons."""
+    bot_token = os.environ.get('TELEGRAM_BOT_TOKEN')
+    secret = os.environ.get('TELEGRAM_WEBHOOK_SECRET')
+    if not bot_token or not secret:
+        return False
+    body = {'url': f'{public_site_url()}/api/telegram/webhook',
+            'secret_token': secret,
+            'allowed_updates': ['message', 'callback_query']}
+    request = urllib.request.Request(
+        f'https://api.telegram.org/bot{bot_token}/setWebhook',
+        data=json.dumps(body).encode('utf-8'),
+        headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return bool(json.loads(response.read().decode()).get('ok'))
+    except Exception:
+        return False

@@ -26,7 +26,7 @@ def env(monkeypatch):
     monkeypatch.setattr(tg, 'send_telegram_message',
                         lambda c, t, m=None: sent.append((c, t, m)) or 9200)
     monkeypatch.setattr(tga, '_assistant',
-                        lambda uid, msg, mental=False: f'رد: {msg}')
+                        lambda uid, msg, mental=False, context=None: f'رد: {msg}')
     return sent
 
 
@@ -171,7 +171,8 @@ def test_sticky_assistant_mental_until_exit_or_switch(client, env):
     _hook(client, _upd(14411, 'إنهاء المحادثة', 670005, 890005))
     assert 'تم إنهاء المحادثة' in env[-1][1]
     _hook(client, _upd(14412, 'لسه عندي صداع', 670005, 890005))
-    assert 'اختار خدمة' in env[-1][1]
+    # UX v2: a plain medical message is an intent, not a menu bounce.
+    assert env[-1][1] == 'رد: لسه عندي صداع'
     _hook(client, _upd(14413, '🧠 الصحة النفسية', 670005, 890005))
     _hook(client, _upd(14414, '/menu', 670005, 890005))
     _hook(client, _upd(14415, 'رسالة بعد القائمة', 670005, 890005))
@@ -179,7 +180,7 @@ def test_sticky_assistant_mental_until_exit_or_switch(client, env):
     # Unlink clears mode: relinked chat starts clean, plain text refused.
     tg.unlink(user.id)
     rows = MessagingPendingAction.query.filter_by(
-        user_id=user.id, action_type='conversation').all()
+        user_id=user.id, action_type='session').all()
     assert rows and all(r.cancelled_at or r.consumed_at for r in rows)
 
 

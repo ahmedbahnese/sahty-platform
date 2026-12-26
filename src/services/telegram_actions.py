@@ -27,9 +27,12 @@ from src.models.user import User, db
 from src.services import telegram_linking as tg
 
 PENDING_TTL = timedelta(minutes=15)
-# Assistant/mental-health conversation stays sticky until the user exits
-# (menu / إنهاء المحادثة) or picks another service; refreshed per message.
-CONVERSATION_TTL = timedelta(hours=24)
+# UX v2 session: 30 minutes idle, slots retained 7 days for resume.
+# Stored in messaging_pending_actions (action_type='session'); no new
+# table — audit proved the existing row shape sufficient.
+CONVERSATION_TTL = timedelta(minutes=30)
+SESSION_RETAIN = timedelta(days=7)
+SESSION_TYPES = ('session', 'conversation')
 STICKY_MODES = ('assistant', 'mental')
 EXIT_WORDS = ('إنهاء المحادثة', 'انهاء المحادثة', 'خروج', '/exit', '/stop')
 # Structured service commands switch out of a sticky conversation.
@@ -124,8 +127,12 @@ def _clear_expired(user_id):
         MessagingPendingAction.cancelled_at.is_(None),
         MessagingPendingAction.expires_at <= now).all()
     for row in rows:
+        if row.action_type in SESSION_TYPES:
+            continue  # slots retained; resume prompt decides
         row.cancelled_at = now
-        row.payload_json = {}
+        # Payload kept until retention cleanup so an expired pending
+        # action can be re-summarised for a fresh confirmation (never
+        # auto-executed).
     if rows:
         db.session.commit()
 
@@ -140,24 +147,36 @@ def _pending(user_id, action_type=None):
         MessagingPendingAction.expires_at > datetime.utcnow())
     if action_type:
         query = query.filter_by(action_type=action_type)
+    else:
+        query = query.filter(
+            MessagingPendingAction.action_type.notin_(SESSION_TYPES))
     return query.order_by(MessagingPendingAction.id.desc()).first()
 
 
 def _store_pending(actor, action_type, payload, update_id):
-    # One live pending action per user: a new command replaces the old.
-    old = _pending(actor['user_id'])
+    # Session row and write-pending row coexist; a new row replaces only
+    # its own group (session vs write), never the other.
+    if action_type in SESSION_TYPES:
+        old = _pending(actor['user_id'], 'session') or _pending(
+            actor['user_id'], 'conversation')
+    else:
+        old = _pending(actor['user_id'])
     if old:
         old.cancelled_at = datetime.utcnow()
         old.payload_json = {}
-    ttl = (CONVERSATION_TTL if action_type == 'conversation'
+    ttl = (CONVERSATION_TTL if action_type in SESSION_TYPES
            else PENDING_TTL)
+    idem = f'tg:{update_id}:{actor["user_id"]}'
+    if MessagingPendingAction.query.filter_by(
+            idempotency_key=idem).first():
+        idem = f'{idem}:{secrets.token_hex(4)}'
     row = MessagingPendingAction(
         user_id=actor['user_id'], channel='telegram',
         link_id=actor['link_id'], action_type=action_type,
         payload_json=payload,
         confirmation_token_hash=hashlib.sha256(
             secrets.token_bytes(32)).digest(),
-        idempotency_key=f'tg:{update_id}:{secrets.token_hex(8)}',
+        idempotency_key=idem,
         expires_at=datetime.utcnow() + ttl)
     db.session.add(row)
     db.session.commit()
@@ -167,10 +186,162 @@ def _store_pending(actor, action_type, payload, update_id):
 def clear_conversation(user_id):
     """Exit sticky assistant/mental mode (menu, other service, unlink
     already cancels pending rows in telegram_linking.unlink)."""
-    conv = _pending(user_id, 'conversation')
-    if conv:
-        _finish_pending(conv, consumed=False)
-    return conv is not None
+    return clear_session(user_id)
+
+
+# ── UX v2 session (existing messaging_pending_actions, no new table) ──
+
+def get_session(user_id):
+    """(row, expired) — expired sessions keep slots for a resume prompt."""
+    row = (MessagingPendingAction.query.filter(
+        MessagingPendingAction.user_id == user_id,
+        MessagingPendingAction.channel == 'telegram',
+        MessagingPendingAction.action_type.in_(SESSION_TYPES),
+        MessagingPendingAction.consumed_at.is_(None),
+        MessagingPendingAction.cancelled_at.is_(None))
+        .order_by(MessagingPendingAction.id.desc()).first())
+    if not row:
+        return None, False
+    payload = row.payload_json or {}
+    # Legacy sticky rows: {mode} only.
+    if row.action_type == 'conversation' or 'flow' not in payload:
+        mode = payload.get('mode')
+        flow = {'assistant': 'medical_chat',
+                'mental': 'mental_health'}.get(mode, mode or 'menu')
+        row.payload_json = {'flow': flow, 'state': 'chat', 'slots': {},
+                            'summary': {}, 'version': 1}
+    expired = row.expires_at <= datetime.utcnow()
+    if expired:
+        retain = (row.payload_json or {}).get('retain_until')
+        if retain and datetime.fromisoformat(retain) <= datetime.utcnow():
+            _finish_pending(row, consumed=False)
+            return None, False
+    return row, expired
+
+
+def set_session(actor, flow, state, slots, summary, update_id):
+    row, _expired = get_session(actor['user_id'])
+    version = int(((row.payload_json or {}).get('version') or 0)) + 1 \
+        if row else 1
+    payload = {'flow': flow, 'state': state, 'slots': slots or {},
+               'summary': summary or {}, 'version': version,
+               'last_at': datetime.utcnow().isoformat(),
+               'retain_until': (datetime.utcnow()
+                                + SESSION_RETAIN).isoformat()}
+    if row and row.action_type == 'session':
+        row.payload_json = payload
+        row.expires_at = datetime.utcnow() + CONVERSATION_TTL
+        db.session.commit()
+        return row
+    return _store_pending(actor, 'session', payload, update_id)
+
+
+def touch_session(row):
+    payload = dict(row.payload_json or {})
+    payload['last_at'] = datetime.utcnow().isoformat()
+    payload['retain_until'] = (datetime.utcnow()
+                               + SESSION_RETAIN).isoformat()
+    payload['version'] = int(payload.get('version') or 0) + 1
+    row.payload_json = payload
+    row.expires_at = datetime.utcnow() + CONVERSATION_TTL
+    db.session.commit()
+
+
+def clear_session(user_id):
+    row, _expired = get_session(user_id)
+    if row:
+        _finish_pending(row, consumed=False)
+    return row is not None
+
+
+def _inline(rows):
+    return {'inline_keyboard': rows}
+
+
+def flow_markup(links=None, extra_rows=None):
+    """Inline buttons: ≤3 URL buttons + fixed menu/end row."""
+    rows = list(extra_rows or [])
+    for label, url in (links or [])[:3]:
+        rows.append([{'text': label, 'url': url}])
+    rows.append([{'text': '🏠 القائمة الرئيسية',
+                  'callback_data': 'tg:menu'},
+                 {'text': 'إنهاء المحادثة',
+                  'callback_data': 'tg:end'}])
+    return _inline(rows)
+
+
+def confirm_markup(links=None):
+    return flow_markup(links, extra_rows=[[
+        {'text': '✅ تأكيد', 'callback_data': 'tg:confirm'},
+        {'text': 'إلغاء الإجراء', 'callback_data': 'tg:cancel'}]])
+
+
+EMERGENCY_PATTERNS = (
+    'انتحار', 'أقتل نفسي', 'اقتل نفسي', 'أنهي حياتي', 'انهي حياتي',
+    'أؤذي نفسي', 'اوذي نفسي', 'مش عاوز أعيش', 'مش عايز اعيش',
+    'ألم في الصدر', 'الم في الصدر', 'وجع في صدري', 'ألم صدري',
+    'ضيق نفس', 'مش قادر أتنفس', 'مش قادر اتنفس', 'اختناق',
+    'فقدان الوعي', 'فقد الوعي', 'أغمى', 'اغمى', 'نزيف شديد',
+    'بينزف جامد', 'نزيف مش بيقف')
+EMERGENCY_TEXT = (
+    '🚨 دي حالة طارئة — اتصل بالإسعاف 123 دلوقتي أو روح أقرب طوارئ '
+    'فورًا. متبقاش لوحدك، واطلب مساعدة شخص قريب منك يفضل معاك لحد '
+    'ما توصل المساعدة.')
+
+
+def _is_emergency(text):
+    return any(p in text for p in EMERGENCY_PATTERNS)
+
+
+_SYMPTOMS = ('صداع', 'ألم', 'وجع', 'حرارة', 'سخونية', 'كحة', 'دوخة',
+             'غثيان', 'قيء', 'إسهال', 'قلق', 'اكتئاب', 'أرق',
+             'تعب', 'إرهاق', 'حساسية', 'طفح')
+
+
+def update_summary(summary, text):
+    """Structured limited summary only — never raw message text."""
+    summary = dict(summary or {})
+    age = re.search(r'(?:عندي|عمري|سنّي|سني)\s*(\d{1,3})\s*سنة', text)
+    if age:
+        summary['age'] = int(age.group(1))
+    duration = re.search(
+        r'من\s+(يومين|يوم|أسبوع|اسبوع|شهر|ساعتين|ساعة|\d+\s*'
+        r'(?:يوم|أيام|ايام|أسبوع|ساعة|ساعات))', text)
+    if duration:
+        summary['duration'] = duration.group(1)
+    for symptom in _SYMPTOMS:
+        if symptom in text:
+            summary['symptom'] = symptom
+            summary.setdefault('topic', symptom)
+            break
+    return summary
+
+
+def summary_context(summary):
+    parts = []
+    if summary.get('age'):
+        parts.append(f"العمر {summary['age']} سنة")
+    if summary.get('symptom'):
+        parts.append(f"العرض الأساسي: {summary['symptom']}")
+    if summary.get('duration'):
+        parts.append(f"المدة: {summary['duration']}")
+    return '، '.join(parts)
+
+
+def profile_name(user_id):
+    from src.models.patient import Patient
+    patient = Patient.query.filter_by(user_id=user_id).first()
+    if patient and patient.first_name:
+        return f'{patient.first_name} {patient.last_name or ""}'.strip()
+    user = db.session.get(User, user_id)
+    return (user.username if user else None) or None
+
+
+def strip_name_clause(text):
+    """Name is never extracted from free text; drop the clause entirely."""
+    cleaned = re.sub(r'(?:^|[،,]\s*)(?:أنا\s+)?اسمي\s+\S+(?:\s+\S+)?',
+                     ' ', text)
+    return re.sub(r'\s+', ' ', cleaned).strip(' ،,')
 
 
 def _finish_pending(row, consumed=True):
@@ -417,9 +588,15 @@ def _order_status(user_id, kind, order_id):
                else 'السعر يحدد عند الطلب'))
 
 
-def _assistant(user_id, message, mental=False):
+def _assistant(user_id, message, mental=False, context=None):
     path = '/api/ai/mental-chat' if mental else '/api/ai/chat'
-    status, data = _api(user_id, 'POST', path, {'message': message})
+    payload = {'message': message}
+    if context:
+        # Structured summary only; raw prior messages are never stored
+        # or replayed.
+        payload['history'] = [{'role': 'user',
+                               'content': f'ملخص منظم سابق: {context}'}]
+    status, data = _api(user_id, 'POST', path, payload)
     reply = _message_of(data, '')
     if status != 200 or not reply:
         return reply or 'تعذر الرد الآن، حاول تاني بعد شوية.'
@@ -515,12 +692,423 @@ def _execute(actor, row):
     return 'إجراء غير معروف — لم يتم تنفيذ شيء.'
 
 
+
+# ── UX v2 flows (slot filling, buttons, pagination) ───────────────────
+
+PAGE_SIZE = 5
+SPECIALTIES = ('قلب', 'باطنة', 'أطفال', 'اطفال', 'عظام', 'جلدية',
+               'نساء', 'أسنان', 'اسنان', 'عيون', 'أنف وأذن', 'مخ وأعصاب',
+               'صدر', 'كلى', 'مسالك', 'جراحة', 'نفسية', 'تغذية')
+
+
+def _page_buttons(total, page):
+    row = []
+    if page > 0:
+        row.append({'text': '⬅️ السابق', 'callback_data': 'tg:page:prev'})
+    if (page + 1) * PAGE_SIZE < total:
+        row.append({'text': 'التالي ➡️', 'callback_data': 'tg:page:next'})
+    return [row] if row else []
+
+
+SPECIALTY_ALIASES = {'قلب': 'قلب وأوعية دموية', 'اطفال': 'أطفال',
+                     'اسنان': 'أسنان'}
+
+
+def _doctors_rows(user_id, specialty):
+    specialty = SPECIALTY_ALIASES.get(specialty, specialty)
+    status, data = _api(user_id, 'POST', '/api/ai/booking/search',
+                        {'specialty': specialty})
+    if status != 200:
+        return None, _message_of(data)
+    return data.get('doctors') or [], data.get('message')
+
+
+def _doctor_list_reply(actor, specialty, rows, page, update_id):
+    slots = {'specialty': specialty, 'page': page,
+             'results': [{'id': r.get('id'), 'name': r.get('name'),
+                          'specialization': r.get('specialization'),
+                          'bookable': bool(r.get('bookable')),
+                          'fee': r.get('consultation_fee', r.get('fee'))}
+                         for r in rows[:20]]}
+    set_session(actor, 'booking_doctor', 'pick_doctor', slots, {},
+                update_id)
+    chunk = slots['results'][page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+    lines = [f'👨‍⚕️ أطباء {specialty} — اختار طبيب:']
+    buttons = []
+    for r in chunk:
+        fee = (f" | {r['fee']} جنيه" if r['fee'] is not None
+               else ' | الرسوم غير معلنة')
+        lines.append(f"• #{r['id']} {r['name'] or 'طبيب'}{fee}"
+                     + ('' if r['bookable'] else ' — تواصل مع العيادة'))
+        if r['bookable']:
+            buttons.append([{'text': f"احجز مع {r['name'] or r['id']}"[:60],
+                             'callback_data': f"tg:doctor:{r['id']}"}])
+    buttons += _page_buttons(len(slots['results']), page)
+    return 'booking_doctors', '\n'.join(lines), flow_markup(
+        extra_rows=buttons)
+
+
+def start_booking(actor, specialty, update_id):
+    if not specialty:
+        set_session(actor, 'booking_doctor', 'ask_specialty', {}, {},
+                    update_id)
+        return ('booking_ask_specialty',
+                'تحب تحجز دكتور تخصص إيه؟ اكتب التخصص بس.',
+                flow_markup())
+    rows, message = _doctors_rows(actor['user_id'], specialty)
+    if rows is None:
+        return 'booking_refused', message, flow_markup()
+    if not rows:
+        set_session(actor, 'booking_doctor', 'ask_specialty', {}, {},
+                    update_id)
+        return ('booking_none',
+                message or 'لا يوجد أطباء مطابقون حاليًا. '
+                'جرّب تخصص تاني؟', flow_markup())
+    return _doctor_list_reply(actor, specialty, rows, 0, update_id)
+
+
+def pick_doctor(actor, doctor_id, update_id):
+    status, data = _api(
+        actor['user_id'], 'GET',
+        f'/api/ai/booking/doctors/{doctor_id}/availability',
+        params={'days': 14})
+    slots_list = data.get('slots') or []
+    if status != 200 or not slots_list:
+        return ('booking_no_slots',
+                _message_of(data, 'لا مواعيد متاحة حاليًا لهذا الطبيب.'),
+                flow_markup())
+    row, _e = get_session(actor['user_id'])
+    slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+    slots.update({'doctor_id': doctor_id,
+                  'available': slots_list[:15]})
+    set_session(actor, 'booking_doctor', 'pick_slot', slots, {},
+                update_id)
+    buttons = [[{'text': f"{x.get('date')} {x.get('time')}",
+                 'callback_data':
+                 f"tg:slot:{doctor_id}:{x.get('date')}:{x.get('time')}"}]
+               for x in slots_list[:8]]
+    fee = data.get('consultation_fee')
+    text = f'📅 اختار ميعاد مع طبيب #{doctor_id}:'
+    if fee is not None:
+        text += f'\nالرسوم المعلنة: {fee} جنيه'
+    return 'booking_slots', text, flow_markup(extra_rows=buttons)
+
+
+def pick_slot(actor, doctor_id, date, time, update_id):
+    row, _e = get_session(actor['user_id'])
+    slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+    slots.update({'doctor_id': doctor_id, 'date': date, 'time': time})
+    name = profile_name(actor['user_id'])
+    if not name:
+        set_session(actor, 'booking_doctor', 'ask_name', slots, {},
+                    update_id)
+        return ('booking_ask_name',
+                'أسجل الحجز باسم مين؟ اكتب الاسم بس في رسالة لوحده.',
+                flow_markup())
+    return _booking_pending(actor, slots, name, update_id)
+
+
+def _booking_pending(actor, slots, name, update_id):
+    payload = {'doctor_id': slots['doctor_id'],
+               'appointment_date': f"{slots['date']}T{slots['time']}:00",
+               'appointment_type': 'in_person',
+               'reason': 'حجز عبر تليجرام'}
+    status, data = _api(actor['user_id'], 'POST',
+                        '/api/ai/booking/appointments',
+                        {**payload, 'confirmed': False})
+    if status != 409 or data.get('code') != 'confirmation_required':
+        return 'book_refused', _message_of(data), flow_markup()
+    set_session(actor, 'booking_doctor', 'await_confirm', slots, {},
+                update_id)
+    _store_pending(actor, 'book', payload, update_id)
+    return ('book_pending', _confirm_prompt(
+        f"حجز باسم {name} مع طبيب #{slots['doctor_id']} بتاريخ "
+        f"{slots['date']} {slots['time']}"), confirm_markup())
+
+
+def start_order(actor, kind, query, update_id):
+    if not query:
+        set_session(actor, f'order_{kind}', 'ask_item', {'kind': kind},
+                    {}, update_id)
+        return (f'order_{kind}_ask',
+                f'اكتب اسم عنصر {KIND_LABEL[kind]} اللي بتدور عليه '
+                '(حرفين على الأقل للاقتراحات).', flow_markup())
+    status, data = _api(actor['user_id'], 'GET',
+                        f'/api/orders/catalog/{kind}',
+                        params={'q': query, 'limit': 20})
+    rows = data.get('items') or []
+    if status != 200 or not rows:
+        set_session(actor, f'order_{kind}', 'ask_item', {'kind': kind},
+                    {}, update_id)
+        return (f'order_{kind}_none',
+                _message_of(data, 'لا عناصر مطابقة. جرّب اسم تاني؟'),
+                flow_markup())
+    slots = {'kind': kind, 'page': 0, 'results': [
+        {'id': r.get('catalog_item_id'),
+         'name': r.get('name_ar') or r.get('name_en')} for r in rows]}
+    set_session(actor, f'order_{kind}', 'pick_item', slots, {},
+                update_id)
+    return _item_list_reply(kind, slots)
+
+
+def _item_list_reply(kind, slots):
+    page = slots.get('page', 0)
+    chunk = slots['results'][page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+    buttons = [[{'text': (r['name'] or f"عنصر {r['id']}")[:60],
+                 'callback_data': f"tg:item:{kind}:{r['id']}"}]
+               for r in chunk]
+    buttons += _page_buttons(len(slots['results']), page)
+    return (f'order_{kind}_items',
+            f'🧾 اختار عنصر {KIND_LABEL[kind]}:',
+            flow_markup(extra_rows=buttons))
+
+
+def pick_item(actor, kind, item_id, update_id):
+    status, data = _api(actor['user_id'], 'GET',
+                        f'/api/orders/providers/{kind}',
+                        params={'item_ids': item_id})
+    rows = data.get('providers') or []
+    if status != 200 or not rows:
+        return (f'order_{kind}_no_provider',
+                _message_of(data, 'لا جهة معتمدة تقدم هذا العنصر حاليًا.'),
+                flow_markup())
+    slots = {'kind': kind, 'item_id': item_id, 'page': 0, 'results': [
+        {'id': r.get('registration_id'), 'name': r.get('name'),
+         'city': r.get('city'),
+         'price': (r.get('item_prices') or {}).get(str(item_id))}
+        for r in rows[:20]]}
+    set_session(actor, f'order_{kind}', 'pick_provider', slots, {},
+                update_id)
+    buttons = []
+    for r in slots['results'][:PAGE_SIZE]:
+        price = (f" — {r['price']} جنيه" if r['price'] is not None
+                 else ' — السعر يحدد عند الطلب')
+        buttons.append([{'text': f"{r['name']}{price}"[:60],
+                         'callback_data':
+                         f"tg:prov:{kind}:{item_id}:{r['id']}"}])
+    buttons += _page_buttons(len(slots['results']), 0)
+    return (f'order_{kind}_providers', '🏢 اختار الجهة:',
+            flow_markup(extra_rows=buttons))
+
+
+def pick_provider(actor, kind, item_id, provider_id, ceiling, update_id):
+    payload = {'kind': kind, 'provider_registration_id': provider_id,
+               'items': [{'catalog_item_id': item_id, 'quantity': 1}],
+               'fulfillment': 'pickup'}
+    if ceiling:
+        payload['patient_ceiling_egp'] = ceiling
+    status, data = _api(actor['user_id'], 'POST', '/api/orders/quote',
+                        payload)
+    if status != 200:
+        return f'order_{kind}_refused', _message_of(data), flow_markup()
+    breakdown = ((data.get('price') or {}).get('breakdown') or {})
+    if not breakdown.get('all_priced') and not ceiling:
+        set_session(actor, f'order_{kind}', 'ask_ceiling',
+                    {'kind': kind, 'item_id': item_id,
+                     'provider_id': provider_id}, {}, update_id)
+        return (f'order_{kind}_ceiling',
+                'السعر بعد قبول الجهة. اكتب حدك الأقصى بالجنيه بس، '
+                'وأي سعر فوقه يحتاج موافقتك.', flow_markup())
+    set_session(actor, f'order_{kind}', 'await_confirm',
+                {'kind': kind, 'item_id': item_id,
+                 'provider_id': provider_id}, {}, update_id)
+    _store_pending(actor, 'order', payload, update_id)
+    total = breakdown.get('total_egp')
+    provider = (data.get('provider') or {}).get('name') or ''
+    return (f'order_{kind}_pending', _confirm_prompt(
+        f'طلب {KIND_LABEL[kind]} من {provider}'
+        + (f' بإجمالي معلن {total} جنيه' if total is not None
+           else f' بحد أقصى {ceiling} جنيه')), confirm_markup())
+
+
+HOME_STEPS = [('governorate', 'المحافظة إيه؟'),
+              ('city', 'المدينة أو الحي إيه؟'),
+              ('category', 'نوع الخدمة: زيارة تمريضية، إقامة، إجراء، أخرى؟'),
+              ('description', 'وصف مختصر للخدمة المطلوبة؟'),
+              ('address', 'العنوان التفصيلي؟')]
+
+
+def start_home(actor, update_id):
+    set_session(actor, 'home_visit', 'home_governorate', {}, {},
+                update_id)
+    return 'home_ask', HOME_STEPS[0][1], flow_markup()
+
+
+def home_step(actor, slots, text, update_id):
+    keys = [k for k, _q in HOME_STEPS]
+    for key, question in HOME_STEPS:
+        if key not in slots:
+            if key == 'category' and text not in HOME_CATEGORIES:
+                return ('home_ask',
+                        'التصنيف واحد من: زيارة تمريضية، إقامة، إجراء، أخرى',
+                        flow_markup())
+            slots[key] = text
+            break
+    missing = [q for k, q in HOME_STEPS if k not in slots]
+    if missing:
+        nxt = keys[len(slots)]
+        set_session(actor, 'home_visit', f'home_{nxt}', slots, {},
+                    update_id)
+        return 'home_ask', missing[0], flow_markup()
+    payload = {'kind': 'home_care', 'governorate': slots['governorate'],
+               'city': slots['city'],
+               'service_category': HOME_CATEGORIES[slots['category']],
+               'description': slots['description'],
+               'address': slots['address'], 'dispatch_mode': 'open'}
+    status, data = _api(actor['user_id'], 'POST', '/api/orders/quote',
+                        payload)
+    if status != 200:
+        return 'home_refused', _message_of(data), flow_markup()
+    set_session(actor, 'home_visit', 'await_confirm', slots, {},
+                update_id)
+    _store_pending(actor, 'order', payload, update_id)
+    return ('home_pending', _confirm_prompt(
+        f"طلب زيارة منزلية في {slots['city']}، {slots['governorate']} — "
+        'السعر النهائي بعرض تقبله أنت فقط'), confirm_markup())
+
+
+REDIRECT_PATTERNS = (
+    ('تفاعل', '/ai-assistant', 'افتح المساعد على الموقع'),
+    ('جرعة', '/medications', 'افتح أدويتي على الموقع'),
+    ('تفسير تحليل', '/ai-assistant', 'افتح المساعد على الموقع'),
+    ('نتيجة تحليل', '/ai-assistant', 'افتح المساعد على الموقع'),
+    ('فحص أعراض', '/symptom-checker', 'افتح فحص الأعراض'),
+    ('فحص الأعراض', '/symptom-checker', 'افتح فحص الأعراض'))
+
+
+def chat_reply(actor, flow, text, update_id):
+    site = tg.public_site_url()
+    for pattern, path, label in REDIRECT_PATTERNS:
+        if pattern in text:
+            return ('redirect_site',
+                    'دي خدمة آمنة أكتر على الموقع، والمساعد هناك شغال '
+                    'زي ما هو. كمّل هنا في أي خدمة تانية عادي.',
+                    flow_markup(links=[(label, f'{site}{path}')]))
+    row, _e = get_session(actor['user_id'])
+    summary = update_summary(
+        (row.payload_json or {}).get('summary') if row else {}, text)
+    set_session(actor, flow, 'chat', {}, summary, update_id)
+    mental = flow == 'mental_health'
+    reply = _assistant(actor['user_id'], text, mental=mental,
+                       context=summary_context(summary) or None)
+    return ('mental' if mental else 'assistant'), reply, flow_markup()
+
+
+def handle_callback(actor, data, update_id):
+    user_id = actor['user_id']
+    if data == 'tg:menu':
+        clear_session(user_id)
+        return 'menu', None, None
+    if data == 'tg:end':
+        clear_session(user_id)
+        return ('conversation_exit',
+                'تم إنهاء المحادثة. بياناتك وطلباتك المحفوظة زي ما هي.',
+                flow_markup())
+    if data == 'tg:confirm':
+        return handle(actor, 'تأكيد', update_id)
+    if data == 'tg:cancel':
+        return handle(actor, 'إلغاء الإجراء', update_id)
+    if data in ('tg:resume:yes', 'tg:resume:no'):
+        row, _e = get_session(user_id)
+        if data == 'tg:resume:no' or not row:
+            clear_session(user_id)
+            return ('resume_no', 'تمام، بدأنا من الأول. اختار خدمة.',
+                    flow_markup())
+        touch_session(row)
+        payload = row.payload_json or {}
+        # Expired pending never auto-executes: rebuild + fresh summary.
+        pending = _pending(user_id)
+        expired_pending = (MessagingPendingAction.query.filter(
+            MessagingPendingAction.user_id == user_id,
+            MessagingPendingAction.action_type.notin_(SESSION_TYPES),
+            MessagingPendingAction.consumed_at.is_(None),
+            MessagingPendingAction.expires_at <= datetime.utcnow())
+            .order_by(MessagingPendingAction.id.desc()).first())
+        if expired_pending and expired_pending.payload_json and not pending:
+            fresh = _store_pending(actor, expired_pending.action_type,
+                                   expired_pending.payload_json, update_id)
+            expired_pending.payload_json = {}
+            db.session.commit()
+            return ('resume_pending', _confirm_prompt(
+                'العملية اللي كانت مستنية تأكيد لسه محفوظة، '
+                'ومتنفذتش تلقائيًا. راجع وأكد من جديد لو لسه عاوزها.'),
+                confirm_markup())
+        return ('resume_yes',
+                f"نكمل من مكان ما وقفنا ({payload.get('flow')}). "
+                'اكتب رسالتك الجاية.', flow_markup())
+    if data == 'tg:name:yes':
+        row, _e = get_session(user_id)
+        slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+        return _booking_pending(actor, slots,
+                                slots.get('patient_name') or '', update_id)
+    if data == 'tg:name:no':
+        row, _e = get_session(user_id)
+        slots = dict((row.payload_json or {}).get('slots') or {}) if row else {}
+        set_session(actor, 'booking_doctor', 'ask_name', slots, {},
+                    update_id)
+        return 'booking_ask_name', 'اكتب الاسم الصح بس.', flow_markup()
+    parts = data.split(':')
+    if len(parts) >= 3 and parts[1] == 'doctor':
+        return pick_doctor(actor, int(parts[2]), update_id)
+    if len(parts) >= 5 and parts[1] == 'slot':
+        return pick_slot(actor, int(parts[2]), parts[3], parts[4],
+                         update_id)
+    if len(parts) >= 4 and parts[1] == 'item':
+        return pick_item(actor, parts[2], int(parts[3]), update_id)
+    if len(parts) >= 5 and parts[1] == 'prov':
+        return pick_provider(actor, parts[2], int(parts[3]),
+                             int(parts[4]), None, update_id)
+    if len(parts) >= 3 and parts[1] == 'page':
+        row, _e = get_session(user_id)
+        if not row:
+            return 'page_none', 'الجلسة انتهت، ابدأ البحث من جديد.', flow_markup()
+        payload = row.payload_json or {}
+        slots = dict(payload.get('slots') or {})
+        slots['page'] = max(0, slots.get('page', 0)
+                            + (1 if parts[2] == 'next' else -1))
+        set_session(actor, payload.get('flow'), payload.get('state'),
+                    slots, payload.get('summary'), update_id)
+        if payload.get('state') == 'pick_doctor':
+            return _doctor_list_reply(actor, slots.get('specialty'),
+                                      slots.get('results') or [],
+                                      slots['page'], update_id)
+        if payload.get('state') == 'pick_item':
+            return _item_list_reply(slots.get('kind'), slots)
+        return 'page', 'صفحة تانية من النتايج.', flow_markup()
+    return 'callback_unknown', 'اختيار غير معروف.', flow_markup()
+
+
+def tgs_snapshot(user_id, section):
+    from src.services import telegram_services as tgs
+    return tgs.format_snapshot(
+        tgs.read_snapshot(user_id, section), tg.public_site_url())
+
+
 # ── command handling ─────────────────────────────────────────────────
 
-def handle(actor, text_value, update_id):
-    """Return (service_type, reply) or None if not an action command."""
+def handle(actor, text_value, update_id, _depth=0):
+    """Return (service_type, reply[, markup]) or None."""
     text = _norm(text_value)
     user_id = actor['user_id']
+    if _is_emergency(text):
+        return 'emergency', EMERGENCY_TEXT, False
+    text = strip_name_clause(text)
+    if not text:
+        return ('clarify', 'تحب أساعدك في إيه؟ حجز، طلب، ولا سؤال طبي؟',
+                flow_markup())
+    # Multi-intent: «احجز دكتور قلب ومواعيدي» — handle both, in order.
+    if _depth == 0:
+        multi = re.split(
+            r'\s+و(?=(?:احجز|مواعيدي|طلباتي|حالة طلب|اسأل|اطلب|'
+            r'زيارة منزلية)\b)', text, maxsplit=1)
+        if len(multi) == 2 and multi[0] and multi[1]:
+            first = handle(actor, multi[0], update_id, _depth=1)
+            second = handle(actor, multi[1], update_id, _depth=1)
+            parts = [x for x in (first, second) if x]
+            if parts:
+                markup = parts[-1][2] if len(parts[-1]) > 2 else flow_markup()
+                return ('multi_intent',
+                        '\n\n'.join(x[1] for x in parts), markup)
 
     if text in ('تأكيد', 'تاكيد', 'أكد', 'اكد'):
         row = _pending(user_id)
@@ -528,12 +1116,17 @@ def handle(actor, text_value, update_id):
             return 'confirm_none', 'لا يوجد إجراء بانتظار التأكيد.'
         reply = _execute(actor, row)
         _finish_pending(row, consumed=True)
-        return f'action_{row.action_type}', reply
+        return f'action_{row.action_type}', reply, flow_markup()
     if text in ('إلغاء الإجراء', 'الغاء الاجراء', 'إلغاء التأكيد'):
         row = _pending(user_id)
         if row:
             _finish_pending(row, consumed=False)
-        return 'action_cancelled', 'تم إلغاء الإجراء — لم يتم تنفيذ شيء.'
+        row_s, _e = get_session(user_id)
+        flow = (row_s.payload_json or {}).get('flow') if row_s else None
+        return ('action_cancelled',
+                'تم إلغاء الإجراء — لم يتم تنفيذ شيء.'
+                + (f' لسه في نفس الخدمة ({flow})، كمّل أو اختار غيرها.'
+                   if flow else ''), flow_markup())
     if text in ('مساعدة الخدمات', '/services', 'كل الخدمات'):
         return 'services_help', HELP
     if text in EXIT_WORDS:
@@ -542,39 +1135,103 @@ def handle(actor, text_value, update_id):
             'تم إنهاء المحادثة. اختار خدمة من القائمة تحت، '
             'أو اكتب /menu')
 
-    # Explicit assistant/mental commands also enter sticky mode.
+    # Explicit assistant/mental commands enter the session flow.
     match = re.match(r'^(?:اسأل|اسال|مساعد)\s+(.+)$', text, re.S)
     if match:
-        _store_pending(actor, 'conversation', {'mode': 'assistant'},
-                       update_id)
-        return 'assistant', _assistant(user_id, match.group(1))
+        return chat_reply(actor, 'medical_chat', match.group(1), update_id)
     match = re.match(r'^(?:صحة نفسية|نفسية)\s+(.+)$', text, re.S)
     if match:
-        _store_pending(actor, 'conversation', {'mode': 'mental'},
-                       update_id)
-        return 'mental', _assistant(user_id, match.group(1), mental=True)
+        return chat_reply(actor, 'mental_health', match.group(1),
+                          update_id)
 
-    # Sticky conversation: assistant/mental keep receiving plain
-    # messages until exit/menu/other service. Search modes are one-shot.
-    conv = _pending(user_id, 'conversation')
-    mode = (conv.payload_json or {}).get('mode') if conv else None
-    if mode and not text.startswith('/'):
-        if mode in STICKY_MODES and text.startswith(COMMAND_STARTERS):
-            clear_conversation(user_id)  # switch to that service below
-        elif mode == 'assistant':
-            conv.expires_at = datetime.utcnow() + CONVERSATION_TTL
-            db.session.commit()
-            return 'assistant', _assistant(user_id, text)
-        elif mode == 'mental':
-            conv.expires_at = datetime.utcnow() + CONVERSATION_TTL
-            db.session.commit()
-            return 'mental', _assistant(user_id, text, mental=True)
-        elif mode == 'doctors':
-            _finish_pending(conv, consumed=True)
-            return 'doctors', _doctors(user_id, text)
-        elif mode == 'directory':
-            _finish_pending(conv, consumed=True)
-            return 'directory', _directory(user_id, 'hospital', text)
+    # Session state machine: resume, slot answers, sticky chat.
+    row_s, expired = get_session(user_id)
+    if row_s and expired and not text.startswith('/'):
+        payload = row_s.payload_json or {}
+        if text in ('نعم', 'أيوه', 'ايوه', 'نكمل'):
+            return handle_callback(actor, 'tg:resume:yes', update_id)
+        if text in ('لأ', 'لا', 'مش عاوز'):
+            return handle_callback(actor, 'tg:resume:no', update_id)
+        flow_label = {'booking_doctor': 'حجز دكتور',
+                      'medical_chat': 'المساعد الطبي',
+                      'mental_health': 'الصحة النفسية',
+                      'home_visit': 'زيارة منزلية'}.get(
+                          payload.get('flow'), payload.get('flow'))
+        return ('resume_prompt',
+                f'كنت في نص {flow_label} — نكمل من مكان ما وقفنا؟',
+                flow_markup(extra_rows=[[
+                    {'text': 'نعم نكمل', 'callback_data': 'tg:resume:yes'},
+                    {'text': 'لأ، من الأول',
+                     'callback_data': 'tg:resume:no'}]]))
+    if row_s and not text.startswith('/'):
+        payload = row_s.payload_json or {}
+        flow, state = payload.get('flow'), payload.get('state')
+        slots = dict(payload.get('slots') or {})
+        structured = text.startswith(COMMAND_STARTERS)
+        if state == 'ask_specialty' and not structured:
+            return start_booking(actor, text, update_id)
+        if state == 'ask_item' and not structured:
+            if len(text) < 2:
+                return ('clarify', 'اكتب حرفين على الأقل من اسم العنصر.',
+                        flow_markup())
+            return start_order(actor, slots.get('kind'), text, update_id)
+        if state == 'ask_ceiling' and not structured:
+            amount = re.search(r'(\d+(?:\.\d+)?)', text)
+            if not amount:
+                return ('clarify', 'اكتب الحد الأقصى رقمًا بالجنيه بس.',
+                        flow_markup())
+            return pick_provider(actor, slots['kind'], slots['item_id'],
+                                 slots['provider_id'],
+                                 float(amount.group(1)), update_id)
+        if state and state.startswith('home_') and not structured:
+            return home_step(actor, slots, text, update_id)
+        if state == 'ask_name' and not structured:
+            slots['patient_name'] = text[:80]
+            set_session(actor, 'booking_doctor', 'confirm_name', slots,
+                        {}, update_id)
+            return ('booking_confirm_name',
+                    f'أسجلك باسم {text[:80]}؟',
+                    flow_markup(extra_rows=[[
+                        {'text': 'نعم', 'callback_data': 'tg:name:yes'},
+                        {'text': 'لأ', 'callback_data': 'tg:name:no'}]]))
+        if state == 'confirm_name' and text in ('نعم', 'أيوه', 'ايوه'):
+            return handle_callback(actor, 'tg:name:yes', update_id)
+        if state == 'confirm_name' and text in ('لأ', 'لا'):
+            return handle_callback(actor, 'tg:name:no', update_id)
+        if flow in ('medical_chat', 'mental_health') and not structured:
+            return chat_reply(actor, flow, text, update_id)
+        if structured:
+            clear_session(user_id)
+
+    # Natural-language intents (deterministic first).
+    if re.search(r'(احجز|حجز|عاوز دكتور|عايز دكتور)', text):
+        specialty = next((x for x in SPECIALTIES if x in text), None)
+        if not specialty:
+            m = re.search(r'(?:دكتور|طبيب)\s+(\S+)', text)
+            specialty = m.group(1) if m else None
+        return start_booking(actor, specialty, update_id)
+    if re.search(r'(زيارة منزلية|تمريض في البيت|رعاية في البيت)', text) \
+            and '|' not in text:
+        return start_home(actor, update_id)
+    order_intent = re.search(
+        r'(?:اطلب|عاوز|عايز|محتاج)\s+(?:تحليل|معمل|أشعة|اشعة|دواء|'
+        r'صيدلية)\s*(.*)$', text)
+    if order_intent:
+        kind = ('radiology' if ('أشعة' in text or 'اشعة' in text)
+                else 'pharmacy' if ('دواء' in text or 'صيدلية' in text)
+                else 'lab')
+        return start_order(actor, kind, order_intent.group(1).strip(),
+                           update_id)
+    if text in ('مواعيدي', 'مواعيدي إيه', 'عندي مواعيد'):
+        data = tgs_snapshot(user_id, 'appointments')
+        return 'read_appointments', data, flow_markup()
+    if text in ('طلباتي', 'حالة طلبي', 'حالة طلباتي'):
+        return ('read_orders', tgs_snapshot(user_id, 'orders'),
+                flow_markup())
+    if re.search(r'(قلقان|مكتئب|نفسيتي|صحة نفسية)', text):
+        return chat_reply(actor, 'mental_health', text, update_id)
+    if re.search(r'(عندي|ألم|وجع|صداع|حرارة|سخونية|دوخة)', text):
+        return chat_reply(actor, 'medical_chat', text, update_id)
 
     match = re.match(
         r'^دليل\s+(بنك دم|مستشفيات|مستشفى|صيدليات|صيدلية|معامل|معمل|'
@@ -768,28 +1425,23 @@ def handle(actor, text_value, update_id):
 def menu_prompt(actor, label, update_id):
     """Menu buttons that start an in-bot flow instead of a site link."""
     if label == '👨‍⚕️ الأطباء والدليل':
-        _store_pending(actor, 'conversation', {'mode': 'doctors'},
-                       update_id)
-        return ('اكتب التخصص أو اسم الطبيب للبحث، أو:\n'
-                'دليل مستشفى/صيدلية/معمل/أشعة/بنك دم <بحث>\n'
-                'طبيب <التخصص> | مواعيد طبيب <رقم>')
+        set_session(actor, 'booking_doctor', 'ask_specialty', {}, {},
+                    update_id)
+        return ('تحب تحجز دكتور تخصص إيه؟ اكتب التخصص، أو ابحث: '
+                'دليل مستشفى/صيدلية/معمل/أشعة/بنك دم <بحث>')
     if label == '🤖 المساعد الطبي':
-        _store_pending(actor, 'conversation', {'mode': 'assistant'},
-                       update_id)
+        set_session(actor, 'medical_chat', 'chat', {}, {}, update_id)
         return ('اكتب سؤالك للمساعد الطبي، وكمل رسايلك معاه على طول '
-                'من غير ما تختاره تاني. للخروج اكتب «إنهاء المحادثة» '
-                'أو اختار خدمة تانية من القائمة.')
+                'من غير ما تختاره تاني. للخروج «إنهاء المحادثة» '
+                'أو القائمة الرئيسية.')
     if label == '🧠 الصحة النفسية':
-        _store_pending(actor, 'conversation', {'mode': 'mental'},
-                       update_id)
+        set_session(actor, 'mental_health', 'chat', {}, {}, update_id)
         return ('اكتب رسالتك وكمل على طول من غير ما تختار الصحة '
-                'النفسية تاني. للخروج اكتب «إنهاء المحادثة» أو '
-                'اختار خدمة تانية. لو في خطر فوري اتصل بالإسعاف 123.')
+                'النفسية تاني. للخروج «إنهاء المحادثة» أو القائمة. '
+                'لو في خطر فوري اتصل بالإسعاف 123.')
     if label == '⭐ التقييم':
-        clear_conversation(actor['user_id'])
         return ('للتقييم بعد اكتمال الموعد اكتب:\n'
                 'قيّم طبيب <رقم الطبيب> موعد <رقم الموعد> <1-5> <تعليق>')
     if label == '🛟 خدمة العملاء':
-        clear_conversation(actor['user_id'])
         return 'اكتب: شكوى: <النص> أو اقتراح: <النص> أو استفسار: <النص>'
     return None

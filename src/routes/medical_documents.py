@@ -380,6 +380,7 @@ def daily_maintenance():
     auth = request.headers.get('Authorization') or ''
     if not secret or auth != f'Bearer {secret}':
         return jsonify({'message': 'غير مصرح'}), 401
+    from datetime import datetime as _dt
     from src.services.protection_jobs import (
         cleanup_old_read_notifications, db_size_status, run_due_purges)
     # مهام إشعارات الطلبات المستحقة: إعادة محاولة موثوقة بلا تكرار
@@ -405,7 +406,19 @@ def daily_maintenance():
                 order_notifications['failed'] += 1
     except Exception:
         db.session.rollback()
+    telegram_cleanup = 0
+    try:
+        from datetime import timedelta as _td
+        from src.models.telegram import MessagingPendingAction
+        cutoff = _dt.utcnow() - _td(days=7)
+        telegram_cleanup = MessagingPendingAction.query.filter(
+            MessagingPendingAction.expires_at <= cutoff).delete(
+                synchronize_session=False)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
     return jsonify({
+        'telegram_cleanup': telegram_cleanup,
         'purges': run_due_purges(),
         'db_size': db_size_status(),
         'notifications': cleanup_old_read_notifications(),
