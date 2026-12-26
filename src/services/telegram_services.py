@@ -46,11 +46,12 @@ def remove_markup():
     return {'remove_keyboard': True}
 
 
-def menu_text(site):
+def menu_text(site=None):
+    # No raw site/link in text (Ahmed): the «موقع صحتي» inline
+    # button is sent alongside the menu by the route.
     return ('أهلًا بيك في صحتي على تليجرام ✅\n'
             'اختار خدمة من القائمة تحت. البيانات الخاصة بتظهر '
-            'للحساب المربوط بس.\n'
-            f'الموقع: {site}')
+            'للحساب المربوط بس.')
 
 
 def _ensure_function():
@@ -191,7 +192,7 @@ def format_snapshot(data, site):
                 f"تحاليل مسجلة: {counts.get('lab_tests', 0)} | "
                 f"أشعة: {counts.get('radiology', 0)} | "
                 f"قياسات: {counts.get('vitals', 0)}\n"
-                f'الملف الكامل: {site}/medical-record')
+                'الملف الكامل تقدر تفتحه من زر «موقع صحتي» تحت.')
     titles = {'notifications': '🔔 إشعاراتي', 'appointments': '📅 مواعيدي',
               'orders': '🧾 طلباتي', 'medications': '💊 أدويتي'}
     if not items:

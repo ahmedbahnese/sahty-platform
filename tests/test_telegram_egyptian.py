@@ -376,3 +376,29 @@ def test_nearest_lab_radiology_pharmacy_share_location(client, env):
     _hook(client, _cb(uid, 'tg:dir:pharmacy', 690103, 990103))
     assert sent[-1][2]['keyboard'][0][0]['request_location'] is True
     assert 'أقرب' in sent[-1][1]
+
+
+def test_site_is_button_never_raw_link(client, env):
+    sent, _calls = env
+    _link(client, 7701, 7702, 77001)
+    # link confirmation: no raw URL, «موقع صحتي» URL button present
+    assert all('http' not in t for _c, t, _m in sent)
+    buttons = [b for _c, _t, m in sent if m
+               for row in m.get('inline_keyboard', []) for b in row]
+    assert any(b.get('text') == '🌐 موقع صحتي' and b.get('url')
+               for b in buttons)
+    sent.clear()
+    _hook(client, _upd(77002, '/menu', 7701, 7702))
+    assert all('http' not in t and 'example.test' not in t
+               for _c, t, _m in sent)
+    buttons = [b for _c, _t, m in sent if m
+               for row in m.get('inline_keyboard', []) for b in row]
+    assert any(b.get('text') == '🌐 موقع صحتي' for b in buttons)
+    # central guard: raw URLs stripped, moved to ≤3 buttons
+    text, markup, follow = tg._clean_outbound(
+        'شوف https://example.test/a و www.example.test/b', None)
+    assert 'http' not in text and 'www.' not in text
+    urls = [b for row in markup['inline_keyboard'] for b in row
+            if b.get('url')]
+    assert 1 <= len(urls) <= 3
+    assert all(b['text'] == '🌐 موقع صحتي' for b in urls)

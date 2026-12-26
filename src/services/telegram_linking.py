@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -50,6 +51,46 @@ def bot_username():
 def public_site_url():
     return (os.environ.get('PUBLIC_SITE_URL')
             or 'https://sahty-platform.vercel.app').rstrip('/')
+
+
+_URL_RE = re.compile(r'https?://[^\s<>()]+|www\.[^\s<>()]+')
+
+
+def site_button_markup(url=None):
+    """Ahmed: never print the site/link; one clear «موقع صحتي» button."""
+    return {'inline_keyboard': [[{
+        'text': '🌐 موقع صحتي', 'url': url or public_site_url()}]]}
+
+
+def _clean_outbound(text_value, reply_markup):
+    """Last line of defence: strip raw URLs from bot text and move
+    them into inline URL buttons (max 3). Reply keyboards cannot
+    carry URL buttons, so those are returned for a follow-up."""
+    urls = []
+    def _take(match):
+        url = match.group(0).rstrip('.,،؛:!?؟)')
+        if url.startswith('www.'):
+            url = 'https://' + url
+        if url not in urls:
+            urls.append(url)
+        return ''
+    text = _URL_RE.sub(_take, text_value or '')
+    text = re.sub(r'[ \t]+\n', '\n', text)
+    text = re.sub(r'\n{3,}', '\n\n', text).strip(' \n:：-')
+    if not urls:
+        return text, reply_markup, []
+    buttons = [{'text': '🌐 موقع صحتي', 'url': u} for u in urls[:3]]
+    if reply_markup and 'inline_keyboard' in reply_markup:
+        rows = [list(r) for r in reply_markup['inline_keyboard']]
+        existing = {b.get('url') for r in rows for b in r}
+        room = max(0, 3 - sum(1 for r in rows for b in r if b.get('url')))
+        for button in buttons[:room]:
+            if button['url'] not in existing:
+                rows.insert(0, [button])
+        return text, {'inline_keyboard': rows}, []
+    if reply_markup:
+        return text, reply_markup, buttons
+    return text, {'inline_keyboard': [[b] for b in buttons]}, []
 
 
 def _now():
@@ -372,6 +413,8 @@ def send_telegram_message(chat_id, text_value, reply_markup=None):
     bot_token = os.environ.get('TELEGRAM_BOT_TOKEN')
     if not bot_token:
         return None
+    text_value, reply_markup, followup = _clean_outbound(
+        text_value, reply_markup)
     body = {'chat_id': chat_id, 'text': text_value,
             'disable_web_page_preview': True}
     if reply_markup:
@@ -387,7 +430,12 @@ def send_telegram_message(chat_id, text_value, reply_markup=None):
         return None
     if not data.get('ok'):
         return None
-    return (data.get('result') or {}).get('message_id')
+    message_id = (data.get('result') or {}).get('message_id')
+    if followup:
+        send_telegram_message(
+            chat_id, 'لو عاوز تفتح صحتي دوس الزر ده 👇',
+            {'inline_keyboard': [[b] for b in followup]})
+    return message_id
 
 
 def record_outbound(chat_id, service_type, provider_message_id,

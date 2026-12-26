@@ -491,7 +491,9 @@ def dispatch_notification(note, session=None):
     if not pref or not pref.enabled:
         return False
     text = f'🔔 {note.title}\n{note.message}'[:3900]
-    message_id = tg.send_telegram_message(link.chat_id, text)
+    message_id = tg.send_telegram_message(
+        link.chat_id, text,
+        flow_markup(links=[('🌐 موقع صحتي', tg.public_site_url())]))
     if not message_id:
         return False
     if session is not None and db.engine.dialect.name != 'postgresql':
@@ -678,6 +680,7 @@ def _assistant(user_id, message, mental=False, context=None):
     path = '/api/ai/mental-chat' if mental else '/api/ai/chat'
     payload = {'message': message}
     guard = ('رد بمصري طبيعي بسيط ومن غير Markdown أو عناوين أو نجوم. '
+             'متكتبش أي لينك أو عنوان موقع في الرد. '
              'متخترعش جنس أو حمل أو حالة طبية مش مذكورة، ولو المستخدم '
              'صحّح معلومة اعتمد تصحيحه فورًا ومتكررش السؤال.')
     payload['history'] = [{'role': 'user', 'content': guard}]
@@ -1078,12 +1081,12 @@ def home_step(actor, slots, text, update_id):
 
 
 REDIRECT_PATTERNS = (
-    ('تفاعل', '/ai-assistant', 'افتح المساعد على الموقع'),
-    ('جرعة', '/medications', 'افتح أدويتي على الموقع'),
-    ('تفسير تحليل', '/ai-assistant', 'افتح المساعد على الموقع'),
-    ('نتيجة تحليل', '/ai-assistant', 'افتح المساعد على الموقع'),
-    ('فحص أعراض', '/symptom-checker', 'افتح فحص الأعراض'),
-    ('فحص الأعراض', '/symptom-checker', 'افتح فحص الأعراض'))
+    ('تفاعل', '/ai-assistant', '🌐 موقع صحتي'),
+    ('جرعة', '/medications', '🌐 موقع صحتي'),
+    ('تفسير تحليل', '/ai-assistant', '🌐 موقع صحتي'),
+    ('نتيجة تحليل', '/ai-assistant', '🌐 موقع صحتي'),
+    ('فحص أعراض', '/symptom-checker', '🌐 موقع صحتي'),
+    ('فحص الأعراض', '/symptom-checker', '🌐 موقع صحتي'))
 
 
 def chat_reply(actor, flow, text, update_id):

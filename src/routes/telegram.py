@@ -98,6 +98,12 @@ def telegram_clear_log(current_user):
 
 
 def _reply(chat_id, service_type, text_value, actor=None, markup=None):
+    if service_type == 'menu':
+        # Reply keyboard cannot carry a URL button, so the site
+        # button goes first and the closable menu keyboard last.
+        tg.send_telegram_message(
+            chat_id, 'لو عاوز تفتح صحتي دوس الزر ده 👇',
+            tg.site_button_markup())
     message_id = tg.send_telegram_message(chat_id, text_value, markup)
     tg.record_outbound(
         chat_id, service_type, message_id,
@@ -193,15 +199,18 @@ def telegram_webhook():
             except tg.TelegramError:
                 _reply(chat_id, 'link_refused',
                        'معذرة، رابط الربط غير صالح أو منتهي أو مستخدم '
-                       'قبل كده. اعمل رابط جديد من إعدادات صحتي: '
-                       f'{site}/account-settings#notifications')
+                       'قبل كده. اعمل رابط جديد من إعدادات صحتي، '
+                       'دوس زر «موقع صحتي» تحت.', None,
+                       tg.site_button_markup(
+                           f'{site}/account-settings#notifications'))
                 return jsonify({'success': True})
             _reply(chat_id, 'link_confirmed',
                    'تم ربط حسابك في صحتي بتليجرام بنجاح ✅\n'
                    'إشعارات تليجرام مقفولة حاليًا، وتقدر تفتح اللي '
-                   'تحتاجه من إعدادات صحتي: '
-                   f'{site}/account-settings#notifications', actor,
-                   tgs.reply_markup())
+                   'تحتاجه من إعدادات صحتي بزر «موقع صحتي» تحت. '
+                   'واكتب /menu عشان تفتح القائمة.', actor,
+                   tg.site_button_markup(
+                       f'{site}/account-settings#notifications'))
             return jsonify({'success': True})
 
         actor = tg.resolve_actor(chat_id, telegram_user_id)
@@ -216,7 +225,8 @@ def telegram_webhook():
         if not actor:
             _reply(chat_id, 'unlinked',
                    'حساب تليجرام ده مش مربوط بصحتي. سجّل دخولك وفعّل '
-                   f'الربط من الإعدادات: {site}/login')
+                   'الربط من الإعدادات، دوس زر «موقع صحتي» تحت.',
+                   None, tg.site_button_markup(f'{site}/login'))
         elif location.get('latitude') is not None:
             result = tga.directory_location(
                 actor, location['latitude'], location['longitude'],
@@ -236,9 +246,15 @@ def telegram_webhook():
         elif text_value in tgs.SECTIONS or command in tgs.SECTIONS:
             section = tgs.SECTIONS.get(text_value) or tgs.SECTIONS[command]
             data = tgs.read_snapshot(actor['user_id'], section)
+            paths = {'medical': '/medical-record',
+                     'appointments': '/appointments',
+                     'orders': '/orders', 'medications': '/medications',
+                     'notifications': '/'}
             _reply(chat_id, f'read_{section}',
                    tgs.format_snapshot(data, site), actor,
-                   tga.flow_markup())
+                   tga.flow_markup(links=[(
+                       '🌐 موقع صحتي',
+                       site + paths.get(section, ''))]))
         elif text_value == '⚙️ إعدادات الإشعارات':
             _reply(chat_id, 'preferences',
                    tgs.preference_text(tg.get_settings(actor['user_id'])),
@@ -277,10 +293,10 @@ def telegram_webhook():
                 markup = action[2]
             elif action[0].endswith('_pending'):
                 markup = tga.confirm_markup(
-                    links=[('كمّل على الموقع', site)])
+                    links=[('🌐 موقع صحتي', site)])
             else:
                 markup = tga.flow_markup(
-                    links=[('افتح صحتي', site)])
+                    links=[('🌐 موقع صحتي', site)])
             _reply(chat_id, action[0], action[1], actor,
                    markup if markup is not False else None)
         else:
