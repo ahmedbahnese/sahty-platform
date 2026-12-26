@@ -1,37 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, MicOff, Square, Volume2, VolumeX, Keyboard } from 'lucide-react'
+import { AudioLines, Mic, MicOff, Square, Volume2 } from 'lucide-react'
 import { useLanguage } from '../contexts/LanguageContext'
 import {
   voiceProvider, spokenSummary, isBargeIn, VOICE_ERROR_MESSAGES,
 } from '../lib/voiceProvider'
-import SpeakReplyButton, {
-  assistantVoiceGender, assistantVoiceSpeed,
-} from './SpeakReplyButton'
+import { assistantVoiceGender, assistantVoiceSpeed } from './SpeakReplyButton'
 
 // محادثة صوتية مجانية داخل المساعد (مرحلة 3): استماع مستمر،
 // رد منطوق مختصر (أهم 3 نقاط، ≤40 كلمة)، مقاطعة فورية، ثم عودة
 // للاستماع. كل الصوت عبر طبقة VoiceProvider وحدها.
 // onSend(text) يجب أن يرجع نص الرد الكامل (أو {text}) لينطقه.
 
-export default function VoiceConversation({ onSend, accent = 'blue' }) {
+export default function VoiceConversation({ onSend, accent = 'blue', compact = false }) {
   const { t } = useLanguage()
   const [state, setState] = useState('idle') // idle|listening|thinking|speaking|error
   const [interim, setInterim] = useState('')
   const [error, setError] = useState('')
-  const [muted, setMuted] = useState(false)
-  const [lastReply, setLastReply] = useState('')
   const [speakError, setSpeakError] = useState('')
-  const [latency, setLatency] = useState(null)
 
   const activeRef = useRef(false)
-  const mutedRef = useRef(false)
   const listenerRef = useRef(null)
   const speakerRef = useRef(null)
   const spokenNowRef = useRef('')
   const stateRef = useRef('idle')
   const busyRef = useRef(false)
   stateRef.current = state
-  mutedRef.current = muted
 
   const accentBtn = accent === 'violet'
     ? 'bg-violet-600 hover:bg-violet-700' : 'bg-blue-600 hover:bg-blue-700'
@@ -75,11 +68,10 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
         }
         setInterim(text)
       },
-      onFinal: (text, meta) => {
+      onFinal: (text) => {
         if (stateRef.current === 'speaking'
             && !isBargeIn(text, spokenNowRef.current)) return
         stopSpeaker()
-        setLatency(meta?.endpointLatencyMs ?? null)
         void handleUtterance(text)
       },
       onError: failToWriting,
@@ -88,7 +80,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
 
   const speakReply = (reply) => {
     const { spoken } = spokenSummary(reply)
-    if (mutedRef.current || !spoken) {
+    if (!spoken) {
       startListening()
       return
     }
@@ -139,7 +131,6 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
       const result = await onSend(text.trim())
       const reply = typeof result === 'string' ? result : result?.text || ''
       if (!activeRef.current) return
-      setLastReply(reply)
       if (reply) speakReply(reply)
       else startListening()
     } catch {
@@ -152,7 +143,6 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
   const start = () => {
     setError('')
     setSpeakError('')
-    setLastReply('')
     // تجهيز النطق داخل ضغطة المستخدم حتى لا يمنعه الهاتف لاحقاً.
     voiceProvider.prime()
     if (!voiceProvider.supported) {
@@ -171,21 +161,7 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
     setState('idle')
   }
 
-  const interrupt = () => {
-    stopSpeaker()
-    if (activeRef.current) startListening()
-  }
 
-  const toggleMute = () => {
-    const next = !muted
-    setMuted(next)
-    if (next) {
-      stopSpeaker()
-      if (activeRef.current && stateRef.current === 'speaking') {
-        startListening()
-      }
-    }
-  }
 
   useEffect(() => () => {
     activeRef.current = false
@@ -197,75 +173,46 @@ export default function VoiceConversation({ onSend, accent = 'blue' }) {
     idle: '',
     listening: t('بسمعك… اتكلم براحتك'),
     thinking: t('المساعد بيجهز الرد…'),
-    speaking: t('المساعد بيتكلم — قاطعه في أي وقت بكلامك أو بالزر'),
+    speaking: t('المساعد بيتكلم — قاطعه بكلامك'),
     error: '',
   }[state]
 
-  return (
-    <div className="rounded-lg border border-gray-200 bg-white px-3 py-3 dark:border-slate-700 dark:bg-slate-900">
-      <div className="flex flex-wrap items-center gap-2">
-        {state === 'idle' || state === 'error' ? (
-          <button type="button" onClick={start}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-white ${accentBtn}`}>
-            <Mic className="h-4 w-4" /> {t('ابدأ محادثة صوتية')}
-          </button>
-        ) : (
-          <>
-            {state === 'speaking' && (
-              <button type="button" onClick={interrupt}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">
-                <Mic className="h-4 w-4" /> {t('قاطع وتكلم')}
-              </button>
-            )}
-            <button type="button" onClick={stopAll}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-bold text-white hover:bg-gray-700">
-              <Square className="h-4 w-4" /> {t('إيقاف المحادثة')}
-            </button>
-            <button type="button" onClick={toggleMute} aria-pressed={muted}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-gray-100 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200">
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              {muted ? t('الصوت مكتوم') : t('كتم الصوت')}
-            </button>
-            <button type="button" onClick={stopAll}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-gray-100 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200">
-              <Keyboard className="h-4 w-4" /> {t('عودة للكتابة')}
-            </button>
-          </>
-        )}
-      </div>
+  const active = state === 'listening' || state === 'thinking' || state === 'speaking'
+  const toggle = () => { if (active) stopAll(); else start() }
 
+  // زر واحد فقط: ضغطة تبدأ فوراً، وضغطة تانية على نفس الزر توقف.
+  // لا مربع بدء/إيقاف — الحالة تظهر كنص صغير بجوار الزر.
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <button type="button" onClick={toggle} aria-pressed={active}
+        title={active ? t('إيقاف المحادثة') : t('محادثة صوتية')}
+        aria-label={active ? t('إيقاف المحادثة') : t('محادثة صوتية')}
+        className={compact
+          ? `p-2 rounded-xl transition-colors flex-shrink-0 ${active ? 'bg-red-600 text-white animate-pulse' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`
+          : `inline-flex min-h-11 items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-white ${active ? 'bg-red-600 hover:bg-red-700' : accentBtn}`}>
+        {active
+          ? <Square className={`h-4 w-4 ${compact ? '' : 'animate-pulse'}`} />
+          : <AudioLines className="h-4 w-4" />}
+        {!compact && (active ? t('إيقاف المحادثة') : t('محادثة صوتية'))}
+      </button>
       {statusText && (
-        <p className="mt-2 flex items-center gap-2 text-sm font-medium text-gray-700" role="status">
+        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-700 dark:text-slate-200" role="status">
           {state === 'listening' && <Mic className="h-4 w-4 animate-pulse text-red-500" />}
           {state === 'speaking' && <Volume2 className="h-4 w-4 animate-pulse" />}
           {statusText}
-          {latency != null && state !== 'idle' && (
-            <span className="text-xs text-gray-400">
-              ({t('كشف نهاية الجملة')} ~{Math.round(latency / 100) / 10} {t('ثانية')})
-            </span>
+          {interim && state === 'listening' && (
+            <span className="text-gray-500" dir="auto">{interim}…</span>
           )}
-        </p>
-      )}
-      {interim && state === 'listening' && (
-        <p className="mt-1 text-sm text-gray-500" dir="auto">{interim}…</p>
+        </span>
       )}
       {error && (
-        <p className="mt-2 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800" role="alert">
+        <span className="inline-flex items-start gap-1.5 text-sm font-medium text-amber-700" role="alert">
           <MicOff className="mt-0.5 h-4 w-4 shrink-0" /> {error}
-        </p>
+        </span>
       )}
-      {lastReply && (
-        <div className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 px-3 py-2 text-sm leading-7 text-gray-800 dark:bg-slate-800 dark:text-slate-100">
-          <span className="mb-1 block text-xs font-bold text-gray-500">{t('رد المساعد مكتوباً:')}</span>
-          {lastReply}
-          <span className="mt-2 flex flex-wrap items-center gap-2">
-            <SpeakReplyButton text={lastReply} />
-            {speakError && (
-              <span className="text-xs font-semibold text-amber-700" role="alert">{speakError}</span>
-            )}
-          </span>
-        </div>
+      {speakError && (
+        <span className="text-xs font-semibold text-amber-700" role="alert">{speakError}</span>
       )}
-    </div>
+    </span>
   )
 }

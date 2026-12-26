@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Bot, Send, X, Minus, Maximize2, Mic, Paperclip, FileText, Image as ImageIcon, FlaskConical, RotateCcw, Trash2, Square, AudioLines } from 'lucide-react'
+import { Bot, Send, X, Minus, Maximize2, Mic, Paperclip, FileText, Image as ImageIcon, FlaskConical, RotateCcw, Trash2, Square } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useLanguage } from '../contexts/LanguageContext'
 import VoiceRecorder from './VoiceRecorder'
@@ -73,7 +73,6 @@ export default function FloatingAIChat() {
   const queue = useSerialQueue()
   const loading = queue.running
   const [showRecorder, setShowRecorder] = useState(false)
-  const [showVoiceChat, setShowVoiceChat] = useState(false)
   const [position, setPosition] = useState({ x: null, y: null })
   const [dragging, setDragging] = useState(false)
 
@@ -762,12 +761,6 @@ export default function FloatingAIChat() {
               </div>
             )}
 
-            {showVoiceChat && (
-              <div className="max-h-[45%] overflow-y-auto border-t border-gray-200 bg-white p-3">
-                <VoiceConversation onSend={sendVoiceText} accent="blue" />
-              </div>
-            )}
-
             {/* المسجّل الصوتي */}
             {showRecorder && (
               <div className="border-t border-gray-200 bg-white p-3">
@@ -803,15 +796,7 @@ export default function FloatingAIChat() {
                   <Mic className="h-4 w-4" />
                 </button>
 
-                <button
-                  onClick={() => setShowVoiceChat(v => !v)}
-                  aria-pressed={showVoiceChat}
-                  className={`p-2 rounded-xl transition-colors flex-shrink-0 ${showVoiceChat ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}
-                  title={t('محادثة صوتية')}
-                  aria-label={t('محادثة صوتية')}
-                >
-                  <AudioLines className="h-4 w-4" />
-                </button>
+                <VoiceConversation onSend={sendVoiceText} accent="blue" compact />
 
                 <textarea
                   ref={inputRef}

@@ -198,3 +198,17 @@ test('speed badge cycle x1 -> x1.5 -> x2 -> x1', async () => {
   assert.equal(normalizeVoiceSpeed(1.25), 1)
   assert.equal(normalizeVoiceSpeed('bad'), 1)
 })
+
+test('voice chat is one toggle button: press starts, press again stops, no box', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const vc = await readFile(new URL('../src/components/VoiceConversation.jsx', import.meta.url), 'utf8')
+  const floating = await readFile(new URL('../src/components/FloatingAIChat.jsx', import.meta.url), 'utf8')
+  // نفس الزر يبدأ ويوقف
+  assert.match(vc, /const toggle = \(\) => \{ if \(active\) stopAll\(\); else start\(\) \}/)
+  assert.match(vc, /onClick=\{toggle\} aria-pressed=\{active\}/)
+  // مفيش مربع بدء/إيقاف ولا زر بدء منفصل
+  assert.ok(!vc.includes('ابدأ محادثة صوتية'))
+  assert.ok(!vc.includes('rounded-lg border'))
+  assert.ok(!floating.includes('showVoiceChat'))
+  assert.match(floating, /<VoiceConversation onSend=\{sendVoiceText\} accent="blue" compact \/>/)
+})
