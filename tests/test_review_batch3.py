@@ -7,5 +7,5 @@ def test_sitemap_xml(client):
     assert 'application/xml' in res.content_type
     body = res.get_data(as_text=True)
     assert '<urlset' in body
-    assert 'https://sahty-platform.vercel.app/doctors' in body
+    assert 'https://saheaty.vercel.app/doctors' in body
     assert '/login' not in body

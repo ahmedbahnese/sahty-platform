@@ -509,7 +509,7 @@ def build_medication_ics(med, tz_name, today=None):
     sequence = int(med.updated_at.timestamp()) if med.updated_at else 0
     lines = [
         'BEGIN:VCALENDAR', 'VERSION:2.0',
-        'PRODID:-//Sahty//Medication Reminders//AR',
+        'PRODID:-//Saheaty//Medication Reminders//AR',
         'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
         f'X-WR-CALNAME:{_ics_escape("أدوية صحتي — " + med.name)}',
         f'X-WR-TIMEZONE:{tz_name}',

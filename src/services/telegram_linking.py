@@ -50,7 +50,7 @@ def bot_username():
 
 def public_site_url():
     return (os.environ.get('PUBLIC_SITE_URL')
-            or 'https://sahty-platform.vercel.app').rstrip('/')
+            or 'https://saheaty.vercel.app').rstrip('/')
 
 
 _URL_RE = re.compile(r'https?://[^\s<>()]+|www\.[^\s<>()]+')

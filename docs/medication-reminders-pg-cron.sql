@@ -13,7 +13,7 @@
 --    Supabase Vault مشفّرة، لا في جدول عادي ولا في الكود)،
 --    ثم Run مرة واحدة.
 -- 3) تحقق بالاستعلامات في آخر الملف: وظيفة cron واحدة باسم
---    sahty-medication-reminders كل دقيقة، وبعد دقيقة أو دقيقتين
+--    saheaty-medication-reminders كل دقيقة، وبعد دقيقة أو دقيقتين
 --    صفوف في net._http_response بحالة 200.
 -- 4) اختبار حقيقي: دواء بموعد بعد ~35 دقيقة على هاتف مفعّلة
 --    عليه الإشعارات، والموقع مغلق: تنبيه قبل 30، ثم عند الموعد،
@@ -37,7 +37,7 @@ begin
     perform vault.create_secret(
       '__PUT_THE_SAME_SECRET_HERE__',
       'sahty_medication_reminder_cron_secret',
-      'Sahty medication reminder dispatcher secret (same value as Vercel MEDICATION_REMINDER_CRON_SECRET)');
+      'Saheaty medication reminder dispatcher secret (same value as Vercel MEDICATION_REMINDER_CRON_SECRET)');
   else
     perform vault.update_secret(v_id, '__PUT_THE_SAME_SECRET_HERE__');
   end if;
@@ -46,17 +46,17 @@ end $$;
 -- إزالة أي وظيفة سابقة بنفس الاسم حتى لا تتكرر الجدولة
 select cron.unschedule(jobid)
   from cron.job
- where jobname = 'sahty-medication-reminders';
+ where jobname = 'saheaty-medication-reminders';
 
 -- كل دقيقة: استدعاء مسار الإرسال الخادمي المحمي بالسرّ.
 -- المسار نفسه يكمّل جدولة الأيام القادمة ويرسل المستحق فقط،
 -- وآمن عند التكرار/التأخر (قيد unique + مطالبة ذرية).
 select cron.schedule(
-  'sahty-medication-reminders',
+  'saheaty-medication-reminders',
   '* * * * *',
   $job$
   select net.http_post(
-    url := 'https://sahty-platform.vercel.app/api/medications/reminders/dispatch',
+    url := 'https://saheaty.vercel.app/api/medications/reminders/dispatch',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
       'Authorization', 'Bearer ' || (
@@ -74,7 +74,7 @@ select cron.schedule(
 -- ── تحقق (قراءة فقط) ──────────────────────────────────────────────
 select jobid, jobname, schedule, active
   from cron.job
- where jobname = 'sahty-medication-reminders';
+ where jobname = 'saheaty-medication-reminders';
 
 -- آخر الاستدعاءات ونتائجها (200 = المسار قبل الاستدعاء؛
 -- 401 = السرّ مختلف عن Vercel؛ 503 = متغير Vercel غير مضبوط بعد)
@@ -91,6 +91,6 @@ select status, count(*)
 
 -- ── الإيقاف (عند الحاجة فقط — فك التعليق ونفّذ) ───────────────────
 -- select cron.unschedule(jobid) from cron.job
---  where jobname = 'sahty-medication-reminders';
+--  where jobname = 'saheaty-medication-reminders';
 -- delete from vault.secrets
 --  where name = 'sahty_medication_reminder_cron_secret';

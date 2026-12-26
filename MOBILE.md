@@ -1,4 +1,4 @@
-# Sahty Mobile Release Guide
+# Saheaty Mobile Release Guide
 
 The Flutter project lives under `mobile/` and consumes the existing Flask API. It does not replace the React/Vite web application or create a second backend.
 

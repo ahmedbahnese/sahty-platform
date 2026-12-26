@@ -27,4 +27,4 @@ Disallow: /provider$
 Disallow: /provider/
 Disallow: /orders
 
-Sitemap: https://sahty-platform.vercel.app/sitemap.xml
+Sitemap: https://saheaty.vercel.app/sitemap.xml

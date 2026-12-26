@@ -596,7 +596,7 @@ export function createWebSpeechVoiceProvider(env = globalThis) {
               signal: abort?.signal,
             })
             if (!response.ok) throw new Error('tts-unavailable')
-            const serverVoice = response.headers?.get?.('X-Sahty-Voice') || ''
+            const serverVoice = response.headers?.get?.('X-Saheaty-Voice') || ''
             const blob = await response.blob()
             if (!blob?.size) throw new Error('tts-empty')
             url = env.URL.createObjectURL(blob)

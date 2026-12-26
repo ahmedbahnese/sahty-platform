@@ -1,4 +1,4 @@
-# Sehaty (صحتي) — API Reference
+# Saheaty (صحتي) — API Reference
 
 Base URL (development): `http://localhost:5001`  
 All authenticated endpoints require `Authorization: Bearer <JWT_TOKEN>`.  

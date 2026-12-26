@@ -1,4 +1,4 @@
-# Sahty Mobile Setup
+# Saheaty Mobile Setup
 
 The mobile application is isolated under `/mobile` and does not replace the
 React/Vite web application or the Flask backend.

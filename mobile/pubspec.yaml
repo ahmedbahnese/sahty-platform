@@ -1,5 +1,5 @@
-name: sahty_mobile
-description: "Sahty healthcare mobile foundation for Android and iOS."
+name: saheaty_mobile
+description: "Saheaty healthcare mobile foundation for Android and iOS."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

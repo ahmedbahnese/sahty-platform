@@ -2294,17 +2294,17 @@ function MedicalReportModal({ api, open, onClose }) {
     ctx.fillStyle = '#ffffff'; ctx.font = 'bold 44px Tahoma, Arial'; ctx.textAlign = reportLang === 'en' ? 'left' : 'right'
     ctx.fillText(rt('صحتي'), reportLang === 'en' ? 48 : canvas.width - 48, 58)
     ctx.font = '24px Tahoma, Arial'; ctx.fillStyle = '#bfdbfe'
-    ctx.fillText('sahty-platform.vercel.app', reportLang === 'en' ? 48 : canvas.width - 48, 94)
+    ctx.fillText('saheaty.vercel.app', reportLang === 'en' ? 48 : canvas.width - 48, 94)
     const finish = () => {
       ctx.fillStyle = '#111827'; ctx.font = '30px Tahoma, Arial'; ctx.textAlign = reportLang === 'en' ? 'left' : 'right'
       lines.forEach((line, i) => ctx.fillText(String(line).slice(0, 90), reportLang === 'en' ? 48 : canvas.width - 48, 185 + i * 44, canvas.width - 96))
       const fy = canvas.height - 70
       ctx.fillStyle = '#2563eb'; ctx.fillRect(48, fy - 34, canvas.width - 96, 3)
       ctx.fillStyle = '#4b5563'; ctx.font = '24px Tahoma, Arial'; ctx.textAlign = 'center'
-      ctx.fillText(`${rt('صحتي')} — sahty-platform.vercel.app · ${rt('هذا التقرير سري وخاص بالمريض')}`, canvas.width / 2, fy + 8)
+      ctx.fillText(`${rt('صحتي')} — saheaty.vercel.app · ${rt('هذا التقرير سري وخاص بالمريض')}`, canvas.width / 2, fy + 8)
       const a = document.createElement('a')
       a.href = canvas.toDataURL('image/png')
-      a.download = 'sahty-medical-report.png'
+      a.download = 'saheaty-medical-report.png'
       a.click()
     }
     const logo = new Image()
@@ -2331,7 +2331,7 @@ function MedicalReportModal({ api, open, onClose }) {
             <img src="/icons/icon.svg?v=2" alt="" className="h-12 w-12 rounded-xl bg-white" />
             <div>
               <div className="text-lg font-extrabold leading-tight">{rt('صحتي')}</div>
-              <div className="text-xs opacity-80" dir="ltr">sahty-platform.vercel.app</div>
+              <div className="text-xs opacity-80" dir="ltr">saheaty.vercel.app</div>
               <DialogTitle className="mt-1 flex items-center gap-2 text-base"><FileDown className="w-5 h-5" /> {rt('التقرير الطبي الشامل')}</DialogTitle>
             </div>
           </div>
@@ -2408,7 +2408,7 @@ function MedicalReportModal({ api, open, onClose }) {
               <span className="inline-flex items-center gap-2 font-extrabold" style={{ color: 'var(--text)' }}>
                 <img src="/icons/icon.svg?v=2" alt="" className="h-6 w-6 rounded-md" /> {rt('صحتي')}
               </span>
-              <span dir="ltr"> — sahty-platform.vercel.app</span>
+              <span dir="ltr"> — saheaty.vercel.app</span>
               <div className="mt-1">{rt('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية')}</div>
             </footer>
           </div>

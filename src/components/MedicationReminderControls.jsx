@@ -78,7 +78,7 @@ export async function downloadMedicationCalendar(medicationId) {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `sahty-medication-${medicationId}.ics`
+    link.download = `saheaty-medication-${medicationId}.ics`
     document.body.appendChild(link)
     link.click()
     link.remove()

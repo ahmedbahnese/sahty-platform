@@ -1,4 +1,4 @@
-# Sahty QA Test Plan and Audit Execution Record
+# Saheaty QA Test Plan and Audit Execution Record
 
 **Audit date:** 2026-08-12  
 **Purpose:** establish a repeatable QA baseline without changing product behavior.

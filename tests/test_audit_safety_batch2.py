@@ -113,7 +113,7 @@ def test_sitemap_includes_public_sections(client):
     sitemap = client.get('/sitemap.xml').get_data(as_text=True)
     for path in ('/pharmacies', '/labs-directory', '/radiology-centers',
                  '/fitness-nutrition', '/maternity-child'):
-        assert f'https://sahty-platform.vercel.app{path}<' in sitemap, path
+        assert f'https://saheaty.vercel.app{path}<' in sitemap, path
 
 
 def test_robots_and_security_headers_and_home_meta():
@@ -142,5 +142,5 @@ def test_robots_and_security_headers_and_home_meta():
     assert 'geolocation=(self)' in headers['Permissions-Policy']
 
     index = open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
-    assert '<link rel="canonical" href="https://sahty-platform.vercel.app/" />' in index
+    assert '<link rel="canonical" href="https://saheaty.vercel.app/" />' in index
     assert '<title>صحتي - منصة طبية شاملة للرعاية الصحية</title>' in index

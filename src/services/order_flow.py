@@ -284,7 +284,7 @@ def is_demo_or_unpublished(reg):
     owner = db.session.get(User, reg.user_id)
     email = (owner.email or '').strip().lower() if owner else ''
     name = reg.legal_name or ''
-    return (email.endswith(('@sahty.app', '@sehaty.com',
+    return (email.endswith(('@sahty.app', '@saheaty.app', '@sehaty.com',
                             '@example.com'))
             or 'تجريبي' in name or 'demo' in name.lower())
 

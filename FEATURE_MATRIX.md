@@ -1,4 +1,4 @@
-# Sahty Feature Matrix
+# Saheaty Feature Matrix
 
 **Audit date:** 2026-08-12  
 **Tested means runtime-tested during this audit.** Source inspection is not counted as a passing test.

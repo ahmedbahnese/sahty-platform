@@ -143,7 +143,7 @@ def import_drugs(rows, batch_size=500, max_inserted=None):
 
 
 def fetch_and_import(max_inserted=None):
-    req = urllib.request.Request(CSV_URL, headers={'User-Agent': 'Sahty/1.0'})
+    req = urllib.request.Request(CSV_URL, headers={'User-Agent': 'Saheaty/1.0'})
     with urllib.request.urlopen(req, timeout=60) as resp:
         text = resp.read().decode('utf-8', 'replace')
     return import_drugs(csv.DictReader(io.StringIO(text)),

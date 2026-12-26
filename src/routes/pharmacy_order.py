@@ -64,7 +64,7 @@ def _ensure_return_columns():
     return None
 
 
-DEMO_EMAIL_DOMAINS = ('@sahty.app', '@sehaty.com', '@example.com')
+DEMO_EMAIL_DOMAINS = ('@sahty.app', '@saheaty.app', '@sehaty.com', '@example.com')
 
 def _is_unpublished_admin_registration(reg):
     details = reg.details if isinstance(reg.details, dict) else {}

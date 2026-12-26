@@ -471,7 +471,7 @@ def _patient_summary(patient, doctor=None):
         'first_name': patient.first_name,
         'last_name': patient.last_name,
         'full_name': f'{patient.first_name} {patient.last_name}'.strip(),
-        'medical_number': f'SEhaty-P-{patient.id:06d}',
+        'medical_number': f'Saheaty-P-{patient.id:06d}',
         'phone': patient.phone,
         'gender': patient.gender,
         'age_years': age,
@@ -526,7 +526,7 @@ def list_my_patients(current_user):
     exam_date = request.args.get('exam_date', '').strip()
     query = Patient.query.filter(Patient.id.in_(linked_ids))
     if search:
-        medical_number = search.removeprefix('SEhaty-P-').lstrip('0') or '0'
+        medical_number = search.removeprefix('Saheaty-P-').lstrip('0') or '0'
         filters = [
             Patient.first_name.ilike(f'%{search}%'),
             Patient.last_name.ilike(f'%{search}%'),

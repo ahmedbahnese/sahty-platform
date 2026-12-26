@@ -1,4 +1,4 @@
-# Sehaty REST API Contract v1
+# Saheaty REST API Contract v1
 
 ## Contract rules
 

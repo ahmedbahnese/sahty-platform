@@ -1,4 +1,4 @@
-// Shared PWA / Web Push helpers for Sahty.
+// Shared PWA / Web Push helpers for Saheaty.
 import { translateText } from '../contexts/LanguageContext'
 
 // VAPID public key (public by design — it is sent to every browser that

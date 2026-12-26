@@ -1,6 +1,6 @@
-# Sahty Mobile
+# Saheaty Mobile
 
-The isolated Flutter foundation for the Sahty healthcare platform. It consumes
+The isolated Flutter foundation for the Saheaty healthcare platform. It consumes
 the existing Flask API; it does not replace the React/Vite web app or backend.
 
 See the repository-level [MOBILE.md](../MOBILE.md) for toolchain, API configuration,

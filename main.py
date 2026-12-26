@@ -955,7 +955,7 @@ def demo_report():
 def sitemap_xml():
     from flask import Response
     from xml.sax.saxutils import escape as xml_escape
-    base = 'https://sahty-platform.vercel.app'
+    base = 'https://saheaty.vercel.app'
     paths = ['/', '/doctors', '/hospitals', '/directory', '/services',
              '/pharmacies', '/labs-directory', '/radiology-centers',
              '/fitness-nutrition', '/maternity-child',

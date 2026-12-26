@@ -23,7 +23,7 @@ function currentWindowPosition() {
 }
 
 function resetInternalPageScrollers() {
-  // The window is Sahty's page scroller. A few full-page layouts also have a
+  // The window is Saheaty's page scroller. A few full-page layouts also have a
   // scrollable <main>; reset those without touching drawers, chats, menus, or
   // other local panels above the current page.
   document.querySelectorAll('main').forEach(element => {

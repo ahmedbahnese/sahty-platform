@@ -1,4 +1,4 @@
-# Sehaty Test Acceptance Matrix
+# Saheaty Test Acceptance Matrix
 
 ## Acceptance rule
 

@@ -1,4 +1,4 @@
-# Replit setup for Sehaty
+# Replit setup for Saheaty
 
 ## Required Secrets
 

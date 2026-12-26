@@ -44,7 +44,7 @@ APPROVAL_STATUS_LABELS_AR = {
     'rejected': 'مرفوض',
     'more_information': 'مطلوب استكمال / إعادة رفع',
 }
-_DEMO_EMAIL_DOMAINS = ('@sahty.app', '@sehaty.com', '@example.com')
+_DEMO_EMAIL_DOMAINS = ('@sahty.app', '@saheaty.app', '@sehaty.com', '@example.com')
 _DEMO_DOCTOR_PHONES = {'01012345678'}
 
 

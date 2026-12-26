@@ -1,4 +1,4 @@
-# Sahty Mobile API Inventory
+# Saheaty Mobile API Inventory
 
 **Inventory date:** 2026-08-16  
 **Source of truth:** Flask route decorators, blueprint registration in `main.py`,

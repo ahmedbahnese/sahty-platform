@@ -1,4 +1,4 @@
-// Shared install-state for the Sahty PWA.
+// Shared install-state for the Saheaty PWA.
 //
 // Single capture point for `beforeinstallprompt` / `appinstalled`.
 // The browser fires `beforeinstallprompt` once per page load; capturing it

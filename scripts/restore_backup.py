@@ -409,7 +409,7 @@ def run_restore(env=None, s3=None, runner=None, apply=False,
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description='Sahty encrypted backup restore (dry-run default)')
+        description='Saheaty encrypted backup restore (dry-run default)')
     parser.add_argument('--apply', action='store_true',
                         help='restore into RESTORE_DATABASE_URL '
                              '(separate test DB only)')

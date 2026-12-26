@@ -33,7 +33,7 @@ assert.equal(formatTime12h('غير معروف'), 'غير معروف')
 
 // طباعة: التاريخ مرة واحدة بخلية rowspan، والتقرير English باتجاه LTR.
 const html = buildMedicalPrintHtml({
-  t: (s) => ({ 'صحتي': 'Sahty', 'بيانات المريض': 'Patient data' }[s] || s),
+  t: (s) => ({ 'صحتي': 'Saheaty', 'بيانات المريض': 'Patient data' }[s] || s),
   lang: 'en',
   title: 'Comprehensive medical report',
   patientRows: [['Date of birth', '01/05/1990 (36 years)'], ['BMI', '24.2']],

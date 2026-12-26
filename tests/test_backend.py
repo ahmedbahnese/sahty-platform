@@ -1,5 +1,5 @@
 """
-Automated backend tests for Sehaty (صحتي) API.
+Automated backend tests for Saheaty (صحتي) API.
 Run: pytest tests/test_backend.py -v
 
 Fixtures (app, client) are defined in conftest.py which forces SQLite in-memory.

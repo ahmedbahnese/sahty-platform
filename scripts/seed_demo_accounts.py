@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create/update Sehaty trial role accounts from an environment secret.
+"""Create/update Saheaty trial role accounts from an environment secret.
 
 Never put a password in this file or in source control. Set
 SEHATY_BOOTSTRAP_PASSWORD in the target environment, run migrations first, and

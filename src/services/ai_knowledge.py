@@ -160,7 +160,7 @@ def _fetch_openfda(search):
     params = urllib.parse.urlencode({'search': search, 'limit': 10})
     request = urllib.request.Request(
         f'{OPENFDA_LABEL_URL}?{params}',
-        headers={'User-Agent': 'Sahty/1.0 (drug label lookup)'},
+        headers={'User-Agent': 'Saheaty/1.0 (drug label lookup)'},
     )
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
@@ -349,7 +349,7 @@ _egypt_cache = {'at': 0.0, 'rows': None}
 
 def _fetch_egypt_csv():
     req = urllib.request.Request(
-        EGYPT_DRUGS_CSV_URL, headers={'User-Agent': 'Sahty/1.0'})
+        EGYPT_DRUGS_CSV_URL, headers={'User-Agent': 'Saheaty/1.0'})
     with urllib.request.urlopen(req, timeout=20) as resp:
         return resp.read().decode('utf-8', 'replace')
 

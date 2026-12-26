@@ -736,7 +736,7 @@ def booking_chat_reply(current_user, message):
     requested_name = _named_doctor_requested(message)
     if requested_name:
         body = ('I could not find a registered doctor with that '
-                'name on Sahty right now, so I will not show other '
+                'name on Saheaty right now, so I will not show other '
                 'doctors instead. Open the booking page to search '
                 'by name or specialty — no booking has been made.'
                 if english else

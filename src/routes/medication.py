@@ -703,7 +703,7 @@ def medication_calendar(current_user, med_id):
     return Response(
         ics, mimetype='text/calendar; charset=utf-8',
         headers={'Content-Disposition':
-                 f'attachment; filename="sahty-medication-{med.id}.ics"'})
+                 f'attachment; filename="saheaty-medication-{med.id}.ics"'})
 
 
 @medication_bp.route('/<int:med_id>/medical-record', methods=['PUT'])

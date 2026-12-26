@@ -1,4 +1,4 @@
-# Sahty / صحتك في أمان — Current State Report
+# Saheaty / صحتك في أمان — Current State Report
 
 **Audit date:** 2026-08-12  
 **Audit mode:** Read-only source/configuration audit. No product features, business logic, or existing files were changed.  
@@ -6,7 +6,7 @@
 
 ## Executive summary
 
-Sahty is a substantial healthcare portal with an Arabic React frontend and a Flask API. The repository contains real models and API routes for identity, appointments, records, providers, family health, medication, lab/radiology requests, emergency workflows, blood bank, notifications, vaccination, and AI-assisted workflows.
+Saheaty is a substantial healthcare portal with an Arabic React frontend and a Flask API. The repository contains real models and API routes for identity, appointments, records, providers, family health, medication, lab/radiology requests, emergency workflows, blood bank, notifications, vaccination, and AI-assisted workflows.
 
 The project is **not release-verifiable from the current checkout**:
 

@@ -1975,7 +1975,7 @@ def ics(current_user, kind, order_id):
     end = start + timedelta(hours=1)
     fmt = '%Y%m%dT%H%M%SZ'
     body = ('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n'
-            'PRODID:-//Sahty//Orders//AR\r\nBEGIN:VEVENT\r\n'
+            'PRODID:-//Saheaty//Orders//AR\r\nBEGIN:VEVENT\r\n'
             f'UID:{kind}-{item.id}@sahty\r\n'
             f'DTSTART:{start.strftime(fmt)}\r\n'
             f'DTEND:{end.strftime(fmt)}\r\n'
@@ -2002,7 +2002,7 @@ def ics(current_user, kind, order_id):
             'END:VEVENT\r\nEND:VCALENDAR\r\n')
     return Response(body, mimetype='text/calendar', headers={
         'Content-Disposition':
-        f'attachment; filename=sahty-{kind}-{item.id}.ics'})
+        f'attachment; filename=saheaty-{kind}-{item.id}.ics'})
 
 
 # ── مسودة وموقع موحد ─────────────────────────────────────────

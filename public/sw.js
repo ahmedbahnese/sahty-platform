@@ -1,4 +1,4 @@
-/* Sahty service worker: instant installed-app opening + emergency push.
+/* Saheaty service worker: instant installed-app opening + emergency push.
  *
  * v12 (2026-12-26): push also messages open pages to play the user's in-site notification sound. v11 (2026-12-25): medication reminder push (sound/vibrate as the OS allows, taken/skipped actions). v10 (2026-12-24): shell refresh precaches the new shell's assets BEFORE replacing index.html, so a cached shell never points at missing chunks (white screen / dead menu after deploys); asset and navigation fetches time out instead of hanging forever. v9 (2026-12-22): precache is the CORE SHELL only (entry, react
  * vendor, CSS, icons, Arabic font) — admin, rare pages and the
@@ -20,8 +20,8 @@
  * call is network-only; offline it fails fast with a clear Arabic message
  * instead of serving anything stored.
  */
-const SHELL_CACHE = 'sahty-shell-v15'
-const DATA_CACHE = 'sahty-public-data-v15'
+const SHELL_CACHE = 'sahty-shell-v16'
+const DATA_CACHE = 'sahty-public-data-v16'
 const KEEP_CACHES = [SHELL_CACHE, DATA_CACHE]
 const APP_SHELL = [
   '/',

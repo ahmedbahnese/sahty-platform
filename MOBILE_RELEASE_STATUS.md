@@ -1,4 +1,4 @@
-# Sahty Mobile Release Status
+# Saheaty Mobile Release Status
 
 **Repository:** `ahmedbahnese/sahty-platform`
 **Scope:** Flutter mobile release track only

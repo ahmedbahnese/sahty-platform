@@ -1,4 +1,4 @@
-# Sahty Mobile Roles and Dashboards
+# Saheaty Mobile Roles and Dashboards
 
 The Flask backend remains the authorization source of truth. Flutter only
 renders a role-aware shell after the server returns the account's active roles.

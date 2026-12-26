@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 // fetch handler, proving: instant cache-first navigation, precache of core
 // public page chunks, and that no private API response is ever cached.
 
-const ORIGIN = 'https://sahty-platform.vercel.app'
+const ORIGIN = 'https://saheaty.vercel.app'
 
 function loadWorker({ online = true } = {}) {
   const listeners = {}

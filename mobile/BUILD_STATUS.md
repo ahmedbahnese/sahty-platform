@@ -1,6 +1,6 @@
 # Mobile build status
 
-This document records only verified facts about the Sahty Flutter foundation. A platform is not marked working without a successful build or test on its native toolchain.
+This document records only verified facts about the Saheaty Flutter foundation. A platform is not marked working without a successful build or test on its native toolchain.
 
 | Target | Status | Verified fact |
 |---|---|---|

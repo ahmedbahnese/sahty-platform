@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-printf '%s\n' '== Sehaty mobile Replit check =='
+printf '%s\n' '== Saheaty mobile Replit check =='
 printf 'Flutter: '
 if command -v flutter >/dev/null 2>&1; then
   flutter --version | head -n 1

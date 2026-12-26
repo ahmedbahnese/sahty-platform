@@ -1,4 +1,4 @@
-# Sehaty Implementation Progress
+# Saheaty Implementation Progress
 
 **آخر تحقق:** 2026-08-18
 

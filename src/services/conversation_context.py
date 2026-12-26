@@ -1,4 +1,4 @@
-"""Conversation-context compaction for Sehaty AI.
+"""Conversation-context compaction for Saheaty AI.
 
 The browser owns the live conversation (unless the signed-in user explicitly
 opts into saving it), so every request may carry the whole session history.

@@ -1,4 +1,4 @@
-# Sahty Bug and Risk List
+# Saheaty Bug and Risk List
 
 **Audit date:** 2026-08-12  
 **Evidence type:** Source/configuration findings unless explicitly marked as runtime-observed. No fixes were made during this audit.

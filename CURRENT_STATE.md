@@ -1,4 +1,4 @@
-# Sehaty Platform — Current State
+# Saheaty Platform — Current State
 
 **Inventory date:** 2026-08-17
 **Repository:** https://github.com/ahmedbahnese/sahty-platform
@@ -7,7 +7,7 @@
 
 ## Executive summary
 
-Sehaty is an existing Arabic healthcare platform with a React/Vite frontend, Flask/SQLAlchemy backend, SQLite development database, migrations directory, automated backend tests, and a Flutter foundation under `/mobile`. The repository is functional enough to build the frontend and pass the existing backend test suite, but it is not yet release-ready: several workflows are partial, some directory pages still render local sample data, professional dashboards are not fully separated, and the migration/deployment/database state requires further hardening.
+Saheaty is an existing Arabic healthcare platform with a React/Vite frontend, Flask/SQLAlchemy backend, SQLite development database, migrations directory, automated backend tests, and a Flutter foundation under `/mobile`. The repository is functional enough to build the frontend and pass the existing backend test suite, but it is not yet release-ready: several workflows are partial, some directory pages still render local sample data, professional dashboards are not fully separated, and the migration/deployment/database state requires further hardening.
 
 ## Verified baseline
 

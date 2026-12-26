@@ -24,11 +24,11 @@ Future<void> main() async {
   apiClient.onUnauthorized = authController.expireSession;
   await authController.restoreSession();
 
-  runApp(SahtyApp(authController: authController, apiClient: apiClient));
+  runApp(SaheatyApp(authController: authController, apiClient: apiClient));
 }
 
-class SahtyApp extends StatelessWidget {
-  const SahtyApp({required this.authController, required this.apiClient, super.key});
+class SaheatyApp extends StatelessWidget {
+  const SaheatyApp({required this.authController, required this.apiClient, super.key});
 
   final AuthController authController;
   final ApiClient apiClient;

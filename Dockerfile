@@ -1,4 +1,4 @@
-# Portable production image for Sehaty.
+# Portable production image for Saheaty.
 # TLS is terminated by the deployment edge/reverse proxy; Gunicorn serves Flask internally.
 FROM node:22-alpine AS web-build
 WORKDIR /app

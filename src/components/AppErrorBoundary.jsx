@@ -50,7 +50,7 @@ export default class AppErrorBoundary extends Component {
       >
         <section style={{ maxWidth: '26rem' }}>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 900, marginBottom: '0.75rem' }}>
-            {en ? 'Sahty could not finish loading' : 'صحتي لم يكمل التحميل'}
+            {en ? 'Saheaty could not finish loading' : 'صحتي لم يكمل التحميل'}
           </h1>
           <p style={{ lineHeight: 1.9, marginBottom: '1.25rem' }}>
             {en

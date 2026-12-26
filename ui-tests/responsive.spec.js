@@ -10,7 +10,7 @@ async function expectNoHorizontalOverflow(page) {
   expect(hasOverflow, `horizontal overflow at ${await page.evaluate(() => window.innerWidth)}px`).toBe(false)
 }
 
-test.describe('Sehaty responsive shell', () => {
+test.describe('Saheaty responsive shell', () => {
   test('renders without horizontal overflow at every target viewport', async ({ page }) => {
     await openHome(page)
     await expectNoHorizontalOverflow(page)

@@ -1,4 +1,4 @@
-// Shared live-conversation context for every Sehaty AI surface.
+// Shared live-conversation context for every Saheaty AI surface.
 //
 // The whole current session is sent (bounded here for payload size); the
 // server keeps recent turns verbatim and progressively summarizes older

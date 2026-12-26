@@ -28,7 +28,7 @@ def test_spa_root_is_served_after_frontend_build(app, client, tmp_path, monkeypa
     # Arrange the built-frontend precondition explicitly: the backend CI job
     # does not build the web bundle, so dist/index.html may not exist.
     (tmp_path / 'index.html').write_text(
-        '<!doctype html><html><body>Sahty</body></html>', encoding='utf-8'
+        '<!doctype html><html><body>Saheaty</body></html>', encoding='utf-8'
     )
     monkeypatch.setattr(app, 'static_folder', str(tmp_path))
 

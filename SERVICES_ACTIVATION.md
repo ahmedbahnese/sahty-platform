@@ -1,4 +1,4 @@
-# Sehaty services activation
+# Saheaty services activation
 
 ## Medical consultations
 

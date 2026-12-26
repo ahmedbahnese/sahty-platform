@@ -1,4 +1,4 @@
-# Sehaty Implementation Baseline
+# Saheaty Implementation Baseline
 
 **تاريخ التدقيق:** 2026-08-18
 

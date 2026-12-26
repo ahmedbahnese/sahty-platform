@@ -1,4 +1,4 @@
-# Sahty Role and Permission Audit
+# Saheaty Role and Permission Audit
 
 **Audit date:** 2026-08-12  
 **Scope:** registration, JWT claims, frontend route guards, backend decorators, object ownership, and current role tables.

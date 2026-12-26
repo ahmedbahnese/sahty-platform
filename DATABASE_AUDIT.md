@@ -1,4 +1,4 @@
-# Sahty Database Audit
+# Saheaty Database Audit
 
 **Audit date:** 2026-08-12  
 **Observed database:** `src/database/app.db` (tracked SQLite file)

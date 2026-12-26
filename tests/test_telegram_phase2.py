@@ -147,7 +147,7 @@ def test_replay_chat_taken_unlink_and_relink(client, telegram_env):
     assert res.get_json().get('duplicate') is True
     assert len(telegram_env) == sent_before
 
-    # same Telegram account cannot link to another Sahty account
+    # same Telegram account cannot link to another Saheaty account
     res = client.post('/api/telegram/link-token', headers=other_headers)
     raw = res.get_json()['link_url'].split('start=')[1]
     _webhook(client, _update(3002, f'/start {raw}', 555010, 777010))

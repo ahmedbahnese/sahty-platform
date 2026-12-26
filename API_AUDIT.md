@@ -1,4 +1,4 @@
-# Sahty API Audit
+# Saheaty API Audit
 
 **Audit date:** 2026-08-12  
 **Audit method:** Route decorator inventory, frontend call-site inspection, model tracing, and test/config review. No live API run was possible because Python test dependencies are unavailable.

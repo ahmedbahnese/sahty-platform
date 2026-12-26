@@ -109,7 +109,7 @@ export default function PublicMedicalRecordPage() {
         <img src="/icons/icon.svg?v=2" alt="" />
         <div>
           <strong>{t('صحتي')}</strong>
-          <span dir="ltr">sahty-platform.vercel.app</span>
+          <span dir="ltr">saheaty.vercel.app</span>
         </div>
         <span className="print-header-title">{t('الملف الطبي الشامل')}</span>
       </div>
@@ -325,7 +325,7 @@ export default function PublicMedicalRecordPage() {
       </div>
 
       <div className="print-footer">
-        <span>{t('صحتي')} — <span dir="ltr">sahty-platform.vercel.app</span></span>
+        <span>{t('صحتي')} — <span dir="ltr">saheaty.vercel.app</span></span>
         <span>{t('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية')}</span>
       </div>
 

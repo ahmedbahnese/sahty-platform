@@ -121,7 +121,7 @@ def _api(user_id, method, path, payload=None, params=None):
         response = client.open(
             path, method=method, json=payload, query_string=params,
             headers={'Authorization': f'Bearer {token}',
-                     'User-Agent': 'Sahty-Telegram-Internal'})
+                     'User-Agent': 'Saheaty-Telegram-Internal'})
         data = response.get_json(silent=True) or {}
         return response.status_code, data
     finally:

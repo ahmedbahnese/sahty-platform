@@ -16,7 +16,7 @@ from sqlalchemy import or_
 from src.models.doctor import Doctor, DoctorAvailability
 
 DEMO_DOCTOR_PHONES = {'01012345678'}
-DEMO_EMAIL_DOMAINS = ('@sahty.app', '@sehaty.com', '@example.com')
+DEMO_EMAIL_DOMAINS = ('@sahty.app', '@saheaty.app', '@sehaty.com', '@example.com')
 
 CONTACT_CLINIC_MESSAGE = (
     'الحجز الإلكتروني غير متاح لهذا الطبيب حاليًا — '

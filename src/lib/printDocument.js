@@ -24,7 +24,7 @@ const PRINT_CSS = `
 #${ROOT_ID} { display: none; }
 @media print {
   @page { size: A4; margin: 16mm 14mm 18mm 14mm;
-    @bottom-center { content: "صحتي — sahty-platform.vercel.app · صفحة " counter(page) " من " counter(pages);
+    @bottom-center { content: "صحتي — saheaty.vercel.app · صفحة " counter(page) " من " counter(pages);
       font-family: Tahoma, Arial, sans-serif; font-size: 9.5px; color: #6b7280; } }
   body.${BODY_CLASS} > *:not(#${ROOT_ID}) { display: none !important; }
   body.${BODY_CLASS} { background: #fff !important; }
@@ -209,7 +209,7 @@ export function buildMedicalPrintHtml({
         <img class="pd-logo" src="/icons/icon.svg?v=2" alt="" />
         <div>
           <div class="pd-brand-name">${escapeHtml(t('صحتي'))}</div>
-          <div class="pd-brand-tag">sahty-platform.vercel.app</div>
+          <div class="pd-brand-tag">saheaty.vercel.app</div>
           <h1 class="pd-title">${escapeHtml(title)}</h1>
           <p class="pd-subtitle">${escapeHtml(subtitle || t('منصة صحتي'))}</p>
         </div>
@@ -221,7 +221,7 @@ export function buildMedicalPrintHtml({
   ${patientRows.length ? sectionHtml({ title: t('بيانات المريض'), rows: patientRows }) : ''}
   ${sections.map(sectionHtml).join('')}
   <footer class="pd-footer">
-    <div class="pd-footer-brand"><img class="pd-footer-logo" src="/icons/icon.svg?v=2" alt="" /> ${escapeHtml(t('صحتي'))} — sahty-platform.vercel.app</div>
+    <div class="pd-footer-brand"><img class="pd-footer-logo" src="/icons/icon.svg?v=2" alt="" /> ${escapeHtml(t('صحتي'))} — saheaty.vercel.app</div>
     <p>${escapeHtml(footerNote || t('هذا التقرير سري وخاص بالمريض — لا يُستخدم إلا للأغراض الطبية'))}</p>
     <p>${escapeHtml(t('تاريخ الطباعة: {date}', { date: new Date().toLocaleString(lang === 'en' ? 'en-GB-u-ca-gregory-nu-latn' : 'ar-EG-u-ca-gregory-nu-latn') }))}</p>
   </footer>
@@ -298,7 +298,7 @@ function mountAndPrint(html) {
     const pageStyle = document.createElement('style')
     pageStyle.id = 'sahty-print-page-style'
     pageStyle.textContent = `@media print { @page { @bottom-center {
-      content: "Sahty — sahty-platform.vercel.app · Page " counter(page)
+      content: "Saheaty — saheaty.vercel.app · Page " counter(page)
         " of " counter(pages); } } }`
     document.head.appendChild(pageStyle)
   }

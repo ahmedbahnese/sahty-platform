@@ -1,4 +1,4 @@
-# Sehaty Operations Runbook
+# Saheaty Operations Runbook
 
 ## Runtime signals
 

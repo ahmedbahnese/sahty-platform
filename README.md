@@ -1,4 +1,4 @@
-# صحتك في أمان — Sehaty Healthcare Platform
+# صحتك في أمان — Saheaty Healthcare Platform
 
 منصة رعاية صحية عربية تعمل كتطبيق ويب مستقل، وتتكون من واجهة React وخادم Flask.
 

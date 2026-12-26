@@ -41,7 +41,7 @@ async function loadAndMeasure(page, route) {
   return collectPerformance(page)
 }
 
-test.describe('Sehaty performance budget', () => {
+test.describe('Saheaty performance budget', () => {
   test('loads key public routes within the navigation budget', async ({ page }) => {
     for (const route of ROUTES) {
       const metrics = await loadAndMeasure(page, route)
